@@ -1890,7 +1890,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.17';
+  readonly version = '0.11.18';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3424,6 +3424,10 @@ export class Dnd5eVttSystem implements VttSystem {
    * полоса — хиты. Числа те же, что у плитки хитов листа: максимум с учётом
    * эффектов (`hitPoints.max`), временные хиты отдельно.
    *
+   * Хиты помечены здоровьем (`health`): только тогда ядро красит полосу и
+   * пишет слово над фишкой по таблице состояний здоровья мира («Невредим…
+   * Мёртв»). Без отметки полоса была бы цвета темы, а слова не было бы вовсе.
+   *
    * Сущность не в форме D&D — `undefined`: ядро откатится на свой запасной путь.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
@@ -3440,6 +3444,7 @@ export class Dnd5eVttSystem implements VttSystem {
         max: resolveEntityMaxHp(entity),
         temp: resolveEntityTempHp(entity),
         primary: true,
+        health: true,
       },
     ];
   }

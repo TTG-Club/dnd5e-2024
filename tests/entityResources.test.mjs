@@ -59,8 +59,25 @@ describe('getEntityResources — хиты одной главной полосо
         max: 20,
         temp: 3,
         primary: true,
+        health: true,
       },
     ]);
+  });
+
+  it('хиты помечены здоровьем: ядро красит и подписывает их по таблице мира', () => {
+    const [heroHitPoints] = system.getEntityResources(
+      heroWith({ current: 0, max: 20 }),
+    );
+
+    const [creatureHitPoints] = system.getEntityResources(
+      creatureWith({ average: 11, current: 0 }),
+    );
+
+    assert.equal(heroHitPoints.health, true);
+    assert.equal(creatureHitPoints.health, true);
+    // Цвет и слово D&D не задаёт сама — их берёт ядро из таблицы мира
+    assert.equal(heroHitPoints.color, undefined);
+    assert.equal(heroHitPoints.stateLabel, undefined);
   });
 
   it('максимум учитывает эффекты, как плитка хитов листа', () => {
