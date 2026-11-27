@@ -172,6 +172,30 @@ describe('зрение существа', () => {
     assert.equal(engine.resolveSightAbility(blinded).enabled, false);
   });
 
+  it('ослепление зоны не гасит зрение иммунному к Ослеплению', () => {
+    // Так кладёт состояние зоны ядро: прямо в эффекты, мимо проверки системы
+    const zoneBlindness = () =>
+      createEffect('aura_cond_zone', {
+        conditionKey: 'blinded',
+        flags: ['vision.blinded'],
+      });
+
+    const immuneCreature = creatureWith('creature_ooze', {}, [zoneBlindness()]);
+
+    immuneCreature.system.defenses.conditionImmunities = ['blinded'];
+
+    const ringBearer = creatureWith('creature_ring', {}, [
+      zoneBlindness(),
+      createEffect('Кольцо', { conditionImmunities: ['blinded'] }),
+    ]);
+
+    const ordinary = creatureWith('creature_orc', {}, [zoneBlindness()]);
+
+    assert.equal(engine.resolveSightAbility(immuneCreature).enabled, true);
+    assert.equal(engine.resolveSightAbility(ringBearer).enabled, true);
+    assert.equal(engine.resolveSightAbility(ordinary).enabled, false);
+  });
+
   it('правка сущности на месте видна сразу: кэша по объекту нет', () => {
     const hero = creatureWith('creature_hero');
 
