@@ -11,13 +11,16 @@
 
 import type { ClientSystemAPI } from '@/core/systemBootstrap';
 
+import { CHARACTER_ACTOR_TYPE } from '@vtt/shared/system/dnd.js';
+
 import Dnd5eActorSheet from '../../ui/actor/Dnd5eActorSheet.vue';
 
 /** Регистрирует UI персонажа D&D 5e (через SDK, без прямых импортов ядра). */
 export function register(api: ClientSystemAPI): void {
   api.actorSheet({
-    actorType: 'character',
-    label: 'Лист персонажа D&D 5e',
+    actorType: CHARACTER_ACTOR_TYPE,
+    label: 'Персонаж',
+    icon: 'tabler:user',
     component: Dnd5eActorSheet,
   });
 }

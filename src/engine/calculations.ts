@@ -48,6 +48,7 @@ import { getTotalLevel } from './classTypes.js';
 import {
   ABILITY_KEYS,
   ABILITY_LABELS,
+  CHARACTER_ACTOR_TYPE,
   CREATURE_SIZE_TO_TOKEN_SCALE,
   CURRENCY_AMOUNT_MAX,
   CURRENCY_AMOUNT_MIN,
@@ -1454,6 +1455,12 @@ export function normalizeActor(actor: BaseActor): void {
 
   // Дискриминатор типа сущности
   actor.entityType = 'actor';
+
+  // Актёр, созданный до появления типов, — персонаж: другого листа у системы
+  // не было. Тип пишем явно, чтобы ядро не подставляло его по умолчанию
+  if (!actor.actorType) {
+    actor.actorType = CHARACTER_ACTOR_TYPE;
+  }
 
   if (!Array.isArray(actor.activeEffects)) {
     actor.activeEffects = [];

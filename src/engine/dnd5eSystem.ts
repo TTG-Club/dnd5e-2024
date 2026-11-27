@@ -1886,7 +1886,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.14';
+  readonly version = '0.11.15';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -1948,6 +1948,8 @@ export class Dnd5eVttSystem implements VttSystem {
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   createDefaultActor(): Partial<BaseActor> {
+    // Тип актёра у системы один — персонаж (`DEFAULT_ACTOR.actorType`), поэтому
+    // запрошенный ядром тип здесь не читается: шаблон и лист всё равно одни
     return structuredClone(DEFAULT_ACTOR);
   }
 

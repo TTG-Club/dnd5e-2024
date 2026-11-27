@@ -714,9 +714,17 @@ export function getEquipmentCategoryIcon(
 export const DEFAULT_ACTOR_TOKEN_DISPOSITION: TokenDispositionSetting =
   'friendly';
 
+/**
+ * Тип актёра «персонаж» (VTTG 0.9.921+): под ним зарегистрирован лист
+ * персонажа, и по нему ядро этот лист открывает. Других типов актёров у
+ * системы пока нет; актёр без типа считается персонажем.
+ */
+export const CHARACTER_ACTOR_TYPE = 'character';
+
 /** Значения по умолчанию для нового актора D&D 5e */
 export const DEFAULT_ACTOR: Omit<DnDActor, 'id'> = {
   entityType: 'actor',
+  actorType: CHARACTER_ACTOR_TYPE,
   ownerId: undefined,
   name: 'Новый персонаж',
   description: '',
