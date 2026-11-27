@@ -8,6 +8,8 @@ import type {
   CustomArea,
   DiceRollData,
   EffectAura,
+  EntityResource,
+  EntityVitality,
   Feature,
   GridSettings,
   HealthCondition,
@@ -73,7 +75,13 @@ import type {
   TurnHealingOutcome,
 } from './turnEffects.js';
 
-import { getHealthCondition, HEALTH_CONDITIONS, isRecord } from '@vtt/shared';
+import {
+  getHealthCondition,
+  HEALTH_CONDITIONS,
+  isActorEntity,
+  isCreatureEntity,
+  isRecord,
+} from '@vtt/shared';
 
 import { settleActionLimitsOnTurnStart } from './actionLimitTurn.js';
 import {
@@ -194,6 +202,8 @@ import { buildFeatGrantsSummary } from './featGrantsSummary.js';
 import { validateFormula } from './formulaParser.js';
 import {
   clampCurrentHpToLoweredMax,
+  HIT_POINTS_RESOURCE_KEY,
+  HIT_POINTS_RESOURCE_LABEL,
   removeEffectsWithinMaxHp,
   resolveEntityCurrentHp,
   resolveEntityMaxHp,
@@ -1876,7 +1886,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.13';
+  readonly version = '0.11.14';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3380,6 +3390,148 @@ export class Dnd5eVttSystem implements VttSystem {
       // Временные хиты необязательны у обоих видов сущностей — читаем защитно,
       // как это делает `getActorHudSummary`
       temp: resolveEntityTempHp(entity),
+    };
+  }
+
+  /**
+   * Ресурсы сущности для полосок ядра (VTTG 0.9.920+): у D&D 5e это одна
+   * полоса — хиты. Числа те же, что у плитки хитов листа: максимум с учётом
+   * эффектов (`hitPoints.max`), временные хиты отдельно.
+   *
+   * Сущность не в форме D&D — `undefined`: ядро откатится на свой запасной путь.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getEntityResources(entity: SceneEntity): EntityResource[] | undefined {
+    if (!isDndSceneEntity(entity)) {
+      return undefined;
+    }
+
+    return [
+      {
+        key: HIT_POINTS_RESOURCE_KEY,
+        label: HIT_POINTS_RESOURCE_LABEL,
+        current: resolveEntityCurrentHp(entity),
+        max: resolveEntityMaxHp(entity),
+        temp: resolveEntityTempHp(entity),
+        primary: true,
+      },
+    ];
+  }
+
+  /**
+   * Лежит ли сущность и выбыла ли она из боя (VTTG 0.9.920+).
+   *
+   * Правило D&D 5e: на нуле хитов лежит любой, а из очереди боя выбывает только
+   * существо — персонаж на нуле без сознания и в свой ход бросает спасброски от
+   * смерти. Сущность без максимума хитов (сундук, декорация) не лежит никогда.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getEntityVitality(entity: SceneEntity): EntityVitality | undefined {
+    if (!isDndSceneEntity(entity)) {
+      return undefined;
+    }
+
+    const down =
+      resolveEntityMaxHp(entity) > 0 && resolveEntityCurrentHp(entity) <= 0;
+
+    return { down, defeated: down && isCreatureEntity(entity) };
+  }
+
+  /**
+   * Записывает текущие хиты — кнопки «+» / «−» и поле ввода у фишки на сцене
+   * (VTTG 0.9.920+). Пишется только текущее значение: записанный максимум и
+   * временные хиты остаются как были.
+   *
+   * Возвращает КОПИЮ: сущность приходит из стора клиента, мутировать её нельзя.
+   * Копируются только `system` и `hitPoints` — глубокий клон реактивной
+   * сущности через `structuredClone` падает.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  setEntityResourceValue(
+    entity: SceneEntity,
+    resourceKey: string,
+    current: number,
+  ): SceneEntity | null {
+    if (
+      resourceKey !== HIT_POINTS_RESOURCE_KEY
+      || !isDndSceneEntity(entity)
+      || !Number.isFinite(current)
+    ) {
+      return null;
+    }
+
+    const nextCurrent = Math.max(
+      0,
+      Math.min(resolveEntityMaxHp(entity), Math.trunc(current)),
+    );
+
+    // Ветка по виду сущности обязательна: у персонажа и существа формы хитов
+    // разные, без сужения копия `system` не сходится по типам
+    if (isCreatureEntity(entity)) {
+      return {
+        ...entity,
+        system: {
+          ...entity.system,
+          hitPoints: { ...entity.system.hitPoints, current: nextCurrent },
+        },
+      };
+    }
+
+    if (isActorEntity(entity)) {
+      return {
+        ...entity,
+        system: {
+          ...entity.system,
+          hitPoints: { ...entity.system.hitPoints, current: nextCurrent },
+        },
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Случайный запас хитов копии существа — бросок формулы хитов статблока
+   * (VTTG 0.9.920+). `undefined` — формулы нет либо бросок не дал положительного
+   * числа (текстовые хиты вида «половина хитов призывателя»): копия берёт
+   * запас источника.
+   */
+  rollCreatureInstanceResource(creature: BaseCreature): number | undefined {
+    const hitPoints = creature.system.hitPoints;
+
+    if (!isRecord(hitPoints) || typeof hitPoints.formula !== 'string') {
+      return undefined;
+    }
+
+    const rolled = this.rollDamageFormula(hitPoints.formula).total;
+
+    return rolled > 0 ? rolled : undefined;
+  }
+
+  /**
+   * Задаёт копии существа запас хитов — текущим значением и максимумом
+   * (VTTG 0.9.920+). Число пришло от клиента: округляем до целого запаса не
+   * меньше единицы, нечисло отбрасываем.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  applyCreatureInstanceResource(
+    creature: BaseCreature,
+    value: number,
+  ): BaseCreature {
+    const hitPoints = creature.system.hitPoints;
+
+    if (!isRecord(hitPoints) || !Number.isFinite(value)) {
+      return creature;
+    }
+
+    const rolled = Math.max(1, Math.trunc(value));
+
+    return {
+      ...creature,
+      system: {
+        ...creature.system,
+        hitPoints: { ...hitPoints, current: rolled, max: rolled },
+      },
     };
   }
 
