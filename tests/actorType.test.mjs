@@ -17,6 +17,15 @@ describe('порядок ходов боя', () => {
   });
 });
 
+describe('сетка новой сцены', () => {
+  it('система объявляет футы и клетку в 5 футов', () => {
+    assert.deepEqual(system.getDefaultGridSettings(), {
+      units: 'ft',
+      scale: 5,
+    });
+  });
+});
+
 describe('тип актёра «персонаж»', () => {
   it('шаблон нового персонажа несёт тип', () => {
     assert.equal(system.createDefaultActor().actorType, 'character');

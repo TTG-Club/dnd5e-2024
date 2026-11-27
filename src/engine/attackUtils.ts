@@ -1160,6 +1160,9 @@ export function toSceneRangeLimit(
 /** Единица, в которой записаны расстояния правил D&D: футы */
 export const RULES_DISTANCE_UNIT: DistanceUnit = 'ft';
 
+/** Сторона клетки новой сцены по правилам: 5 футов */
+export const RULES_FEET_PER_CELL = 5;
+
 /**
  * Предел правил в футах (аура, «рядом», толчок) в единицах сцены — тем же
  * способом, что дальность оружия ({@link toSceneRangeLimit}).

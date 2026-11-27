@@ -26,6 +26,7 @@ import type {
   SystemDeferredTrigger,
   SystemDeferredTriggerResult,
   SystemDistanceSubject,
+  SystemGridDefaults,
   SystemRelatedTriggerResult,
   SystemRollResult,
   SystemTokenMovement,
@@ -104,6 +105,8 @@ import {
   D20_DICE_BY_MODE,
   resolveInitiativeRollMode,
   rollD20WithMode,
+  RULES_DISTANCE_UNIT,
+  RULES_FEET_PER_CELL,
 } from './attackUtils.js';
 import { shapeAuraCondition } from './auraCondition.js';
 import {
@@ -1887,7 +1890,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.16';
+  readonly version = '0.11.17';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -1985,6 +1988,16 @@ export class Dnd5eVttSystem implements VttSystem {
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   getFeatGrantsSummary(feat: unknown): string {
     return isFeatSummarySource(feat) ? buildFeatGrantsSummary(feat) : '';
+  }
+
+  /**
+   * Сетка новой сцены D&D 5e (VTTG 0.9.923+): расстояния в футах, клетка — 5
+   * футов. Единицы на выбор остаются встроенные (футы, метры, мили,
+   * километры), поэтому свой список система не объявляет.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getDefaultGridSettings(): SystemGridDefaults {
+    return { units: RULES_DISTANCE_UNIT, scale: RULES_FEET_PER_CELL };
   }
 
   /**
