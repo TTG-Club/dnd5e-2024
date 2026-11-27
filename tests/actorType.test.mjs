@@ -11,6 +11,12 @@ import { createActor, engine } from './scenarios/_fixtures.mjs';
 
 const system = new engine.Dnd5eVttSystem();
 
+describe('порядок ходов боя', () => {
+  it('система объявляет порядок по значению инициативы', () => {
+    assert.deepEqual(system.getTurnOrder(), { mode: 'numeric' });
+  });
+});
+
 describe('тип актёра «персонаж»', () => {
   it('шаблон нового персонажа несёт тип', () => {
     assert.equal(system.createDefaultActor().actorType, 'character');

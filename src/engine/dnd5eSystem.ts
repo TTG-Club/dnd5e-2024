@@ -33,6 +33,7 @@ import type {
   SystemUnsupportedContext,
   SystemUnsupportedDecision,
   Token,
+  TurnOrderMode,
   VttSystem,
 } from '@vtt/shared';
 
@@ -1886,7 +1887,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.15';
+  readonly version = '0.11.16';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -1984,6 +1985,16 @@ export class Dnd5eVttSystem implements VttSystem {
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   getFeatGrantsSummary(feat: unknown): string {
     return isFeatSummarySource(feat) ? buildFeatGrantsSummary(feat) : '';
+  }
+
+  /**
+   * Порядок ходов боя D&D 5e (VTTG 0.9.922+): по значению инициативы, от
+   * большего к меньшему. Ядро по этому ответу просит у участников бросок,
+   * показывает значения и даёт мастеру шаг назад по очереди.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getTurnOrder(): { mode: TurnOrderMode } {
+    return { mode: 'numeric' };
   }
 
   /**
