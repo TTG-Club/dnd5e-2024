@@ -34,7 +34,6 @@ import {
   RECHARGE_ROLL_FORMULA,
 } from '@vtt/shared/system/dnd.js';
 
-import { useSystemToastStore } from '../stores/systemToastStore';
 import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
 import { CREATURE_RECHARGE_ROLL_LABELS } from '../ui/creature/constants';
 import { openDiceRollWindow } from './diceRollWindow';
@@ -43,7 +42,6 @@ import {
   hasPlayerOwner,
   isGameMasterUser,
 } from './gmApprovalRequest';
-import { canSendGmOnlyChat } from './gmOnlyChat';
 
 /** Шаг очереди автоматического броска между адресатами, мс */
 const AUTO_ROLL_QUEUE_STEP_MS = 1500;
@@ -124,9 +122,8 @@ export function openActionRechargeModal(
 }
 
 /**
- * Бросает перезарядку без окна — «кидать автоматически». Старый хост
- * сообщение «только мастеру» не скрыл бы — тогда итог показывается одному
- * бросившему уведомлением.
+ * Бросает перезарядку без окна — «кидать автоматически». Итог уходит в чат
+ * сообщением «только мастеру».
  *
  * @param entity - существо
  * @param payload - нагрузка запроса
@@ -145,24 +142,16 @@ export function rollActionRecharge(
     rollData.total,
   );
 
-  if (canSendGmOnlyChat()) {
-    useChatStore().sendMessage(
-      RECHARGE_ROLL_FORMULA,
-      'roll',
-      { ...rollData, label: outcome },
-      undefined,
-      {
-        speakerEntityId: entity.id,
-        gmOnly: true,
-      },
-    );
-  } else {
-    useSystemToastStore().add({
-      title: CREATURE_RECHARGE_ROLL_LABELS.autoTitle,
-      description: outcome,
-      color: 'info',
-    });
-  }
+  useChatStore().sendMessage(
+    RECHARGE_ROLL_FORMULA,
+    'roll',
+    { ...rollData, label: outcome },
+    undefined,
+    {
+      speakerEntityId: entity.id,
+      gmOnly: true,
+    },
+  );
 
   return buildAnswer(rollData.total);
 }

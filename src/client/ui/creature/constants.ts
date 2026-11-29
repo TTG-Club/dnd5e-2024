@@ -207,7 +207,6 @@ export const CREATURE_RECHARGE_HINTS: Record<CreatureRecharge, string> = {
 /** Подписи броска перезарядки по запросу в начале хода */
 export const CREATURE_RECHARGE_ROLL_LABELS = {
   button: 'Бросить к6',
-  autoTitle: 'Перезарядка',
 } as const;
 
 /** Значок ограничения записи: короткая подпись и расшифровка */

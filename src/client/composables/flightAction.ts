@@ -23,7 +23,6 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { ACTION_SHELF_BUTTONS } from '../ui/stealth/hideLabels';
-import { findMovementModeControl } from './jumpAction';
 import { resolveEntityStats } from './useResolvedStats';
 
 /** Вид перемещения, которому полагается кнопка полки */
@@ -127,10 +126,10 @@ export function buildFlightShelfButtons(
   entity: DnDSceneEntity,
   tokenId: string | null,
 ): ActionShelfButton[] {
-  const control = findMovementModeControl(api);
+  const control = api.movementMode;
   const heroTokenId = findEntityTokenId(entity.id, tokenId);
 
-  if (!control || !hasActiveModeControl(control) || !heroTokenId) {
+  if (!hasActiveModeControl(control) || !heroTokenId) {
     return [];
   }
 

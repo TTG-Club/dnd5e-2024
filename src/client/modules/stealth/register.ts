@@ -7,8 +7,6 @@
  * «Спрятаться» и «Поиск». «Спрятаться» в засаде горит, и нажатие на неё
  * выводит из засады. «Поиск» ищет за выделенную фишку — так ищет и игрок, и
  * ведущий за врага. Кнопок под сообщением о засаде нет: всё делается с полки.
- * Полку ядро даёт с VTTG 0.9.725; на старом приложении её нет — модуль её не
- * регистрирует и не падает.
  *
  * @module systems/dnd5e/modules/stealth
  */
@@ -20,7 +18,6 @@ import type { ActionShelfButton } from '../../composables/actionShelf';
 
 import { findHiddenEffect } from '@vtt/shared/system/dnd.js';
 
-import { registerActionShelf } from '../../composables/actionShelf';
 import { buildFlightShelfButtons } from '../../composables/flightAction';
 import {
   leaveHide,
@@ -110,7 +107,7 @@ function buildIdleShelfButtons(): ActionShelfButton[] {
  * @param api - API ядра для системы
  */
 export function register(api: ClientSystemAPI): void {
-  registerActionShelf(api, {
+  api.actionShelf({
     list: (context) => {
       const entity = useWorldEntities().findCurrentDndEntity(context.entityId);
 

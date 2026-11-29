@@ -7,7 +7,7 @@
  * за выделенную фишку. Ведущий ищет за врага так же — выделив его фишку.
  *
  * Засада существа ведущего игрокам не видна: бросок и строка — только
- * ведущему (на старом хосте без таких сообщений — уведомление на его экране).
+ * ведущему.
  *
  * Запись — боевым каналом: снять засаду с чужой сущности ищущий вправе только
  * им, а снятие состояния будит на сервере срабатывания «состояние снялось».
@@ -56,7 +56,6 @@ import {
   GM_ONLY_ROLL,
   hasPlayerOwner,
 } from './gmApprovalRequest';
-import { canSendGmOnlyChat } from './gmOnlyChat';
 import { refuseWhilePaused } from './pauseLock';
 import { chooseOne } from './questionChoice';
 import { resolveClientSceneSight } from './sceneSightFacts';
@@ -194,7 +193,7 @@ function appendToRollCard(
  * Скрытности, как урон в карточку атаки: видимость и подпись она наследует от
  * броска, Сл поиска — итог броска — там уже есть. Броска в чате нет —
  * отдельное сообщение с Сл: у персонажа игрока для всех, у существа ведущего
- * «только для мастера», а на хосте без таких сообщений — уведомление ведущему.
+ * «только для мастера».
  *
  * @param entity - спрятавшийся
  * @param effect - его состояние «В засаде»
@@ -216,16 +215,6 @@ function announceHide(
 
   const searchDc = `${HIDE_LABELS.searchDcPrefix}${resolveHideSearchDc(effect)}`;
   const gmOnly = !hasPlayerOwner(entity);
-
-  if (gmOnly && !canSendGmOnlyChat()) {
-    useSystemToastStore().add({
-      title: `${entity.name}${HIDE_LABELS.hiddenSuffix}`,
-      description: searchDc,
-      color: 'info',
-    });
-
-    return;
-  }
 
   useChatStore().sendMessage(
     `${announcement}. ${searchDc}`,

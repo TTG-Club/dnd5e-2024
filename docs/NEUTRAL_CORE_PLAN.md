@@ -60,17 +60,19 @@
 путём, от которого мы избавляемся. `HOST_CONTRACT_VERSION` (`scripts/lib/hostContract.mjs`)
 поднимаем, когда берём новый модуль хоста, и обязательно — в шаге «Удаление старого».
 
-### Этап 0. Страховка
+### Этап 0. Страховка — ✅ ядро сделано (VTTG 0.9.919)
 
 **Обязательно:** ничего.
 
-**Что меняется в ядре.** Версия приложения из `compatibility` проверяется не только при установке,
-но и при запуске мира и при загрузке клиентского бандла. Мир на слишком старом ядре не стартует с
-понятной причиной вместо тихих ошибок.
+**Что появилось в ядре.** Диапазон `compatibility` манифеста сервер сверяет не только при
+установке, но и при каждом запуске мира. Мир, системе которого нужна другая версия приложения, не
+стартует и показывает понятную причину вместо тихих ошибок. Проверка только серверная: при
+загрузке клиентского бандла ядро версию приложения не сверяет.
 
 **Перевод системы.**
-- Свести версию к одному источнику: сейчас она записана в `system.json`, `package.json` и
-  `src/engine/dnd5eSystem.ts` (`readonly version`). Расхождение теперь заметнее.
+- Версия системы записана в трёх местах (`system.json`, `package.json`, `readonly version` в
+  `src/engine/dnd5eSystem.ts`) намеренно. Их держит в согласии `scripts/lib/version.mjs` — через
+  него идут и хук коммита, и скрипт релиза; руками номер не правим.
 - Проверить, что `compatibility.minimum` — настоящая минимальная версия ядра, на которой система
   проверялась: с этого этапа число начинает работать при каждом запуске мира.
 
@@ -88,13 +90,21 @@
   `resolveEntityMaxHp`, `resolveEntityTempHp` (`src/engine/hitPoints.ts`). Вторую полоску (например
   кости хитов) не добавляем, пока нет запроса от игроков.
 - `getEntityVitality` — правило «лежит / выбыл» теперь наше: на нуле хитов лежит любой, из очереди
-  боя выбывает только существо. Раньше это решало ядро по таблице состояний здоровья.
+  боя выбывает существо на нуле и погибший персонаж (метка «Мёртв» после трёх проваленных
+  спасбросков от смерти или урона не меньше максимума — `isActorDead`). Персонаж без сознания не
+  выбывает: в свой ход он бросает спасброски. «На нуле» считают готовые `isCreatureDeadByHitPoints`
+  (`src/engine/deathState.ts`) и `isEntityAtZeroHp` (`src/engine/deathSaves.ts`). Раньше это решало
+  ядро по таблице состояний здоровья.
 - `setEntityResourceValue` — пишет только текущие хиты, в пределах от
   нуля до максимума с эффектами, возвращает копию.
 - `rollCreatureInstanceResource` / `applyCreatureInstanceResource` — бросок формулы хитов статблока
   и запись запаса копии внутри системы вместо записи `system.hitPoints` ядром.
-- `getEntityHitPoints` и `getActorHudSummary` оставлены до шага «Удаление старого»: ядро 0.9.920+
-  их уже не зовёт, более старое — зовёт.
+- `getEntityHitPoints` и `getActorHudSummary` остаются до шага «Удаление старого» и уйдут вместе с
+  удалением этих членов контракта в ядре. Ядро ниже `compatibility.minimum` систему не запустит, а
+  ядро 0.9.926+ их по сути не зовёт: `getActorHudSummary` — только у системы без
+  `getEntityResources` и `getEntityHitPoints`, а `getEntityHitPoints` — запасным путём, когда
+  `getEntityResources` или `getEntityVitality` ответили `undefined`. У нас это бывает только для
+  сущности не в форме D&D, и тогда `getEntityHitPoints` тоже отдаёт `undefined`.
 
 **Проверка.** Полоска над фишкой и в панели выделенной фишки, ±ХП, временные хиты, фишка «лежит»
 на нуле, новый экземпляр существа с брошенными хитами, значения совпадают с листом.
@@ -145,13 +155,15 @@
 **Что появилось в ядре.** `getTurnOrder()` с режимами `numeric`, `pick-next`, `sides`, `none` и
 `getTurnSide(entity)` для режима сторон. Бой запоминает режим при создании
 (`EncounterState.orderMode`; нет поля — `numeric`), в свободных режимах ведёт `actedActorIds`.
-`currentTurnIndex` остался и в любом режиме указывает на ходящего. Событию
-`initiative:next-turn` добавлен второй аргумент — кого назвать следующим.
+`currentTurnIndex` остался: в режимах с очередью он указывает на ходящего, в режиме `none` ходящего
+нет и он всегда `-1`. Событию `initiative:next-turn` добавлен второй аргумент — кого назвать
+следующим (читается только в режимах `pick-next` и `sides`).
 
 **Перевод системы.**
 - `getTurnOrder()` → `{ mode: 'numeric' }` (`src/engine/dnd5eSystem.ts`) — порядок объявлен явно,
   а не взят ядром по умолчанию.
-- `encounterTurn.ts` не тронут: чтение `currentTurnIndex` и штамп хода остаются верными.
+- `encounterTurn.ts` не тронут: в режиме `numeric` чтение `currentTurnIndex` и штамп хода остаются
+  верными.
 - На шаге «Удаление старого» ядро перестанет считать `getInitiativeModifier` и `rollInitiative`
   обязательными и уберёт свой текст «1d20» в сообщении о броске; у нас бросок уже идёт через окно
   системы (`promptInitiativeRoll`) и сам пишет в чат.
@@ -169,9 +181,11 @@
 
 **Перевод системы.**
 - `getDefaultGridSettings()` → `{ units: 'ft', scale: 5 }` (`src/engine/dnd5eSystem.ts`, константы
-  `RULES_DISTANCE_UNIT` и `RULES_FEET_PER_CELL` в `src/engine/attackUtils.ts`).
+  `RULES_DISTANCE_UNIT` и `RULES_FEET_PER_CELL` в `src/engine/attackUtils.ts`). Тот же
+  `RULES_FEET_PER_CELL` — запасной масштаб клетки у аур (`auraMath.ts`) и у объёма шаблона.
 - `getDistanceUnits()` не объявляем: встроенный список (футы, метры, мили, километры) нам подходит.
-- На шаге «Удаление старого» убрать `defaultDistanceUnit` из `system.json`: ядро это поле не читает.
+- На шаге «Удаление старого» убрать `defaultDistanceUnit` из `system.json`: для сцен ядро это поле
+  не читает — сервер только пересылает его в списке систем, и никто его там не использует.
 - ⚠️ Известный долг, который этот этап делает заметнее: `getMovementRange`, `getMovementModes`,
   `getTotalMovementSpeed` и `resolveEntityHeight` отдают числа в футах при любой единице сцены
   (`src/engine/movementModes.ts`). На сцене в метрах дальность хода завышена. Чинить переводом
@@ -189,7 +203,8 @@
 броска появилось необязательное поле `kind` — вид особого кубика; такой бросок идёт без 3D-стола.
 
 **Перевод системы.**
-- `api.dice({ criticalSides: [20] })` в `src/client/modules/character/register.ts` — крит на
+- `api.dice({ criticalSides: [D20_SIDES] })` в `src/client/clientSystem.ts`, рядом с остальной
+  общей регистрацией системы (`D20_SIDES` — из движка, `src/engine/attackUtils.ts`) — крит на
   двадцатиграннике объявлен явно; панель кубиков остаётся обычной, свои кнопки не задаём.
 - Вызов без проверки наличия ручки, поэтому `compatibility.minimum` в `system.json` поднят до
   `0.9.926`: на более старом ядре метода `api.dice` нет.
@@ -292,10 +307,10 @@
 
 | Этап | Удаляется | Чем заменено |
 |---|---|---|
-| 1 | `getEntityHitPoints`, `getActorHudSummary`; чтение и запись `system.hitPoints` самим ядром (полоска, кнопки ±, экземпляр существа); правило «лежит / выбыл» по нулю хитов | `getEntityResources`, `adjustEntityResource`, `initializeCreatureInstance`, `getEntityVitality` |
+| 1 | `getEntityHitPoints`, `getActorHudSummary`; чтение и запись `system.hitPoints` самим ядром (полоска, кнопки ±, экземпляр существа); правило «лежит / выбыл» по таблице состояний здоровья | `getEntityResources`, `setEntityResourceValue`, `rollCreatureInstanceResource`, `applyCreatureInstanceResource`, `getEntityVitality` |
 | 2 | лист `'character'` по умолчанию для актёра без типа | `actorType` у каждого актёра |
 | 3 | обязательность `getInitiativeModifier` и `rollInitiative`; текст «1d20» в сообщении о броске инициативы, который собирает сервер | `getTurnOrder` и данные броска от системы |
-| 4 | запасное `'ft'` и «5 на клетку» в ядре; закрытый список единиц в манифесте | `getDistanceUnits`, `defaultDistanceUnit`, `defaultGridScale` |
+| 4 | запасное `'ft'` и «5 на клетку» в ядре; поле манифеста `defaultDistanceUnit` (тип допускает только `'ft'` и `'m'`, сцены его не читают) | `getDistanceUnits`, `getDefaultGridSettings` |
 | 5 | `api.roll`, `getRolls`, `getActorSheets`, `getChatCards` — члены контракта, которые ядро не вызывает; крит «только на к20» в ядре | реестр видов кубика |
 
 **Как это не ломает игрокам миры.**
@@ -309,10 +324,14 @@
 **Что делаем в системе в этом заходе.**
 
 - `HOST_CONTRACT_VERSION` → `2.0.0`, `compatibility.minimum` → версия ядра с удалением.
-- Убрать остатки: реализацию `getEntityHitPoints` и `getActorHudSummary`, проверки наличия ручек,
-  ставшие всегда истинными (`'actionShelf' in api`, `'movementMode' in api`,
-  `'chatFollowUpActions' in api`, `canSendGmOnlyChat`), — после подъёма `minimum` они мёртвый код.
+- Убрать реализацию `getEntityHitPoints` и `getActorHudSummary` в `src/engine/dnd5eSystem.ts`.
 - Полный прогон из раздела «Как проверять».
+
+Проверки наличия ручек, ставшие всегда истинными после подъёма `minimum` до 0.9.926
+(`'actionShelf' in api`, `'movementMode' in api`, `'chatFollowUpActions' in api`,
+`canSendGmOnlyChat`), уже убраны вместе с ветками для старого ядра: полка действий есть с VTTG
+0.9.725, режим вида перемещения — с 0.9.751, действия под дополнениями чата — с 0.9.704,
+сообщения «только мастеру» — с контракта хоста 1.2.0 (0.9.726).
 
 ## Попутно замеченное
 
@@ -320,6 +339,6 @@
   а репозиторий — `TTG-Club/dnd5e-2024`. При релизе их переписывает `scripts/stamp-manifest.mjs`,
   но закоммиченная заготовка вводит в заблуждение.
 - Сборка ставит в манифест версию контракта хоста `1.8.0` (`scripts/lib/hostContract.mjs`), у ядра
-  сейчас `1.14.0`. Это не ошибка — системе достаточно более старого контракта, — но число стоит
+  сейчас `1.17.0`. Это не ошибка — системе достаточно более старого контракта, — но число стоит
   поднимать вместе с `compatibility.minimum`.
 - CI (`.github/workflows/release.yml`) тесты не запускает, только сборку по тегу.

@@ -1,14 +1,12 @@
 /**
  * Полка действий системы — ряд постоянных кнопок слева от панели быстрого
  * доступа («Атака», «Прыжок», «Спрятаться»). Ядро даёт её с VTTG 0.9.725
- * (`ClientSystemAPI.actionShelf`); на старом приложении метода нет, и система
- * полку просто не регистрирует.
+ * (`ClientSystemAPI.actionShelf`); `compatibility.minimum` системы новее,
+ * поэтому полка регистрируется без проверки наличия метода.
  *
- * Типы полки описаны здесь по контракту ядра: в типах приложения, против
- * которых собирается система, метода может ещё не быть.
+ * Типы полки описаны здесь по контракту ядра.
  */
 
-import type { ClientSystemAPI } from '@/core/systemBootstrap';
 import type { SceneEntity } from '@vtt/shared';
 
 /** Для кого собирается полка: выделенная сущность пользователя */
@@ -52,41 +50,4 @@ export interface ActionShelfButton {
 export interface ActionShelfProvider {
   /** До 10 кнопок; пусто — полки не видно */
   list: (context: ActionShelfContext) => ActionShelfButton[];
-}
-
-/** API ядра с полкой действий */
-interface ActionShelfApi {
-  actionShelf: (provider: ActionShelfProvider) => { refresh: () => void };
-}
-
-/**
- * Есть ли у ядра полка действий.
- *
- * @param api - API ядра для системы
- * @returns `true`, если метод полки есть
- */
-function hasActionShelf(
-  api: ClientSystemAPI,
-): api is ClientSystemAPI & ActionShelfApi {
-  return 'actionShelf' in api && typeof api.actionShelf === 'function';
-}
-
-/**
- * Регистрирует провайдера полки, если ядро её умеет.
- *
- * @param api - API ядра для системы
- * @param provider - кнопки для выделенной сущности
- * @returns `true`, если полка зарегистрирована
- */
-export function registerActionShelf(
-  api: ClientSystemAPI,
-  provider: ActionShelfProvider,
-): boolean {
-  if (!hasActionShelf(api)) {
-    return false;
-  }
-
-  api.actionShelf(provider);
-
-  return true;
 }
