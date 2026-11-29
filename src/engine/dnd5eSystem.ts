@@ -124,6 +124,7 @@ import {
   listConcentrationEffects,
   withoutCastEffects,
 } from './concentration.js';
+import { DEATH_CONDITION_KEY } from './conditionKeys.js';
 import {
   buildConditionActiveEffect,
   getConditionEntry,
@@ -155,7 +156,7 @@ import {
 } from './damageHits.js';
 import { getSpellDamageParts } from './damageParts.js';
 import {
-  closeDeathSavesAboveZeroHp,
+  clearDeathStateAboveZeroHp,
   formatDeathSaveSummary,
   isActorDead,
   isEntityAtZeroHp,
@@ -203,7 +204,7 @@ import {
   processTurnEffects,
 } from './effectTriggerRunner.js';
 import { isLegacyTrigger, listEffectEventTriggers } from './effectTriggers.js';
-import { isDndSceneEntity } from './entityGuards.js';
+import { isDndActor, isDndSceneEntity } from './entityGuards.js';
 import { resolveEntityLight as resolveEntityLightImpl } from './entityLight.js';
 import { resolveEntityVision as resolveEntityVisionImpl } from './entityVision.js';
 import { applyFallToEntity, resolveDndUnsupported } from './falling.js';
@@ -601,6 +602,20 @@ function withChangedScenePresence<Result extends SystemDeferredTriggerResult>(
   result: Result,
 ): Result {
   return result.changed ? withScenePresence(entity, context, result) : result;
+}
+
+/**
+ * Погиб ли персонаж: хиты на нуле и на нём метка «Мёртв» (три проваленных
+ * спасброска от смерти, урон не меньше максимума, срабатывание «Убить»).
+ * Метка при хитах выше нуля не в счёт: нормализация снимает её при подъёме, а
+ * до записи персонаж всё равно стоит на ногах. Общее правило и для выбывания
+ * из боя, и для слова над фишкой — чтобы они не расходились.
+ *
+ * @param entity - сущность в форме D&D
+ * @returns `true`, если это погибший персонаж
+ */
+function isDeadCharacter(entity: SceneEntity): boolean {
+  return isDndActor(entity) && isEntityAtZeroHp(entity) && isActorDead(entity);
 }
 
 /**
@@ -1894,7 +1909,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.27';
+  readonly version = '0.11.28';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3223,8 +3238,10 @@ export class Dnd5eVttSystem implements VttSystem {
    * Здесь же пересчитываются состояния с правилом «вешать автоматически»
    * (`autoConditions.ts`): Ядро прогоняет персонажа через этот метод на каждой
    * записи, и значки сверяются с сущностью, каким бы путём она ни поменялась.
-   * По той же причине здесь закрывается серия спасбросков от смерти у
-   * персонажа с хитами выше нуля: окно хитов и отдых пишут мимо боевого снимка.
+   * По той же причине здесь у персонажа с хитами выше нуля закрывается серия
+   * спасбросков от смерти и снимается метка «Мёртв»: окно хитов, отдых и
+   * кнопки у фишки пишут мимо боевого снимка, а метка, пережившая подъём,
+   * при следующем падении до нуля сразу выводила бы персонажа из боя.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   normalizeActor(actor: BaseActor): void {
@@ -3232,7 +3249,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
     if (isDndSceneEntity(actor)) {
       syncAutoAppliedConditions(actor);
-      closeDeathSavesAboveZeroHp(actor);
+      clearDeathStateAboveZeroHp(actor);
     }
   }
 
@@ -3432,6 +3449,11 @@ export class Dnd5eVttSystem implements VttSystem {
    * пишет слово над фишкой по таблице состояний здоровья мира («Невредим…
    * Мёртв»). Без отметки полоса была бы цвета темы, а слова не было бы вовсе.
    *
+   * Погибшему персонажу слово задаём сами (`stateLabel`) — название состояния
+   * «Мёртв». Таблица мира судит по одним хитам и персонажа на нуле называет
+   * «Без сознания», а трекер боя по `getEntityVitality` уже показывает его
+   * выбывшим: без своего слова фишка и трекер расходились бы.
+   *
    * Сущность не в форме D&D — `undefined`: ядро откатится на свой запасной путь.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
@@ -3440,17 +3462,21 @@ export class Dnd5eVttSystem implements VttSystem {
       return undefined;
     }
 
-    return [
-      {
-        key: HIT_POINTS_RESOURCE_KEY,
-        label: HIT_POINTS_RESOURCE_LABEL,
-        current: resolveEntityCurrentHp(entity),
-        max: resolveEntityMaxHp(entity),
-        temp: resolveEntityTempHp(entity),
-        primary: true,
-        health: true,
-      },
-    ];
+    const hitPoints: EntityResource = {
+      key: HIT_POINTS_RESOURCE_KEY,
+      label: HIT_POINTS_RESOURCE_LABEL,
+      current: resolveEntityCurrentHp(entity),
+      max: resolveEntityMaxHp(entity),
+      temp: resolveEntityTempHp(entity),
+      primary: true,
+      health: true,
+    };
+
+    const deathLabel = isDeadCharacter(entity)
+      ? getConditionEntry(DEATH_CONDITION_KEY)?.nameRu
+      : undefined;
+
+    return [deathLabel ? { ...hitPoints, stateLabel: deathLabel } : hitPoints];
   }
 
   /**
@@ -3479,9 +3505,10 @@ export class Dnd5eVttSystem implements VttSystem {
       return { down, defeated: down };
     }
 
-    const down = isEntityAtZeroHp(entity);
-
-    return { down, defeated: down && isActorDead(entity) };
+    return {
+      down: isEntityAtZeroHp(entity),
+      defeated: isDeadCharacter(entity),
+    };
   }
 
   /**
@@ -3525,13 +3552,20 @@ export class Dnd5eVttSystem implements VttSystem {
     }
 
     if (isActorEntity(entity)) {
-      return {
+      const changed = {
         ...entity,
         system: {
           ...entity.system,
           hitPoints: { ...entity.system.hitPoints, current: nextCurrent },
         },
       };
+
+      // Подняли с нуля — серия и метка смерти снимаются тут же, в той же
+      // копии: помощник лишь перезаписывает поля копии, исходную сущность не
+      // трогает. Сервер затем ещё раз прогонит персонажа через `normalizeActor`
+      clearDeathStateAboveZeroHp(changed);
+
+      return changed;
     }
 
     return null;
