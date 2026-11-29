@@ -15,12 +15,6 @@ import { CHARACTER_ACTOR_TYPE } from '@vtt/shared/system/dnd.js';
 
 import Dnd5eActorSheet from '../../ui/actor/Dnd5eActorSheet.vue';
 
-/**
- * Кубик, у которого выпавшие 20 и 1 — критический успех и провал: они красят
- * итог броска в чате
- */
-const CRITICAL_DIE_SIDES = 20;
-
 /** Регистрирует UI персонажа D&D 5e (через SDK, без прямых импортов ядра). */
 export function register(api: ClientSystemAPI): void {
   api.actorSheet({
@@ -29,8 +23,4 @@ export function register(api: ClientSystemAPI): void {
     icon: 'tabler:user',
     component: Dnd5eActorSheet,
   });
-
-  // Кубики D&D 5e (VTTG 0.9.926+): панель кубиков остаётся обычной (к4…к100),
-  // крит — только на двадцатиграннике
-  api.dice({ criticalSides: [CRITICAL_DIE_SIDES] });
 }

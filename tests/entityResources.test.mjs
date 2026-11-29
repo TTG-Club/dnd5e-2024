@@ -123,6 +123,44 @@ describe('getEntityVitality — кто лежит и кто выбыл', () => {
     );
   });
 
+  it('персонаж, погибший после трёх проваленных спасбросков от смерти, выбыл', () => {
+    const hero = heroWith({ current: 0, max: 20 });
+
+    hero.system.deathSaves = { successes: 0, failures: 2 };
+
+    engine.applyDeathSaveResult(
+      hero,
+      engine.resolveDeathSave(engine.readDeathSaves(hero), 5, 5),
+    );
+
+    assert.equal(engine.isActorDead(hero), true, 'третий провал');
+
+    assert.deepEqual(system.getEntityVitality(hero), {
+      down: true,
+      defeated: true,
+    });
+  });
+
+  it('персонаж без сознания с провалами, но живой, не выбывает', () => {
+    const hero = heroWith({ current: 0, max: 20 });
+
+    hero.system.deathSaves = { successes: 1, failures: 2 };
+
+    assert.equal(engine.isActorDead(hero), false);
+
+    assert.deepEqual(system.getEntityVitality(hero), {
+      down: true,
+      defeated: false,
+    });
+  });
+
+  it('существо ниже нуля хитов лежит и выбыло, как на нуле', () => {
+    assert.deepEqual(
+      system.getEntityVitality(creatureWith({ average: 11, current: -3 })),
+      { down: true, defeated: true },
+    );
+  });
+
   it('раненый стоит', () => {
     assert.deepEqual(
       system.getEntityVitality(heroWith({ current: 1, max: 20 })),

@@ -6,6 +6,7 @@ import { defineAsyncComponent } from 'vue';
 
 import { useHealthConditionsStore } from '@/stores/healthConditionsStore';
 import {
+  D20_SIDES,
   dnd5eSystemInstance,
   setHpDisplayDefaultResolver,
 } from '@vtt/shared/system/dnd.js';
@@ -134,6 +135,10 @@ export function registerClientSystem(api: ClientSystemAPI) {
     // Отдых всей группы из меню игровых часов ведущего (VTTG 0.9.743)
     groupRests: DND_GROUP_RESTS,
   });
+
+  // Кубики D&D 5e (VTTG 0.9.926+): панель кубиков остаётся обычной (к4…к100),
+  // крит — только на двадцатиграннике: выпавшие 20 и 1 красят итог в чате
+  api.dice({ criticalSides: [D20_SIDES] });
 
   // Система «владеет» своими модалками (лист, просмотрщики, кубики) — регистрируем
   // их в реестре модалок, чтобы ModalContainer резолвил их через реестр.

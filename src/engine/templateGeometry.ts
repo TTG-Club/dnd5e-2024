@@ -314,12 +314,6 @@ export function isPointInTemplate(
 const TEMPLATE_VOLUME_EPSILON_PX = 0.1;
 
 /**
- * Сколько единиц сцены в клетке, когда хук ядра сетки не назвал: клетка D&D —
- * 5 футов.
- */
-export const DEFAULT_TEMPLATE_UNITS_PER_CELL = 5;
-
-/**
  * Попадает ли точка в ОБЪЁМ шаблона по правилам D&D 5e (PHB 2024, «Области
  * воздействия»):
  * - круг (`circle`) — **сфера** с центром в точке начала: огненный шар

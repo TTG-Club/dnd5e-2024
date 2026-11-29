@@ -157,10 +157,15 @@ import { getSpellDamageParts } from './damageParts.js';
 import {
   closeDeathSavesAboveZeroHp,
   formatDeathSaveSummary,
+  isActorDead,
+  isEntityAtZeroHp,
   settleDeathSaveDamage,
   syncDeathSavesWithHp,
 } from './deathSaves.js';
-import { syncCreatureDeathCondition } from './deathState.js';
+import {
+  isCreatureDeadByHitPoints,
+  syncCreatureDeathCondition,
+} from './deathState.js';
 import {
   formatDeferredEffectsSummary,
   requestTriggerAsk,
@@ -248,7 +253,6 @@ import { damagePartIsHealing } from './spellUtils.js';
 import { parseSystemClientEvent } from './systemClientEvents.js';
 import { SYSTEM_ID } from './systemId.js';
 import {
-  DEFAULT_TEMPLATE_UNITS_PER_CELL,
   isPointInTemplate as isPointInTemplateGeometry,
   isPointInTemplateVolume,
 } from './templateGeometry.js';
@@ -1890,7 +1894,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.23';
+  readonly version = '0.11.24';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2874,7 +2878,7 @@ export class Dnd5eVttSystem implements VttSystem {
       origin,
       template,
       gridSize,
-      unitsPerCell ?? DEFAULT_TEMPLATE_UNITS_PER_CELL,
+      unitsPerCell ?? RULES_FEET_PER_CELL,
     );
   }
 
@@ -3452,9 +3456,16 @@ export class Dnd5eVttSystem implements VttSystem {
   /**
    * Лежит ли сущность и выбыла ли она из боя (VTTG 0.9.920+).
    *
-   * Правило D&D 5e: на нуле хитов лежит любой, а из очереди боя выбывает только
-   * существо — персонаж на нуле без сознания и в свой ход бросает спасброски от
-   * смерти. Сущность без максимума хитов (сундук, декорация) не лежит никогда.
+   * Правило D&D 5e: на нуле хитов лежит любой. Из очереди боя выбывает
+   * существо на нуле хитов и персонаж, который погиб — три проваленных
+   * спасброска от смерти или урон не меньше максимума хитов (метка «Мёртв»,
+   * `isActorDead`). Персонаж на нуле без сознания НЕ выбывает: в свой ход он
+   * бросает спасброски от смерти. Сущность без максимума хитов (сундук,
+   * декорация) не лежит никогда.
+   *
+   * «На нуле» у существа — `isCreatureDeadByHitPoints` (`<= 0`), у персонажа —
+   * `isEntityAtZeroHp` (`=== 0`): хиты персонажа нормализация данных держит не
+   * ниже нуля, так что для него обе проверки совпадают.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   getEntityVitality(entity: SceneEntity): EntityVitality | undefined {
@@ -3462,10 +3473,15 @@ export class Dnd5eVttSystem implements VttSystem {
       return undefined;
     }
 
-    const down =
-      resolveEntityMaxHp(entity) > 0 && resolveEntityCurrentHp(entity) <= 0;
+    if (isCreatureEntity(entity)) {
+      const down = isCreatureDeadByHitPoints(entity);
 
-    return { down, defeated: down && isCreatureEntity(entity) };
+      return { down, defeated: down };
+    }
+
+    const down = isEntityAtZeroHp(entity);
+
+    return { down, defeated: down && isActorDead(entity) };
   }
 
   /**

@@ -39,7 +39,7 @@ import {
   isEffectDormant,
   listLiveEffects,
 } from './activeEffectTypes.js';
-import { toSceneFeetLimit } from './attackUtils.js';
+import { RULES_FEET_PER_CELL, toSceneFeetLimit } from './attackUtils.js';
 import { bindOwnerTokens } from './classEffectScope.js';
 import { INCAPACITATED_CONDITION_KEY } from './conditionKeys.js';
 import { resolveEffectConditionKey } from './conditionTemplates.js';
@@ -75,9 +75,6 @@ import {
 
 /** Размер клетки сетки в пикселях, когда сцена его не задала */
 const DEFAULT_CELL_SIZE_PX = 50;
-
-/** Сколько футов в клетке, когда сцена не задала масштаб */
-const DEFAULT_FEET_PER_CELL = 5;
 
 /**
  * Доля половины токена, которую занимает его хитбокс (TOKEN_HITBOX_SIZE ядра).
@@ -443,7 +440,7 @@ export function isAuraReachingTarget(
   const cellSize = resolveGridCellSize(gridSettings) || DEFAULT_CELL_SIZE_PX;
 
   const distancePerCell =
-    resolveGridUnitsPerCell(gridSettings) || DEFAULT_FEET_PER_CELL;
+    resolveGridUnitsPerCell(gridSettings) || RULES_FEET_PER_CELL;
 
   // Радиус записан в футах, а клетка и высоты — в единицах сцены: на сцене в
   // метрах аура в 10 футов — 3 м (2 клетки по 1,5 м), а не 10 м
