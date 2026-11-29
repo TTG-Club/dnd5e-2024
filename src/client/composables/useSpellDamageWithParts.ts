@@ -1354,7 +1354,7 @@ export function useSpellDamageWithParts() {
     // Итог атаки дописывается в карточку её броска; без неё — отдельно
     if (
       attackMessageId
-      && chatStore.appendToMessage?.(
+      && chatStore.appendToMessage(
         attackMessageId,
         summary,
         'text',

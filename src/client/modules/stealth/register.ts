@@ -11,10 +11,9 @@
  * @module systems/dnd5e/modules/stealth
  */
 
+import type { ActionShelfButton } from '@/core/registries/actionShelfRegistry';
 import type { ClientSystemAPI } from '@/core/systemBootstrap';
 import type { DnDSceneEntity } from '@vtt/shared/system/dnd.js';
-
-import type { ActionShelfButton } from '../../composables/actionShelf';
 
 import { findHiddenEffect } from '@vtt/shared/system/dnd.js';
 

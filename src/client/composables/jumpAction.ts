@@ -10,10 +10,9 @@
  * Режим локальный: у других участников ничего не рисуется.
  */
 
+import type { ActionShelfButton } from '@/core/registries/actionShelfRegistry';
 import type { ClientSystemAPI } from '@/core/systemBootstrap';
 import type { DnDSceneEntity } from '@vtt/shared/system/dnd.js';
-
-import type { ActionShelfButton } from './actionShelf';
 
 import {
   JUMP_MOVEMENT_MODE_ID,

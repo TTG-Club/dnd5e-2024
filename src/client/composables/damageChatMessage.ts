@@ -103,7 +103,7 @@ interface DamageChatStore {
     cardData?: undefined,
     options?: ChatSendOptions,
   ) => unknown;
-  appendToMessage?: (
+  appendToMessage: (
     messageId: string,
     content: string,
     type?: 'text' | 'roll',
@@ -143,8 +143,8 @@ function withStandaloneHeader(
 
 /**
  * Отправляет урон в чат: дописывает его в карточку броска атаки, а без неё
- * (урон без броска попадания, старое ядро без дописывания или дописать не
- * вышло) — отдельным сообщением с окраской урона.
+ * (урон без броска попадания или дописать не вышло) — отдельным сообщением с
+ * окраской урона.
  *
  * @param chatStore - стор чата ядра
  * @param attackMessageId - id сообщения с броском атаки; нет — урон без атаки
@@ -167,7 +167,7 @@ export function sendDamageToChat(
 ): void {
   if (
     attackMessageId
-    && chatStore.appendToMessage?.(
+    && chatStore.appendToMessage(
       attackMessageId,
       content,
       type,

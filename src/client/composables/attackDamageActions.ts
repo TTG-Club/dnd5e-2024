@@ -150,16 +150,12 @@ const ATTACK_DAMAGE_REFUSAL_TITLES: Readonly<
 
 /**
  * Есть ли у роли пользователя право «Отмена урона из чата». Мастеру ядро
- * отвечает «да» всегда; ядро старше этого права проверку ролей системе не
- * отдаёт — там отмена остаётся мастеру.
+ * отвечает «да» всегда.
  *
  * @returns `true`, если пользователь вправе отменять урон своей атаки
  */
 function canRevertDamage(): boolean {
-  return (
-    typeof usePermissions === 'function'
-    && usePermissions().hasPermission.value(REVERT_CHAT_DAMAGE_PERMISSION)
-  );
+  return usePermissions().hasPermission.value(REVERT_CHAT_DAMAGE_PERMISSION);
 }
 
 /**
@@ -241,8 +237,7 @@ function readActionableRecord(
 }
 
 /**
- * Заменяет дополнение карточки. Ядро без замены дополнений действий не
- * регистрирует вовсе, поэтому отсутствие метода здесь — только страховка.
+ * Заменяет дополнение карточки.
  *
  * @param context - сообщение и заменяемое дополнение
  * @param replacement - новое дополнение
@@ -251,7 +246,7 @@ function replaceFollowUp(
   context: ChatFollowUpActionContext,
   replacement: ChatFollowUpInput,
 ): void {
-  useChatStore().replaceFollowUp?.(
+  useChatStore().replaceFollowUp(
     context.message.id,
     context.followUp.id,
     replacement,

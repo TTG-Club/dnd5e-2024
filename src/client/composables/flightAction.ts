@@ -9,10 +9,9 @@
  * меряется полётом, высота меняется, летун не падает.
  */
 
+import type { ActionShelfButton } from '@/core/registries/actionShelfRegistry';
 import type { ClientSystemAPI } from '@/core/systemBootstrap';
 import type { DnDSceneEntity } from '@vtt/shared/system/dnd.js';
-
-import type { ActionShelfButton } from './actionShelf';
 
 import { useWorldStore } from '@/stores/worldStore';
 import {
@@ -62,35 +61,6 @@ const FLIGHT_BUTTON_SPECS: readonly FlightButtonSpec[] = [
 ];
 
 /**
- * Включение вида СОСТОЯНИЕМ фишки — члены `api.movementMode` ядра этажей
- * (этап 2): `setActive` и `activeOf`. Состояние живёт только в фишке
- * (`Token.activeMovementModeId`), сущность его не хранит.
- */
-interface ActiveMovementModeControl {
-  /** Включить вид у фишки; `null` — вид по умолчанию */
-  setActive: (tokenId: string, modeId: string | null) => void;
-  /** Включённый вид фишки; нет — `null` */
-  activeOf: (tokenId: string) => string | null;
-}
-
-/**
- * Умеет ли ядро включать вид состоянием фишки.
- *
- * @param control - управление видом у ядра
- * @returns true, если оба члена есть
- */
-function hasActiveModeControl(
-  control: object,
-): control is ActiveMovementModeControl {
-  return (
-    'setActive' in control
-    && typeof control.setActive === 'function'
-    && 'activeOf' in control
-    && typeof control.activeOf === 'function'
-  );
-}
-
-/**
  * Фишка героя на текущей сцене: выделенная, иначе первая.
  *
  * @param entityId - сущность
@@ -126,10 +96,12 @@ export function buildFlightShelfButtons(
   entity: DnDSceneEntity,
   tokenId: string | null,
 ): ActionShelfButton[] {
-  const control = api.movementMode;
+  // Включение вида СОСТОЯНИЕМ фишки (`Token.activeMovementModeId`): в типе
+  // ядра `setActive` и `activeOf` необязательны, поэтому проверка остаётся
+  const { setActive, activeOf } = api.movementMode;
   const heroTokenId = findEntityTokenId(entity.id, tokenId);
 
-  if (!hasActiveModeControl(control) || !heroTokenId) {
+  if (!setActive || !activeOf || !heroTokenId) {
     return [];
   }
 
@@ -137,7 +109,7 @@ export function buildFlightShelfButtons(
     resolveMovementModesState(entity, resolveEntityStats(entity)),
   );
 
-  const activeModeId = control.activeOf(heroTokenId);
+  const activeModeId = activeOf(heroTokenId);
 
   return FLIGHT_BUTTON_SPECS.flatMap((spec): ActionShelfButton[] => {
     if (!modes.some((mode) => mode.id === spec.modeId)) {
@@ -155,7 +127,7 @@ export function buildFlightShelfButtons(
         active,
         // Горящая кнопка приземляет, а не включает заново
         onClick: async () => {
-          await control.setActive(heroTokenId, active ? null : spec.modeId);
+          await setActive(heroTokenId, active ? null : spec.modeId);
         },
       },
     ];

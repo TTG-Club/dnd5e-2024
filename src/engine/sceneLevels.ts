@@ -86,7 +86,7 @@ export function resolveDndEntityHeight(entity: DnDSceneEntity): number {
 export interface LevelSceneInput {
   /** Сетка сцены */
   gridSettings: GridSettings;
-  /** Этажи; нет — одноэтажная сцена (или старое ядро) */
+  /** Этажи; нет — одноэтажная сцена */
   floors?: readonly SceneFloor[];
   /** Постройки этажей: контуры пола, проёмы и лестницы */
   structures?: readonly SceneStructure[];

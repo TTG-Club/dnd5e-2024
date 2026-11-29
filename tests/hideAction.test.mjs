@@ -634,7 +634,6 @@ describe('полка действий', () => {
 
     for (const name of [
       'FLIGHT_BUTTON_SPECS',
-      'hasActiveModeControl',
       'findEntityTokenId',
       'buildFlightShelfButtons',
     ]) {
@@ -778,10 +777,12 @@ describe('полка действий', () => {
     findFly().onClick();
     assert.deepEqual(calls[1], ['flyer-token', null], 'приземлиться');
 
-    const oldCore = (await registerOn(flyer, IDLE_MOVEMENT_MODE, tokens)).shelf;
+    const withoutActiveModes = (
+      await registerOn(flyer, IDLE_MOVEMENT_MODE, tokens)
+    ).shelf;
 
     assert.equal(
-      oldCore
+      withoutActiveModes
         .list({ entityId: 'flyer', tokenId: 'flyer-token' })
         .some((button) => button.id === 'fly'),
       false,

@@ -121,7 +121,7 @@ export const EFFECT_FORM_CONTEXTS = [
  * - `creatureTrait` — черта существа (на самом существе);
  * - `zone` — зона на сцене;
  * - `condition` — запись состояния мира;
- * - `generic` — место неизвестно (старое ядро): видно всё, как раньше.
+ * - `generic` — место неизвестно (окно открыто без места): видно всё.
  */
 export type EffectFormContext = (typeof EFFECT_FORM_CONTEXTS)[number];
 
@@ -577,7 +577,7 @@ export function isEffectFormContext(
 }
 
 /**
- * Место окна: явное из пропа, иначе — по прежним пропам старого ядра.
+ * Место окна: явное из пропа, иначе — по прочим пропам окна.
  *
  * @param context - проп `context`
  * @param legacy - прежние пропы окна
