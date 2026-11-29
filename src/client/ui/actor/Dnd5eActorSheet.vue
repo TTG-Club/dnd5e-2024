@@ -214,6 +214,10 @@
   interface Props {
     open: boolean;
     actorId?: string;
+    /** Тип актёра от ядра: у системы он один, лист его не читает */
+    actorType?: string;
+    /** Заготовка нового актёра от ядра: нового персонажа лист собирает сам */
+    defaultActor?: unknown;
     worldId: string;
     actors: DnDActor[];
     socket: TypedWebSocketClient | null;
