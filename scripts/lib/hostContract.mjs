@@ -25,11 +25,14 @@ import { HOST_SHARED_PACKAGE } from './serverBuildOptions.mjs';
 
 /**
  * Версия контракта, под которую собрана система. Приложение с другой старшей
- * цифрой или с более старым контрактом откажется её загружать. 1.8.0 — контракт
- * VTTG с этажами сцены: необязательные хуки `VttSystem` для высоты, падения,
- * объёмных шаблонов и аур и общие функции 3D-меры в `@vtt/shared`.
+ * цифрой или с более старым контрактом откажется её загружать. 1.14.0 —
+ * контракт VTTG 0.9.926, то есть `compatibility.minimum` из `system.json`:
+ * клиент берёт модули хоста хранилищ (`@/core/api/itemStorageService`,
+ * `@/core/itemStorageDrag`, `@/core/itemStorageRequest`,
+ * `@/stores/itemStorageStore` — с контракта 1.12.0), а более старое ядро
+ * систему всё равно не запустит. Поднимать вместе с `minimum`.
  */
-export const HOST_CONTRACT_VERSION = '1.8.0';
+export const HOST_CONTRACT_VERSION = '1.14.0';
 
 /** Манифест контракта в соседнем чекауте приложения (относительно корня). */
 const HOST_CONTRACT_MANIFEST = '../vttg/packages/shared/host-contract.json';
