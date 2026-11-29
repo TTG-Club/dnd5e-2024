@@ -573,6 +573,18 @@ export const ABILITY_SCORE_MIN = 1;
 /** Максимальное значение характеристики */
 export const ABILITY_SCORE_MAX = 30;
 
+/**
+ * Предел характеристики при повышении от предыстории и «Увеличения
+ * характеристик»: выше 20 они её не поднимают (PHB 2024)
+ */
+export const ABILITY_SCORE_INCREASE_LIMIT = 20;
+
+/** Наибольшая прибавка к одной характеристике за одно повышение: +2 */
+export const MAX_ABILITY_INCREASE_PER_SCORE = 2;
+
+/** Характеристика, значение которой не записано: среднее, модификатор 0 */
+export const DEFAULT_ABILITY_SCORE = 10;
+
 /** Таблица опыта для уровней 1-20 */
 export const EXPERIENCE_TABLE = [
   0, // Level 1

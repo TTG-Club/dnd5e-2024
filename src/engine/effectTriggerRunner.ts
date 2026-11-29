@@ -65,7 +65,7 @@ import {
   removeOrSwitchOffEffects,
 } from './activeEffectTypes.js';
 import { resolveAreaShift } from './areaShift.js';
-import { combineRollMode } from './attackUtils.js';
+import { combineRollMode, D20_SIDES } from './attackUtils.js';
 import { DEATH_CONDITION_KEY } from './conditionKeys.js';
 import {
   buildConditionActiveEffect,
@@ -382,7 +382,7 @@ export function resolveTriggerSaveDc(
 }
 
 /** Кость автоматического успеха спасброска — условная */
-const AUTO_SAVE_SUCCESS_ROLL = 20;
+const AUTO_SAVE_SUCCESS_ROLL = D20_SIDES;
 
 /** Кость автоматического провала спасброска — условная */
 const AUTO_SAVE_FAILURE_ROLL = 1;
@@ -1847,7 +1847,7 @@ function dispelEntityCasts(
  * Двигает фишку получателя: толчок, притягивание, перенос.
  *
  * Ставит фишку ядро — система только считает точку. Нет сцены или нет
- * возможности двигать (старое ядро) — действие молчит: двигать фишку сама
+ * возможности двигать (ядро её не передало) — действие молчит: двигать фишку сама
  * система не вправе.
  *
  * @param entity - получатель
@@ -1893,7 +1893,7 @@ function pushRecipient(
   });
 
   if (position) {
-    // Высота толчка — опцией ядра (VTTG 0.9.780); старое ядро её не читает
+    // Высота толчка — опцией ядра
     moveToken(
       target.id,
       { x: position.x, y: position.y },
@@ -1912,7 +1912,7 @@ function pushRecipient(
  * `source.castId`, у эффекта — `castId`.
  *
  * Вершины переносит ядро — система только считает смещение. Нет сцены, каста,
- * зоны или возможности сдвигать (старое ядро) — действие молчит.
+ * зоны или возможности сдвигать (ядро её не передало) — действие молчит.
  *
  * @param entity - получатель: от него и к нему сдвигается зона
  * @param action - действие «Сдвинуть зону»

@@ -21,7 +21,7 @@ import type { DnDActor, DnDSceneEntity } from './dndEntities.js';
 
 import { z } from 'zod';
 
-import { combineRollMode } from './attackUtils.js';
+import { combineRollMode, D20_SIDES } from './attackUtils.js';
 import { DEATH_CONDITION_KEY } from './conditionKeys.js';
 import {
   buildConditionActiveEffect,
@@ -37,7 +37,7 @@ export const DEATH_SAVE_DC = 10;
 export const DEATH_SAVES_TO_RESOLVE = 3;
 
 /** Натуральная кость, которая возвращает 1 хит */
-export const DEATH_SAVE_REVIVE_ROLL = 20;
+export const DEATH_SAVE_REVIVE_ROLL = D20_SIDES;
 
 /** Натуральная кость, которая считается двумя провалами */
 export const DEATH_SAVE_DOUBLE_FAILURE_ROLL = 1;

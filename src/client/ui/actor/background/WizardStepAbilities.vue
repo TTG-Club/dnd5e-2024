@@ -7,7 +7,12 @@
 
   import { computed } from 'vue';
 
-  import { ABILITY_LABELS } from '@vtt/shared/system/dnd.js';
+  import {
+    ABILITY_LABELS,
+    ABILITY_SCORE_INCREASE_LIMIT,
+    DEFAULT_ABILITY_SCORE,
+    MAX_ABILITY_INCREASE_PER_SCORE,
+  } from '@vtt/shared/system/dnd.js';
 
   import { BACKGROUND_WIZARD_LABELS, WIZARD_ASI_LABELS } from '../constants';
 
@@ -41,6 +46,24 @@
     return props.selectedScheme === '+2/+1' ? 3 - totalSpent.value : 0;
   });
 
+  /**
+   * Погашен ли «+» у характеристики: очков не осталось, прибавка уже
+   * наибольшая или итог поднялся бы выше предела повышения.
+   *
+   * @param ability - характеристика
+   * @returns `true`, если повышать дальше нельзя
+   */
+  function isIncrementBlocked(ability: AbilityType): boolean {
+    const increment = props.abilityAllocation[ability] ?? 0;
+    const score = props.currentAbilities[ability] ?? DEFAULT_ABILITY_SCORE;
+
+    return (
+      pointsRemaining.value <= 0
+      || increment >= MAX_ABILITY_INCREASE_PER_SCORE
+      || score + increment >= ABILITY_SCORE_INCREASE_LIMIT
+    );
+  }
+
   function selectScheme(scheme: '+2/+1' | '+1/+1/+1') {
     emit('update:selectedScheme', scheme);
 
@@ -69,7 +92,7 @@
       return;
     }
 
-    if (currentIncrement >= 2) {
+    if (currentIncrement >= MAX_ABILITY_INCREASE_PER_SCORE) {
       return;
     }
 
@@ -234,13 +257,7 @@
               color="neutral"
               variant="soft"
               icon="tabler:plus"
-              :disabled="
-                pointsRemaining <= 0
-                || (abilityAllocation[ability] ?? 0) >= 2
-                || (currentAbilities[ability] ?? 10)
-                  + (abilityAllocation[ability] ?? 0)
-                  >= 20
-              "
+              :disabled="isIncrementBlocked(ability)"
               @click.left.exact.prevent="incrementAbility(ability)"
             />
           </div>

@@ -19,8 +19,7 @@ import type {
   EffectTriggerMoveKind,
 } from './effectTriggerTypes.js';
 
-/** Шаг выбора расстояния, фт: клетка сетки */
-const MOVE_CHOICE_STEP_FEET = 5;
+import { RULES_FEET_PER_CELL } from './attackUtils.js';
 
 /** Больше вариантов одна плашка вопроса не вмещает (как у вопросов движка) */
 const MAX_MOVE_CHOICE_OPTIONS = 12;
@@ -111,8 +110,8 @@ function listMoveDistances(
     Math.floor((MAX_MOVE_CHOICE_OPTIONS - 1) / Math.max(1, kinds)),
   );
 
-  const steps = Math.ceil(action.distance / MOVE_CHOICE_STEP_FEET);
-  const stride = Math.ceil(steps / room) * MOVE_CHOICE_STEP_FEET;
+  const steps = Math.ceil(action.distance / RULES_FEET_PER_CELL);
+  const stride = Math.ceil(steps / room) * RULES_FEET_PER_CELL;
   const distances: number[] = [];
 
   for (let feet = stride; feet < action.distance; feet += stride) {

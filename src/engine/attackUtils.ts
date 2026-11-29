@@ -230,8 +230,14 @@ export interface AttackResult {
   isHitUnknown: boolean;
 }
 
+/**
+ * Граней у к20 — кость атак, проверок и спасбросков. На ней же крит: ядру
+ * система объявляет её кубиком с подсветкой максимума и единицы в чате.
+ */
+export const D20_SIDES = 20;
+
 /** Натуральная 20: крит по правилам и всегда попадание */
-const NATURAL_CRIT_ROLL = 20;
+const NATURAL_CRIT_ROLL = D20_SIDES;
 
 /** Флаг «любое попадание по этому существу — критическое» */
 export const FORCE_CRITICAL_FLAG = 'attacksAgainst.forceCritical';
@@ -1077,12 +1083,6 @@ export const D20_DICE_BY_MODE: Readonly<Record<AttackRollMode, string>> = {
   advantage: '2к20kh1',
   disadvantage: '2к20kl1',
 };
-
-/**
- * Граней у к20 — кость атак, проверок и спасбросков. На ней же крит: ядру
- * система объявляет её кубиком с подсветкой максимума и единицы в чате.
- */
-export const D20_SIDES = 20;
 
 /**
  * Бросает к20 без роллера (сервер, авто-спасброски): с преимуществом —

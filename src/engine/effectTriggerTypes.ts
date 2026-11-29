@@ -1013,9 +1013,6 @@ export interface EffectTriggerGrantInspirationAction {
   on?: EffectTriggerActionGate;
 }
 
-/** Шаг пути, который окно предлагает первым, когда автор включает повтор: клетка */
-export const DEFAULT_TRIGGER_PATH_FEET = 5;
-
 /** Наименьший шаг пути события перемещения */
 export const MIN_TRIGGER_PATH_FEET = 1;
 

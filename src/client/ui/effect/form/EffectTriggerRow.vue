@@ -49,7 +49,6 @@
     DEFAULT_TRIGGER_CHOICE_COUNT,
     DEFAULT_TRIGGER_CHOICE_RADIUS,
     DEFAULT_TRIGGER_CHOOSER,
-    DEFAULT_TRIGGER_PATH_FEET,
     DEFAULT_TRIGGER_RECIPIENT,
     DEFAULT_TRIGGER_REST_TYPE,
     DEFAULT_TRIGGER_TURN_OWNER,
@@ -66,6 +65,7 @@
     MIN_TRIGGER_LIMIT_MAX,
     normalizeAltAbilities,
     resolveTriggerActionGate,
+    RULES_FEET_PER_CELL,
     triggerEventAcceptsDamageDc,
     triggerEventHasConditionKey,
     triggerEventHasPathFeet,
@@ -854,13 +854,14 @@
         :label="EFFECT_TRIGGER_ROW_LABELS.everyFeet"
         class="w-32"
       >
-        <!-- Минимум 0, а не 1: поле защёлкивает число к шагу от минимума, и с
-          единицей 10 футов не ввести (1, 6, 11…). Ноль — «раз за путь» -->
+        <!-- Шаг — клетка по правилам. Минимум 0, а не 1: поле защёлкивает
+          число к шагу от минимума, и с единицей 10 футов не ввести (1, 6, 11…).
+          Ноль — «раз за путь» -->
         <UInputNumber
           v-model="everyFeet"
           :min="0"
           :max="MAX_TRIGGER_PATH_FEET"
-          :step="DEFAULT_TRIGGER_PATH_FEET"
+          :step="RULES_FEET_PER_CELL"
           :placeholder="EFFECT_TRIGGER_ROW_LABELS.everyFeetOnce"
           size="sm"
           class="w-full"
