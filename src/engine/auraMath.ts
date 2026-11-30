@@ -64,7 +64,7 @@ import {
   buildLevelModel,
   getLevelReachDistance,
   getVerticalRangeGap,
-  resolveDndEntityHeight,
+  resolveDndEntitySceneHeight,
   resolveLevelPairVertical,
   toLevelSubject,
 } from './sceneLevels.js';
@@ -582,7 +582,9 @@ function buildSurroundingsAuraLevels(
     resolveHeight: (token) => {
       const entity = entityByTokenId.get(token.id);
 
-      return entity ? resolveDndEntityHeight(entity) : undefined;
+      return entity
+        ? resolveDndEntitySceneHeight(entity, surroundings.gridSettings)
+        : undefined;
     },
   };
 }
@@ -681,7 +683,11 @@ export function findNearestEntityToken(
   let nearest: Token | undefined;
   let nearestDistance = Number.POSITIVE_INFINITY;
 
-  const target = toLevelSubject(targetToken, getEntity(targetToken.actorId));
+  const target = toLevelSubject(
+    targetToken,
+    model.gridSettings,
+    getEntity(targetToken.actorId),
+  );
 
   for (const token of tokens) {
     if (token.actorId !== entityId || token.id === targetToken.id) {
@@ -690,7 +696,7 @@ export function findNearestEntityToken(
 
     const distance = getLevelReachDistance(
       model,
-      toLevelSubject(token, getEntity(token.actorId)),
+      toLevelSubject(token, model.gridSettings, getEntity(token.actorId)),
       target,
     );
 
@@ -739,7 +745,11 @@ export function listAdjacentAllies(
     getEntity(attackerId),
   );
 
-  const target = toLevelSubject(targetToken, getEntity(targetToken.actorId));
+  const target = toLevelSubject(
+    targetToken,
+    model.gridSettings,
+    getEntity(targetToken.actorId),
+  );
 
   // Расстояние модели — в единицах сцены: 5 футов на сцене в метрах — 2 м
   const adjacentRange = toSceneFeetLimit(
@@ -756,8 +766,11 @@ export function listAdjacentAllies(
 
     if (
       !ally
-      || getLevelReachDistance(model, toLevelSubject(token, ally), target)
-        > adjacentRange
+      || getLevelReachDistance(
+        model,
+        toLevelSubject(token, model.gridSettings, ally),
+        target,
+      ) > adjacentRange
       || getRelativeDisposition(attackerSide, withTokenDisposition(token, ally))
         !== 'ally'
     ) {

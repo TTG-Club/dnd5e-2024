@@ -42,7 +42,7 @@ import {
 } from './effectTriggerTypes.js';
 import { isDndSceneEntity } from './entityGuards.js';
 import { evaluateFormula } from './formulaParser.js';
-import { buildLevelSight, resolveDndEntityHeight } from './sceneLevels.js';
+import { buildLevelSight, resolveDndEntitySceneHeight } from './sceneLevels.js';
 import { findTokensInTemplate } from './templateGeometry.js';
 
 /** Сущность в области и её фишка с действующим отношением */
@@ -103,7 +103,10 @@ export function listAreaCandidates(
           const entity = entities.find((entry) => entry.id === token.actorId);
 
           return entity && isDndSceneEntity(entity)
-            ? resolveDndEntityHeight(entity)
+            ? resolveDndEntitySceneHeight(
+                entity,
+                preparedSight.model.gridSettings,
+              )
             : undefined;
         },
       }

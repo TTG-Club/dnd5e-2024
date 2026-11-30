@@ -20,6 +20,9 @@ const GRID = {
   visible: true,
 };
 
+/** Та же сетка в метрах: клетка 1,5 м, как у сцены «в метрах» */
+const METER_GRID = { ...GRID, scale: 1.5, units: 'm' };
+
 /** Пол второго этажа на 10 футах: потолок первого — 10 футов */
 const UPPER_FLOOR = {
   id: 'upper',
@@ -291,6 +294,34 @@ describe('рост существа', () => {
 
     assert.equal(engine.resolveDndEntityHeight(prone), 5);
   });
+
+  it('хук отдаёт рост в футах с единицей — ядро переведёт его в единицу сцены', () => {
+    const system = new engine.Dnd5eVttSystem();
+    const ogre = createCreature({ system: { ...createCreature().system } });
+
+    ogre.system.size = 'large';
+
+    assert.deepEqual(system.resolveEntityHeight(ogre), {
+      value: 10,
+      units: engine.RULES_DISTANCE_UNIT,
+    });
+
+    assert.equal(
+      system.resolveEntityHeight({ id: 'x', system: {} }),
+      undefined,
+    );
+  });
+
+  it('своя мера системы берёт рост в единицах сцены', () => {
+    const ogre = createCreature({ system: { ...createCreature().system } });
+
+    ogre.system.size = 'large';
+
+    assert.equal(engine.resolveDndEntitySceneHeight(ogre, GRID), 10);
+    assert.equal(engine.resolveDndEntitySceneHeight(ogre, METER_GRID), 3.048);
+    // Сетка без единицы — футы, как у старых сцен ядра
+    assert.equal(engine.resolveDndEntitySceneHeight(ogre, {}), 10);
+  });
 });
 
 describe('«Тактика стаи» и этажи', () => {
@@ -320,9 +351,10 @@ describe('«Тактика стаи» и этажи', () => {
    *
    * @param {object} packmateOverrides - где стоит второй волк
    * @param {object[]} floors - этажи сцены
+   * @param {object} gridSettings - сетка сцены; нет — футы
    * @returns {object[]} союзники рядом
    */
-  function alliesNearGoblin(packmateOverrides, floors) {
+  function alliesNearGoblin(packmateOverrides, floors, gridSettings = GRID) {
     const tokens = [
       createToken('wolf', 0, 0),
       createToken('goblin', 1, 0),
@@ -331,7 +363,7 @@ describe('«Тактика стаи» и этажи', () => {
 
     return engine.listAdjacentAllies({
       tokens,
-      gridSettings: GRID,
+      gridSettings,
       floors,
       attackerId: 'wolf',
       targetToken: tokens[1],
@@ -354,6 +386,16 @@ describe('«Тактика стаи» и этажи', () => {
 
   it('союзник-летун высоко над целью — не рядом', () => {
     assert.equal(alliesNearGoblin({ aboveFloor: 15 }, undefined).length, 0);
+  });
+
+  it('сцена в метрах: летун в 4,5 м над целью ростом 1,52 м — не рядом', () => {
+    // Рост в футах на сцене в метрах вышел бы 5 м, и летун «стоял» бы рядом
+    assert.equal(
+      alliesNearGoblin({ aboveFloor: 4.5 }, undefined, METER_GRID).length,
+      0,
+    );
+
+    assert.equal(alliesNearGoblin({}, undefined, METER_GRID).length, 1);
   });
 });
 

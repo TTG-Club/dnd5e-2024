@@ -25,6 +25,7 @@ import type {
   SystemDeferredTrigger,
   SystemDeferredTriggerResult,
   SystemDistanceSubject,
+  SystemEntityHeight,
   SystemGridDefaults,
   SystemRelatedTriggerResult,
   SystemRollResult,
@@ -1880,7 +1881,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.35';
+  readonly version = '0.11.36';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2804,12 +2805,15 @@ export class Dnd5eVttSystem implements VttSystem {
    * Рост фишки по правилам D&D (VTTG 0.9.780): сторона пространства по
    * размеру, лёжа — вдвое ниже. По нему ядро считает 3D-расстояние, глаз и
    * упор в потолок; на клиенте и сервере ответ один — те же данные сущности.
-   * Футы: хук не знает сетки сцены, а система меряет в футах.
+   * Сетки сцены хук не видит, поэтому рост — в футах правил, и ответ называет
+   * единицу: ядро VTTG 0.9.941+ само переводит его в единицу сцены (на сцене в
+   * метрах 5 футов — 1,52 м, а не 5 м). Ядро старше объект не понимает и
+   * берёт рост по умолчанию — отсюда `compatibility.minimum` 0.9.941.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  resolveEntityHeight(entity: SceneEntity): number | undefined {
+  resolveEntityHeight(entity: SceneEntity): SystemEntityHeight | undefined {
     return isDndSceneEntity(entity)
-      ? resolveDndEntityHeight(entity)
+      ? { value: resolveDndEntityHeight(entity), units: RULES_DISTANCE_UNIT }
       : undefined;
   }
 

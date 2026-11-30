@@ -45,6 +45,7 @@ export function createSceneLevelMeasure(scene: Scene): SceneLevelMeasure {
   const toSubject = (token: Token) =>
     toLevelSubject(
       token,
+      scene.gridSettings,
       findCurrentDndEntity(token.actorId),
       resolveTokenScale(currentWorld, token),
     );
