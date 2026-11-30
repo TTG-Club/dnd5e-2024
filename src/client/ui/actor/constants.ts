@@ -10,6 +10,7 @@ import type {
   AbilityType,
   ArmorCalculation,
   ChatBadge,
+  DistanceUnit,
   ProficiencyLevel,
   SpellCastingTimeUnit,
   WeaponRangeType,
@@ -47,6 +48,8 @@ import {
   HIT_DICE_FORMULA_LETTER,
   HIT_DIE_OPTIONS,
   ITEM_TYPE_ICONS,
+  METER_DISTANCE_UNIT,
+  RULES_DISTANCE_UNIT,
   SAVING_THROW_REQUEST_TITLE_PARTS,
   SNEAK_ATTACK_LABEL,
 } from '@vtt/shared/system/dnd.js';
@@ -668,9 +671,11 @@ export const WORLD_UNIT_FIELD_LABELS = {
  * Подпись поля «сколько единиц» (расстояние перемещения, цена хода) по
  * мелкой единице мира: «Футов» либо «Метров»
  */
-export const WORLD_UNIT_COUNT_LABELS: Readonly<Record<string, string>> = {
-  ft: 'Футов',
-  m: 'Метров',
+export const WORLD_UNIT_COUNT_LABELS: Readonly<
+  Partial<Record<DistanceUnit, string>>
+> = {
+  [RULES_DISTANCE_UNIT]: 'Футов',
+  [METER_DISTANCE_UNIT]: 'Метров',
 };
 
 /** Наибольший рост вида в форме, футы правил */
@@ -2797,6 +2802,12 @@ export const FEAT_GRANTS_LABELS = {
   prerequisiteText: 'Произвольное требование',
   prerequisiteTextPlaceholder: 'Напр. «Эльф или полуэльф»',
 } as const;
+
+/** Наименьшее число строки модификатора листа */
+export const MODIFIER_VALUE_MIN = -99;
+
+/** Наибольшее число строки модификатора листа */
+export const MODIFIER_VALUE_MAX = 999;
 
 /**
  * Подписи видов модификаторов листа — они же пункты меню «Добавить
@@ -6192,6 +6203,9 @@ export const CLASS_DEFAULT_SUBCLASS_LABEL = 'Подкласс';
  * ценность и вес, дальность, спасбросок) берутся из `FORM_FIELD_LABELS`,
  * `FORM_TAB_LABELS`, `ITEM_FORM_LABELS` и `RANGE_FIELD_LABELS`.
  */
+/** Досягаемость оружия со свойством «Досягаемость», футы правил */
+export const WEAPON_REACH_PROPERTY_FEET = 10;
+
 export const WEAPON_FORM_LABELS = {
   editTitle: 'Редактировать оружие',
   createTitle: 'Создать оружие',
@@ -6224,10 +6238,16 @@ export const WEAPON_FORM_LABELS = {
     + '«Боеприпасы» — тип боеприпаса, «Универсальное» — урон двумя руками, '
     + '«Метательное» — поля дистанции, «Фехтовальное» — атака от большей из '
     + 'Силы и Ловкости.',
-  /** Тултип секции «Дистанция»: какие поля когда доступны. */
-  rangeHint:
+  /**
+   * Тултип секции «Дистанция»: какие поля когда доступны.
+   *
+   * @param propertyReach - досягаемость со свойством «Досягаемость» подписью
+   *   в единице мира: «10 фт» либо «3 м»
+   * @returns текст подсказки
+   */
+  rangeHint: (propertyReach: string): string =>
     'Досягаемость — для рукопашных атак; свойство «Досягаемость» поднимает её '
-    + 'до 10 фт. Поля дистанции доступны только дальнобойному или '
+    + `до ${propertyReach}. Поля дистанции доступны только дальнобойному или `
     + 'метательному оружию.',
   /** Пояснение под дальностями рукопашного метательного оружия */
   thrownRangeHint:

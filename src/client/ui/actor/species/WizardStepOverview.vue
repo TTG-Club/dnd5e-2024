@@ -26,23 +26,14 @@
     SPECIES_DETAIL_LABELS,
     WIZARD_OVERVIEW_LABELS,
   } from '../constants';
+  import { formatSpeciesSpeeds } from '../utils/formatSpeciesSpeeds';
 
   const props = defineProps<{
     speciesDefinition: SpeciesDefinition;
     state: SpeciesWizardState;
   }>();
 
-  const { measure, formatRulesFeet } = useWorldDistance();
-
-  /**
-   * Скорость вида в единице мира: «30 фт.» либо «9 м».
-   *
-   * @param feet - скорость, футы правил
-   * @returns подпись скорости
-   */
-  function formatSpeed(feet: number): string {
-    return formatRulesFeet(feet, SPECIES_DETAIL_LABELS.speedUnit);
-  }
+  const { measure } = useWorldDistance();
 
   const emit = defineEmits<{
     'update:state': [value: SpeciesWizardState];
@@ -53,35 +44,9 @@
     set: (val) => emit('update:state', val),
   });
 
-  const speedDisplay = computed(() => {
-    const spd = props.speciesDefinition.speed;
-
-    const parts = [
-      `${SPECIES_DETAIL_LABELS.speedWalk} ${formatSpeed(spd.walk)}`,
-    ];
-
-    if (spd.fly) {
-      parts.push(`${SPECIES_DETAIL_LABELS.speedFly} ${formatSpeed(spd.fly)}`);
-    }
-
-    if (spd.swim) {
-      parts.push(`${SPECIES_DETAIL_LABELS.speedSwim} ${formatSpeed(spd.swim)}`);
-    }
-
-    if (spd.climb) {
-      parts.push(
-        `${SPECIES_DETAIL_LABELS.speedClimb} ${formatSpeed(spd.climb)}`,
-      );
-    }
-
-    if (spd.burrow) {
-      parts.push(
-        `${SPECIES_DETAIL_LABELS.speedBurrow} ${formatSpeed(spd.burrow)}`,
-      );
-    }
-
-    return parts.join(', ');
-  });
+  const speedDisplay = computed(() =>
+    formatSpeciesSpeeds(props.speciesDefinition.speed, measure.value),
+  );
 
   const displayType = computed(() => {
     const creatureType = props.speciesDefinition.creatureType;

@@ -75,16 +75,16 @@ const FALL_LABELS = {
  * две клетки (`countSceneRangeSteps`).
  *
  * @param fallHeight - высота падения, единицы сцены
- * @param sceneUnit - сетка либо единица сцены; нет — футы
+ * @param scene - сетка либо единица сцены; нет — футы
  * @returns кости урона; меньше 10 футов — 0
  */
 export function resolveFallDiceCount(
   fallHeight: number,
-  sceneUnit: SceneDistanceScale = RULES_DISTANCE_UNIT,
+  scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): number {
   return Math.min(
     FALL_MAX_DICE,
-    countSceneRangeSteps(fallHeight, FALL_FEET_PER_DIE, sceneUnit),
+    countSceneRangeSteps(fallHeight, FALL_FEET_PER_DIE, scene),
   );
 }
 
@@ -92,14 +92,14 @@ export function resolveFallDiceCount(
  * Формула урона от падения в записи системы (`3к6`).
  *
  * @param fallHeight - высота падения, единицы сцены
- * @param sceneUnit - сетка либо единица сцены; нет — футы
+ * @param scene - сетка либо единица сцены; нет — футы
  * @returns формула либо `null` — падение без урона
  */
 export function resolveFallDamageFormula(
   fallHeight: number,
-  sceneUnit: SceneDistanceScale = RULES_DISTANCE_UNIT,
+  scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): string | null {
-  const dice = resolveFallDiceCount(fallHeight, sceneUnit);
+  const dice = resolveFallDiceCount(fallHeight, scene);
 
   return dice > 0 ? `${dice}к${FALL_DIE_SIDES}` : null;
 }
@@ -153,16 +153,16 @@ export type FallDamageRoller = (formula: string) => { total: number };
  * @param entity - упавшая сущность
  * @param fallHeight - высота падения, единицы сцены
  * @param rollFormula - бросок формулы урона
- * @param sceneUnit - сетка либо единица сцены; нет — футы
+ * @param scene - сетка либо единица сцены; нет — футы
  * @returns итог для чата
  */
 export function applyFallToEntity(
   entity: DnDSceneEntity,
   fallHeight: number,
   rollFormula: FallDamageRoller,
-  sceneUnit: SceneDistanceScale = RULES_DISTANCE_UNIT,
+  scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): FallOutcome {
-  const unit = resolveSceneScaleUnit(sceneUnit);
+  const unit = resolveSceneScaleUnit(scene);
 
   // Футы — целыми, как раньше; метры — до десятых: 4,5 м, а не 5
   const height =
@@ -180,7 +180,7 @@ export function applyFallToEntity(
     };
   }
 
-  const formula = resolveFallDamageFormula(fallHeight, sceneUnit);
+  const formula = resolveFallDamageFormula(fallHeight, scene);
 
   if (!formula) {
     return {

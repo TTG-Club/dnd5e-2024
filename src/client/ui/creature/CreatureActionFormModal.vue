@@ -15,7 +15,7 @@
     SaveDamageEffect,
   } from '@vtt/shared/system/dnd.js';
 
-  import { computed, reactive, toRef, watch } from 'vue';
+  import { computed, reactive, toRefs, watch } from 'vue';
 
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
@@ -33,15 +33,16 @@
     MAX_SAVE_OVERRIDE_USES,
     MIN_COOLDOWN_TURNS,
     normalizeCooldownTurns,
-    recordDistanceToRules,
     resolveRecordReach,
     RULES_DISTANCE_UNIT,
-    RULES_FEET_PER_CELL,
     SAVE_EFFECT_OPTIONS,
     SAVE_TYPE_OPTIONS,
   } from '@vtt/shared/system/dnd.js';
 
-  import { useWorldDistance } from '../../composables/worldDistance';
+  import {
+    useRecordDistanceGroup,
+    useWorldDistance,
+  } from '../../composables/worldDistance';
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
     AREA_FIELD_LABELS,
@@ -176,39 +177,41 @@
     cooldownTurns: null,
   });
 
-  const { toWorld, recordField, recordUnitField } = useWorldDistance();
+  const { recordCellSize } = useWorldDistance();
 
   // Поля расстояний в единице мира: форма держит единицу правил (футы либо
   // мили), показывает и принимает числа в выбранной единице мира
-  const areaUnitRef = toRef(form, 'areaUnit');
-  const distanceUnitRef = toRef(form, 'distanceUnit');
-  const areaSizeRef = toRef(form, 'areaSize');
-  const areaWidthRef = toRef(form, 'areaWidth');
-  const areaHeightRef = toRef(form, 'areaHeight');
-  const reachRef = toRef(form, 'reach');
-  const rangeNormalRef = toRef(form, 'rangeNormal');
-  const rangeLongRef = toRef(form, 'rangeLong');
+  const formRefs = toRefs(form);
 
-  const areaSizeInWorld = recordField(areaSizeRef, areaUnitRef);
-  const areaWidthInWorld = recordField(areaWidthRef, areaUnitRef);
-  const areaHeightInWorld = recordField(areaHeightRef, areaUnitRef);
-  const reachInWorld = recordField(reachRef, distanceUnitRef);
-  const rangeNormalInWorld = recordField(rangeNormalRef, distanceUnitRef);
-  const rangeLongInWorld = recordField(rangeLongRef, distanceUnitRef);
+  /** Размеры области: одна единица области */
+  const areaDistances = useRecordDistanceGroup(formRefs.areaUnit, [
+    formRefs.areaSize,
+    formRefs.areaWidth,
+    formRefs.areaHeight,
+  ]);
+
+  /** Досягаемость и дальность: одна единица действия */
+  const actionDistances = useRecordDistanceGroup(formRefs.distanceUnit, [
+    formRefs.reach,
+    formRefs.rangeNormal,
+    formRefs.rangeLong,
+  ]);
+
+  const areaSizeInWorld = areaDistances.field(formRefs.areaSize);
+  const areaWidthInWorld = areaDistances.field(formRefs.areaWidth);
+  const areaHeightInWorld = areaDistances.field(formRefs.areaHeight);
+  const reachInWorld = actionDistances.field(formRefs.reach);
+  const rangeNormalInWorld = actionDistances.field(formRefs.rangeNormal);
+  const rangeLongInWorld = actionDistances.field(formRefs.rangeLong);
 
   /** Единица области из пары мира: смена не меняет показанные числа */
-  const areaUnitInWorld = recordUnitField(areaUnitRef, [
-    areaSizeRef,
-    areaWidthRef,
-    areaHeightRef,
-  ]);
+  const areaUnitInWorld = areaDistances.unitField;
 
   /** Единица дальности и досягаемости из пары мира */
-  const distanceUnitInWorld = recordUnitField(distanceUnitRef, [
-    reachRef,
-    rangeNormalRef,
-    rangeLongRef,
-  ]);
+  const distanceUnitInWorld = actionDistances.unitField;
+
+  /** Минимум и шаг досягаемости: клетка правил в выбранной единице */
+  const reachStep = computed(() => recordCellSize(form.distanceUnit));
 
   /** «Раз в N ходов» — только без перезарядки: вместе они не сочетаются */
   const isCooldownShown = computed(() => form.recharge === 'none');
@@ -344,24 +347,20 @@
 
         // Форма держит расстояния в единице правил — футах либо милях: запись
         // в метрах приводится к футам, в километрах — к милям
-        const areaRecordUnit = action.areaOfEffect?.unit;
+        areaDistances.load(action.areaOfEffect?.unit, [
+          [formRefs.areaSize, action.areaOfEffect?.size ?? 15],
+          [formRefs.areaWidth, action.areaOfEffect?.width ?? 5],
+          [formRefs.areaHeight, action.areaOfEffect?.height ?? 0],
+        ]);
 
-        const toAreaRules = (value: number): number =>
-          recordDistanceToRules(value, areaRecordUnit).value;
-
-        form.areaSize = toAreaRules(action.areaOfEffect?.size ?? 15);
-        form.areaWidth = toAreaRules(action.areaOfEffect?.width ?? 5);
-        form.areaHeight = toAreaRules(action.areaOfEffect?.height ?? 0);
-        form.areaUnit = recordDistanceToRules(0, areaRecordUnit).unit;
         form.areaResizable = action.areaOfEffect?.resizable ?? false;
 
-        const toRules = (value: number): number =>
-          recordDistanceToRules(value, action.distanceUnit).value;
+        actionDistances.load(action.distanceUnit, [
+          [formRefs.reach, resolveRecordReach(action)],
+          [formRefs.rangeNormal, action.range?.normal ?? 0],
+          [formRefs.rangeLong, action.range?.long ?? 0],
+        ]);
 
-        form.reach = toRules(resolveRecordReach(action));
-        form.rangeNormal = toRules(action.range?.normal ?? 0);
-        form.rangeLong = toRules(action.range?.long ?? 0);
-        form.distanceUnit = recordDistanceToRules(0, action.distanceUnit).unit;
         form.rangeType = action.rangeType ?? 'melee';
 
         form.activeEffects = action.activeEffects
@@ -872,6 +871,7 @@
                     <WorldUnitSelect
                       v-model="areaUnitInWorld"
                       size="md"
+                      :portal="false"
                     />
                   </UFormField>
 
@@ -923,6 +923,7 @@
                     v-model="distanceUnitInWorld"
                     size="xs"
                     class="w-36"
+                    :portal="false"
                   />
                 </div>
 
@@ -932,8 +933,8 @@
                     <UInput
                       v-model.number="reachInWorld"
                       type="number"
-                      :min="toWorld(RULES_FEET_PER_CELL)"
-                      :step="toWorld(RULES_FEET_PER_CELL)"
+                      :min="reachStep"
+                      :step="reachStep"
                       :disabled="!isReachEnabled"
                       class="w-full"
                     />

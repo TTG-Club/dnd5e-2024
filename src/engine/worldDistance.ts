@@ -18,7 +18,6 @@
 import type { DistanceUnit, WorldMeasure } from '@vtt/shared';
 
 import {
-  convertDistance,
   convertRulesDistanceToWorld,
   convertWorldDistanceToRules,
   convertWorldMeasureDistance,
@@ -28,10 +27,13 @@ import {
 } from '@vtt/shared';
 
 import {
+  convertRecordDistance,
+  KILOMETER_DISTANCE_UNIT,
   RULES_DISTANCE,
   RULES_DISTANCE_UNIT,
   RULES_LARGE_DISTANCE_UNIT,
 } from './attackUtils.js';
+import { FEET_SHORT_LABEL } from './consts.js';
 
 /** Система мер в объёме, нужном пересчёту: мелкая и крупная единица, клетка */
 export type WorldDistanceMeasure = Pick<
@@ -43,18 +45,22 @@ export type WorldDistanceMeasure = Pick<
 export const RULES_WORLD_MEASURE: Readonly<WorldDistanceMeasure> =
   WORLD_MEASURES.imperial;
 
-/** Короткая подпись футов в текстах движка: «30 фт» */
-export const FEET_SHORT_LABEL = 'фт';
-
 /**
- * Слово «фт» в готовой подписи (поля, списка): отдельным словом, после
- * пробела, запятой или скобки. Точка сокращения перед запятой, скобкой или
- * концом подписи уходит вместе со словом: «(фт.)» — «(м)».
+ * Слово «фт» ({@link FEET_SHORT_LABEL}) в готовой подписи (поля, списка):
+ * отдельным словом, после пробела, запятой или скобки. Точка сокращения перед
+ * запятой, скобкой или концом подписи уходит вместе со словом: «(фт.)» —
+ * «(м)».
  */
-const FEET_WORD_PATTERN = /(^|[\s,(])фт(?:\.(?=$|[,)]))?(?=$|[\s,.)])/g;
+const FEET_WORD_PATTERN = new RegExp(
+  String.raw`(^|[\s,(])${FEET_SHORT_LABEL}(?:\.(?=$|[,)]))?(?=$|[\s,.)])`,
+  'g',
+);
 
 /** Крупные единицы: мили и километры */
-const LARGE_DISTANCE_UNITS: ReadonlySet<DistanceUnit> = new Set(['mi', 'km']);
+const LARGE_DISTANCE_UNITS: ReadonlySet<DistanceUnit> = new Set([
+  RULES_LARGE_DISTANCE_UNIT,
+  KILOMETER_DISTANCE_UNIT,
+]);
 
 /** До скольких знаков после запятой округляются числа в единицах мира */
 const WORLD_DISTANCE_ROUNDING_FACTOR = 100;
@@ -190,10 +196,31 @@ export function isLargeDistanceUnit(unit: DistanceUnit): boolean {
 }
 
 /**
+ * Единица правил, в которой хранится запись с единицей `unit`: мелкие
+ * единицы (футы, метры) — футы, крупные (мили, километры) — мили.
+ * Незнакомую единицу не пересчитать — она остаётся как есть.
+ *
+ * @param unit - единица записи; нет — футы
+ * @returns единица правил записи
+ */
+export function resolveRecordRulesUnit(
+  unit: DistanceUnit = RULES_DISTANCE_UNIT,
+): DistanceUnit {
+  if (!isDistanceUnit(unit)) {
+    return unit;
+  }
+
+  return isLargeDistanceUnit(unit)
+    ? RULES_LARGE_DISTANCE_UNIT
+    : RULES_DISTANCE_UNIT;
+}
+
+/**
  * Расстояние записи (оружия, заклинания, скорости) в единице правил — тем
- * пересчётом, каким движок читает запись: футы как есть, метры — точно в
- * футы, крупные единицы — в мили. Нужен формам: старая запись в метрах при
- * открытии приводится к футам.
+ * пересчётом, каким движок читает запись: футы как есть, метры старой записи
+ * — игровым пересчётом ядра (9 м — 30 фт, 1,5 м — 5 фт), как их показывает
+ * система мер мира, крупные единицы — в мили. Нужен формам: старая запись в
+ * метрах при открытии приводится к футам.
  *
  * @param value - число записи
  * @param unit - единица записи; нет — футы
@@ -203,25 +230,24 @@ export function recordDistanceToRules(
   value: number,
   unit: DistanceUnit = RULES_DISTANCE_UNIT,
 ): RulesRecordDistance {
+  const rulesUnit = resolveRecordRulesUnit(unit);
+
   // Незнакомую единицу (не футы, метры, мили, километры) не пересчитать —
   // запись остаётся как есть
   if (!isDistanceUnit(unit)) {
-    return { value, unit };
+    return { value, unit: rulesUnit };
   }
 
-  if (isLargeDistanceUnit(unit)) {
-    return {
-      value: largeDistanceToRulesMiles(value, unit),
-      unit: RULES_LARGE_DISTANCE_UNIT,
-    };
+  if (rulesUnit === RULES_LARGE_DISTANCE_UNIT) {
+    return { value: largeDistanceToRulesMiles(value, unit), unit: rulesUnit };
   }
 
   return {
     value:
       unit === RULES_DISTANCE_UNIT
         ? value
-        : roundWorldDistance(convertDistance(value, unit, RULES_DISTANCE_UNIT)),
-    unit: RULES_DISTANCE_UNIT,
+        : roundWorldDistance(convertRecordDistance(value, unit, rulesUnit)),
+    unit: rulesUnit,
   };
 }
 
@@ -244,22 +270,18 @@ export function recordDistanceToWorld(
   }
 
   const rules = recordDistanceToRules(value, unit);
+  const worldUnit = resolveWorldRecordUnit(unit, measure);
 
   if (rules.unit === RULES_LARGE_DISTANCE_UNIT) {
-    const largeUnit = measure.large ?? measure.small;
-
     return {
       value: roundWorldDistance(
-        convertWorldMeasureDistance(rules.value, rules.unit, largeUnit),
+        convertWorldMeasureDistance(rules.value, rules.unit, worldUnit),
       ),
-      unit: largeUnit,
+      unit: worldUnit,
     };
   }
 
-  return {
-    value: rulesFeetToWorld(rules.value, measure),
-    unit: measure.small,
-  };
+  return { value: rulesFeetToWorld(rules.value, measure), unit: worldUnit };
 }
 
 /**
@@ -373,18 +395,24 @@ export function switchRecordDistanceUnit(
 }
 
 /**
- * Единица мира для записи в единице правил: футы — мелкая единица мира,
- * мили — крупная.
+ * Единица мира, в которой показывается запись с единицей `unit`: мелкая
+ * (футы, метры) — мелкая единица мира, крупная (мили, километры) — крупная.
+ * Незнакомая единица остаётся как есть. Число не пересчитывается — нужна
+ * только подпись.
  *
- * @param rulesUnit - единица правил записи
+ * @param unit - единица записи; нет — футы
  * @param measure - система мер мира; нет — футы
  * @returns единица мира
  */
 export function resolveWorldRecordUnit(
-  rulesUnit: DistanceUnit,
+  unit: DistanceUnit = RULES_DISTANCE_UNIT,
   measure: WorldDistanceMeasure = RULES_WORLD_MEASURE,
 ): DistanceUnit {
-  return rulesUnit === RULES_LARGE_DISTANCE_UNIT
+  if (!isDistanceUnit(unit)) {
+    return unit;
+  }
+
+  return resolveRecordRulesUnit(unit) === RULES_LARGE_DISTANCE_UNIT
     ? (measure.large ?? measure.small)
     : measure.small;
 }

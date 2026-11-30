@@ -928,9 +928,16 @@ export const EFFECT_ACTIVATION_COUNTER_LABELS = {
 export const EFFECT_ACTIVATION_RANGE_LABELS = {
   range: 'Дальность, фт',
   placeholder: 'Касание',
-  hint:
+  /**
+   * Подсказка поля.
+   *
+   * @param touchReach - досягаемость касания подписью в единице мира: «5 фт»
+   *   либо «1,5 м»
+   * @returns текст подсказки
+   */
+  hint: (touchReach: string): string =>
     'На каком расстоянии можно выбрать цель применения. Пусто — касание: '
-    + 'цель дальше 5 фт игрок берёт только с разрешения ведущего.',
+    + `цель дальше ${touchReach} игрок берёт только с разрешения ведущего.`,
 } as const;
 
 /** Подписи условия наложения */

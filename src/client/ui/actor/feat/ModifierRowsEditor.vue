@@ -19,6 +19,8 @@
     FEAT_DAMAGE_CHOICE_COUNT,
     FEAT_GRANTS_LABELS,
     MODIFIER_ROW_LABELS,
+    MODIFIER_VALUE_MAX,
+    MODIFIER_VALUE_MIN,
   } from '../constants';
   import FieldHint from '../FieldHint.vue';
   import WorldDistanceInput from '../WorldDistanceInput.vue';
@@ -39,10 +41,6 @@
    * сама кнопка — в шапке раздела: пустому блоку хватает строки заголовка.
    */
   const rows = defineModel<EditableModifierRow[]>({ required: true });
-
-  /** Пределы числа строки модификатора */
-  const MODIFIER_VALUE_MIN = -99;
-  const MODIFIER_VALUE_MAX = 999;
 
   const { fieldLabel } = useWorldDistance();
 
@@ -73,6 +71,28 @@
     rows.value = rows.value.filter((_, rowIndex) => rowIndex !== index);
   }
 
+  /**
+   * Показывает ли строка числовое поле: у вида есть число, и оно не «равно
+   * ходьбе».
+   *
+   * @param row - строка модификатора
+   * @returns `true`, если поле числа нужно
+   */
+  function hasValueField(row: EditableModifierRow): boolean {
+    return modifierHasValue(row.kind) && !row.equalsWalk;
+  }
+
+  /**
+   * Число строки — расстояние (скорость, чувство): футы правил, поле в
+   * единице мира.
+   *
+   * @param row - строка модификатора
+   * @returns `true` для поля расстояния
+   */
+  function hasDistanceValueField(row: EditableModifierRow): boolean {
+    return hasValueField(row) && isDistanceModifierKind(row.kind);
+  }
+
   /** Подпись строки — она же подпись вида модификатора. Расстояние — с единицей мира. */
   function rowLabel(row: EditableModifierRow): string {
     const label = MODIFIER_ROW_LABELS[row.kind];
@@ -95,11 +115,7 @@
 
         <!-- Скорости и чувства — футы правил, поле в единице мира -->
         <WorldDistanceInput
-          v-if="
-            modifierHasValue(row.kind)
-            && !row.equalsWalk
-            && isDistanceModifierKind(row.kind)
-          "
+          v-if="hasDistanceValueField(row)"
           v-model="row.value"
           :min="MODIFIER_VALUE_MIN"
           :max="MODIFIER_VALUE_MAX"
@@ -108,7 +124,7 @@
         />
 
         <UInputNumber
-          v-else-if="modifierHasValue(row.kind) && !row.equalsWalk"
+          v-else-if="hasValueField(row)"
           v-model="row.value"
           :min="MODIFIER_VALUE_MIN"
           :max="MODIFIER_VALUE_MAX"

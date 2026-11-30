@@ -1262,7 +1262,7 @@ export interface MovementEventData {
    * Сетка сцены (единица и масштаб) либо одна единица; нет — футы. По сетке
    * футы правил сопоставляются клеткам сцены
    */
-  sceneUnit?: SceneDistanceScale;
+  scene?: SceneDistanceScale;
   /** Фишку переставили правила (толчок, притягивание), а не носитель */
   forced: boolean;
   /** Смещение фишки за перемещение, px: по нему зона идёт за носителем */
@@ -1304,7 +1304,7 @@ export function settleMovementEvents(
         ? 1
         : Math.min(
             // Шаг записан в футах, путь — в единицах сцены
-            countSceneRangeSteps(movement.distance, step, movement.sceneUnit),
+            countSceneRangeSteps(movement.distance, step, movement.scene),
             MAX_TRIGGER_PATH_REPEATS,
           );
 

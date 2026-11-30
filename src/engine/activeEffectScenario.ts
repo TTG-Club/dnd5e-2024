@@ -34,7 +34,7 @@ import {
   isToggleActivatedEffect,
 } from './activeEffectTypes.js';
 import { buildConditionActiveEffect } from './conditionTemplates.js';
-import { SKILLS_LABELS } from './consts.js';
+import { FEET_SHORT_LABEL, SKILLS_LABELS } from './consts.js';
 import {
   isEffectTriggerSupported,
   readEffectSuccessOutcome,
@@ -48,7 +48,7 @@ import {
 import { listEffectListTriggers } from './effectTriggers.js';
 import { LEGACY_TRIGGER_IDS } from './effectTriggerTypes.js';
 import { describeSaveAbilitiesGenitive } from './saveAbilityChoice.js';
-import { FEET_SHORT_LABEL, formatRulesFeetInWorld } from './worldDistance.js';
+import { formatRulesFeetInWorld } from './worldDistance.js';
 
 /** Подписи цели ауры в сводке */
 const AURA_TARGET_SCENARIO_LABELS = {
@@ -237,7 +237,7 @@ function describeMoment(
       // Формулу радиуса движок считает в футах — она и подписывается футами
       const radius = effect.aura.radiusFormula
         ? `${effect.aura.radiusFormula} ${FEET_SHORT_LABEL}`
-        : formatRulesFeetInWorld(effect.aura.radius, measure, FEET_SHORT_LABEL);
+        : formatRulesFeetInWorld(effect.aura.radius, measure);
 
       const capable = effect.aura.whileCapable
         ? SCENARIO_LABELS.auraWhileCapable

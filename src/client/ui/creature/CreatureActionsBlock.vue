@@ -31,7 +31,6 @@
     readAlternativeShownParts,
     resolveCreatureActionAttackBonus,
     resolveEntityActionBlocks,
-    resolveRecordReach,
     SAVE_TYPE_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
@@ -65,9 +64,9 @@
     SHEET_ROW_MENU_LABELS,
   } from '../actor/constants';
   import {
-    convertAttackRange,
     formatAttackRange,
     formatMeleeOrRangedDistances,
+    resolveRecordAttackDistances,
   } from '../actor/utils/formatAttackDistances';
   import { formatSignedNumber } from '../actor/utils/formatSignedNumber';
   import {
@@ -223,7 +222,7 @@
   const systemDataStore = useSystemDataStore();
   const chatStore = useChatStore();
   const worldStore = useWorldStore();
-  const { recordValue, recordUnitShort, formatRecord } = useWorldDistance();
+  const { measure, formatRecord } = useWorldDistance();
 
   /**
    * Счётчик легендарных действий за раунд: «3/раунд». Хвост встаёт сразу за
@@ -575,11 +574,6 @@
    *   «Рукопашная или дальнобойная, 5 фт. / 30/120 фт.»
    */
   function getActionSubtitle(action: CreatureAction): string {
-    const unit = recordUnitShort(action.distanceUnit);
-
-    const toWorld = (value: number): number =>
-      recordValue(value, action.distanceUnit);
-
     if (action.areaOfEffect) {
       const shape =
         AREA_SHAPE_LABELS[action.areaOfEffect.shape]
@@ -594,24 +588,19 @@
     }
 
     const kind = CREATURE_RANGE_TYPE_LABELS[action.rangeType];
+    const distances = resolveRecordAttackDistances(action, measure.value);
 
     if (action.rangeType === 'meleeOrRanged') {
-      return `${kind}, ${formatMeleeOrRangedDistances({
-        reach: toWorld(resolveRecordReach(action)),
-        range: convertAttackRange(action.range, toWorld),
-        unitLabel: unit,
-      })}`;
+      return `${kind}, ${formatMeleeOrRangedDistances(distances)}`;
     }
 
     if (action.rangeType === 'ranged') {
-      const worldRange = convertAttackRange(action.range, toWorld);
-
-      return worldRange
-        ? `${kind}, ${formatAttackRange(worldRange, unit)}`
+      return distances.range
+        ? `${kind}, ${formatAttackRange(distances.range, distances.unitLabel)}`
         : kind;
     }
 
-    return `${kind}${CREATURE_ACTIONS_BLOCK_LABELS.reachPrefix}${toWorld(resolveRecordReach(action))} ${unit}`;
+    return `${kind}${CREATURE_ACTIONS_BLOCK_LABELS.reachPrefix}${distances.reach} ${distances.unitLabel}`;
   }
 
   /**

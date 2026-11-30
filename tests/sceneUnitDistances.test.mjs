@@ -65,8 +65,11 @@ describe('toSceneRangeLimit', () => {
     );
   });
 
-  it('запись в метрах пересчитывается точно', () => {
-    assert.equal(engine.toSceneRangeLimit(3, 'm', FEET_GRID), 3 / 0.3048);
+  it('старая запись в метрах читается как футы правил игровым пересчётом', () => {
+    // 3 м — 10 фт, как её показывает лист и как её пересохранит форма
+    assert.equal(engine.toSceneRangeLimit(3, 'm', FEET_GRID), 10);
+    // 9 м — 30 фт — ровно 6 клеток по 1,5 м
+    assert.equal(engine.toSceneRangeLimit(9, 'm', METER_GRID), 9);
   });
 });
 

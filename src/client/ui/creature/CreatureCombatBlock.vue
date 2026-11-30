@@ -23,7 +23,7 @@
   } from '@vtt/shared/system/dnd.js';
 
   import { useProficiencyBonus } from '../../composables/useProficiencyBonus';
-  import { useWorldDistance } from '../../composables/worldDistance';
+  import { useWorldSpeed } from '../../composables/worldDistance';
   import ArmorClassModal from '../actor/ArmorClassModal.vue';
   import {
     ARMOR_CLASS_SETTINGS_LABELS,
@@ -219,25 +219,13 @@
 
   const movementList = computed(() => getMovementList(displayedMovement.value));
 
-  const { recordValue, recordUnitShort } = useWorldDistance();
-
   /**
-   * Сокращение единиц измерения — оно одно у плитки и у подсказки. Единица
-   * мира: запись в футах, мир может мерить метрами.
+   * Скорость существа и сокращение единицы — оно одно у плитки и у
+   * подсказки. Единица мира: запись в футах, мир может мерить метрами.
    */
-  const movementUnitLabel = computed(() =>
-    recordUnitShort(creatureMovement.value.units),
+  const { unitLabel: movementUnitLabel, toWorldSpeed } = useWorldSpeed(
+    () => creatureMovement.value.units,
   );
-
-  /**
-   * Скорость существа в единице мира.
-   *
-   * @param value - скорость в единице записи
-   * @returns скорость в единице мира
-   */
-  function toWorldSpeed(value: number): number {
-    return recordValue(value, creatureMovement.value.units);
-  }
 
   const isMovementOpen = ref(false);
 

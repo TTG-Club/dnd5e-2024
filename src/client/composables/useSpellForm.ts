@@ -45,7 +45,7 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { useSystemDataStore } from '../stores/systemDataStore';
-import { useWorldDistance } from './worldDistance';
+import { useRecordDistanceGroup } from './worldDistance';
 
 /**
  * Composable для логики формы заклинания.
@@ -162,36 +162,39 @@ export function useSpellForm(
   const scalingAdditionalAreaSize = ref(0);
   const scalingDescription = ref('');
 
-  const { recordField, recordUnitField } = useWorldDistance();
+  /** Дистанция заклинания: своя единица записи */
+  const rangeDistances = useRecordDistanceGroup(rangeUnit, [range]);
 
-  /** Дистанция в единице мира */
-  const rangeInWorld = recordField(range, rangeUnit);
-
-  /** Единица дистанции из пары мира: смена не меняет показанное число */
-  const rangeUnitInWorld = recordUnitField(rangeUnit, [range]);
-
-  /** Размер области в единице мира */
-  const areaSizeInWorld = recordField(areaSize, areaUnit);
-
-  /** Ширина области в единице мира */
-  const areaWidthInWorld = recordField(areaWidth, areaUnit);
-
-  /** Высота области в единице мира */
-  const areaHeightInWorld = recordField(areaHeight, areaUnit);
-
-  /** Рост области за круг в единице мира */
-  const scalingAdditionalAreaSizeInWorld = recordField(
-    scalingAdditionalAreaSize,
-    areaUnit,
-  );
-
-  /** Единица области из пары мира: смена не меняет показанные числа */
-  const areaUnitInWorld = recordUnitField(areaUnit, [
+  /** Размеры области и их рост за круг: одна единица области */
+  const areaDistances = useRecordDistanceGroup(areaUnit, [
     areaSize,
     areaWidth,
     areaHeight,
     scalingAdditionalAreaSize,
   ]);
+
+  /** Дистанция в единице мира */
+  const rangeInWorld = rangeDistances.field(range);
+
+  /** Единица дистанции из пары мира: смена не меняет показанное число */
+  const rangeUnitInWorld = rangeDistances.unitField;
+
+  /** Размер области в единице мира */
+  const areaSizeInWorld = areaDistances.field(areaSize);
+
+  /** Ширина области в единице мира */
+  const areaWidthInWorld = areaDistances.field(areaWidth);
+
+  /** Высота области в единице мира */
+  const areaHeightInWorld = areaDistances.field(areaHeight);
+
+  /** Рост области за круг в единице мира */
+  const scalingAdditionalAreaSizeInWorld = areaDistances.field(
+    scalingAdditionalAreaSize,
+  );
+
+  /** Единица области из пары мира: смена не меняет показанные числа */
+  const areaUnitInWorld = areaDistances.unitField;
 
   /** Поуровневые тиры масштабирования заговора (полный набор частей на уровень) */
   const cantripScalingTiers = ref<CantripScalingTier[]>([]);
@@ -282,10 +285,7 @@ export function useSpellForm(
 
         // Форма держит расстояния в единице правил (футы, крупные — мили):
         // старая запись в метрах приводится к футам и сохранится в футах
-        const rulesRange = recordDistanceToRules(spell.range, spell.rangeUnit);
-
-        range.value = rulesRange.value;
-        rangeUnit.value = rulesRange.unit;
+        rangeDistances.load(spell.rangeUnit, [[range, spell.range]]);
         rangeSpecial.value = spell.rangeSpecial ?? '';
 
         durationValue.value = spell.durationValue;
@@ -297,15 +297,12 @@ export function useSpellForm(
           hasArea.value = true;
           areaShape.value = spell.areaOfEffect.shape;
 
-          const areaRecordUnit = spell.areaOfEffect.unit;
+          areaDistances.load(spell.areaOfEffect.unit, [
+            [areaSize, spell.areaOfEffect.size],
+            [areaWidth, spell.areaOfEffect.width ?? 0],
+            [areaHeight, spell.areaOfEffect.height ?? 0],
+          ]);
 
-          const toAreaRules = (value: number): number =>
-            recordDistanceToRules(value, areaRecordUnit).value;
-
-          areaSize.value = toAreaRules(spell.areaOfEffect.size);
-          areaWidth.value = toAreaRules(spell.areaOfEffect.width ?? 0);
-          areaHeight.value = toAreaRules(spell.areaOfEffect.height ?? 0);
-          areaUnit.value = recordDistanceToRules(0, areaRecordUnit).unit;
           areaResizable.value = spell.areaOfEffect.resizable ?? false;
         } else {
           hasArea.value = false;

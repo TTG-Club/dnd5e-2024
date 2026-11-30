@@ -13,6 +13,7 @@ import {
   AREA_CAST_LEVEL_LABELS,
   formatAreaSizeAtLevel,
   recordDistanceToWorld,
+  resolveWorldRecordUnit,
   spellAreaScalesWithLevel,
 } from '@vtt/shared/system/dnd.js';
 
@@ -52,11 +53,17 @@ export function chooseAreaCastLevel(
   // Размер области — в единице мира: запись в футах, мир может мерить метрами
   const measure = readWorldDistanceMeasure();
 
+  /**
+   * Размер области в единице мира.
+   *
+   * @param size - размер в единице области
+   * @returns размер в единице мира
+   */
   const toWorld = (size: number): number =>
     recordDistanceToWorld(size, areaOfEffect.unit, measure).value;
 
   const unitLabel = resolveDistanceUnitShort(
-    recordDistanceToWorld(0, areaOfEffect.unit, measure).unit,
+    resolveWorldRecordUnit(areaOfEffect.unit, measure),
   );
 
   askCastLevel({

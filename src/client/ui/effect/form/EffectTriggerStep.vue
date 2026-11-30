@@ -23,6 +23,7 @@
   import {
     DEFAULT_ACTIVATION_AMOUNT,
     DEFAULT_EFFECT_VARIANT_PICK,
+    DEFAULT_REACH_FEET,
     isToggleActivatedEffect,
     MAX_EFFECT_USE_AREA_SIZE,
     MIN_ACTIVATION_RANGE,
@@ -70,7 +71,12 @@
     layout: EffectFormLayout;
   }>();
 
-  const { localizeLabel } = useWorldDistance();
+  const { localizeLabel, formatRulesFeet } = useWorldDistance();
+
+  /** Подсказка дальности применения: досягаемость касания в единице мира */
+  const activationRangeHint = computed(() =>
+    EFFECT_ACTIVATION_RANGE_LABELS.hint(formatRulesFeet(DEFAULT_REACH_FEET)),
+  );
 
   const effect = defineModel<ActiveEffect>('effect', { required: true });
 
@@ -492,7 +498,7 @@
           <span class="flex items-center gap-1">
             {{ localizeLabel(EFFECT_ACTIVATION_RANGE_LABELS.range) }}
 
-            <FieldHint :text="EFFECT_ACTIVATION_RANGE_LABELS.hint" />
+            <FieldHint :text="activationRangeHint" />
           </span>
         </template>
 

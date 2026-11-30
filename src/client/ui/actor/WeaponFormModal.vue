@@ -19,7 +19,6 @@
     getActorAbilityModifiers,
     getEntityProficiencyBonus,
     isThrowableMeleeWeapon,
-    RULES_FEET_PER_CELL,
     sumWeaponModifierParts,
     withWeaponAttackKind,
   } from '@vtt/shared/system/dnd.js';
@@ -42,6 +41,7 @@
     MODAL_BUTTON_LABELS,
     RANGE_FIELD_LABELS,
     WEAPON_FORM_LABELS,
+    WEAPON_REACH_PROPERTY_FEET,
     WINDOW_TAB_CONTENT_CLASS,
   } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
@@ -78,7 +78,12 @@
     positionOffset?: number;
   }>();
 
-  const { toWorld } = useWorldDistance();
+  const { recordCellSize, formatRulesFeet } = useWorldDistance();
+
+  /** Подсказка секции «Дистанция»: досягаемость свойства в единице мира */
+  const rangeHint = computed(() =>
+    WEAPON_FORM_LABELS.rangeHint(formatRulesFeet(WEAPON_REACH_PROPERTY_FEET)),
+  );
 
   const emit = defineEmits<{
     'close': [];
@@ -155,6 +160,9 @@
     () => props.item,
     () => props.open,
   );
+
+  /** Минимум и шаг досягаемости: клетка правил в выбранной единице */
+  const reachStep = computed(() => recordCellSize(distanceUnitInWorld.value));
 
   const { resolvedStats } = useResolvedStats(toRef(() => props.actor));
 
@@ -568,7 +576,7 @@
             <FormSection
               :title="FORM_FIELD_LABELS.range"
               icon="tabler:ruler-measure"
-              :hint="WEAPON_FORM_LABELS.rangeHint"
+              :hint="rangeHint"
             >
               <template #actions>
                 <WorldUnitSelect
@@ -584,8 +592,8 @@
                   <UInput
                     v-model.number="reachInWorld"
                     type="number"
-                    :min="toWorld(RULES_FEET_PER_CELL)"
-                    :step="toWorld(RULES_FEET_PER_CELL)"
+                    :min="reachStep"
+                    :step="reachStep"
                     class="w-full"
                   />
                 </UFormField>

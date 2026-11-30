@@ -1,3 +1,13 @@
+import type { DistanceUnit } from '@vtt/shared';
+import type { WorldDistanceMeasure } from '@vtt/shared/system/dnd.js';
+
+import { resolveDistanceUnitShort } from '@vtt/shared';
+import {
+  recordDistanceToWorld,
+  resolveRecordReach,
+  resolveWorldRecordUnit,
+} from '@vtt/shared/system/dnd.js';
+
 /** Дистанция дальнобойной атаки: обычная и максимальная */
 export interface AttackRange {
   normal: number;
@@ -5,7 +15,7 @@ export interface AttackRange {
 }
 
 /** Досягаемость и дистанция атаки, которой можно и ударить, и бросить */
-interface AttackDistances {
+export interface AttackDistances {
   /** Досягаемость рукопашной атаки */
   reach: number;
   /** Дистанция дальнобойной атаки */
@@ -69,5 +79,45 @@ export function convertAttackRange(
   return {
     normal: convert(range.normal),
     long: range.long === undefined ? undefined : convert(range.long),
+  };
+}
+
+/** Запись атаки с расстояниями в своей единице: оружие, действие существа */
+export interface AttackDistanceRecord {
+  /** Досягаемость в единице записи; нет — 5 футов правил */
+  reach?: number;
+  /** Дистанция в единице записи */
+  range?: AttackRange;
+  /** Единица записи; нет — футы */
+  distanceUnit?: DistanceUnit;
+}
+
+/**
+ * Досягаемость и дистанция записи в единице мира с короткой подписью
+ * единицы: запись в футах, мир может мерить метрами («5 фт.» — «1,5 м»).
+ *
+ * @param record - оружие либо действие существа
+ * @param measure - система мер мира
+ * @returns досягаемость, дистанция и подпись единицы мира
+ */
+export function resolveRecordAttackDistances(
+  record: AttackDistanceRecord,
+  measure: WorldDistanceMeasure,
+): AttackDistances {
+  /**
+   * Число записи в единице мира.
+   *
+   * @param value - число в единице записи
+   * @returns число в единице мира
+   */
+  const toWorld = (value: number): number =>
+    recordDistanceToWorld(value, record.distanceUnit, measure).value;
+
+  return {
+    reach: toWorld(resolveRecordReach(record)),
+    range: convertAttackRange(record.range, toWorld),
+    unitLabel: resolveDistanceUnitShort(
+      resolveWorldRecordUnit(record.distanceUnit, measure),
+    ),
   };
 }

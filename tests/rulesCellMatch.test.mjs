@@ -203,8 +203,8 @@ describe('расстояние до цели приводится к целом�
 });
 
 describe('досягаемость записи в метрах', () => {
-  it('по умолчанию — 5 футов, переведённые в метры записи', () => {
-    assert.equal(engine.resolveRecordReach({ distanceUnit: 'm' }), 1.524);
+  it('по умолчанию — 5 футов, переведённые в метры записи игровым пересчётом', () => {
+    assert.equal(engine.resolveRecordReach({ distanceUnit: 'm' }), 1.5);
     assert.equal(engine.resolveRecordReach({}), 5);
     assert.equal(engine.resolveRecordReach({ reach: 3, distanceUnit: 'm' }), 3);
   });

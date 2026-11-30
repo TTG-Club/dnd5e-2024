@@ -97,9 +97,14 @@ describe('расстояние записи в единице мира', () => {
     assert.equal(engine.worldDistanceToRecord(60, 'ft', IMPERIAL), 60);
   });
 
-  it('старая запись в метрах приводится к футам', () => {
+  it('старая запись в метрах приводится к футам игровым пересчётом', () => {
     assert.deepEqual(engine.recordDistanceToRules(1.5, 'm'), {
-      value: 4.92,
+      value: 5,
+      unit: 'ft',
+    });
+
+    assert.deepEqual(engine.recordDistanceToRules(9, 'm'), {
+      value: 30,
       unit: 'ft',
     });
 
@@ -107,6 +112,46 @@ describe('расстояние записи в единице мира', () => {
       value: 30,
       unit: 'ft',
     });
+  });
+
+  it('старая запись 9 м / 1,5 м: в метрическом мире показывается как записана', () => {
+    assert.deepEqual(engine.recordDistanceToWorld(9, 'm', METRIC), {
+      value: 9,
+      unit: 'm',
+    });
+
+    assert.deepEqual(engine.recordDistanceToWorld(1.5, 'm', METRIC), {
+      value: 1.5,
+      unit: 'm',
+    });
+
+    // В мире футов — те же футы, что после пересохранения формой
+    assert.deepEqual(engine.recordDistanceToWorld(9, 'm', IMPERIAL), {
+      value: 30,
+      unit: 'ft',
+    });
+
+    // Сцена считает её тем же правилом: 9 м на сцене 1,5 м на клетку — 9 м,
+    // на сцене в футах — 30 фт
+    assert.equal(
+      engine.toSceneRangeLimit(9, 'm', { units: 'm', scale: 1.5 }),
+      9,
+    );
+
+    assert.equal(
+      engine.toSceneRangeLimit(9, 'm', { units: 'ft', scale: 5 }),
+      30,
+    );
+
+    // Досягаемость по умолчанию у записи в метрах — 1,5 м, одна клетка
+    assert.equal(
+      engine.recordDistanceToWorld(
+        engine.resolveRecordReach({ distanceUnit: 'm' }),
+        'm',
+        METRIC,
+      ).value,
+      1.5,
+    );
   });
 
   it('незнакомая единица остаётся как есть', () => {

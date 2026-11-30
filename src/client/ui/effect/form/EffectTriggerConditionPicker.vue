@@ -49,13 +49,8 @@
     EFFECT_TRIGGER_CONDITION_KIND_DEFAULT_VALUES,
     EFFECT_TRIGGER_CONDITION_KIND_LABELS,
     EFFECT_TRIGGER_CONDITION_LABELS,
+    EFFECT_TRIGGER_DISTANCE_CONDITION_KIND,
   } from '../triggerLabels';
-
-  /**
-   * Часть условия, значение которой — расстояние в футах правил («наложивший
-   * в пределах»): поле показывает его в единице мира
-   */
-  const DISTANCE_CONDITION_KIND: TriggerConditionKind = 'sourceWithin';
 
   const props = defineProps<{
     /** Событие срабатывания: от него зависят доступные части */
@@ -418,7 +413,9 @@
 
       <!-- Расстояние — футы правил, поле в единице мира -->
       <WorldDistanceInput
-        v-else-if="row.part && row.part.kind === DISTANCE_CONDITION_KIND"
+        v-else-if="
+          row.part && row.part.kind === EFFECT_TRIGGER_DISTANCE_CONDITION_KIND
+        "
         :model-value="Number(row.part.value)"
         :min="0"
         size="xs"

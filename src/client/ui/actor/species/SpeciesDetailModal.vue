@@ -34,6 +34,7 @@
   } from '../constants';
   import ItemEffectsView from '../ItemEffectsView.vue';
   import SourceBadge from '../SourceBadge.vue';
+  import { formatSpeciesSpeeds } from '../utils/formatSpeciesSpeeds';
 
   const props = defineProps<{
     open: boolean;
@@ -52,16 +53,6 @@
   }>();
 
   const { measure, formatRulesFeet } = useWorldDistance();
-
-  /**
-   * Скорость вида в единице мира: «30 фт.» либо «9 м».
-   *
-   * @param feet - скорость, футы правил
-   * @returns подпись скорости
-   */
-  function formatSpeed(feet: number): string {
-    return formatRulesFeet(feet, SPECIES_DETAIL_LABELS.speedUnit);
-  }
 
   const emit = defineEmits<{
     'update:open': [value: boolean];
@@ -106,39 +97,11 @@
       .join(SPECIES_DETAIL_LABELS.sizeSeparator);
   });
 
-  const speedDisplay = computed(() => {
-    if (!props.speciesDefinition) {
-      return '';
-    }
-
-    const spd = props.speciesDefinition.speed;
-
-    const parts = [
-      `${SPECIES_DETAIL_LABELS.speedWalk} ${formatSpeed(spd.walk)}`,
-    ];
-
-    if (spd.fly) {
-      parts.push(`${SPECIES_DETAIL_LABELS.speedFly} ${formatSpeed(spd.fly)}`);
-    }
-
-    if (spd.swim) {
-      parts.push(`${SPECIES_DETAIL_LABELS.speedSwim} ${formatSpeed(spd.swim)}`);
-    }
-
-    if (spd.climb) {
-      parts.push(
-        `${SPECIES_DETAIL_LABELS.speedClimb} ${formatSpeed(spd.climb)}`,
-      );
-    }
-
-    if (spd.burrow) {
-      parts.push(
-        `${SPECIES_DETAIL_LABELS.speedBurrow} ${formatSpeed(spd.burrow)}`,
-      );
-    }
-
-    return parts.join(', ');
-  });
+  const speedDisplay = computed(() =>
+    props.speciesDefinition
+      ? formatSpeciesSpeeds(props.speciesDefinition.speed, measure.value)
+      : '',
+  );
 
   // Информационные гранты (доп. способности)
   const infoGrants = computed(() => {
@@ -152,7 +115,7 @@
       if (grant.type === 'darkvision') {
         grants.push({
           title: SPECIES_DETAIL_LABELS.darkvision,
-          desc: formatSpeed(grant.range),
+          desc: formatRulesFeet(grant.range, SPECIES_DETAIL_LABELS.speedUnit),
         });
       } else if (grant.type === 'damageDefense') {
         const typesByKind = new Map<DamageDefenseKind, string[]>();

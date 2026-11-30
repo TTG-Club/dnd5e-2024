@@ -48,7 +48,7 @@
 
   import { buildRollBonusEvaluator } from '../../composables/rollBonusEvaluator';
   import { useResolvedStats } from '../../composables/useResolvedStats';
-  import { useWorldDistance } from '../../composables/worldDistance';
+  import { useWorldSpeed } from '../../composables/worldDistance';
   import ClassCounters from './ClassCounters.vue';
   import {
     ABILITY_CHECK_ROLL_LABELS,
@@ -181,22 +181,10 @@
 
   const movementList = computed(() => getMovementList(resolvedMovement.value));
 
-  const { recordValue, recordUnitShort } = useWorldDistance();
-
-  /** Подпись единицы скорости — единица мира */
-  const speedUnitShort = computed(() =>
-    recordUnitShort(props.actor.system.movement.units),
+  /** Скорость листа и подпись её единицы — в единице мира */
+  const { unitLabel: speedUnitShort, toWorldSpeed } = useWorldSpeed(
+    () => props.actor.system.movement.units,
   );
-
-  /**
-   * Скорость листа в единице мира: запись в футах, мир может мерить метрами.
-   *
-   * @param value - скорость в единице записи
-   * @returns скорость в единице мира
-   */
-  function toWorldSpeed(value: number): number {
-    return recordValue(value, props.actor.system.movement.units);
-  }
 
   const isMovementOpen = ref(false);
 

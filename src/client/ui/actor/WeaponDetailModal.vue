@@ -32,8 +32,8 @@
   import ItemEffectsView from './ItemEffectsView.vue';
   import ItemPropertyBadges from './ItemPropertyBadges.vue';
   import {
-    convertAttackRange,
     formatAttackRange,
+    resolveRecordAttackDistances,
   } from './utils/formatAttackDistances';
   import { formatSignedNumber } from './utils/formatSignedNumber';
   import { formatWeaponModifierParts } from './utils/formatWeaponModifierParts';
@@ -75,18 +75,17 @@
 
   const { resolvedStats } = useResolvedStats(toRef(() => props.actor));
 
-  const { recordValue, recordUnitShort } = useWorldDistance();
+  const { measure } = useWorldDistance();
 
   /** Дистанция оружия в единице мира: «20/60 фт» либо «6/18 м» */
   const rangeLabel = computed(() => {
-    const item = props.item;
-
-    const worldRange = convertAttackRange(item?.range, (value) =>
-      recordValue(value, item?.distanceUnit),
+    const distances = resolveRecordAttackDistances(
+      props.item ?? {},
+      measure.value,
     );
 
-    return worldRange
-      ? formatAttackRange(worldRange, recordUnitShort(item?.distanceUnit))
+    return distances.range
+      ? formatAttackRange(distances.range, distances.unitLabel)
       : '';
   });
 

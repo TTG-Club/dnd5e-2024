@@ -1882,7 +1882,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.41';
+  readonly version = '0.11.42';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2556,13 +2556,13 @@ export class Dnd5eVttSystem implements VttSystem {
     // сетка сцены (единица и масштаб) переводит одно в другое. Сетку берём у
     // самого перемещения (VTTG 0.9.943): у сущности бывают фишки на
     // нескольких сценах, и «сцена вокруг» могла оказаться другой
-    const sceneUnit =
+    const scene =
       movement.gridSettings
       ?? context?.getSceneSurroundings?.(entity)?.gridSettings;
 
     const fall =
       movement.fell && vertical > 0
-        ? applyFallToEntity(entity, vertical, rollDamageFormulaImpl, sceneUnit)
+        ? applyFallToEntity(entity, vertical, rollDamageFormulaImpl, scene)
         : undefined;
 
     // Свой путь — по плану и по высоте; падение своим ходом не считается
@@ -2589,7 +2589,7 @@ export class Dnd5eVttSystem implements VttSystem {
       entity,
       {
         distance: path,
-        sceneUnit,
+        scene,
         forced: movement.forced,
         offset: {
           dx: movement.to.x - movement.from.x,

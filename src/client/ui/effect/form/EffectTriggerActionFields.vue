@@ -58,7 +58,6 @@
 
   import { useWorldDistance } from '../../../composables/worldDistance';
   import { useSystemDataStore } from '../../../stores/systemDataStore';
-  import { WORLD_UNIT_COUNT_LABELS } from '../../actor/constants';
   import DamagePartsEditor from '../../actor/DamagePartsEditor.vue';
   import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import { EFFECT_SOURCE_DC_LABELS } from '../constants';
@@ -107,13 +106,24 @@
     required: true,
   });
 
-  const { measure } = useWorldDistance();
+  const { unitCountLabel, formatRulesFeet, isFeetWorld } = useWorldDistance();
+
+  /** Подсказка «Не дальше этого»: пример предела в единице мира */
+  const moveUpToHint = computed(() =>
+    EFFECT_TRIGGER_ROW_LABELS.moveUpToHint(
+      formatRulesFeet(
+        DEFAULT_TRIGGER_MOVE_DISTANCE,
+        EFFECT_TRIGGER_ROW_LABELS.moveUpToHintFeetWord,
+      ),
+      isFeetWorld.value
+        ? EFFECT_TRIGGER_ROW_LABELS.moveUpToHintWholeFeet
+        : EFFECT_TRIGGER_ROW_LABELS.moveUpToHintWholeWorld,
+    ),
+  );
 
   /** Подпись расстояния перемещения — в единице мира: «Футов» либо «Метров» */
-  const moveDistanceLabel = computed(
-    () =>
-      WORLD_UNIT_COUNT_LABELS[measure.value.small]
-      ?? EFFECT_TRIGGER_ROW_LABELS.moveDistance,
+  const moveDistanceLabel = computed(() =>
+    unitCountLabel(EFFECT_TRIGGER_ROW_LABELS.moveDistance),
   );
 
   const systemDataStore = useSystemDataStore();
@@ -1321,7 +1331,7 @@
 
     <UTooltip
       v-if="action.kind !== 'bring'"
-      :text="EFFECT_TRIGGER_ROW_LABELS.moveUpToHint"
+      :text="moveUpToHint"
     >
       <USwitch
         v-model="moveUpTo"

@@ -18,7 +18,6 @@
   } from '@vtt/shared/system/dnd.js';
 
   import { useWorldDistance } from '../../../composables/worldDistance';
-  import { WORLD_UNIT_COUNT_LABELS } from '../../actor/constants';
   import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import {
     EFFECT_ACTION_COST_FIELD_LABELS,
@@ -66,13 +65,11 @@
 
   const showsFeet = computed(() => actionCostTakesFeet(model.value.cost));
 
-  const { measure } = useWorldDistance();
+  const { unitCountLabel } = useWorldDistance();
 
   /** Подпись числа хода — в единице мира: «Футов» либо «Метров» */
-  const moveCostLabel = computed(
-    () =>
-      WORLD_UNIT_COUNT_LABELS[measure.value.small]
-      ?? EFFECT_ACTION_COST_FIELD_LABELS.moveCost,
+  const moveCostLabel = computed(() =>
+    unitCountLabel(EFFECT_ACTION_COST_FIELD_LABELS.moveCost),
   );
 </script>
 

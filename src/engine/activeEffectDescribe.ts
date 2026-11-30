@@ -45,6 +45,7 @@ import {
 import { getConditionEntry } from './conditionTemplates.js';
 import {
   ABILITY_LABELS,
+  FEET_SHORT_LABEL,
   labelFormulaVariable,
   labelFormulaVariables,
   ROUND_PLURAL_FORMS,
@@ -85,13 +86,7 @@ import { describeSaveAbilities } from './saveAbilityChoice.js';
 import { describeSaveSourceCondition } from './saveSourceTraits.js';
 import { AREA_SHAPE_LABELS, SPELL_SCHOOL_OPTIONS } from './spellTypes.js';
 import { describeChangeOptionValue } from './weaponOverrides.js';
-import {
-  FEET_SHORT_LABEL,
-  formatRulesFeetInWorld,
-  localizeFeetLabel,
-  rulesFeetToWorld,
-  worldDistanceUnitLabel,
-} from './worldDistance.js';
+import { formatRulesFeetInWorld, localizeFeetLabel } from './worldDistance.js';
 
 /** Подпись ключа модификатора (`armorClass` → «Класс доспеха (AC)»). */
 const TARGET_LABELS = new Map(
@@ -295,12 +290,15 @@ export function describeChangeValue(
   const isDistance = isDistanceEffectChangeKey(change.key);
   const feetUnit = isDistance ? ` ${FEET_SHORT_LABEL}` : '';
 
-  // Число расстояния — в единице мира; формулу пересчитать нельзя, она
-  // остаётся в футах с подписью футов
+  /**
+   * Число значения: расстояние — в единице мира; формулу пересчитать нельзя,
+   * она остаётся в футах с подписью футов.
+   *
+   * @param value - число строки модификатора
+   * @returns число, у расстояния — с подписью единицы мира
+   */
   const formatNumber = (value: number): string =>
-    isDistance
-      ? `${rulesFeetToWorld(value, measure)} ${worldDistanceUnitLabel(measure, FEET_SHORT_LABEL)}`
-      : `${value}`;
+    isDistance ? formatRulesFeetInWorld(value, measure) : `${value}`;
 
   // Характеристика и тип урона оружия — слова из списка, а не формула
   const optionLabel = describeChangeOptionValue(change.key, change.value);
@@ -698,7 +696,7 @@ export function describeActiveEffect(
     const auraTarget = AURA_TARGET_LABELS[effect.aura.target];
 
     clauses.push(
-      `аура ${formatRulesFeetInWorld(effect.aura.radius, measure, FEET_SHORT_LABEL)} (${auraTarget})`,
+      `аура ${formatRulesFeetInWorld(effect.aura.radius, measure)} (${auraTarget})`,
     );
   }
 
@@ -769,7 +767,7 @@ export function describeEffectLight(
   measure?: WorldDistanceMeasure,
 ): string {
   const format = (feet: number): string =>
-    formatRulesFeetInWorld(feet, measure, FEET_SHORT_LABEL);
+    formatRulesFeetInWorld(feet, measure);
 
   const parts = [
     ...(light.bright > 0 ? [`яркий свет ${format(light.bright)}`] : []),
@@ -1035,7 +1033,7 @@ function auraLines(
   }
 
   const lines = [
-    `радиус ${formatRulesFeetInWorld(effect.aura.radius, measure, FEET_SHORT_LABEL)}`,
+    `радиус ${formatRulesFeetInWorld(effect.aura.radius, measure)}`,
     `задевает: ${AURA_TARGET_LABELS[effect.aura.target]}`,
   ];
 
@@ -1087,7 +1085,7 @@ function applicationLines(
 
     if (area) {
       lines.push(
-        `${EFFECT_ACTIVATION_EXTRA_DETAIL_LABELS.area}${AREA_SHAPE_LABELS[area.shape].toLowerCase()} ${formatRulesFeetInWorld(area.size, measure, FEET_SHORT_LABEL)}`,
+        `${EFFECT_ACTIVATION_EXTRA_DETAIL_LABELS.area}${AREA_SHAPE_LABELS[area.shape].toLowerCase()} ${formatRulesFeetInWorld(area.size, measure)}`,
       );
     }
   }

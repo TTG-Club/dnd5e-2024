@@ -10,6 +10,10 @@
    * Значение поля — единица правил записи: мелкая единица мира хранится как
    * футы, крупная — как мили. Числа записи форма показывает в выбранной
    * единице мира.
+   *
+   * Режим «только показ» (`display-only`, без `v-model`) показывает мелкую
+   * единицу мира неактивным полем: так подписана скорость, единицу которой
+   * правила не читают.
    */
   import type { DistanceUnit } from '@vtt/shared';
 
@@ -30,12 +34,20 @@
 
   const props = withDefaults(
     defineProps<{
-      /** Только мелкая единица мира: крупная здесь не имеет смысла */
-      smallOnly?: boolean;
+      /**
+       * Только показ: мелкая единица мира неактивным полем, без выбора и без
+       * `v-model`
+       */
+      displayOnly?: boolean;
       /** Размер поля */
       size?: 'xs' | 'sm' | 'md';
+      /**
+       * Рисовать список в `body` (как у `USelect`); `false` — внутри окна:
+       * так список не уходит за перетаскиваемое окно
+       */
+      portal?: boolean;
     }>(),
-    { smallOnly: false, size: 'sm' },
+    { displayOnly: false, size: 'sm', portal: true },
   );
 
   /** Единица правил записи: футы (мелкая единица мира) либо мили (крупная) */
@@ -56,7 +68,7 @@
   /** Пункты списка: единицы пары мира со значением — единицей правил */
   const items = computed(() =>
     listWorldRecordUnitOptions(measure.value)
-      .slice(0, props.smallOnly ? 1 : undefined)
+      .slice(0, props.displayOnly ? 1 : undefined)
       .map((option) => ({
         value: option.rulesUnit,
         label: labelUnit(option.worldUnit),
@@ -64,8 +76,8 @@
       })),
   );
 
-  /** Выбирать не из чего: у системы мер одна единица либо поле только мелкое */
-  const isLocked = computed(() => items.value.length < 2);
+  /** Выбирать не из чего: у системы мер одна единица либо поле только показ */
+  const isLocked = computed(() => props.displayOnly || items.value.length < 2);
 
   /**
    * Выбранный пункт. Запись в единице, которой нет в списке (мили в мире
@@ -73,7 +85,8 @@
    * числа и выводит форма.
    */
   const selectedUnit = computed<DistanceUnit>(() =>
-    items.value.some((item) => item.value === rulesUnit.value)
+    !props.displayOnly
+    && items.value.some((item) => item.value === rulesUnit.value)
       ? rulesUnit.value
       : (items.value[0]?.value ?? RULES_DISTANCE_UNIT),
   );
@@ -93,7 +106,7 @@
   function handleSelect(value: unknown): void {
     const picked = items.value.find((item) => item.value === value);
 
-    if (picked && picked.value !== rulesUnit.value) {
+    if (!props.displayOnly && picked && picked.value !== rulesUnit.value) {
       rulesUnit.value = picked.value;
     }
   }
@@ -102,7 +115,7 @@
 <template>
   <!-- Неактивное поле не ловит наведение — подсказку держит обёртка -->
   <UTooltip :text="WORLD_UNIT_FIELD_LABELS.hint">
-    <div :title="WORLD_UNIT_FIELD_LABELS.hint">
+    <div>
       <USelect
         :model-value="selectedUnit"
         :items="items"
@@ -110,6 +123,7 @@
         label-key="label"
         :size="size"
         :disabled="isLocked"
+        :portal="portal"
         :ui="{ content: 'min-w-40' }"
         class="w-full"
         :class="{ 'pointer-events-none': isLocked }"

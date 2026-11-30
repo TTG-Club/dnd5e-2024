@@ -10,6 +10,7 @@
     DURATION_UNIT_LABELS,
     getSpellDamageParts,
     getSpellProjectiles,
+    RULES_DISTANCE_UNIT,
     SAVE_EFFECT_OPTIONS,
     SAVE_TYPE_LABELS,
     SPELL_SCHOOL_LABELS,
@@ -43,11 +44,17 @@
     'bring-to-front': [];
   }>();
 
-  /** JSON-payload заклинания для кнопки «Поделиться в чат» */
   const { formatRecord, recordValue, recordUnitShort } = useWorldDistance();
 
+  /** JSON-payload заклинания для кнопки «Поделиться в чат» */
   const chatPayload = computed(() =>
     props.spell ? JSON.stringify(props.spell) : '',
+  );
+
+  /** Дистанция «на себя»: ноль в футах правил */
+  const isSelfRange = computed(
+    () =>
+      props.spell?.range === 0 && props.spell.rangeUnit === RULES_DISTANCE_UNIT,
   );
 
   /** Части урона/лечения заклинания (для общего DamagePartsSummary) */
@@ -233,9 +240,7 @@
                       {{ SPELL_DETAIL_LABELS.rangeTouch }}
                     </template>
 
-                    <template
-                      v-else-if="spell.range === 0 && spell.rangeUnit === 'ft'"
-                    >
+                    <template v-else-if="isSelfRange">
                       {{ SPELL_DETAIL_LABELS.rangeSelf }}
                     </template>
 

@@ -47,6 +47,7 @@ import {
   ABILITY_LABELS,
   CREATURE_CATEGORIES,
   CREATURE_SIZE_LABELS,
+  FEET_SHORT_LABEL,
   isAbilityType,
   isCreatureCategory,
   isCreatureSize,
@@ -84,7 +85,7 @@ import {
   readTriggerConditionParts,
   splitCreatureTypeList,
 } from './triggerConditions.js';
-import { FEET_SHORT_LABEL, formatRulesFeetInWorld } from './worldDistance.js';
+import { formatRulesFeetInWorld } from './worldDistance.js';
 
 /** Что даёт успех спасброска против урона каждый ход */
 const RECURRING_DAMAGE_SUCCESS_LABELS = {
@@ -131,21 +132,7 @@ function describePathStep(
   feet: number,
   measure: WorldDistanceMeasure | undefined,
 ): string {
-  return `за каждые ${formatTriggerFeet(feet, measure)} пути`;
-}
-
-/**
- * Футы правил в фразе срабатывания — в единице мира: «10 фт» либо «3 м».
- *
- * @param feet - расстояние, футы правил
- * @param measure - система мер мира; нет — футы
- * @returns число с подписью единицы
- */
-function formatTriggerFeet(
-  feet: number,
-  measure: WorldDistanceMeasure | undefined,
-): string {
-  return formatRulesFeetInWorld(feet, measure, FEET_SHORT_LABEL);
+  return `за каждые ${formatRulesFeetInWorld(feet, measure)} пути`;
 }
 
 /** Бросок атаки — по роли субъекта */
@@ -293,7 +280,7 @@ function describeTriggerRecipient(
   const target =
     AREA_TARGET_PHRASES[trigger.area.target ?? DEFAULT_TRIGGER_AREA_TARGET];
 
-  return `${TRIGGER_LABELS.recipientAreaPrefix}${target} в ${formatTriggerFeet(trigger.area.radius, measure)}${TRIGGER_LABELS.recipientAreaSuffix}`;
+  return `${TRIGGER_LABELS.recipientAreaPrefix}${target} в ${formatRulesFeetInWorld(trigger.area.radius, measure)}${TRIGGER_LABELS.recipientAreaSuffix}`;
 }
 
 /**
@@ -337,7 +324,7 @@ function describeTriggerChoice(
     recipientChoiceTargetPrefix,
     target,
     ' в ',
-    formatTriggerFeet(choice.radius, measure),
+    formatRulesFeetInWorld(choice.radius, measure),
     recipientChoiceSuffix,
     chooser,
     condition,
@@ -365,6 +352,26 @@ export interface EffectTriggerDescribeOptions {
   formatDc: (save: SaveDcSource) => string;
   /** Система мер мира: расстояния в её единице; нет — футы */
   measure?: WorldDistanceMeasure;
+}
+
+/**
+ * Предел «наложивший в пределах» подписью в единице мира. Значение условия —
+ * строка: пустое или не число (испорченная запись) выводится как записано, с
+ * подписью футов, а не «NaN фт».
+ *
+ * @param value - значение условия, футы правил
+ * @param measure - система мер мира; нет — футы
+ * @returns расстояние с подписью единицы
+ */
+function describeSourceWithinDistance(
+  value: string,
+  measure: WorldDistanceMeasure | undefined,
+): string {
+  const feet = Number(value);
+
+  return value.trim() !== '' && Number.isFinite(feet)
+    ? formatRulesFeetInWorld(feet, measure)
+    : `${value} ${FEET_SHORT_LABEL}`;
 }
 
 /**
@@ -433,7 +440,7 @@ const TRIGGER_CONDITION_PHRASES: Record<
   otherHpAtMost: (value) => `у другой стороны не больше ${value} хитов`,
   damageAtLeast: (value) => `урон не меньше ${value}`,
   sourceWithin: (value, _amount, measure) =>
-    `наложивший в пределах ${formatTriggerFeet(Number(value), measure)}`,
+    `наложивший в пределах ${describeSourceWithinDistance(value, measure)}`,
   attackKind: (value) => `атака ${describeAttackKind(value)}`,
   attackAbility: (value) =>
     `атака считается характеристикой «${describeAbilityName(value)}»`,
@@ -680,11 +687,11 @@ function describeAction(
       // Перенос вплотную расстояния не читает
       return action.kind === 'bring'
         ? MOVE_KIND_PHRASES.bring
-        : `${MOVE_KIND_PHRASES[action.kind]}${action.upTo ? TRIGGER_LABELS.moveUpToPrefix : ''}${formatTriggerFeet(action.distance, options.measure)}`;
+        : `${MOVE_KIND_PHRASES[action.kind]}${action.upTo ? TRIGGER_LABELS.moveUpToPrefix : ''}${formatRulesFeetInWorld(action.distance, options.measure)}`;
     case 'moveArea':
       return action.kind === 'follow'
         ? AREA_SHIFT_PHRASES.follow
-        : `${AREA_SHIFT_PHRASES[action.kind]}${formatTriggerFeet(action.distance ?? DEFAULT_TRIGGER_MOVE_DISTANCE, options.measure)}`;
+        : `${AREA_SHIFT_PHRASES[action.kind]}${formatRulesFeetInWorld(action.distance ?? DEFAULT_TRIGGER_MOVE_DISTANCE, options.measure)}`;
     case 'notify':
       return `${TRIGGER_LABELS.notifyPrefix}«${action.text}»`;
     case 'nextStage':

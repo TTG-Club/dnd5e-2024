@@ -52,7 +52,6 @@
     loadWeaponAmmunition,
     normalizeItemQuantity,
     receiveIntoWallet,
-    resolveRecordReach,
     setItemUsesCurrent,
     spendItemUses,
     STARTING_EQUIPMENT_ITEM_KINDS,
@@ -124,8 +123,8 @@
   import SheetStatTile from '../SheetStatTile.vue';
   import { extractSpellFromGameItem } from '../utils/extractSpellFromGameItem';
   import {
-    convertAttackRange,
     formatMeleeOrRangedDistances,
+    resolveRecordAttackDistances,
   } from '../utils/formatAttackDistances';
   import { formatSignedNumber } from '../utils/formatSignedNumber';
   import { formatWeaponModifierParts } from '../utils/formatWeaponModifierParts';
@@ -244,7 +243,7 @@
   }
 
   const { getWeaponIcon } = useWeaponIcon();
-  const { recordValue, recordUnitShort } = useWorldDistance();
+  const { measure } = useWorldDistance();
 
   const systemDataStore = useSystemDataStore();
   const hotbarStore = useHotbarStore();
@@ -1205,14 +1204,9 @@
   function getItemSubtitle(item: DnDGameItem): string {
     // Метательное рукопашное: им и бьют, и бросают — видны обе дальности
     if (item.type === 'weapon' && isThrowableMeleeWeapon(item)) {
-      const toWorld = (value: number): number =>
-        recordValue(value, item.distanceUnit);
-
-      const distances = formatMeleeOrRangedDistances({
-        reach: toWorld(resolveRecordReach(item)),
-        range: convertAttackRange(item.range, toWorld),
-        unitLabel: recordUnitShort(item.distanceUnit),
-      });
+      const distances = formatMeleeOrRangedDistances(
+        resolveRecordAttackDistances(item, measure.value),
+      );
 
       return [
         getWeaponCategoryLabel(item.baseType),

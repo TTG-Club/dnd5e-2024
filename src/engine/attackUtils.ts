@@ -1149,11 +1149,32 @@ export const RULES_DISTANCE_UNIT: DistanceUnit = 'ft';
 /** Крупная единица правил D&D: мили (дальность некоторых заклинаний) */
 export const RULES_LARGE_DISTANCE_UNIT: DistanceUnit = 'mi';
 
-/** Метрические единицы сцены: метры и километры */
-const METRIC_SCENE_UNITS: ReadonlySet<DistanceUnit> = new Set(['m', 'km']);
+/** Метры — мелкая единица метрической семьи */
+export const METER_DISTANCE_UNIT: DistanceUnit = 'm';
 
-/** Километр — опорная единица метрической семьи для миль правил */
-const KILOMETER_UNIT: DistanceUnit = 'km';
+/**
+ * Километры — крупная единица метрической семьи и опорная единица для миль
+ * правил на метрической сцене
+ */
+export const KILOMETER_DISTANCE_UNIT: DistanceUnit = 'km';
+
+/** Метрические единицы сцены: метры и километры */
+const METRIC_SCENE_UNITS: ReadonlySet<DistanceUnit> = new Set([
+  METER_DISTANCE_UNIT,
+  KILOMETER_DISTANCE_UNIT,
+]);
+
+/**
+ * Единицы записи, между которыми число переводится игровым пересчётом ядра
+ * (5 фт = 1,5 м), а не точным: футы правил и метры старых записей
+ */
+const GAME_CONVERTED_RECORD_UNITS: ReadonlySet<DistanceUnit> = new Set([
+  RULES_DISTANCE_UNIT,
+  METER_DISTANCE_UNIT,
+]);
+
+/** Множитель округления подписи расстояния сцены: до десятых */
+const SCENE_DISTANCE_LABEL_ROUNDING_FACTOR = 10;
 
 /**
  * Километров в миле правил по игровому пересчёту ядра (1 миля = 1,5 км) —
@@ -1162,7 +1183,7 @@ const KILOMETER_UNIT: DistanceUnit = 'km';
 const GAME_KILOMETERS_PER_MILE = convertWorldMeasureDistance(
   1,
   RULES_LARGE_DISTANCE_UNIT,
-  KILOMETER_UNIT,
+  KILOMETER_DISTANCE_UNIT,
 );
 
 /**
@@ -1239,8 +1260,9 @@ export function isWithinSceneLimit(distance: number, limit: number): boolean {
  * ауры и виды перемещения, поэтому пределы правил совпадают с тем, что
  * рисует сцена. На сцене 1,5 м на клетку действует правило совпадения клеток:
  * досягаемость 5 футов — ровно 1,5 м, дальность 20/60 футов — 4/12 клеток. На
- * сцене в футах пересчёта нет; на сцене 2 м на клетку пересчёт точный. Запись
- * в другой единице (метры) пересчитывается точно.
+ * сцене в футах пересчёта нет; на сцене 2 м на клетку пересчёт точный. Старая
+ * запись в метрах сначала переводится в футы правил игровым пересчётом
+ * ({@link convertRecordDistance}: 9 м — 30 фт), дальше — как футы.
  *
  * Мили правил на метрической сцене (метры, километры) переводятся игровым
  * пересчётом системы мер ядра — 1 миля = 1,5 км: в метрическом мире форма и
@@ -1263,8 +1285,19 @@ export function toSceneRangeLimit(
   if (unit === RULES_LARGE_DISTANCE_UNIT && METRIC_SCENE_UNITS.has(sceneUnit)) {
     return convertDistance(
       value * GAME_KILOMETERS_PER_MILE,
-      KILOMETER_UNIT,
+      KILOMETER_DISTANCE_UNIT,
       sceneUnit,
+    );
+  }
+
+  // Старая запись в метрах читается как футы правил игровым пересчётом:
+  // ведёт себя так же, как она же, пересохранённая формой в футах, и
+  // совпадает с показом в листе и карточке (9 м — 30 фт — 9 м)
+  if (unit === METER_DISTANCE_UNIT) {
+    return toSceneRangeLimit(
+      convertRecordDistance(value, unit, RULES_DISTANCE_UNIT),
+      RULES_DISTANCE_UNIT,
+      scene,
     );
   }
 
@@ -1277,9 +1310,30 @@ export function toSceneRangeLimit(
 }
 
 /**
+ * Число записи из одной единицы в другую: футы правил и метры старых записей
+ * — игровым пересчётом ядра (5 фт = 1,5 м, 9 м = 30 фт), как их показывает
+ * система мер мира; остальные единицы — точно.
+ *
+ * @param value - число в исходной единице
+ * @param fromUnit - исходная единица
+ * @param toUnit - целевая единица
+ * @returns число в целевой единице
+ */
+export function convertRecordDistance(
+  value: number,
+  fromUnit: DistanceUnit,
+  toUnit: DistanceUnit,
+): number {
+  return GAME_CONVERTED_RECORD_UNITS.has(fromUnit)
+    && GAME_CONVERTED_RECORD_UNITS.has(toUnit)
+    ? convertWorldMeasureDistance(value, fromUnit, toUnit)
+    : convertDistance(value, fromUnit, toUnit);
+}
+
+/**
  * Досягаемость записи (оружия, действия существа) в её единице
  * (`distanceUnit`): своя `reach` либо досягаемость по умолчанию — 5 футов
- * правил, переведённые в единицу записи (у записи в метрах — 1,52 м, а не
+ * правил, переведённые в единицу записи (у записи в метрах — 1,5 м, а не
  * 5 м).
  *
  * @param record - запись с досягаемостью и единицей
@@ -1293,7 +1347,7 @@ export function resolveRecordReach(record: {
 }): number {
   return (
     record.reach
-    ?? convertDistance(
+    ?? convertRecordDistance(
       DEFAULT_REACH_FEET,
       RULES_DISTANCE_UNIT,
       record.distanceUnit ?? RULES_DISTANCE_UNIT,
@@ -1365,7 +1419,10 @@ export function snapSceneDistanceToRulesFoot(
  * @returns округлённое число
  */
 export function roundSceneDistanceLabel(distance: number): number {
-  return Math.round(distance * 10) / 10;
+  return (
+    Math.round(distance * SCENE_DISTANCE_LABEL_ROUNDING_FACTOR)
+    / SCENE_DISTANCE_LABEL_ROUNDING_FACTOR
+  );
 }
 
 /**
