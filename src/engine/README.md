@@ -80,9 +80,8 @@ graph LR
   BAE[BaseActiveEffect<br/>system/contracts] --> AE[ActiveEffect<br/>system/dnd]
 ```
 
-Там же — deprecated-алиасы обратной совместимости:
-`Actor = DnDActor`, `Creature = DnDCreature`, `GameItem = DnDGameItem`.
-В новом коде: `DnD*` — для D&D-специфичного, `Base*` — для generic/core.
+Алиасов `Actor` / `Creature` / `GameItem` нет: `DnD*` — для D&D-специфичного
+кода, `Base*` — для нейтрального.
 
 ### Страж: `no-system-dnd-value-outside-systems`
 

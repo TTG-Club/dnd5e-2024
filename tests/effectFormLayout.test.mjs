@@ -75,26 +75,14 @@ function layoutOf(context, overrides = {}) {
 }
 
 describe('место окна эффекта', () => {
-  it('явное место важнее прежних пропов', () => {
-    assert.equal(
-      engine.resolveEffectFormContext('weapon', { showAreaTrigger: true }),
-      'weapon',
-    );
+  it('известное место берётся из пропа', () => {
+    assert.equal(engine.resolveEffectFormContext('weapon'), 'weapon');
+    assert.equal(engine.resolveEffectFormContext('zone'), 'zone');
   });
 
-  it('старое ядро: окно зоны, окно состояния, остальное — как раньше', () => {
-    assert.equal(
-      engine.resolveEffectFormContext(undefined, { showAreaTrigger: true }),
-      'zone',
-    );
-
-    assert.equal(
-      engine.resolveEffectFormContext(undefined, { hideConditionPreset: true }),
-      'condition',
-    );
-
-    assert.equal(engine.resolveEffectFormContext(undefined, {}), 'generic');
-    assert.equal(engine.resolveEffectFormContext('unknown', {}), 'generic');
+  it('нет места или оно неизвестно — общее окно', () => {
+    assert.equal(engine.resolveEffectFormContext(undefined), 'generic');
+    assert.equal(engine.resolveEffectFormContext('unknown'), 'generic');
   });
 });
 

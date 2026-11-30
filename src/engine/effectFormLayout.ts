@@ -178,14 +178,6 @@ export interface EffectFormLayoutOptions {
   zoneAvailable?: boolean;
 }
 
-/** Прежние пропы окна — у ядра, которое ещё не передаёт место */
-export interface LegacyEffectFormProps {
-  /** Окно зоны */
-  showAreaTrigger?: boolean;
-  /** Окно записи состояния */
-  hideConditionPreset?: boolean;
-}
-
 /** Раскладка окна эффекта для текущего места и настройки */
 export interface EffectFormLayout {
   /** Место окна */
@@ -576,25 +568,14 @@ export function isEffectFormContext(
 }
 
 /**
- * Место окна: явное из пропа, иначе — по прочим пропам окна.
+ * Место окна из пропа `context`. Ядро передаёт его всегда (окно зоны —
+ * `zone`); неизвестное или пустое значение — общее окно.
  *
  * @param context - проп `context`
- * @param legacy - прежние пропы окна
  * @returns место окна
  */
-export function resolveEffectFormContext(
-  context: unknown,
-  legacy: LegacyEffectFormProps,
-): EffectFormContext {
-  if (isEffectFormContext(context)) {
-    return context;
-  }
-
-  if (legacy.showAreaTrigger) {
-    return 'zone';
-  }
-
-  return legacy.hideConditionPreset ? 'condition' : 'generic';
+export function resolveEffectFormContext(context: unknown): EffectFormContext {
+  return isEffectFormContext(context) ? context : 'generic';
 }
 
 /**

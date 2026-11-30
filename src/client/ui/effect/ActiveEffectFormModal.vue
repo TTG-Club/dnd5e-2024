@@ -77,19 +77,17 @@
     savedSize?: { width: number; height: number };
     onSave?: (effect: ActiveEffect) => void;
     /**
-     * Место окна: задаёт, какие шаги и поля показать. Не задано — выводится из
-     * прежних пропов (`showAreaTrigger`, `hideConditionPreset`).
+     * Место окна: задаёт, какие шаги и поля показать. Не задано — общее окно.
      */
     context?: EffectFormContext;
     /**
-     * Прежний проп окна зоны у ядра. Раскладку теперь задаёт место окна, проп
-     * оставлен, чтобы ядро без `context` не получало лишний атрибут.
+     * Пропы окна зоны, которые ядро передаёт рядом с `context` для систем, не
+     * знающих места окна. Раскладку задаёт `context`; пропы объявлены, чтобы
+     * Vue не клал их атрибутами на корень окна.
      */
     hideAura?: boolean;
-    /** Прежний признак окна зоны: без `context` означает место `zone` */
+    /** Проп окна зоны от ядра — как `hideAura` */
     showAreaTrigger?: boolean;
-    /** Прежний признак окна состояния: без `context` означает место `condition` */
-    hideConditionPreset?: boolean;
     /**
      * Есть ли у заклинания область — где появиться зоне на месте шаблона. Не
      * задано — доставка «зоной» не прячется.
@@ -112,7 +110,6 @@
     context: undefined,
     hideAura: false,
     showAreaTrigger: false,
-    hideConditionPreset: false,
     zoneAvailable: undefined,
     sourceSaveDc: undefined,
   });
@@ -133,12 +130,7 @@
     },
   });
 
-  const context = computed(() =>
-    resolveEffectFormContext(props.context, {
-      showAreaTrigger: props.showAreaTrigger,
-      hideConditionPreset: props.hideConditionPreset,
-    }),
-  );
+  const context = computed(() => resolveEffectFormContext(props.context));
 
   /**
    * Черновик для открытия окна: копия редактируемого эффекта либо новый эффект

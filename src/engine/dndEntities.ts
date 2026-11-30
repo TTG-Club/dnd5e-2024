@@ -287,13 +287,6 @@ export interface DnDCreature extends BaseCreature {
   activeEffects?: ActiveEffect[];
 }
 /**
- * Alias для обратной совместимости (симметрично `Actor = DnDActor`).
- *
- * @deprecated Используй `DnDCreature` для D&D-специфичного кода,
- *             `BaseCreature` для generic/core кода.
- */
-export type Creature = DnDCreature;
-/**
  * Категория снаряжения D&D 2024 — список системы, единственный его источник.
  *
  * Ядро категорию не проверяет и хранит строкой: его тип `EquipmentCategory`
@@ -318,8 +311,7 @@ export interface ItemGrantSource {
  * Предмет D&D 5e — наследует нейтральную базу `BaseGameItem` и добавляет
  * D&D-специфичную форму (оружие, снаряжение, черты, инструменты, предыстории,
  * заклинания, виды, классы). Зеркало `DnDActor`/`DnDCreature`. Ядро с этим
- * типом не работает — только код системы dnd5e (и серверная персистентность
- * встроенной системы через колонки).
+ * типом не работает — только код системы.
  */
 export interface DnDGameItem extends BaseGameItem {
   /**
@@ -526,21 +518,10 @@ export interface DnDGameItem extends BaseGameItem {
    * ClassDefinition компендиума — этот же объект перетаскивается на лист
    * актёра и кормит мастер настройки класса (ClassSetupWizard). Хранится в
    * блобе по аналогии со `speciesData`. Идентичность класса живёт в
-   * `classData.key`, поле верхнего уровня `GameItem.key` для класса не нужно.
+   * `classData.key`, поле верхнего уровня `DnDGameItem.key` для класса не нужно.
    */
   classData?: ClassDefinition;
 }
-/**
- * Единый тип предмета — компедиум, предметы GM, инвентарь актёра.
- *
- * Alias для обратной совместимости (симметрично `Actor = DnDActor`). Весь
- * существующий D&D-код и серверная персистентность встроенной системы
- * продолжают работать без изменений.
- *
- * @deprecated Используй `DnDGameItem` для D&D-специфичного кода,
- *             `BaseGameItem` для generic/core кода.
- */
-export type GameItem = DnDGameItem;
 /**
  * Элемент данных компедиума — предмет или разделитель секции.
  * Дискриминируется по полю `type`: 'separator' vs 'weapon' и т.д.
@@ -874,14 +855,6 @@ export interface DnDActor extends BaseActor {
   /** Заметки */
   notes: string;
 }
-/**
- * Alias для обратной совместимости.
- * Весь существующий код продолжает работать без изменений.
- *
- * @deprecated Используй DnDActor для D&D-специфичного кода,
- *             BaseActor для generic/core кода.
- */
-export type Actor = DnDActor;
 /**
  * Сущность сцены в D&D-форме — используется ВНУТРИ системы D&D (system/dnd/**),
  * где нужен доступ к D&D-полям (`system.hitPoints`, `activeEffects`, `spells`).

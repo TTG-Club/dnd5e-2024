@@ -14,8 +14,8 @@
 3. **Ядро удаляет старое** — раздел «Удаление старого» в конце. Делается одним заходом, когда
    переведены все этапы, чтобы в ядре не оставалось двух способов сделать одно и то же.
 
-⚠️ Номера версий VTTG у пунктов появятся, когда этап выйдет в ядре. Пока версии нет — ручки в ядре
-нет, правку делать рано.
+✅ Все этапы закрыты: ядро и система переведены, старые ручки удалены в этапе 9 (VTTG 0.9.954,
+контракт хоста `2.0.0`). Документ остаётся справкой о том, на чём система стоит.
 
 ## Как проверять после каждого этапа ядра
 
@@ -32,26 +32,33 @@
 
 ## Что ядро обещало не трогать
 
-Это то, на чём система стоит сегодня. Если что-то из списка изменилось — этап ядра сделан неверно.
+Это то, на чём система стоит сегодня; сверено с кодом ядра VTTG 0.9.954 (контракт хоста `2.0.0`).
+Если что-то из списка изменилось — этап ядра сделан неверно.
 
-- **Чат.** `useChatStore().sendMessage` синхронно возвращает id сообщения (`DiceRollModal.vue`:
-  на этом id держатся дополнения про урон и «Спрятаться»). `appendToMessage` синхронно возвращает
-  `boolean` — в `hideAction.ts` он вызывается без `?.`.
+- **Чат.** `useChatStore().sendMessage` синхронно возвращает id сообщения либо `null`, если
+  отправить не удалось (`DiceRollModal.vue`: на этом id держатся дополнения про урон и
+  «Спрятаться»). `appendToMessage` синхронно возвращает `boolean` — в `hideAction.ts` он
+  вызывается без `?.`.
 - **Бой.** `useInitiativeStore().encounter` с полями `entries`, `currentTurnIndex`, `round`,
   `isActive`; ходящий — `entries[currentTurnIndex].actorId` (`src/client/composables/encounterTurn.ts`),
   штамп хода — `${round}:${currentTurnIndex}`.
-- **Хиты.** Метод `getDefaultHealthConditions`; `HEALTH_CONDITIONS`, `HpDisplayMode`,
-  `DamageApplyResult`; боевой канал `entity:apply-combat-state` с парой `pickCombatState` /
-  `settleCombatState`.
+- **Хиты.** Метод `getDefaultHealthConditions`; `HEALTH_CONDITIONS`, функция `getHealthCondition`,
+  `HpDisplayMode`; боевой канал `entity:apply-combat-state` с парой `pickCombatState` /
+  `settleCombatState`. Итог урона `DamageApplyResult` ядру больше не принадлежит — это тип движка
+  системы (`src/engine/damageUtils.ts`).
 - **Расстояния.** `convertDistance`, `DISTANCE_UNIT_SHORT`, `DISTANCE_UNIT_OPTIONS`,
-  `GridSettings.units` и `.scale`, `resolveGridUnitsPerCell`.
-- **Кубики.** `useDiceRollerStore()` — `parseAndRoll`, `animateRoll`, `enable`, `isDiceBoxReady`,
-  `waitForNextAnimation`; `DiceRollData` и `DiceGroupResult` с числовыми `sides` и `values`.
+  `GridSettings.units` и `.scale` (у сцены оба поля обязательны), `resolveGridUnitsPerCell`.
+- **Кубики.** `useDiceRollerStore()` — `parseAndRoll`, `animateRoll`, `enable3dDice`,
+  `isDiceBoxReady`, `waitForNextAnimation`; `DiceRollData` и `DiceGroupResult` с числовыми `sides`
+  и `values`.
 - **Листы.** `api.actorSheet({ actorType: 'character' })`. Новому актёру ядро зовёт
   `createDefaultActor(actorType)` и передаёт результат листу свойством `defaultActor`; у
-  существующего актёра оно `undefined`.
+  существующего актёра оно `undefined`. Актёр без `actorType` открывается первым
+  зарегистрированным листом системы — у нас это единственный лист персонажа.
 - **Ход.** Хуки `runTurnEffects`, `runSourceTurnEffects`, `expireTurnEffects`,
   `decrementEffectDurations` и поля `SystemTriggerContext`, порядок их вызова на границе хода.
+  Хуки срока (`expireTurnEffects`, `decrementEffectDurations`, `expireTimedEffects`) отвечают
+  объектом итога (`SystemDeferredTriggerResult`), булев ответ ядро больше не принимает.
 
 ## Этапы
 
@@ -381,11 +388,11 @@
 соседний чекаут требуют по-прежнему. Вывод: оставить как есть, пока ядро не начнёт отдавать
 полные типы модулей клиента.
 
-## Удаление старого
+## Удаление старого — ✅ этап 9 закрыт (VTTG 0.9.954, контракт хоста 2.0.0)
 
-Делается после перевода всех этапов, одним заходом на обеих сторонах.
+Сделано одним заходом на обеих сторонах.
 
-**Что уходит из ядра.**
+**Что ушло из ядра.**
 
 | Этап | Удаляется | Чем заменено |
 |---|---|---|
@@ -396,16 +403,21 @@
 | 5 | `api.roll`, `getRolls`, `getActorSheets`, `getChatCards` — члены контракта, которые ядро не вызывает; крит «только на к20» в ядре | реестр видов кубика |
 | — | `getMovementRange` — ядро зовёт его, только когда у системы нет `getMovementModes` (у нас есть с VTTG 0.9.751) | `getMovementModes` |
 
+Вместе с ними ушли типы D&D из `@vtt/shared` (`AbilityType`, `SkillType`, `DamageType`,
+`DamagePart`, `Spell*`, `ActorMovement`, `ArmorCalculation`, `ActorArmorClass`, `CreatureSize`,
+`DamageApplyResult`), умолчания ядра в футах (`DEFAULT_DISTANCE_UNIT`, `DEFAULT_GRID_SCALE`,
+`TOKEN_VISION_RANGE_DEFAULT`, `VERTICAL_DEFAULTS_FT` и др. — значения ядра теперь в клетках сцены),
+`placeCopy.hitPoints` в API модулей, булев ответ хуков срока эффектов и встроенный id `dnd5e`.
+
 **Как это не ломает игрокам миры.**
 
 - Удаление — смена старшей версии контракта хоста (`2.0.0`). Система, собранная под `1.x`, на таком
   ядре не запускается и получает понятную причину, а не тихо теряет полоску хитов.
-- Поэтому порядок выпуска жёсткий: сначала выходит версия системы, переведённая на новые ручки
-  (она работает и на старом ядре с новыми ручками, и на новом), и только после неё — ядро без
-  старых. Система обновляется по своему манифесту сама.
+- Приложение и система выпускаются вместе: сборка системы с контрактом `2.0.0` и
+  `compatibility.minimum` 0.9.954 на старом ядре не запустится, а ядро 0.9.954 не запустит сборку
+  под `1.x`.
 
-**Сделано в системе заранее (0.11.34)** — система уже не пользуется ручками, которые уходят, и
-работает на ядре и со старыми, и без них:
+**Сделано в системе заранее (0.11.34)** — система перестала пользоваться ручками, которые уходят:
 
 - ✅ Удалены реализации `getEntityHitPoints`, `getActorHudSummary`, `getHealthCondition` и
   `getMovementRange` в `src/engine/dnd5eSystem.ts` вместе с проверкой таблицы состояний
@@ -428,14 +440,29 @@
 - ✅ Кнопки «Полёт»/«Левитация» больше не проверяют наличие `setActive` / `activeOf`.
 - ✅ Бросок инициативы без роллера ядра тоже отдаёт данные броска (`rollD20DataWithMode`).
 
-**Что осталось до удаления старых ручек в приложении.** Делается, когда выйдет приложение с
-контрактом хоста `2.0.0`:
+**Этап 9, шаг F (ядро 0.9.954)** — система собрана под ядро без старых ручек:
 
-- поднять `HOST_CONTRACT_VERSION` (`scripts/lib/hostContract.mjs`) до `2.0.0` и
-  `compatibility.minimum` в `system.json` — до версии ядра с удалением;
-- в `src/client/composables/flightAction.ts` заменить вызовы `setActive?.(` / `activeOf?.(` на
-  прямые, когда в типе ядра эти члены станут обязательными;
-- полный прогон из раздела «Как проверять».
+- ✅ `HOST_CONTRACT_VERSION` (`scripts/lib/hostContract.mjs`) — `2.0.0`, `compatibility.minimum` и
+  `verified` в `system.json` — 0.9.954. Список модулей хоста у контракта `2.0.0` тот же, что у
+  `1.18.0`; всё, что бандлы берут у приложения, в нём есть (`HOST_MODULE_IDS` в `vite.config.ts`).
+- ✅ `api.movementMode.setActive` / `activeOf` в типе ядра обязательны — кнопки «Полёт» и
+  «Левитация» зовут их напрямую (`src/client/composables/flightAction.ts`).
+- ✅ Сверка вида перемещения на сервере берёт `setTokenMovementMode` из контекста правил без
+  проверки `typeof` (`src/engine/movementModeSync.ts`): член необязателен только потому, что его
+  не несёт клиентский контекст.
+- ✅ Окно эффекта берёт место окна только из `context` — ядро передаёт его всегда; вывод места из
+  прежних пропов `showAreaTrigger` / `hideConditionPreset` убран (`resolveEffectFormContext`).
+- ✅ Убраны алиасы движка `Actor` / `Creature` / `GameItem` (`@deprecated`, «симметрично ядру») и
+  описания поведения «ядра старше» в комментариях.
+- Поиск-страж по `src` и `scripts`: удалённых имён ядра (`getEntityHitPoints`,
+  `getActorHudSummary`, `getMovementRange`, `api.roll`, `rollRegistry`, `getRolls`,
+  `getActorSheets`, `getChatCards`, `defaultDistanceUnit`, `getRollFormula`, `DEFAULT_DISTANCE_UNIT`,
+  `TOKEN_VISION_RANGE_DEFAULT`, `VERTICAL_DEFAULTS_FT`, `placeCopy`…) и D&D-типов из `@vtt/shared`
+  нет; id `dnd5e` остался только как `compendiumSystemId` — id формата контента компендиума.
+
+Необязательные члены `SystemTriggerContext` (`getSceneSurroundings`, `isInCombat`, `getCombatRound`,
+`getSightBetween`, `moveToken` и др.) система по-прежнему зовёт через `?.`: ядро не даёт их
+клиентскому контексту правил, это не запасной путь под старое ядро.
 
 Проверки наличия ручек, ставшие всегда истинными после подъёма `minimum` до 0.9.926
 (`'actionShelf' in api`, `'movementMode' in api`, `'chatFollowUpActions' in api`,
@@ -445,8 +472,7 @@
 `typeof usePermissions`, `replaceFollowUp?.(` и `appendToMessage?.(` (право отмены урона — с
 0.9.707, замена и дописывание дополнений — с 0.9.704) и своя копия предела данных дополнения чата
 (берётся `CHAT_FOLLOW_UP_PAYLOAD_MAX_LENGTH` из `@vtt/shared`, есть с 0.9.704). Проверка
-`setActive` / `activeOf` у `api.movementMode` убрана в шаге A (есть с 0.9.945); вызов через `?.`
-остался только потому, что в типе ядра эти члены пока необязательны.
+`setActive` / `activeOf` у `api.movementMode` убрана в шаге A (есть с 0.9.945), вызов прямой.
 
 ## Попутно замеченное
 
@@ -455,5 +481,5 @@
   но закоммиченная заготовка вводит в заблуждение.
 - Сборка ставила в манифест контракт хоста `1.8.0`, хотя клиент берёт модули хоста хранилищ
   (контракт `1.12.0`). `HOST_CONTRACT_VERSION` (`scripts/lib/hostContract.mjs`) поднимается
-  вместе с `compatibility.minimum`: сейчас `1.18.0` — контракт VTTG 0.9.944 (тот же, что у 0.9.945).
+  вместе с `compatibility.minimum`: сейчас `2.0.0` — контракт VTTG 0.9.954.
 - CI (`.github/workflows/release.yml`) тесты не запускает, только сборку по тегу.

@@ -11,7 +11,8 @@
  *   левитацию), выключается — фишку без опоры ядро уронит.
  *
  * Взлёт по Скорости полёта — выбор самого летуна (кнопка полки), эффект
- * «Полёт» только даёт Скорость. Старое ядро метода не даёт — сверка молчит.
+ * «Полёт» только даёт Скорость. Смену вида ядро даёт только серверному
+ * контексту правил; без неё сверка молчит.
  *
  * @module system/dnd/movementModeSync
  */
@@ -31,12 +32,6 @@ import {
   SWIM_MOVEMENT_MODE_ID,
 } from './movementModes.js';
 
-/** Смена включённого вида фишки у ядра; `null` — вид по умолчанию */
-export type TokenMovementModeSetter = (
-  tokenId: string,
-  modeId: string | null,
-) => void;
-
 /** Виды системы, которые включаются состоянием фишки */
 const PERSISTENT_MODE_IDS: ReadonlySet<string> = new Set([
   FLY_MOVEMENT_MODE_ID,
@@ -45,37 +40,6 @@ const PERSISTENT_MODE_IDS: ReadonlySet<string> = new Set([
   CLIMB_MOVEMENT_MODE_ID,
   BURROW_MOVEMENT_MODE_ID,
 ]);
-
-/**
- * Годится ли значение как смена вида фишки.
- *
- * @param value - член контекста ядра
- * @returns true для функции
- */
-function isMovementModeSetter(
-  value: unknown,
-): value is TokenMovementModeSetter {
-  return typeof value === 'function';
-}
-
-/**
- * Смена вида фишки из контекста правил, если ядро её даёт. Член появился в
- * ядре этажей (этап 2); член контракта необязательный, и клиент его не даёт.
- *
- * @param context - контекст правил
- * @returns смена вида либо `undefined`
- */
-export function findMovementModeSetter(
-  context: SystemTriggerContext | undefined,
-): TokenMovementModeSetter | undefined {
-  if (!context || !('setTokenMovementMode' in context)) {
-    return undefined;
-  }
-
-  const setter = context.setTokenMovementMode;
-
-  return isMovementModeSetter(setter) ? setter : undefined;
-}
 
 /**
  * Какой вид должен быть включён у фишки по эффектам: левитация включается
@@ -114,25 +78,26 @@ export function resolveMovementModeChange(
  * снять эффект; повторный вызов безвреден.
  *
  * @param entity - сущность
- * @param context - контекст правил; без смены вида у ядра сверка молчит
+ * @param context - контекст правил; без смены вида (клиент) сверка молчит
  */
 export function reconcileMovementMode(
   entity: DnDSceneEntity,
   context: SystemTriggerContext | undefined,
 ): void {
-  const setter = findMovementModeSetter(context);
+  // Смену вида даёт только серверный контекст правил: клиентский её не несёт
+  if (!context?.setTokenMovementMode) {
+    return;
+  }
 
-  const token = setter
-    ? context?.getSceneSurroundings?.(entity)?.token
-    : undefined;
+  const token = context.getSceneSurroundings?.(entity)?.token;
 
-  if (!setter || !token) {
+  if (!token) {
     return;
   }
 
   const change = resolveMovementModeChange(entity, token.activeMovementModeId);
 
   if (change !== undefined) {
-    setter(token.id, change);
+    context.setTokenMovementMode(token.id, change);
   }
 }

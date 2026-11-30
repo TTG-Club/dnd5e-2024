@@ -1,17 +1,15 @@
 /**
- * Точка входа САМОДОСТАТОЧНОГО клиентского бандла системы D&D 5e (Фаза 5, S6).
+ * Точка входа самодостаточного клиентского бандла системы D&D 5e.
  *
- * Собирается `vite.system.config.ts` в один IIFE-файл `dist/systems/dnd5e/client.js`
- * (+ `client.css`). Приложение-внутренние модули (`@/*`, `pinia`, `@nuxt/ui`,
- * `@vtt/shared`-корень…) в бандл НЕ инлайнятся — они помечены external и в рантайме
+ * Собирается `vite.config.ts` в один IIFE-файл `dist/client.js`
+ * (+ `client.css`). Модули приложения (`@/*`, `pinia`, `@nuxt/ui/composables`,
+ * `@vtt/shared`…) в бандл НЕ инлайнятся — они помечены external и в рантайме
  * резолвятся из `globalThis.__VTTHost` (общие синглтоны хоста), а `vue` — из
- * `globalThis.Vue`. Инлайнятся только код `systems/dnd5e/**` и движок правил
- * `@vtt/shared/system/dnd.js`.
+ * `globalThis.Vue`. Инлайнятся только код `src/client/**` и движок правил
+ * (`@vtt/shared/system/dnd.js` — алиас на `src/engine`).
  *
- * При загрузке через `<script>` (рантайм-путь `/system-assets/dnd5e/client.js`) файл
- * самрегистрируется — ровно как пользовательская система. Так встроенная dnd5e
- * становится копируемой папкой (index.js + client.js + client.css + system.json +
- * data/), не отличаясь по механике от galaxy-saga.
+ * При загрузке через `<script>` (`/system-assets/dnd5e-2024/client.js`) файл
+ * регистрирует систему сам — как любая внешняя система.
  *
  * @module systems/dnd5e/systemEntry
  */
