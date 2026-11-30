@@ -21,6 +21,7 @@
     EFFECT_ORIGIN_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../composables/worldDistance';
   import { formatTagStacksName } from '../effect/utils/tagStacksLabel';
   import {
     ACTIVE_EFFECT_DEFAULTS,
@@ -40,6 +41,8 @@
     zIndex?: number;
   }>();
 
+  const { measure } = useWorldDistance();
+
   const emit = defineEmits<{
     'update:open': [value: boolean];
     'bring-to-front': [];
@@ -53,7 +56,11 @@
    */
   const detailSections = computed(() =>
     props.effect
-      ? buildActiveEffectDetails(props.effect, worldTimeStore.worldTime)
+      ? buildActiveEffectDetails(
+          props.effect,
+          worldTimeStore.worldTime,
+          measure.value,
+        )
       : [],
   );
 
@@ -67,7 +74,14 @@
       return '';
     }
 
-    return props.effect.description === describeActiveEffect(props.effect)
+    // Описание могли собрать и в мире футов, и в мире метров — оба совпадения
+    // значат «собрано кнопкой», а не написано автором
+    const generated = [
+      describeActiveEffect(props.effect),
+      describeActiveEffect(props.effect, measure.value),
+    ];
+
+    return generated.includes(props.effect.description)
       ? ''
       : props.effect.description;
   });

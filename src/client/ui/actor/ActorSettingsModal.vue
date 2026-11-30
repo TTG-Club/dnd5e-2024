@@ -36,6 +36,7 @@
   import {
     CREATURE_CATEGORIES,
     DEFAULT_ACTOR_CREATURE_TYPE,
+    FEET_UNIT_LABEL,
     isCreatureCategory,
     isDndActor,
     isTokenVisionEnabled,
@@ -52,6 +53,7 @@
     TOKEN_TINT_DEFAULT,
     useTokenPreview,
   } from '../../composables/useTokenPreview';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import { ENTITY_OWNERSHIP_CONFLICT_TOAST } from '../entity-ownership/constants';
   import EntityOwnersSelect from '../entity-ownership/EntityOwnersSelect.vue';
   import ActorDeleteConfirmModal from './ActorDeleteConfirmModal.vue';
@@ -73,6 +75,7 @@
   } from './constants';
   import TokenHpDisplayField from './TokenHpDisplayField.vue';
   import { readTokenVision } from './tokenVision';
+  import WorldDistanceInput from './WorldDistanceInput.vue';
 
   interface Props {
     open: boolean;
@@ -101,6 +104,7 @@
 
   const worldStore = useWorldStore();
   const toast = useToast();
+  const { fieldLabel, formatRulesFeet } = useWorldDistance();
 
   /** Путь к папке актера в проводнике файлов (data/actors/<id>) */
   const actorFolderPath = computed(() => {
@@ -247,7 +251,7 @@
         ? TOKEN_SETTINGS_LABELS.darkvisionSceneEnables
         : '';
 
-    return `${TOKEN_SETTINGS_LABELS.darkvisionScenePrefix}${resolved}${TOKEN_SETTINGS_LABELS.darkvisionSceneSuffix}${enables}`;
+    return `${TOKEN_SETTINGS_LABELS.darkvisionScenePrefix}${formatRulesFeet(resolved, FEET_UNIT_LABEL)}${enables}`;
   });
 
   watch(
@@ -1298,14 +1302,14 @@
                 <div class="grid grid-cols-2 gap-3">
                   <div class="space-y-2">
                     <label class="block text-sm font-medium text-toned">
-                      {{ TOKEN_SETTINGS_LABELS.vision }}
+                      {{ fieldLabel(TOKEN_SETTINGS_LABELS.vision) }}
                     </label>
 
-                    <UInput
-                      v-model.number="visionSettings.range"
-                      type="number"
+                    <WorldDistanceInput
+                      v-model="visionSettings.range"
                       :min="TOKEN_VISION_RANGE_MIN"
                       :step="TOKEN_VISION_RANGE_STEP"
+                      size="md"
                       :disabled="!(isAdmin || isOwner)"
                     />
 
@@ -1316,14 +1320,14 @@
 
                   <div class="space-y-2">
                     <label class="block text-sm font-medium text-toned">
-                      {{ TOKEN_SETTINGS_LABELS.darkvision }}
+                      {{ fieldLabel(TOKEN_SETTINGS_LABELS.darkvision) }}
                     </label>
 
-                    <UInput
-                      v-model.number="visionSettings.darkvision"
-                      type="number"
+                    <WorldDistanceInput
+                      v-model="visionSettings.darkvision"
                       :min="TOKEN_DARKVISION_MIN"
                       :step="TOKEN_DARKVISION_STEP"
+                      size="md"
                       :disabled="!(isAdmin || isOwner)"
                     />
 

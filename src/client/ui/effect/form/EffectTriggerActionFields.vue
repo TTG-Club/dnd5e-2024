@@ -56,8 +56,11 @@
     PATH_AREA_SHIFT_KINDS,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import { useSystemDataStore } from '../../../stores/systemDataStore';
+  import { WORLD_UNIT_COUNT_LABELS } from '../../actor/constants';
   import DamagePartsEditor from '../../actor/DamagePartsEditor.vue';
+  import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import { EFFECT_SOURCE_DC_LABELS } from '../constants';
   import {
     ANY_CONDITION_KEY,
@@ -103,6 +106,15 @@
   const action = defineModel<EffectTriggerAction>('action', {
     required: true,
   });
+
+  const { measure } = useWorldDistance();
+
+  /** Подпись расстояния перемещения — в единице мира: «Футов» либо «Метров» */
+  const moveDistanceLabel = computed(
+    () =>
+      WORLD_UNIT_COUNT_LABELS[measure.value.small]
+      ?? EFFECT_TRIGGER_ROW_LABELS.moveDistance,
+  );
 
   const systemDataStore = useSystemDataStore();
 
@@ -1262,10 +1274,10 @@
 
     <UFormField
       v-if="areaShiftNeedsDistance"
-      :label="EFFECT_TRIGGER_ROW_LABELS.moveDistance"
+      :label="moveDistanceLabel"
       class="w-28"
     >
-      <UInputNumber
+      <WorldDistanceInput
         :model-value="action.distance ?? DEFAULT_TRIGGER_MOVE_DISTANCE"
         :min="0"
         size="sm"
@@ -1295,10 +1307,10 @@
 
     <UFormField
       v-if="action.kind !== 'bring'"
-      :label="EFFECT_TRIGGER_ROW_LABELS.moveDistance"
+      :label="moveDistanceLabel"
       class="w-28"
     >
-      <UInputNumber
+      <WorldDistanceInput
         :model-value="action.distance"
         :min="0"
         size="sm"

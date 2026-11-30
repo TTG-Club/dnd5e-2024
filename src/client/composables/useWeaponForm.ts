@@ -30,6 +30,7 @@ import {
   isDnDEffect,
   parseCost,
   parseCustomBonuses,
+  recordDistanceToRules,
   RULES_DISTANCE_UNIT,
   SAVE_EFFECT_OPTIONS,
   SAVE_TYPE_OPTIONS,
@@ -39,6 +40,7 @@ import {
 
 import { useSystemDataStore } from '../stores/systemDataStore';
 import { useItemUsesForm } from './useItemUsesForm';
+import { useWorldDistance } from './worldDistance';
 
 /**
  * Значение опции «не выбрано» в селектах базового типа/категории/приёма.
@@ -107,6 +109,17 @@ export function useWeaponForm(
   const consumable = ref(false);
   const mastery = ref<string>(NO_SELECTION);
   const distanceUnit = ref<DistanceUnit>(RULES_DISTANCE_UNIT);
+
+  const { recordField } = useWorldDistance();
+
+  /** Досягаемость в единице мира */
+  const reachInWorld = recordField(reach, RULES_DISTANCE_UNIT);
+
+  /** Нормальная дистанция в единице мира */
+  const rangeNormalInWorld = recordField(rangeNormal, RULES_DISTANCE_UNIT);
+
+  /** Максимальная дистанция в единице мира */
+  const rangeLongInWorld = recordField(rangeLong, RULES_DISTANCE_UNIT);
   const sourceKey = ref<string | undefined>(FALLBACK_SOURCE_KEY);
   const source = ref<SourceDefinition | undefined>(undefined);
   const isSRD = ref(false);
@@ -240,9 +253,16 @@ export function useWeaponForm(
 
         costValue.value = parsed.value;
         costCurrency.value = parsed.currency;
-        reach.value = weapon.reach ?? 5;
-        rangeNormal.value = weapon.range?.normal ?? 0;
-        rangeLong.value = weapon.range?.long ?? 0;
+
+        // Форма держит расстояния в футах правил: старая запись в другой
+        // единице (метры) приводится к футам тем пересчётом, каким её читает
+        // движок, и сохранится уже в футах
+        const toFeet = (value: number): number =>
+          recordDistanceToRules(value, weapon.distanceUnit).value;
+
+        reach.value = weapon.reach === undefined ? 5 : toFeet(weapon.reach);
+        rangeNormal.value = toFeet(weapon.range?.normal ?? 0);
+        rangeLong.value = toFeet(weapon.range?.long ?? 0);
 
         attackAbility.value =
           weapon.attackAbility ?? getDefaultWeaponAbility(weapon.rangeType);
@@ -266,7 +286,7 @@ export function useWeaponForm(
         ammunitionType.value = weapon.ammunitionType ?? '';
         consumable.value = weapon.consumable ?? false;
         mastery.value = weapon.mastery ?? NO_SELECTION;
-        distanceUnit.value = weapon.distanceUnit ?? RULES_DISTANCE_UNIT;
+        distanceUnit.value = RULES_DISTANCE_UNIT;
         sourceKey.value = weapon.sourceKey ?? FALLBACK_SOURCE_KEY;
         source.value = weapon.source;
         isSRD.value = weapon.isSRD ?? false;
@@ -553,6 +573,9 @@ export function useWeaponForm(
     reach,
     rangeNormal,
     rangeLong,
+    reachInWorld,
+    rangeNormalInWorld,
+    rangeLongInWorld,
     attackAbility,
     proficiencyMode,
     attackBonus,

@@ -8,8 +8,10 @@
  */
 
 import type { SpeciesHeightRange } from './speciesTypes.js';
+import type { WorldDistanceMeasure } from './worldDistance.js';
 
 import { FEET_UNIT_LABEL } from './consts.js';
+import { rulesFeetToWorld, worldDistanceUnitLabel } from './worldDistance.js';
 
 /** Тире между границами: типографское, а не дефис. */
 const RANGE_DASH = '–';
@@ -18,22 +20,33 @@ const RANGE_DASH = '–';
  * Человекочитаемый рост для одного размера.
  *
  * @param range - границы роста записи; пусто — рост не указан
+ * @param measure - система мер мира: рост в её единице; нет — футы
  * @returns `4–5 фт.`, `от 4 фт.`, `до 5 фт.` либо пустая строка
  */
-export function formatSpeciesHeight(range?: SpeciesHeightRange): string {
-  const from = range?.from;
-  const to = range?.to;
+export function formatSpeciesHeight(
+  range?: SpeciesHeightRange,
+  measure?: WorldDistanceMeasure,
+): string {
+  const from =
+    range?.from === undefined
+      ? undefined
+      : rulesFeetToWorld(range.from, measure);
+
+  const to =
+    range?.to === undefined ? undefined : rulesFeetToWorld(range.to, measure);
+
+  const unit = worldDistanceUnitLabel(measure, FEET_UNIT_LABEL);
 
   if (from !== undefined && to !== undefined) {
-    return `${from}${RANGE_DASH}${to} ${FEET_UNIT_LABEL}`;
+    return `${from}${RANGE_DASH}${to} ${unit}`;
   }
 
   if (from !== undefined) {
-    return `от ${from} ${FEET_UNIT_LABEL}`;
+    return `от ${from} ${unit}`;
   }
 
   if (to !== undefined) {
-    return `до ${to} ${FEET_UNIT_LABEL}`;
+    return `до ${to} ${unit}`;
   }
 
   return '';
@@ -45,13 +58,15 @@ export function formatSpeciesHeight(range?: SpeciesHeightRange): string {
  *
  * @param sizeLabel - подпись размера
  * @param range - границы роста для этого размера
+ * @param measure - система мер мира: рост в её единице; нет — футы
  * @returns подпись размера, при наличии роста — с ним в скобках
  */
 export function formatSpeciesSizeWithHeight(
   sizeLabel: string,
   range?: SpeciesHeightRange,
+  measure?: WorldDistanceMeasure,
 ): string {
-  const height = formatSpeciesHeight(range);
+  const height = formatSpeciesHeight(range, measure);
 
   return height ? `${sizeLabel} (${height})` : sizeLabel;
 }

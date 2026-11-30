@@ -42,6 +42,7 @@
   import {
     CREATURE_SIZE_LABELS,
     CREATURE_TYPE_LABELS,
+    RULES_FEET_PER_CELL,
     slugify,
     WORLD_PACK_ID,
   } from '@vtt/shared/system/dnd.js';
@@ -56,6 +57,7 @@
     linkGrantedSpellRefs,
     loadSpellPacks,
   } from '../../../composables/spellCompendium';
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import CompendiumRefPickerModal from '../CompendiumRefPickerModal.vue';
   import {
     COMPENDIUM_PICKER_LABELS,
@@ -68,6 +70,9 @@
     MODAL_BUTTON_LABELS,
     SPECIES_FEATURES_EDITOR_LABELS,
     SPECIES_FORM_LABELS,
+    SPECIES_HEIGHT_MAX_FEET,
+    SPECIES_SPEED_MAX_FEET,
+    SPECIES_VISION_MAX_FEET,
   } from '../constants';
   import CounterRowsEditor from '../CounterRowsEditor.vue';
   import EntityEffectsEditor from '../EntityEffectsEditor.vue';
@@ -82,6 +87,7 @@
   import ModifierRowsEditor from '../feat/ModifierRowsEditor.vue';
   import FormSection from '../FormSection.vue';
   import SourceField from '../SourceField.vue';
+  import WorldDistanceInput from '../WorldDistanceInput.vue';
   import {
     MOVEMENT_AXES,
     readGrantedSpellsAlwaysPrepared,
@@ -146,6 +152,7 @@
 
   const { getNextZIndex, openModal } = useModalManager();
   const itemsStore = useItemsStore();
+  const { localizeLabel, unitLabel } = useWorldDistance();
 
   // ============================================================
   // Состояние формы
@@ -1424,38 +1431,42 @@
 
                   <UFormField :label="SPECIES_FORM_LABELS.heightFrom">
                     <UFieldGroup>
-                      <UInputNumber
-                        :model-value="heightRow(sizeKey).from"
+                      <WorldDistanceInput
+                        :model-value="heightRow(sizeKey).from ?? null"
                         :min="0"
-                        :max="200"
+                        :max="SPECIES_HEIGHT_MAX_FEET"
+                        size="md"
                         class="w-32"
                         @update:model-value="setHeightFrom(sizeKey, $event)"
+                        @clear="setHeightFrom(sizeKey, undefined)"
                       />
 
                       <UBadge
                         color="neutral"
                         variant="subtle"
                       >
-                        {{ FEET_UNIT_LABEL }}
+                        {{ unitLabel(FEET_UNIT_LABEL) }}
                       </UBadge>
                     </UFieldGroup>
                   </UFormField>
 
                   <UFormField :label="SPECIES_FORM_LABELS.heightTo">
                     <UFieldGroup>
-                      <UInputNumber
-                        :model-value="heightRow(sizeKey).to"
+                      <WorldDistanceInput
+                        :model-value="heightRow(sizeKey).to ?? null"
                         :min="0"
-                        :max="200"
+                        :max="SPECIES_HEIGHT_MAX_FEET"
+                        size="md"
                         class="w-32"
                         @update:model-value="setHeightTo(sizeKey, $event)"
+                        @clear="setHeightTo(sizeKey, undefined)"
                       />
 
                       <UBadge
                         color="neutral"
                         variant="subtle"
                       >
-                        {{ FEET_UNIT_LABEL }}
+                        {{ unitLabel(FEET_UNIT_LABEL) }}
                       </UBadge>
                     </UFieldGroup>
                   </UFormField>
@@ -1469,48 +1480,53 @@
           </FormSection>
 
           <FormSection
-            :title="SPECIES_FORM_LABELS.speedTitle"
+            :title="localizeLabel(SPECIES_FORM_LABELS.speedTitle)"
             icon="tabler:run"
             :hint="SPECIES_FORM_LABELS.speedStackHint"
           >
             <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <UFormField :label="SPECIES_FORM_LABELS.speedWalk">
-                <UInputNumber
+                <WorldDistanceInput
                   v-model="speedWalk"
                   :min="0"
-                  :max="200"
+                  :max="SPECIES_SPEED_MAX_FEET"
+                  size="md"
                 />
               </UFormField>
 
               <UFormField :label="SPECIES_FORM_LABELS.speedFly">
-                <UInputNumber
+                <WorldDistanceInput
                   v-model="speedFly"
                   :min="0"
-                  :max="200"
+                  :max="SPECIES_SPEED_MAX_FEET"
+                  size="md"
                 />
               </UFormField>
 
               <UFormField :label="SPECIES_FORM_LABELS.speedSwim">
-                <UInputNumber
+                <WorldDistanceInput
                   v-model="speedSwim"
                   :min="0"
-                  :max="200"
+                  :max="SPECIES_SPEED_MAX_FEET"
+                  size="md"
                 />
               </UFormField>
 
               <UFormField :label="SPECIES_FORM_LABELS.speedClimb">
-                <UInputNumber
+                <WorldDistanceInput
                   v-model="speedClimb"
                   :min="0"
-                  :max="200"
+                  :max="SPECIES_SPEED_MAX_FEET"
+                  size="md"
                 />
               </UFormField>
 
               <UFormField :label="SPECIES_FORM_LABELS.speedBurrow">
-                <UInputNumber
+                <WorldDistanceInput
                   v-model="speedBurrow"
                   :min="0"
-                  :max="200"
+                  :max="SPECIES_SPEED_MAX_FEET"
+                  size="md"
                 />
               </UFormField>
             </div>
@@ -1521,16 +1537,17 @@
           </FormSection>
 
           <FormSection
-            :title="SPECIES_FORM_LABELS.visionTitle"
+            :title="localizeLabel(SPECIES_FORM_LABELS.visionTitle)"
             icon="tabler:eye"
             :hint="SPECIES_FORM_LABELS.visionHint"
             class="mt-4"
           >
-            <UInputNumber
+            <WorldDistanceInput
               v-model="speciesVision"
               :min="0"
-              :max="1000"
-              :step="5"
+              :max="SPECIES_VISION_MAX_FEET"
+              :step="RULES_FEET_PER_CELL"
+              size="md"
               class="w-40"
             />
           </FormSection>

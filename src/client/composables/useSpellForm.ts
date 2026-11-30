@@ -35,6 +35,7 @@ import {
   getSpellDamageParts,
   PROJECTILE_DISTRIBUTION_OPTIONS,
   readSpellOwnSaveDC,
+  recordDistanceToRules,
   RULES_DISTANCE_UNIT,
   SAVE_EFFECT_OPTIONS,
   SAVE_TYPE_OPTIONS,
@@ -44,6 +45,7 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { useSystemDataStore } from '../stores/systemDataStore';
+import { useWorldDistance } from './worldDistance';
 
 /**
  * Composable для логики формы заклинания.
@@ -159,6 +161,27 @@ export function useSpellForm(
   /** Рост области за круг ячейки — живёт в секции области, как цели в своей */
   const scalingAdditionalAreaSize = ref(0);
   const scalingDescription = ref('');
+
+  const { recordField } = useWorldDistance();
+
+  /** Дистанция в единице мира */
+  const rangeInWorld = recordField(range, rangeUnit);
+
+  /** Размер области в единице мира */
+  const areaSizeInWorld = recordField(areaSize, areaUnit);
+
+  /** Ширина области в единице мира */
+  const areaWidthInWorld = recordField(areaWidth, areaUnit);
+
+  /** Высота области в единице мира */
+  const areaHeightInWorld = recordField(areaHeight, areaUnit);
+
+  /** Рост области за круг в единице мира */
+  const scalingAdditionalAreaSizeInWorld = recordField(
+    scalingAdditionalAreaSize,
+    areaUnit,
+  );
+
   /** Поуровневые тиры масштабирования заговора (полный набор частей на уровень) */
   const cantripScalingTiers = ref<CantripScalingTier[]>([]);
 
@@ -246,8 +269,12 @@ export function useSpellForm(
         materialCost.value = spell.components.materialCost ?? 0;
         materialConsumed.value = spell.components.materialConsumed ?? false;
 
-        range.value = spell.range;
-        rangeUnit.value = spell.rangeUnit;
+        // Форма держит расстояния в единице правил (футы, крупные — мили):
+        // старая запись в метрах приводится к футам и сохранится в футах
+        const rulesRange = recordDistanceToRules(spell.range, spell.rangeUnit);
+
+        range.value = rulesRange.value;
+        rangeUnit.value = rulesRange.unit;
         rangeSpecial.value = spell.rangeSpecial ?? '';
 
         durationValue.value = spell.durationValue;
@@ -258,10 +285,16 @@ export function useSpellForm(
         if (spell.areaOfEffect) {
           hasArea.value = true;
           areaShape.value = spell.areaOfEffect.shape;
-          areaSize.value = spell.areaOfEffect.size;
-          areaWidth.value = spell.areaOfEffect.width ?? 0;
-          areaHeight.value = spell.areaOfEffect.height ?? 0;
-          areaUnit.value = spell.areaOfEffect.unit;
+
+          const areaRecordUnit = spell.areaOfEffect.unit;
+
+          const toAreaRules = (value: number): number =>
+            recordDistanceToRules(value, areaRecordUnit).value;
+
+          areaSize.value = toAreaRules(spell.areaOfEffect.size);
+          areaWidth.value = toAreaRules(spell.areaOfEffect.width ?? 0);
+          areaHeight.value = toAreaRules(spell.areaOfEffect.height ?? 0);
+          areaUnit.value = recordDistanceToRules(0, areaRecordUnit).unit;
           areaResizable.value = spell.areaOfEffect.resizable ?? false;
         } else {
           hasArea.value = false;
@@ -316,8 +349,10 @@ export function useSpellForm(
           scalingAdditionalDice.value = spell.scaling.additionalDice ?? '';
           scalingAdditionalTargets.value = spell.scaling.additionalTargets ?? 0;
 
-          scalingAdditionalAreaSize.value =
-            spell.scaling.additionalAreaSize ?? 0;
+          scalingAdditionalAreaSize.value = recordDistanceToRules(
+            spell.scaling.additionalAreaSize ?? 0,
+            spell.areaOfEffect?.unit,
+          ).value;
 
           scalingDescription.value = spell.scaling.description ?? '';
         } else {
@@ -680,6 +715,7 @@ export function useSpellForm(
     materialConsumed,
     range,
     rangeUnit,
+    rangeInWorld,
     rangeSpecial,
     durationValue,
     durationUnit,
@@ -691,6 +727,9 @@ export function useSpellForm(
     areaWidth,
     areaHeight,
     areaUnit,
+    areaSizeInWorld,
+    areaWidthInWorld,
+    areaHeightInWorld,
     areaResizable,
     targetType,
     targetCount,
@@ -715,6 +754,7 @@ export function useSpellForm(
     scalingAdditionalDice,
     scalingAdditionalTargets,
     scalingAdditionalAreaSize,
+    scalingAdditionalAreaSizeInWorld,
     scalingDescription,
     cantripScalingTiers,
     addCantripTier,

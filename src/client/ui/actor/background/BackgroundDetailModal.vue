@@ -17,6 +17,7 @@
   } from '@vtt/shared/system/dnd.js';
 
   import { useFeatModal } from '../../../composables/useFeatModal';
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import {
     BACKGROUND_DETAIL_LABELS,
     COPY_TO_ITEMS_LABEL,
@@ -40,6 +41,8 @@
      */
     showSelectButton?: boolean;
   }>();
+
+  const { measure } = useWorldDistance();
 
   const data = computed(() => props.item ?? props.backgroundDefinition);
 
@@ -105,7 +108,7 @@
    * заклинания/эффекты) из `featData`+`activeEffects`. Пусто — блок скрыт.
    */
   const grantsSummary = computed(() =>
-    data.value ? buildFeatGrantsSummary(data.value) : '',
+    data.value ? buildFeatGrantsSummary(data.value, measure.value) : '',
   );
 
   const chatStore = useChatStore();

@@ -21,6 +21,7 @@
     listUnsupportedEffectTriggers,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import FieldHint from '../../actor/FieldHint.vue';
   import {
     EFFECT_ACTIVATION_CHOICE_LABELS,
@@ -56,6 +57,8 @@
     /** Раскладка окна */
     layout: EffectFormLayout;
   }>();
+
+  const { measure } = useWorldDistance();
 
   const emit = defineEmits<{
     /** Убрать неработающие поля */
@@ -131,6 +134,7 @@
             describeEffectTriggerInPlace(
               unsupported.trigger,
               props.layout.context,
+              measure.value,
             ),
           )}`,
           reason: describeTriggerReason(unsupported),

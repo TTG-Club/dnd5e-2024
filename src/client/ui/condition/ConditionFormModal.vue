@@ -32,6 +32,7 @@
     readConditionSystemData,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../composables/worldDistance';
   import {
     MODAL_BUTTON_LABELS,
     SCROLLABLE_DROPDOWN_UI,
@@ -60,6 +61,8 @@
     /** Z-index окна (управляется менеджером окон) */
     zIndex?: number;
   }>();
+
+  const { measure } = useWorldDistance();
 
   const emit = defineEmits<{
     'close': [];
@@ -185,7 +188,7 @@
 
   /** Разбор эффекта человеческим языком — тот же, что в карточке эффекта. */
   const effectSummary = computed(() =>
-    effect.value ? describeActiveEffect(effect.value) : '',
+    effect.value ? describeActiveEffect(effect.value, measure.value) : '',
   );
 
   const canSave = computed(() => name.value.trim().length > 0);

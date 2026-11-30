@@ -26,7 +26,7 @@
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
   import { useChatStore } from '@/stores/chatStore';
   import { useHotbarStore } from '@/stores/hotbarStore';
-  import { DISTANCE_UNIT_SHORT, formatItemCost } from '@vtt/shared';
+  import { formatItemCost } from '@vtt/shared';
   import {
     calculateWeaponAttackModifier,
     calculateWeaponDamageModifier,
@@ -53,7 +53,6 @@
     normalizeItemQuantity,
     receiveIntoWallet,
     resolveRecordReach,
-    RULES_DISTANCE_UNIT,
     setItemUsesCurrent,
     spendItemUses,
     STARTING_EQUIPMENT_ITEM_KINDS,
@@ -83,6 +82,7 @@
     createWeaponAttackPort,
     startWeaponAttack,
   } from '../../../composables/weaponAttackRoll';
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import {
     DND_MACRO_TYPES,
     ITEM_USE_MACRO_ICON,
@@ -123,7 +123,10 @@
   import EquipmentPurchaseModal from '../EquipmentPurchaseModal.vue';
   import SheetStatTile from '../SheetStatTile.vue';
   import { extractSpellFromGameItem } from '../utils/extractSpellFromGameItem';
-  import { formatMeleeOrRangedDistances } from '../utils/formatAttackDistances';
+  import {
+    convertAttackRange,
+    formatMeleeOrRangedDistances,
+  } from '../utils/formatAttackDistances';
   import { formatSignedNumber } from '../utils/formatSignedNumber';
   import { formatWeaponModifierParts } from '../utils/formatWeaponModifierParts';
   import { getItemIcon } from '../utils/itemIcon';
@@ -241,6 +244,7 @@
   }
 
   const { getWeaponIcon } = useWeaponIcon();
+  const { recordValue, recordUnitShort } = useWorldDistance();
 
   const systemDataStore = useSystemDataStore();
   const hotbarStore = useHotbarStore();
@@ -1201,11 +1205,13 @@
   function getItemSubtitle(item: DnDGameItem): string {
     // Метательное рукопашное: им и бьют, и бросают — видны обе дальности
     if (item.type === 'weapon' && isThrowableMeleeWeapon(item)) {
+      const toWorld = (value: number): number =>
+        recordValue(value, item.distanceUnit);
+
       const distances = formatMeleeOrRangedDistances({
-        reach: resolveRecordReach(item),
-        range: item.range,
-        unitLabel:
-          DISTANCE_UNIT_SHORT[item.distanceUnit ?? RULES_DISTANCE_UNIT],
+        reach: toWorld(resolveRecordReach(item)),
+        range: convertAttackRange(item.range, toWorld),
+        unitLabel: recordUnitShort(item.distanceUnit),
       });
 
       return [

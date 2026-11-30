@@ -11,7 +11,6 @@
   import { computed, ref } from 'vue';
 
   import FieldsetLabel from '@/shared_ui/components/FieldsetLabel.vue';
-  import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
   import {
     BASE_UNARMORED_AC,
     calculateAbilityModifier,
@@ -24,6 +23,7 @@
   } from '@vtt/shared/system/dnd.js';
 
   import { useProficiencyBonus } from '../../composables/useProficiencyBonus';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import ArmorClassModal from '../actor/ArmorClassModal.vue';
   import {
     ARMOR_CLASS_SETTINGS_LABELS,
@@ -219,11 +219,25 @@
 
   const movementList = computed(() => getMovementList(displayedMovement.value));
 
-  /** Сокращение единиц измерения — оно одно у плитки и у подсказки */
-  const movementUnitLabel = computed(
-    () =>
-      DISTANCE_UNIT_SHORT[creatureMovement.value.units ?? RULES_DISTANCE_UNIT],
+  const { recordValue, recordUnitShort } = useWorldDistance();
+
+  /**
+   * Сокращение единиц измерения — оно одно у плитки и у подсказки. Единица
+   * мира: запись в футах, мир может мерить метрами.
+   */
+  const movementUnitLabel = computed(() =>
+    recordUnitShort(creatureMovement.value.units),
   );
+
+  /**
+   * Скорость существа в единице мира.
+   *
+   * @param value - скорость в единице записи
+   * @returns скорость в единице мира
+   */
+  function toWorldSpeed(value: number): number {
+    return recordValue(value, creatureMovement.value.units);
+  }
 
   const isMovementOpen = ref(false);
 
@@ -540,7 +554,7 @@
           <div class="flex h-full items-center justify-center p-2 pt-0">
             <div class="flex items-baseline gap-1">
               <span class="text-xl font-bold text-highlighted tabular-nums">
-                {{ displayMovement.value }}
+                {{ toWorldSpeed(displayMovement.value) }}
               </span>
 
               <span class="text-[10px] font-medium text-dimmed">
@@ -557,7 +571,7 @@
                 class="flex items-center gap-2"
               >
                 <span class="tabular-nums opacity-70">
-                  {{ item.value }} {{ movementUnitLabel }}
+                  {{ toWorldSpeed(item.value) }} {{ movementUnitLabel }}
                 </span>
 
                 <span>

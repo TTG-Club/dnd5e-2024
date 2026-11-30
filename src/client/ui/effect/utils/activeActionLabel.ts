@@ -6,6 +6,7 @@ import {
   listEffectActiveActions,
 } from '@vtt/shared/system/dnd.js';
 
+import { readWorldDistanceMeasure } from '../../../composables/worldDistance';
 import { EFFECT_ACTIVE_ACTION_LABELS } from '../constants';
 
 /**
@@ -24,5 +25,6 @@ export function formatActiveActionLabel(effect: ActiveEffect): string {
     return run;
   }
 
-  return `${run}${costSeparator}${formatEffectActionCost(trigger.cost, trigger.moveCostFeet)}`;
+  // Футы хода — в единице мира
+  return `${run}${costSeparator}${formatEffectActionCost(trigger.cost, trigger.moveCostFeet, readWorldDistanceMeasure())}`;
 }

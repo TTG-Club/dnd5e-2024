@@ -11,7 +11,6 @@
   import { generateEntityId } from '@/core/entityUtils';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { Z_INDEX } from '@/shared_ui/consts';
-  import { DISTANCE_UNIT_OPTIONS } from '@vtt/shared';
   import {
     describeChangeValue,
     getCustomBonusesValue,
@@ -19,13 +18,16 @@
     MOVEMENT_LABELS,
     MOVEMENT_PRIORITY,
     NEW_CUSTOM_BONUS,
+    recordDistanceToRules,
     RULES_DISTANCE_UNIT,
     toStoredCustomBonus,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../composables/worldDistance';
   import { MODAL_BUTTON_LABELS, MOVEMENT_SETTINGS_LABELS } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
+  import WorldUnitSelect from './WorldUnitSelect.vue';
 
   /** Свои бонусы по видам передвижения */
   type MovementBonuses = Partial<Record<MovementType, DnDCustomBonus[]>>;
@@ -79,6 +81,40 @@
     units: RULES_DISTANCE_UNIT,
   });
 
+  const { measure, toWorld, fromWorld } = useWorldDistance();
+
+  /**
+   * Скорость записи в футах правил: старая запись в другой единице (метры)
+   * приводится к футам тем же пересчётом, каким её читает движок.
+   *
+   * @param value - скорость в единице записи
+   * @param movement - передвижение с единицей записи
+   * @returns скорость в футах
+   */
+  function toRulesSpeed(value: number, movement: ActorMovement): number {
+    return recordDistanceToRules(value, movement.units).value;
+  }
+
+  /**
+   * Скорость вида в поле — в единице мира.
+   *
+   * @param movementKey - вид передвижения
+   * @returns скорость в единице мира
+   */
+  function getSpeedInput(movementKey: MovementType): number {
+    return toWorld(editMovement[movementKey]);
+  }
+
+  /**
+   * Ввод скорости в единице мира — в черновик в футах.
+   *
+   * @param movementKey - вид передвижения
+   * @param value - введённое число
+   */
+  function setSpeedInput(movementKey: MovementType, value: unknown): void {
+    editMovement[movementKey] = fromWorld(Number(value));
+  }
+
   /** Свои бонусы черновика: правятся до «Применить», лист их пока не видит */
   const draftBonuses = ref<MovementBonuses>({});
 
@@ -90,7 +126,16 @@
         return;
       }
 
-      Object.assign(editMovement, props.movement);
+      // Черновик всегда в футах правил: запись сохраняется в футах, а поле
+      // показывает число в единице мира
+      Object.assign(editMovement, props.movement, {
+        walk: toRulesSpeed(props.movement.walk, props.movement),
+        swim: toRulesSpeed(props.movement.swim, props.movement),
+        fly: toRulesSpeed(props.movement.fly, props.movement),
+        climb: toRulesSpeed(props.movement.climb, props.movement),
+        burrow: toRulesSpeed(props.movement.burrow, props.movement),
+        units: RULES_DISTANCE_UNIT,
+      });
 
       const copied: MovementBonuses = {};
 
@@ -150,7 +195,7 @@
    */
   function getBonusesLabel(movementKey: MovementType): string {
     return formatSignedNumber(
-      getCustomBonusesValue(props.context, getBonuses(movementKey)),
+      toWorld(getCustomBonusesValue(props.context, getBonuses(movementKey))),
     );
   }
 
@@ -204,7 +249,7 @@
           continue;
         }
 
-        const value = describeChangeValue(change);
+        const value = describeChangeValue(change, measure.value);
 
         result[movementKey].push({
           name: effect.name,
@@ -258,7 +303,12 @@
    * @returns число из итогов листа
    */
   function getEffectTotal(movementKey: MovementType): number {
-    return props.resolvedMovement?.[movementKey] ?? 0;
+    return props.resolvedMovement
+      ? toRulesSpeed(
+          props.resolvedMovement[movementKey],
+          props.resolvedMovement,
+        )
+      : 0;
   }
 
   /**
@@ -291,7 +341,7 @@
    */
   function effectTotalColorClass(movementKey: MovementType): string {
     const total = getEffectTotal(movementKey);
-    const stored = props.movement[movementKey];
+    const stored = toRulesSpeed(props.movement[movementKey], props.movement);
 
     if (total < stored) {
       return 'text-danger';
@@ -351,14 +401,12 @@
               }}</span>
 
               <UInput
-                :model-value="editMovement[movementType.key]"
+                :model-value="getSpeedInput(movementType.key)"
                 type="number"
                 :min="0"
                 size="sm"
                 class="flex-1"
-                @update:model-value="
-                  editMovement[movementType.key] = Number($event)
-                "
+                @update:model-value="setSpeedInput(movementType.key, $event)"
               />
 
               <!-- Вклад своих бонусов вида -->
@@ -378,7 +426,7 @@
                 <span
                   class="w-12 rounded-md bg-elevated px-2 py-1.5 text-center text-sm font-bold tabular-nums"
                   :class="effectTotalColorClass(movementType.key)"
-                  >{{ getEffectTotal(movementType.key) }}</span
+                  >{{ toWorld(getEffectTotal(movementType.key)) }}</span
                 >
               </UTooltip>
 
@@ -428,13 +476,7 @@
             {{ MOVEMENT_SETTINGS_LABELS.units }}
           </span>
 
-          <USelect
-            v-model="editMovement.units"
-            :items="DISTANCE_UNIT_OPTIONS"
-            value-key="value"
-            label-key="label"
-            class="flex-1"
-          />
+          <WorldUnitSelect class="flex-1" />
         </div>
 
         <!-- Кнопки -->

@@ -22,7 +22,6 @@
   import { computed, ref, toRef } from 'vue';
 
   import FieldsetLabel from '@/shared_ui/components/FieldsetLabel.vue';
-  import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
   import {
     ABILITY_LABELS,
     calculateAbilityModifier,
@@ -43,13 +42,13 @@
     listSkillEffectInfluences,
     resolveAbilityCheckRollMode,
     resolveInitiativeRollMode,
-    RULES_DISTANCE_UNIT,
     SKILL_PROFICIENCY_NEXT,
     SKILLS_LIST,
   } from '@vtt/shared/system/dnd.js';
 
   import { buildRollBonusEvaluator } from '../../composables/rollBonusEvaluator';
   import { useResolvedStats } from '../../composables/useResolvedStats';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import ClassCounters from './ClassCounters.vue';
   import {
     ABILITY_CHECK_ROLL_LABELS,
@@ -181,6 +180,23 @@
   );
 
   const movementList = computed(() => getMovementList(resolvedMovement.value));
+
+  const { recordValue, recordUnitShort } = useWorldDistance();
+
+  /** Подпись единицы скорости — единица мира */
+  const speedUnitShort = computed(() =>
+    recordUnitShort(props.actor.system.movement.units),
+  );
+
+  /**
+   * Скорость листа в единице мира: запись в футах, мир может мерить метрами.
+   *
+   * @param value - скорость в единице записи
+   * @returns скорость в единице мира
+   */
+  function toWorldSpeed(value: number): number {
+    return recordValue(value, props.actor.system.movement.units);
+  }
 
   const isMovementOpen = ref(false);
 
@@ -750,13 +766,11 @@
           <div class="flex items-center justify-center px-2 pb-2">
             <div class="flex items-baseline gap-1">
               <span class="text-xl font-bold text-highlighted">{{
-                displayMovement.value
+                toWorldSpeed(displayMovement.value)
               }}</span>
 
               <span class="text-[10px] font-medium text-dimmed">{{
-                DISTANCE_UNIT_SHORT[
-                  actor.system.movement.units ?? RULES_DISTANCE_UNIT
-                ]
+                speedUnitShort
               }}</span>
             </div>
           </div>
@@ -769,12 +783,7 @@
                 class="flex items-center gap-2"
               >
                 <span class="tabular-nums opacity-70"
-                  >{{ item.value }}
-                  {{
-                    DISTANCE_UNIT_SHORT[
-                      actor.system.movement.units ?? RULES_DISTANCE_UNIT
-                    ]
-                  }}</span
+                  >{{ toWorldSpeed(item.value) }} {{ speedUnitShort }}</span
                 >
 
                 <span>{{ item.label }}</span>

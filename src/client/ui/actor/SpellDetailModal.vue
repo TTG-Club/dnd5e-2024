@@ -4,7 +4,6 @@
   import { computed } from 'vue';
 
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
   import {
     CASTING_TIME_LABELS,
     CLASS_KEY_LABELS,
@@ -17,6 +16,7 @@
     TARGET_TYPE_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../composables/worldDistance';
   import {
     FORM_FIELD_LABELS,
     SPELL_DETAIL_LABELS,
@@ -44,6 +44,8 @@
   }>();
 
   /** JSON-payload заклинания для кнопки «Поделиться в чат» */
+  const { formatRecord, recordValue, recordUnitShort } = useWorldDistance();
+
   const chatPayload = computed(() =>
     props.spell ? JSON.stringify(props.spell) : '',
   );
@@ -238,10 +240,7 @@
                     </template>
 
                     <template v-else>
-                      {{ spell.range }}
-                      {{
-                        DISTANCE_UNIT_SHORT[spell.rangeUnit] ?? spell.rangeUnit
-                      }}
+                      {{ formatRecord(spell.range, spell.rangeUnit) }}
                     </template>
                   </p>
                 </div>
@@ -297,8 +296,12 @@
                   <p class="text-highlighted">
                     <template v-if="spell.areaOfEffect">
                       {{ SPELL_DETAIL_LABELS.areaPrefix
-                      }}{{ spell.areaOfEffect.size
-                      }}{{ DISTANCE_UNIT_SHORT[spell.areaOfEffect.unit]
+                      }}{{
+                        recordValue(
+                          spell.areaOfEffect.size,
+                          spell.areaOfEffect.unit,
+                        )
+                      }}{{ recordUnitShort(spell.areaOfEffect.unit)
                       }}{{ SPELL_DETAIL_LABELS.areaSuffix
                       }}<span
                         v-if="spell.areaOfEffect.resizable"

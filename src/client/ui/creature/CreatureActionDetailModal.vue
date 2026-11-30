@@ -7,7 +7,6 @@
   import { computed } from 'vue';
 
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
   import {
     AREA_SHAPE_LABELS,
     creatureActionHasSave,
@@ -19,16 +18,17 @@
     resolveActionLimit,
     resolveCreatureActionAttackBonus,
     resolveRecordReach,
-    RULES_DISTANCE_UNIT,
     SAVE_EFFECT_OPTIONS,
     SAVE_TYPE_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../composables/worldDistance';
   import { FORM_FIELD_LABELS, SPELL_DETAIL_LABELS } from '../actor/constants';
   import DamagePartsSummary from '../actor/DamagePartsSummary.vue';
   import ItemDetailModalShell from '../actor/ItemDetailModalShell.vue';
   import ItemDetailTabs from '../actor/ItemDetailTabs.vue';
   import ItemEffectsView from '../actor/ItemEffectsView.vue';
+  import { convertAttackRange } from '../actor/utils/formatAttackDistances';
   import {
     CREATURE_ACTION_DETAIL_LABELS,
     CREATURE_ACTION_MENU_LABELS,
@@ -70,15 +70,28 @@
     'bring-to-front': [];
   }>();
 
-  /** Единица расстояния действия в коротком виде */
-  const distanceUnitLabel = computed(
-    () =>
-      DISTANCE_UNIT_SHORT[props.action?.distanceUnit ?? RULES_DISTANCE_UNIT],
+  const { recordValue, recordUnitShort } = useWorldDistance();
+
+  /** Единица расстояния действия в коротком виде — единица мира */
+  const distanceUnitLabel = computed(() =>
+    recordUnitShort(props.action?.distanceUnit),
   );
+
+  /**
+   * Число записи в единице мира: запись в футах, мир может мерить метрами.
+   *
+   * @param value - число в единице записи
+   * @returns число в единице мира
+   */
+  function toWorld(value: number): number {
+    return recordValue(value, props.action?.distanceUnit);
+  }
 
   /** Досягаемость ближнего боя действия (по умолчанию — стандартная) */
   const reachValue = computed(() =>
-    props.action ? resolveRecordReach(props.action) : DEFAULT_REACH_FEET,
+    toWorld(
+      props.action ? resolveRecordReach(props.action) : DEFAULT_REACH_FEET,
+    ),
   );
 
   /** Части урона/лечения действия (для общего DamagePartsSummary) */
@@ -149,7 +162,7 @@
   const shownRange = computed(() =>
     props.action?.rangeType === 'ranged'
     || props.action?.rangeType === 'meleeOrRanged'
-      ? props.action.range
+      ? convertAttackRange(props.action.range, toWorld)
       : undefined,
   );
 
@@ -342,7 +355,8 @@
                     AREA_SHAPE_LABELS[action.areaOfEffect.shape]
                     ?? action.areaOfEffect.shape
                   }}
-                  {{ action.areaOfEffect.size }} {{ distanceUnitLabel }}
+                  {{ toWorld(action.areaOfEffect.size) }}
+                  {{ distanceUnitLabel }}
                 </span>
               </div>
 

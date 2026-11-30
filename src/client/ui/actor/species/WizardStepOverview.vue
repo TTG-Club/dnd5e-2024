@@ -16,6 +16,7 @@
     getConditionEntry,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import {
     ABILITY_LABELS,
     CREATURE_SIZE_LABELS,
@@ -31,6 +32,18 @@
     state: SpeciesWizardState;
   }>();
 
+  const { measure, formatRulesFeet } = useWorldDistance();
+
+  /**
+   * Скорость вида в единице мира: «30 фт.» либо «9 м».
+   *
+   * @param feet - скорость, футы правил
+   * @returns подпись скорости
+   */
+  function formatSpeed(feet: number): string {
+    return formatRulesFeet(feet, SPECIES_DETAIL_LABELS.speedUnit);
+  }
+
   const emit = defineEmits<{
     'update:state': [value: SpeciesWizardState];
   }>();
@@ -44,30 +57,26 @@
     const spd = props.speciesDefinition.speed;
 
     const parts = [
-      `${SPECIES_DETAIL_LABELS.speedWalk} ${spd.walk} ${SPECIES_DETAIL_LABELS.speedUnit}`,
+      `${SPECIES_DETAIL_LABELS.speedWalk} ${formatSpeed(spd.walk)}`,
     ];
 
     if (spd.fly) {
-      parts.push(
-        `${SPECIES_DETAIL_LABELS.speedFly} ${spd.fly} ${SPECIES_DETAIL_LABELS.speedUnit}`,
-      );
+      parts.push(`${SPECIES_DETAIL_LABELS.speedFly} ${formatSpeed(spd.fly)}`);
     }
 
     if (spd.swim) {
-      parts.push(
-        `${SPECIES_DETAIL_LABELS.speedSwim} ${spd.swim} ${SPECIES_DETAIL_LABELS.speedUnit}`,
-      );
+      parts.push(`${SPECIES_DETAIL_LABELS.speedSwim} ${formatSpeed(spd.swim)}`);
     }
 
     if (spd.climb) {
       parts.push(
-        `${SPECIES_DETAIL_LABELS.speedClimb} ${spd.climb} ${SPECIES_DETAIL_LABELS.speedUnit}`,
+        `${SPECIES_DETAIL_LABELS.speedClimb} ${formatSpeed(spd.climb)}`,
       );
     }
 
     if (spd.burrow) {
       parts.push(
-        `${SPECIES_DETAIL_LABELS.speedBurrow} ${spd.burrow} ${SPECIES_DETAIL_LABELS.speedUnit}`,
+        `${SPECIES_DETAIL_LABELS.speedBurrow} ${formatSpeed(spd.burrow)}`,
       );
     }
 
@@ -90,6 +99,7 @@
       label: formatSpeciesSizeWithHeight(
         CREATURE_SIZE_LABELS[sizeValue] || sizeValue,
         heights?.[sizeValue],
+        measure.value,
       ),
     }));
   });

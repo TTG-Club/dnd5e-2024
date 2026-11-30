@@ -1,5 +1,5 @@
 /** Дистанция дальнобойной атаки: обычная и максимальная */
-interface AttackRange {
+export interface AttackRange {
   normal: number;
   long?: number;
 }
@@ -48,4 +48,26 @@ export function formatMeleeOrRangedDistances(
   return distances.range
     ? `${reach}${REACH_RANGE_SEPARATOR}${formatAttackRange(distances.range, distances.unitLabel)}`
     : reach;
+}
+
+/**
+ * Дистанция атаки в другой единице (единице мира): обе границы — одним
+ * пересчётом.
+ *
+ * @param range - дистанция в единице записи; нет — нет и результата
+ * @param convert - пересчёт числа записи в единицу мира
+ * @returns дистанция в единице мира
+ */
+export function convertAttackRange(
+  range: AttackRange | undefined,
+  convert: (value: number) => number,
+): AttackRange | undefined {
+  if (!range) {
+    return undefined;
+  }
+
+  return {
+    normal: convert(range.normal),
+    long: range.long === undefined ? undefined : convert(range.long),
+  };
 }

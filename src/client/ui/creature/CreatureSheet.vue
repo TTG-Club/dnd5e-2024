@@ -95,6 +95,7 @@
   import { useSheetLayout } from '../../composables/useSheetLayout';
   import { useSheetMinimize } from '../../composables/useSheetMinimize';
   import { useWorldSheetSync } from '../../composables/useWorldSheetSync';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
     ABILITY_CHECK_ROLL_LABELS,
@@ -213,6 +214,7 @@
   }>();
 
   const toast = useToast();
+  const { measure: worldMeasure, formatRulesFeet } = useWorldDistance();
   const { updateModalProps, openModal } = useModalManager();
 
   // Состояние
@@ -1743,7 +1745,10 @@
    * равнозначны нулю — существо видит без ограничения по дистанции.
    */
   const creatureVisionRangeLabel = computed(() => {
-    return formatVisionRange(localCreature.value?.token?.vision?.range ?? 0);
+    return formatVisionRange(
+      localCreature.value?.token?.vision?.range ?? 0,
+      worldMeasure.value,
+    );
   });
 
   /**
@@ -2165,8 +2170,12 @@
               </span>
 
               <span>
-                {{ localCreature.token.vision.darkvision }}
-                {{ FEET_UNIT_LABEL }}
+                {{
+                  formatRulesFeet(
+                    localCreature.token.vision.darkvision,
+                    FEET_UNIT_LABEL,
+                  )
+                }}
               </span>
             </div>
 

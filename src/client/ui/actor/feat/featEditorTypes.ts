@@ -439,6 +439,33 @@ export function modifierHasValue(kind: ModifierRowKind): boolean {
   return !FLAG_MODIFIER_KINDS.has(kind);
 }
 
+/**
+ * Модификаторы, значение которых — расстояние в футах правил (скорости,
+ * чувства, телепатия): форма показывает и принимает их в единице мира.
+ */
+const DISTANCE_MODIFIER_KINDS: ReadonlySet<ModifierRowKind> =
+  new Set<ModifierRowKind>([
+    'speedWalk',
+    'speedFly',
+    'speedClimb',
+    'speedSwim',
+    'darkvision',
+    'senseBlindsight',
+    'senseTruesight',
+    'senseTremorsense',
+    'telepathy',
+  ]);
+
+/**
+ * Расстояние ли значение строки модификатора.
+ *
+ * @param kind - вид строки
+ * @returns `true` для скоростей, чувств и телепатии
+ */
+export function isDistanceModifierKind(kind: ModifierRowKind): boolean {
+  return DISTANCE_MODIFIER_KINDS.has(kind);
+}
+
 /** Чувства-модификаторы и их вид в блобе черты. */
 const SENSE_MODIFIER_KINDS: Partial<Record<ModifierRowKind, FeatSenseKind>> = {
   senseBlindsight: 'blindsight',

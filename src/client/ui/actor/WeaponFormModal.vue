@@ -11,7 +11,6 @@
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
-  import { DISTANCE_UNIT_OPTIONS } from '@vtt/shared';
   import {
     ABILITY_OPTIONS,
     describeWeaponAttack,
@@ -20,6 +19,7 @@
     getActorAbilityModifiers,
     getEntityProficiencyBonus,
     isThrowableMeleeWeapon,
+    RULES_FEET_PER_CELL,
     sumWeaponModifierParts,
     withWeaponAttackKind,
   } from '@vtt/shared/system/dnd.js';
@@ -31,6 +31,7 @@
     DAMAGE_ABILITY_NONE,
     useWeaponForm,
   } from '../../composables/useWeaponForm';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import ActiveEffectFormModal from '../effect/ActiveEffectFormModal.vue';
   import {
     EQUIPMENT_FORM_LABELS,
@@ -53,6 +54,7 @@
   import SourceField from './SourceField.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
   import { formatWeaponModifierParts } from './utils/formatWeaponModifierParts';
+  import WorldUnitSelect from './WorldUnitSelect.vue';
 
   const props = defineProps<{
     /** Открыто ли модальное окно */
@@ -75,6 +77,8 @@
     /** Смещение позиции для каскадного расположения */
     positionOffset?: number;
   }>();
+
+  const { toWorld } = useWorldDistance();
 
   const emit = defineEmits<{
     'close': [];
@@ -108,9 +112,9 @@
     weight,
     costValue,
     costCurrency,
-    reach,
-    rangeNormal,
-    rangeLong,
+    reachInWorld,
+    rangeNormalInWorld,
+    rangeLongInWorld,
     attackAbility,
     proficiencyMode,
     attackBonus,
@@ -134,7 +138,6 @@
     saveEffectOptions,
     toggleProperty,
     buildWeapon,
-    distanceUnit,
     sourceKey,
     source,
     isSRD,
@@ -567,10 +570,7 @@
               :hint="WEAPON_FORM_LABELS.rangeHint"
             >
               <template #actions>
-                <USelect
-                  v-model="distanceUnit"
-                  :items="DISTANCE_UNIT_OPTIONS"
-                  value-key="value"
+                <WorldUnitSelect
                   size="xs"
                   class="w-36"
                 />
@@ -580,10 +580,10 @@
                 <!-- Досягаемость -->
                 <UFormField :label="RANGE_FIELD_LABELS.reach">
                   <UInput
-                    v-model.number="reach"
+                    v-model.number="reachInWorld"
                     type="number"
-                    :min="5"
-                    :step="5"
+                    :min="toWorld(RULES_FEET_PER_CELL)"
+                    :step="toWorld(RULES_FEET_PER_CELL)"
                     class="w-full"
                   />
                 </UFormField>
@@ -591,7 +591,7 @@
                 <!-- Нормальная -->
                 <UFormField :label="RANGE_FIELD_LABELS.normal">
                   <UInput
-                    v-model.number="rangeNormal"
+                    v-model.number="rangeNormalInWorld"
                     type="number"
                     :min="0"
                     :disabled="
@@ -605,7 +605,7 @@
                 <!-- Максимальная -->
                 <UFormField :label="RANGE_FIELD_LABELS.long">
                   <UInput
-                    v-model.number="rangeLong"
+                    v-model.number="rangeLongInWorld"
                     type="number"
                     :min="0"
                     :disabled="

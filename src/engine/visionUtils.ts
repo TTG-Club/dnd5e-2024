@@ -10,6 +10,11 @@
 
 import type { TokenSettings } from '@vtt/shared';
 
+import type { WorldDistanceMeasure } from './worldDistance.js';
+
+import { FEET_UNIT_LABEL } from './consts.js';
+import { formatRulesFeetInWorld } from './worldDistance.js';
+
 /** Значение дальности, означающее зрение без ограничений. */
 const VISION_RANGE_UNLIMITED = 0;
 
@@ -19,11 +24,15 @@ const VISION_RANGE_UNLIMITED_LABEL = 'без ограничений';
 /**
  * Форматирует дальность зрения для отображения в интерфейсе.
  * @param range - дальность в футах; `0` трактуется как безграничное зрение
- * @returns строка вида `60 фт.` либо `без ограничений`
+ * @param measure - система мер мира: дальность в её единице; нет — футы
+ * @returns строка вида `60 фт.` (`18 м`) либо `без ограничений`
  */
-export function formatVisionRange(range: number): string {
+export function formatVisionRange(
+  range: number,
+  measure?: WorldDistanceMeasure,
+): string {
   return range > VISION_RANGE_UNLIMITED
-    ? `${range} фт.`
+    ? formatRulesFeetInWorld(range, measure, FEET_UNIT_LABEL)
     : VISION_RANGE_UNLIMITED_LABEL;
 }
 

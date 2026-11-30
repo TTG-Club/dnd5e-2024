@@ -28,6 +28,7 @@ import type {
 } from './activeEffectTypes.js';
 import type { SaveDcSource } from './effectSaveDc.js';
 import type { DamageTypeChoiceMode, HealKind } from './formulaTokens.js';
+import type { WorldDistanceMeasure } from './worldDistance.js';
 
 import {
   AREA_TRIGGER_LABELS,
@@ -84,6 +85,13 @@ import { describeSaveAbilities } from './saveAbilityChoice.js';
 import { describeSaveSourceCondition } from './saveSourceTraits.js';
 import { AREA_SHAPE_LABELS, SPELL_SCHOOL_OPTIONS } from './spellTypes.js';
 import { describeChangeOptionValue } from './weaponOverrides.js';
+import {
+  FEET_SHORT_LABEL,
+  formatRulesFeetInWorld,
+  localizeFeetLabel,
+  rulesFeetToWorld,
+  worldDistanceUnitLabel,
+} from './worldDistance.js';
 
 /** Подпись ключа модификатора (`armorClass` → «Класс доспеха (AC)»). */
 const TARGET_LABELS = new Map(
@@ -123,13 +131,34 @@ export function describeConditionName(conditionKey: string): string {
 }
 
 /**
- * Подпись ключа модификатора (`armorClass` → «Класс доспеха (AC)»).
+ * Подпись ключа модификатора (`armorClass` → «Класс доспеха (AC)»). Подпись
+ * с футами («Досягаемость…, фт») в метрическом мире — с метрами.
  *
  * @param key - ключ строки модификатора
+ * @param measure - система мер мира; нет — футы
  * @returns подпись; незнакомый ключ отдаётся как есть
  */
-export function describeEffectChangeKey(key: string): string {
-  return TARGET_LABELS.get(key) ?? key;
+export function describeEffectChangeKey(
+  key: string,
+  measure?: WorldDistanceMeasure,
+): string {
+  const label = TARGET_LABELS.get(key);
+
+  return label ? localizeFeetLabel(label, measure) : key;
+}
+
+/** Приставки ключей модификаторов, значение которых — расстояние в футах */
+const DISTANCE_CHANGE_KEY_PREFIXES: readonly string[] = ['movement.', 'jump.'];
+
+/**
+ * Расстояние ли значение модификатора (скорость, прыжок): его число
+ * показывается в единице мира.
+ *
+ * @param key - ключ строки модификатора
+ * @returns `true` для скоростей и прыжков
+ */
+export function isDistanceEffectChangeKey(key: string): boolean {
+  return DISTANCE_CHANGE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
 /**
@@ -251,14 +280,27 @@ export function prettifyFormula(value: string): string {
  * именно этой подписью — общей с описанием самого эффекта, чтобы две подписи
  * одного и того же не разошлись.
  *
+ * Расстояние (скорость, прыжок) в метрическом мире показывается в метрах:
+ * число пересчитывается, формула остаётся в футах правил и подписывается
+ * футами — движок считает её в футах.
+ *
  * @param change - строка модификатора эффекта
+ * @param measure - система мер мира; нет — футы
  * @returns подпись значения со знаком, множителем или словом режима
  */
-export function describeChangeValue(change: EffectChange): string {
-  const unit =
-    change.key.startsWith('movement.') || change.key.startsWith('jump.')
-      ? ' фт'
-      : '';
+export function describeChangeValue(
+  change: EffectChange,
+  measure?: WorldDistanceMeasure,
+): string {
+  const isDistance = isDistanceEffectChangeKey(change.key);
+  const feetUnit = isDistance ? ` ${FEET_SHORT_LABEL}` : '';
+
+  // Число расстояния — в единице мира; формулу пересчитать нельзя, она
+  // остаётся в футах с подписью футов
+  const formatNumber = (value: number): string =>
+    isDistance
+      ? `${rulesFeetToWorld(value, measure)} ${worldDistanceUnitLabel(measure, FEET_SHORT_LABEL)}`
+      : `${value}`;
 
   // Характеристика и тип урона оружия — слова из списка, а не формула
   const optionLabel = describeChangeOptionValue(change.key, change.value);
@@ -272,15 +314,15 @@ export function describeChangeValue(change: EffectChange): string {
       const numeric = Number(change.value);
       const sign = numeric < 0 ? '−' : '+';
 
-      return `${sign}${Math.abs(numeric)}${unit}`;
+      return `${sign}${formatNumber(Math.abs(numeric))}`;
     }
 
     // Вычитаемая кость («−1к4» к броску) читается минусом, а не «+-1к4»
     const formula = change.value.trim();
 
     return formula.startsWith('-')
-      ? `−${prettifyFormula(formula.slice(1).trim())}${unit}`
-      : `+${prettifyFormula(formula)}${unit}`;
+      ? `−${prettifyFormula(formula.slice(1).trim())}${feetUnit}`
+      : `+${prettifyFormula(formula)}${feetUnit}`;
   }
 
   if (change.mode === 'multiply') {
@@ -289,7 +331,9 @@ export function describeChangeValue(change: EffectChange): string {
 
   const modeLabel = EFFECT_CHANGE_MODE_LABELS[change.mode].toLowerCase();
 
-  return `${modeLabel} ${prettifyFormula(change.value)}${unit}`;
+  return isNumeric(change.value)
+    ? `${modeLabel} ${formatNumber(Number(change.value))}`
+    : `${modeLabel} ${prettifyFormula(change.value)}${feetUnit}`;
 }
 
 /**
@@ -298,9 +342,13 @@ export function describeChangeValue(change: EffectChange): string {
  * пустая строка, чтобы подпись не повторяла поле.
  *
  * @param change - строка модификатора
+ * @param measure - система мер мира; нет — футы
  * @returns расшифровка либо пустая строка
  */
-export function describeEffectChangeValueHint(change: EffectChange): string {
+export function describeEffectChangeValueHint(
+  change: EffectChange,
+  measure?: WorldDistanceMeasure,
+): string {
   const value = change.value.trim();
 
   // Число и кость без переменных понятны и так — подпись повторила бы поле
@@ -313,18 +361,22 @@ export function describeEffectChangeValueHint(change: EffectChange): string {
     return '';
   }
 
-  return describeChangeValue(change);
+  return describeChangeValue(change, measure);
 }
 
 /**
  * Описывает один модификатор: «Класс доспеха (AC) +5 (только: …)».
  *
  * @param change - строка модификатора эффекта
+ * @param measure - система мер мира; нет — футы
  * @returns подпись модификатора с условием
  */
-export function describeEffectChange(change: EffectChange): string {
-  const keyLabel = describeEffectChangeKey(change.key);
-  const base = `${keyLabel} ${describeChangeValue(change)}`;
+export function describeEffectChange(
+  change: EffectChange,
+  measure?: WorldDistanceMeasure,
+): string {
+  const keyLabel = describeEffectChangeKey(change.key, measure);
+  const base = `${keyLabel} ${describeChangeValue(change, measure)}`;
 
   const condition = change.condition?.trim();
 
@@ -552,14 +604,21 @@ export function describeEffectDuration(
  *
  * Возвращает пустую строку, если описывать нечего (нет модификаторов, флагов,
  * урона и т.п.) — вызывающий код сам решает, что показать вместо неё.
+ *
+ * @param effect - активный эффект
+ * @param measure - система мер мира: расстояния в её единице; нет — футы
+ * @returns описание одной строкой
  */
-export function describeActiveEffect(effect: ActiveEffect): string {
+export function describeActiveEffect(
+  effect: ActiveEffect,
+  measure?: WorldDistanceMeasure,
+): string {
   const clauses: string[] = [];
 
   // 1. Числовые модификаторы
   for (const change of effect.changes) {
     if (change.value?.trim()) {
-      clauses.push(describeEffectChange(change));
+      clauses.push(describeEffectChange(change, measure));
     }
   }
 
@@ -638,7 +697,9 @@ export function describeActiveEffect(effect: ActiveEffect): string {
   if (effect.aura) {
     const auraTarget = AURA_TARGET_LABELS[effect.aura.target];
 
-    clauses.push(`аура ${effect.aura.radius} фт (${auraTarget})`);
+    clauses.push(
+      `аура ${formatRulesFeetInWorld(effect.aura.radius, measure, FEET_SHORT_LABEL)} (${auraTarget})`,
+    );
   }
 
   // 9. Триггер области/ауры (кроме поведения по умолчанию «пока внутри»)
@@ -662,7 +723,7 @@ export function describeActiveEffect(effect: ActiveEffect): string {
 
   // 10b. Свет носителя
   if (effect.light) {
-    clauses.push(describeEffectLight(effect.light));
+    clauses.push(describeEffectLight(effect.light, measure));
   }
 
   // 11. Только при успешном спасброске уровня действия
@@ -700,13 +761,20 @@ export function describeActiveEffect(effect: ActiveEffect): string {
  * Свет эффекта словами: «излучает яркий свет 20 фт и тусклый ещё 20 фт».
  *
  * @param light - свет эффекта
+ * @param measure - система мер мира; нет — футы
  * @returns фраза со строчной буквы
  */
-export function describeEffectLight(light: EffectLight): string {
+export function describeEffectLight(
+  light: EffectLight,
+  measure?: WorldDistanceMeasure,
+): string {
+  const format = (feet: number): string =>
+    formatRulesFeetInWorld(feet, measure, FEET_SHORT_LABEL);
+
   const parts = [
-    ...(light.bright > 0 ? [`яркий свет ${light.bright} фт`] : []),
+    ...(light.bright > 0 ? [`яркий свет ${format(light.bright)}`] : []),
     ...(light.dim > 0
-      ? [`тусклый ${light.bright > 0 ? 'ещё ' : ''}${light.dim} фт`]
+      ? [`тусклый ${light.bright > 0 ? 'ещё ' : ''}${format(light.dim)}`]
       : []),
   ];
 
@@ -812,7 +880,6 @@ const EFFECT_ACTIVATION_DETAIL_LABELS = {
 const EFFECT_ACTIVATION_EXTRA_DETAIL_LABELS = {
   cost: 'трата хода: ',
   area: 'область: ',
-  feet: ' фт',
   concentration: 'требует концентрации',
 } as const;
 
@@ -841,9 +908,13 @@ const ESCAPE_DETAIL_LABELS = {
  * что бывает после.
  *
  * @param escape - блок действия
+ * @param measure - система мер мира; нет — футы
  * @returns фраза для карточки эффекта
  */
-export function describeEffectEscape(escape: EffectEscape): string {
+export function describeEffectEscape(
+  escape: EffectEscape,
+  measure?: WorldDistanceMeasure,
+): string {
   const checks = listEscapeChecks(escape);
 
   let check: string = ESCAPE_DETAIL_LABELS.noCheck;
@@ -861,7 +932,11 @@ export function describeEffectEscape(escape: EffectEscape): string {
 
   const parts = [
     EFFECT_ESCAPE_ACTOR_LABELS[escape.by ?? DEFAULT_ESCAPE_ACTOR].toLowerCase(),
-    formatEffectActionCost(escape.cost, escape.moveCostFeet).toLowerCase(),
+    formatEffectActionCost(
+      escape.cost,
+      escape.moveCostFeet,
+      measure,
+    ).toLowerCase(),
     mode ? `${check} (${mode})` : check,
   ];
 
@@ -944,14 +1019,23 @@ function applySaveLines(effect: ActiveEffect): string[] {
   return lines;
 }
 
-/** Строки раздела «Аура»: радиус, кого задевает и что с источником. */
-function auraLines(effect: ActiveEffect): string[] {
+/**
+ * Строки раздела «Аура»: радиус, кого задевает и что с источником.
+ *
+ * @param effect - активный эффект
+ * @param measure - система мер мира; нет — футы
+ * @returns строки раздела
+ */
+function auraLines(
+  effect: ActiveEffect,
+  measure?: WorldDistanceMeasure,
+): string[] {
   if (!effect.aura) {
     return [];
   }
 
   const lines = [
-    `радиус ${effect.aura.radius} фт`,
+    `радиус ${formatRulesFeetInWorld(effect.aura.radius, measure, FEET_SHORT_LABEL)}`,
     `задевает: ${AURA_TARGET_LABELS[effect.aura.target]}`,
   ];
 
@@ -975,8 +1059,15 @@ const CAST_RULE_DETAIL_PREFIX = 'Колдовство носителя — ';
  * Цель `self` не упоминается намеренно: это поведение по умолчанию, и строкой
  * «применяется к владельцу» раздел появлялся бы у каждого эффекта, ничего при
  * этом не сообщая.
+ *
+ * @param effect - активный эффект
+ * @param measure - система мер мира; нет — футы
+ * @returns строки раздела
  */
-function applicationLines(effect: ActiveEffect): string[] {
+function applicationLines(
+  effect: ActiveEffect,
+  measure?: WorldDistanceMeasure,
+): string[] {
   const lines: string[] = [];
 
   if (effect.activation) {
@@ -990,13 +1081,13 @@ function applicationLines(effect: ActiveEffect): string[] {
 
     if (cost) {
       lines.push(
-        `${EFFECT_ACTIVATION_EXTRA_DETAIL_LABELS.cost}${formatEffectActionCost(cost).toLowerCase()}`,
+        `${EFFECT_ACTIVATION_EXTRA_DETAIL_LABELS.cost}${formatEffectActionCost(cost, undefined, measure).toLowerCase()}`,
       );
     }
 
     if (area) {
       lines.push(
-        `${EFFECT_ACTIVATION_EXTRA_DETAIL_LABELS.area}${AREA_SHAPE_LABELS[area.shape].toLowerCase()} ${area.size}${EFFECT_ACTIVATION_EXTRA_DETAIL_LABELS.feet}`,
+        `${EFFECT_ACTIVATION_EXTRA_DETAIL_LABELS.area}${AREA_SHAPE_LABELS[area.shape].toLowerCase()} ${formatRulesFeetInWorld(area.size, measure, FEET_SHORT_LABEL)}`,
       );
     }
   }
@@ -1014,7 +1105,7 @@ function applicationLines(effect: ActiveEffect): string[] {
   }
 
   if (effect.escape) {
-    lines.push(describeEffectEscape(effect.escape));
+    lines.push(describeEffectEscape(effect.escape, measure));
   }
 
   if (effect.castRule) {
@@ -1055,11 +1146,13 @@ function applicationLines(effect: ActiveEffect): string[] {
  * @param effect - активный эффект
  * @param worldTime - текущее игровое время (секунды): с ним остаток срока по
  *   часам показывается временем; `null` — часов нет, остаток в раундах
+ * @param measure - система мер мира: расстояния в её единице; нет — футы
  * @returns разделы разбора в порядке показа
  */
 export function buildActiveEffectDetails(
   effect: ActiveEffect,
   worldTime: number | null = null,
+  measure?: WorldDistanceMeasure,
 ): ActiveEffectDetailSection[] {
   const exhaustionSuffix =
     effect.exhaustionLevel && effect.exhaustionLevel > 0
@@ -1074,7 +1167,7 @@ export function buildActiveEffectDetails(
       key: 'changes',
       lines: effect.changes
         .filter((change) => change.value?.trim())
-        .map(describeEffectChange),
+        .map((change) => describeEffectChange(change, measure)),
     },
     {
       key: 'flags',
@@ -1126,14 +1219,14 @@ export function buildActiveEffectDetails(
           ]
         : [],
     },
-    { key: 'aura', lines: auraLines(effect) },
+    { key: 'aura', lines: auraLines(effect, measure) },
     {
       key: 'areaTrigger',
       lines: effect.areaTrigger
         ? [AREA_TRIGGER_LABELS[effect.areaTrigger]]
         : [],
     },
-    { key: 'application', lines: applicationLines(effect) },
+    { key: 'application', lines: applicationLines(effect, measure) },
     {
       key: 'duration',
       lines: [

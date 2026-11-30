@@ -8,14 +8,16 @@
 
 import type { Spell } from '@vtt/shared/system/dnd.js';
 
-import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
+import { resolveDistanceUnitShort } from '@vtt/shared';
 import {
   AREA_CAST_LEVEL_LABELS,
   formatAreaSizeAtLevel,
+  recordDistanceToWorld,
   spellAreaScalesWithLevel,
 } from '@vtt/shared/system/dnd.js';
 
 import { askCastLevel } from './castLevelPrompt';
+import { readWorldDistanceMeasure } from './worldDistance';
 
 /**
  * Выбирает круг до шаблона, если от него растёт область; иначе продолжает
@@ -47,14 +49,22 @@ export function chooseAreaCastLevel(
     return;
   }
 
-  const unitLabel = DISTANCE_UNIT_SHORT[areaOfEffect.unit] ?? areaOfEffect.unit;
+  // Размер области — в единице мира: запись в футах, мир может мерить метрами
+  const measure = readWorldDistanceMeasure();
+
+  const toWorld = (size: number): number =>
+    recordDistanceToWorld(size, areaOfEffect.unit, measure).value;
+
+  const unitLabel = resolveDistanceUnitShort(
+    recordDistanceToWorld(0, areaOfEffect.unit, measure).unit,
+  );
 
   askCastLevel({
     sourceName: spell.name,
     question: AREA_CAST_LEVEL_LABELS.question,
     levels: availableLevels,
     describeLevel: (castLevel) =>
-      formatAreaSizeAtLevel(spell, castLevel, unitLabel),
+      formatAreaSizeAtLevel(spell, castLevel, unitLabel, toWorld),
     onChoose: proceed,
   });
 }

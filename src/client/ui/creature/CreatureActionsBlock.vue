@@ -17,7 +17,6 @@
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
   import { useChatStore } from '@/stores/chatStore';
   import { useWorldStore } from '@/stores/worldStore';
-  import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
   import {
     ACTION_LIMIT_READY_STATE,
     AREA_SHAPE_LABELS,
@@ -33,7 +32,6 @@
     resolveCreatureActionAttackBonus,
     resolveEntityActionBlocks,
     resolveRecordReach,
-    RULES_DISTANCE_UNIT,
     SAVE_TYPE_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
@@ -57,6 +55,7 @@
   import { hasActionSelfEffects } from '../../composables/effectActivationUse';
   import { isEntityOwnTurn } from '../../composables/encounterTurn';
   import { listAmbientEffects } from '../../composables/useResolvedStats';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
     ABILITY_SHORT_LABELS,
@@ -66,6 +65,7 @@
     SHEET_ROW_MENU_LABELS,
   } from '../actor/constants';
   import {
+    convertAttackRange,
     formatAttackRange,
     formatMeleeOrRangedDistances,
   } from '../actor/utils/formatAttackDistances';
@@ -223,6 +223,7 @@
   const systemDataStore = useSystemDataStore();
   const chatStore = useChatStore();
   const worldStore = useWorldStore();
+  const { recordValue, recordUnitShort } = useWorldDistance();
 
   /**
    * Счётчик легендарных действий за раунд: «3/раунд». Хвост встаёт сразу за
@@ -574,15 +575,17 @@
    *   «Рукопашная или дальнобойная, 5 фт. / 30/120 фт.»
    */
   function getActionSubtitle(action: CreatureAction): string {
-    const unit =
-      DISTANCE_UNIT_SHORT[action.distanceUnit ?? RULES_DISTANCE_UNIT];
+    const unit = recordUnitShort(action.distanceUnit);
+
+    const toWorld = (value: number): number =>
+      recordValue(value, action.distanceUnit);
 
     if (action.areaOfEffect) {
       const shape =
         AREA_SHAPE_LABELS[action.areaOfEffect.shape]
         ?? action.areaOfEffect.shape;
 
-      return `${shape} ${action.areaOfEffect.size} ${unit}`;
+      return `${shape} ${toWorld(action.areaOfEffect.size)} ${unit}`;
     }
 
     if (!action.rangeType) {
@@ -593,21 +596,21 @@
 
     if (action.rangeType === 'meleeOrRanged') {
       return `${kind}, ${formatMeleeOrRangedDistances({
-        reach: resolveRecordReach(action),
-        range: action.range,
+        reach: toWorld(resolveRecordReach(action)),
+        range: convertAttackRange(action.range, toWorld),
         unitLabel: unit,
       })}`;
     }
 
     if (action.rangeType === 'ranged') {
-      if (!action.range) {
-        return kind;
-      }
+      const worldRange = convertAttackRange(action.range, toWorld);
 
-      return `${kind}, ${formatAttackRange(action.range, unit)}`;
+      return worldRange
+        ? `${kind}, ${formatAttackRange(worldRange, unit)}`
+        : kind;
     }
 
-    return `${kind}${CREATURE_ACTIONS_BLOCK_LABELS.reachPrefix}${resolveRecordReach(action)} ${unit}`;
+    return `${kind}${CREATURE_ACTIONS_BLOCK_LABELS.reachPrefix}${toWorld(resolveRecordReach(action))} ${unit}`;
   }
 
   /**

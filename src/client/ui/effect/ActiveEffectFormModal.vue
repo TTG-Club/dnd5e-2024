@@ -35,6 +35,7 @@
     upgradeEffectDraft,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../composables/worldDistance';
   import {
     ACTIVE_EFFECT_DEFAULTS,
     MODAL_BUTTON_LABELS,
@@ -115,6 +116,8 @@
     zoneAvailable: undefined,
     sourceSaveDc: undefined,
   });
+
+  const { measure } = useWorldDistance();
 
   const emit = defineEmits<{
     'update:open': [value: boolean];
@@ -202,7 +205,7 @@
   const steps = computed(() => listEffectFormSteps(layout.value));
 
   const scenario = computed(() =>
-    describeEffectScenario(draft.value, context.value),
+    describeEffectScenario(draft.value, context.value, measure.value),
   );
 
   const inertFields = computed(() =>

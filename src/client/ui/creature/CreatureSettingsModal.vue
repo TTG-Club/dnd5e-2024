@@ -46,6 +46,7 @@
     TOKEN_TINT_DEFAULT,
     useTokenPreview,
   } from '../../composables/useTokenPreview';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import {
     clampVisionAngle,
     MODAL_BUTTON_LABELS,
@@ -62,6 +63,7 @@
   } from '../actor/constants';
   import TokenHpDisplayField from '../actor/TokenHpDisplayField.vue';
   import { readTokenVision } from '../actor/tokenVision';
+  import WorldDistanceInput from '../actor/WorldDistanceInput.vue';
   import { ENTITY_OWNERSHIP_CONFLICT_TOAST } from '../entity-ownership/constants';
   import EntityOwnersSelect from '../entity-ownership/EntityOwnersSelect.vue';
   import {
@@ -99,6 +101,7 @@
 
   const worldStore = useWorldStore();
   const toast = useToast();
+  const { fieldLabel } = useWorldDistance();
 
   /** Путь к папке существа в проводнике файлов (data/creatures/<id>) */
   const creatureFolderPath = computed(() => {
@@ -1227,14 +1230,14 @@
                 <div class="grid grid-cols-2 gap-3">
                   <div class="space-y-2">
                     <label class="block text-sm font-medium text-toned">
-                      {{ TOKEN_SETTINGS_LABELS.vision }}
+                      {{ fieldLabel(TOKEN_SETTINGS_LABELS.vision) }}
                     </label>
 
-                    <UInput
-                      v-model.number="visionSettings.range"
-                      type="number"
+                    <WorldDistanceInput
+                      v-model="visionSettings.range"
                       :min="TOKEN_VISION_RANGE_MIN"
                       :step="TOKEN_VISION_RANGE_STEP"
+                      size="md"
                       :disabled="!(isAdmin || isOwner)"
                     />
 
@@ -1245,14 +1248,14 @@
 
                   <div class="space-y-2">
                     <label class="block text-sm font-medium text-toned">
-                      {{ TOKEN_SETTINGS_LABELS.darkvision }}
+                      {{ fieldLabel(TOKEN_SETTINGS_LABELS.darkvision) }}
                     </label>
 
-                    <UInput
-                      v-model.number="visionSettings.darkvision"
-                      type="number"
+                    <WorldDistanceInput
+                      v-model="visionSettings.darkvision"
                       :min="TOKEN_DARKVISION_MIN"
                       :step="TOKEN_DARKVISION_STEP"
+                      size="md"
                       :disabled="!(isAdmin || isOwner)"
                     />
 

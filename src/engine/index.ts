@@ -185,3 +185,4 @@ export * from './types.js';
 export * from './visionUtils.js';
 export * from './weaponMasteries.js';
 export * from './weaponOverrides.js';
+export * from './worldDistance.js';
