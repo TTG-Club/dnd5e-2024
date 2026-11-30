@@ -1250,27 +1250,34 @@ export const RULES_DISTANCE: Readonly<RulesDistanceMeasure> = {
 export type SceneDistanceScale = DistanceUnit | SceneDistanceGrid;
 
 /**
+ * Размер клетки сцены, известной только по единице: не число, поэтому
+ * правило совпадения клеток ядра его не принимает и пересчёт точный.
+ */
+const UNKNOWN_SCENE_CELL = Number.NaN;
+
+/**
  * Сетка сцены из меры сцены.
  *
  * @param scene - сетка либо единица сцены
- * @returns сетка сцены (без масштаба, если дана одна единица)
+ * @returns сетка сцены (с неизвестным размером клетки, если дана одна
+ *   единица)
  */
 export function toSceneDistanceGrid(
   scene: SceneDistanceScale,
 ): SceneDistanceGrid {
-  return typeof scene === 'string' ? { units: scene } : scene;
+  return typeof scene === 'string'
+    ? { units: scene, scale: UNKNOWN_SCENE_CELL }
+    : scene;
 }
 
 /**
  * Единица сцены из меры сцены.
  *
  * @param scene - сетка либо единица сцены
- * @returns единица сцены; у сетки без единицы — футы
+ * @returns единица сцены
  */
 export function resolveSceneScaleUnit(scene: SceneDistanceScale): DistanceUnit {
-  return typeof scene === 'string'
-    ? scene
-    : (scene.units ?? RULES_DISTANCE_UNIT);
+  return typeof scene === 'string' ? scene : scene.units;
 }
 
 /**

@@ -191,7 +191,9 @@
   const visionSettings = ref<TokenVisionSettings>(readTokenVision(undefined));
 
   // Настройки света токена (тот же механизм, что у источников света)
-  const lightSettings = ref<LightEmitter>(createDefaultLightEmitter());
+  const lightSettings = ref<LightEmitter>(
+    createDefaultLightEmitter(measure.value.cell),
+  );
 
   // Computed
   const isOpen = computed({
@@ -408,7 +410,8 @@
     const lightChanged =
       JSON.stringify(lightSettings.value)
       !== JSON.stringify(
-        creature.value.token?.light ?? createDefaultLightEmitter(),
+        creature.value.token?.light
+          ?? createDefaultLightEmitter(measure.value.cell),
       );
 
     return (
@@ -511,7 +514,7 @@
 
       lightSettings.value = creature.value.token?.light
         ? { ...creature.value.token.light }
-        : createDefaultLightEmitter();
+        : createDefaultLightEmitter(measure.value.cell);
 
       autoSaves.value = creature.value.autoSaves ?? true;
       sneakAttackAutoAdd.value = readSneakAttackAutoAdd(creature.value);

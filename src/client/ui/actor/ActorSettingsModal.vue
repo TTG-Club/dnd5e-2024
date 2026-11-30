@@ -166,7 +166,9 @@
   const visionSettings = ref<TokenVisionSettings>(readTokenVision(undefined));
 
   // Настройки света токена (тот же механизм, что у источников света)
-  const lightSettings = ref<LightEmitter>(createDefaultLightEmitter());
+  const lightSettings = ref<LightEmitter>(
+    createDefaultLightEmitter(measure.value.cell),
+  );
 
   // Computed
   const isOpen = computed({
@@ -479,7 +481,8 @@
     const lightChanged =
       JSON.stringify(lightSettings.value)
       !== JSON.stringify(
-        actor.value.token?.light ?? createDefaultLightEmitter(),
+        actor.value.token?.light
+          ?? createDefaultLightEmitter(measure.value.cell),
       );
 
     const creatureTypeChanged =
@@ -591,7 +594,7 @@
 
       lightSettings.value = actor.value.token?.light
         ? { ...actor.value.token.light }
-        : createDefaultLightEmitter();
+        : createDefaultLightEmitter(measure.value.cell);
     }
   }
 

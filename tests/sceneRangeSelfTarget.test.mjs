@@ -49,7 +49,7 @@ const RANGE_CHECK_PATH = 'src/client/composables/useSceneRangeCheck.ts';
 const CELL = 100;
 
 /** Сетка сцены: клетка — 5 футов */
-const GRID = { cellSize: CELL, distance: 5, units: 'ft' };
+const GRID = { cellSize: CELL, scale: 5, units: 'ft' };
 
 /** Применение «на цель» с дальностью касания */
 const TOUCH_USE = {

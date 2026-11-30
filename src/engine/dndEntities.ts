@@ -76,29 +76,39 @@ export interface ToolPropertyDefinition {
 /** Категории, относящиеся к броне (имеют КД, модификаторы и т.д.) */
 export type ArmorCategory = 'light' | 'medium' | 'heavy' | 'shield';
 
+/** Категории оружия D&D 5e — ключи справочника `weapon-categories` */
+export const WEAPON_CATEGORIES = ['simple', 'martial'] as const;
+
 /** Категория оружия D&D 5e */
-export type WeaponCategory = 'simple' | 'martial';
+export type WeaponCategory = (typeof WEAPON_CATEGORIES)[number];
+
+/** Типы дальности оружия */
+export const WEAPON_RANGE_TYPES = ['melee', 'ranged'] as const;
 
 /** Тип дальности оружия */
-export type WeaponRangeType = 'melee' | 'ranged';
+export type WeaponRangeType = (typeof WEAPON_RANGE_TYPES)[number];
+
+/** Свойства оружия D&D 5e — ключи справочника `weapon-properties` */
+export const WEAPON_PROPERTIES = [
+  'ammunition',
+  'finesse',
+  'heavy',
+  'light',
+  'loading',
+  'reach',
+  'special',
+  'thrown',
+  'two-handed',
+  'versatile',
+  'range',
+  'reload',
+  'burst-fire',
+  'adamantine',
+  'magical',
+] as const;
 
 /** Свойство оружия D&D 5e */
-export type WeaponProperty =
-  | 'ammunition'
-  | 'finesse'
-  | 'heavy'
-  | 'light'
-  | 'loading'
-  | 'reach'
-  | 'special'
-  | 'thrown'
-  | 'two-handed'
-  | 'versatile'
-  | 'range'
-  | 'reload'
-  | 'burst-fire'
-  | 'adamantine'
-  | 'magical';
+export type WeaponProperty = (typeof WEAPON_PROPERTIES)[number];
 
 /** Тип боеприпаса D&D 5e */
 export type AmmunitionType =

@@ -189,7 +189,7 @@ export interface LevelTokenSubject {
  */
 export function toLevelSubject(
   token: LevelTokenSubject['token'],
-  gridSettings: Pick<GridSettings, 'units'>,
+  gridSettings: Pick<GridSettings, 'units' | 'scale'>,
   entity?: DnDSceneEntity,
   scale?: number,
 ): LevelTokenSubject {

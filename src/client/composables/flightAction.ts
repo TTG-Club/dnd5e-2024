@@ -113,10 +113,8 @@ export function buildFlightShelfButtons(
   entity: DnDSceneEntity,
   tokenId: string | null,
 ): ActionShelfButton[] {
-  // Включение вида СОСТОЯНИЕМ фишки (`Token.activeMovementModeId`): с VTTG
-  // 0.9.945 ядро даёт `setActive` и `activeOf` всегда, кнопки от них не
-  // зависят. Вызов через `?.` — только потому, что тип ядра пока помечает их
-  // необязательными
+  // Включение вида СОСТОЯНИЕМ фишки (`Token.activeMovementModeId`): ядро даёт
+  // `setActive` и `activeOf` всегда
   const { setActive, activeOf } = api.movementMode;
   const heroTokenId = findEntityTokenId(entity.id, tokenId);
 
@@ -128,7 +126,7 @@ export function buildFlightShelfButtons(
     resolveMovementModesState(entity, resolveEntityStats(entity)),
   );
 
-  const activeModeId = activeOf?.(heroTokenId) ?? null;
+  const activeModeId = activeOf(heroTokenId);
 
   return FLIGHT_BUTTON_SPECS.flatMap((spec): ActionShelfButton[] => {
     if (!modes.some((mode) => mode.id === spec.modeId)) {
@@ -146,7 +144,7 @@ export function buildFlightShelfButtons(
         active,
         // Горящая кнопка приземляет, а не включает заново
         onClick: async () => {
-          await setActive?.(heroTokenId, active ? null : spec.modeId);
+          await setActive(heroTokenId, active ? null : spec.modeId);
         },
       },
     ];

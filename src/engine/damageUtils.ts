@@ -17,14 +17,17 @@ import type { DamageDefenseOutcome } from '@vtt/shared';
 
 import type { DefensibleDamageType } from './types.js';
 
+import { z } from 'zod';
+
 import { DEFENSIBLE_DAMAGE_TYPES } from './damageConstants.js';
 
 export type { DamageDefenseOutcome };
 
 /**
  * Результат применения урона/лечения к сущности (для формирования меток).
- * Возвращается методом системы `applyDamageToEntity`; форма совпадает с
- * прежней формой контракта ядра.
+ * Возвращается методом системы `applyDamageToEntity`. Ядро сводку не читает
+ * и отдаёт её из `targetStore.applyToTarget` как `unknown` — прочитать её
+ * обратно помогает {@link readDamageApplyResult}.
  */
 export interface DamageApplyResult {
   /** Имя сущности-цели */
@@ -37,6 +40,33 @@ export interface DamageApplyResult {
   tempAbsorbed?: number;
   /** Сработавшая защита от урона (для пометки в метке) */
   defenseOutcome?: DamageDefenseOutcome;
+}
+
+/** Сводка применения урона, как её вернул `applyDamageToEntity` */
+const damageApplyResultSchema = z.object({
+  actorName: z.string(),
+  hpBefore: z.number(),
+  hpAfter: z.number(),
+  tempAbsorbed: z.number().optional(),
+  defenseOutcome: z
+    .enum(['immunity', 'resistance', 'vulnerability', 'normal'])
+    .optional(),
+});
+
+/**
+ * Читает сводку применения урона, которую ядро вернуло как `unknown`
+ * (`targetStore.applyToTarget`): это ответ `applyDamageToEntity` этой же
+ * системы.
+ *
+ * @param value - ответ ядра как есть
+ * @returns сводка либо `null`, если урон не применён (цели нет)
+ */
+export function readDamageApplyResult(
+  value: unknown,
+): DamageApplyResult | null {
+  const parsed = damageApplyResultSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : null;
 }
 
 /**

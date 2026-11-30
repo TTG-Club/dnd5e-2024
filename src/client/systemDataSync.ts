@@ -19,6 +19,7 @@ import { systemRegistry } from '@vtt/shared';
 import { dnd5eSystemInstance } from '@vtt/shared/system/dnd.js';
 
 import { useSystemDataStore } from './stores/systemDataStore';
+import { readSystemReferenceData } from './systemReferenceData';
 
 /**
  * Достаёт набор уже подписанных сокетов.
@@ -68,16 +69,20 @@ function subscribeSystemData(socket: TypedWebSocketClient): void {
 
   // Агрегированный ответ — все справочные данные одним пакетом
   socket.on('system:all-data', (data) => {
-    store.setWeaponProperties(data.weaponProperties);
-    store.setWeaponBaseTypes(data.weaponBaseTypes);
-    store.setDamageTypes(data.damageTypes);
-    store.setWeaponCategories(data.weaponCategories);
-    store.setAmmunitionTypes(data.ammunitionTypes);
+    // Приложение гарантирует у записей только ключ и названия: поля D&D
+    // проверяются здесь, негодная запись отбрасывается
+    const reference = readSystemReferenceData(data);
+
+    store.setWeaponProperties(reference.weaponProperties);
+    store.setWeaponBaseTypes(reference.weaponBaseTypes);
+    store.setDamageTypes(reference.damageTypes);
+    store.setWeaponCategories(reference.weaponCategories);
+    store.setAmmunitionTypes(reference.ammunitionTypes);
     store.setSources(data.sources);
-    store.setArmorCategories(data.equipmentCategories);
-    store.setArmorBaseTypes(data.armorBaseTypes);
-    store.setEquipmentProperties(data.equipmentProperties);
-    store.setToolProperties(data.toolProperties);
+    store.setArmorCategories(reference.equipmentCategories);
+    store.setArmorBaseTypes(reference.armorBaseTypes);
+    store.setEquipmentProperties(reference.equipmentProperties);
+    store.setToolProperties(reference.toolProperties);
   });
 
   // Отдельных подписок на `system:weapon-properties`, `system:damage-types` и

@@ -65,6 +65,7 @@
     pickSneakAttackOptions,
     previewDamageConsequences,
     raiseDiceToMinimum,
+    readDamageApplyResult,
     resolveAttackLanded,
     rollRandomDamageTypeChoices,
     SAVE_TYPE_LABELS,
@@ -1607,11 +1608,13 @@
               )
             : {};
 
-        const result = targetStore.applyToTarget(
-          damage,
-          isHealing,
-          resolvedDamageType.value,
-          details,
+        const result = readDamageApplyResult(
+          targetStore.applyToTarget(
+            damage,
+            isHealing,
+            resolvedDamageType.value,
+            details,
+          ),
         );
 
         if (result && targetStore.targetActorId) {
@@ -1800,11 +1803,13 @@
       && targetStore.targetActorId
       && !props.skipDamageApplication
     ) {
-      const result = targetStore.applyToTarget(
-        rollData.total,
-        props.isHealing,
-        resolvedDamageType.value,
-        buildHitDetails(false),
+      const result = readDamageApplyResult(
+        targetStore.applyToTarget(
+          rollData.total,
+          props.isHealing,
+          resolvedDamageType.value,
+          buildHitDetails(false),
+        ),
       );
 
       if (result && !props.isHealing) {

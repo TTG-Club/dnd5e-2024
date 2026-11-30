@@ -142,11 +142,11 @@ export interface SceneSightSource {
   listTokenIds: (entity: DnDSceneEntity) => readonly string[];
   /**
    * Сетка сцены, на которой стоит сущность: в её единицу переводятся
-   * дальности зрения в футах. Нет — футы
+   * дальности зрения в футах. Нет — футы правил
    */
   resolveGridSettings?: (
     entity: DnDSceneEntity,
-  ) => Pick<GridSettings, 'units'> | undefined;
+  ) => Pick<GridSettings, 'units' | 'scale'> | undefined;
 }
 
 /** Видимость и свет сцены для правил: ответы по сущностям, а не по фишкам */
