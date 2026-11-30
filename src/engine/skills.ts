@@ -9,14 +9,15 @@
  * @module system/dnd/skills
  */
 
-import type { AbilityType, ProficiencyLevel, SkillType } from '@vtt/shared';
-
 import type { EffectTargetKey } from './activeEffectTypes.js';
 import type { DnDCustomBonusContext } from './customBonuses.js';
 import type {
+  AbilityType,
   DnDCustomSkill,
   DnDSkillSetting,
   DnDSkillSettings,
+  ProficiencyLevel,
+  SkillType,
 } from './types.js';
 
 import { isRecord } from '@vtt/shared';

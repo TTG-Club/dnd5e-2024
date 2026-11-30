@@ -8,11 +8,10 @@
  * обычные заклинания книги готовятся в пределах нормы класса.
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type { Spell, SpellGrantKind } from './dndEntities.js';
 import type { FeatGrantedClassSpells } from './featTypes.js';
 import type { GrantedSpellRef } from './speciesTypes.js';
+import type { AbilityType } from './types.js';
 
 import { generateId } from '@vtt/shared';
 

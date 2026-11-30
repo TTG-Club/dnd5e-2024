@@ -6,8 +6,8 @@
    * взять черту из компендиума: по правилам 2024 года повышение характеристик
    * — тоже черта, и пул выбора задаёт само умение класса.
    */
-  import type { AbilityType } from '@vtt/shared';
   import type {
+    AbilityType,
     DnDAbilityScores,
     DnDActor,
     FeatChoice,

@@ -14,8 +14,6 @@
  * описывает только то, «как настроен эффект».
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type {
   ActiveEffect,
   EffectChange,
@@ -28,6 +26,7 @@ import type {
 } from './activeEffectTypes.js';
 import type { SaveDcSource } from './effectSaveDc.js';
 import type { DamageTypeChoiceMode, HealKind } from './formulaTokens.js';
+import type { DamagePart } from './types.js';
 import type { WorldDistanceMeasure } from './worldDistance.js';
 
 import {

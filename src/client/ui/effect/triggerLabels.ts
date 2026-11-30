@@ -2,11 +2,11 @@
  * Подписи списка «Срабатывания» окна эффекта.
  */
 
-import type { DamageType } from '@vtt/shared';
 import type {
   ConditionRef,
   CreatureCategory,
   CreatureSize,
+  DamageType,
   EffectCastOwner,
   EffectNotifyTarget,
   EffectRestoreKind,

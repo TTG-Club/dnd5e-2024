@@ -13,8 +13,6 @@
  * (`positionalEffects`), тики хода (`turnEffects`).
  */
 
-import type { AbilityType, SkillType } from '@vtt/shared';
-
 import type {
   ActiveEffect,
   AreaEffectTrigger,
@@ -40,6 +38,7 @@ import type {
   EffectTriggerTurnOwner,
   NestedEffectTrigger,
 } from './effectTriggerTypes.js';
+import type { AbilityType, SkillType } from './types.js';
 
 import {
   DEFAULT_ACTIVATION_AMOUNT,

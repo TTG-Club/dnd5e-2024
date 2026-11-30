@@ -26,10 +26,11 @@
 
 import type { DnDSceneEntity } from './dndEntities.js';
 
-import { TOKEN_VISION_RANGE_DEFAULT } from '@vtt/shared';
-
 import { resolveActorStats } from './effectPipeline.js';
-import { isTokenVisionEnabled } from './visionUtils.js';
+import {
+  isTokenVisionEnabled,
+  TOKEN_VISION_RANGE_DEFAULT_FEET,
+} from './visionUtils.js';
 
 /**
  * Зрение сущности по правилам системы — поверх настроек токена. Форма
@@ -66,8 +67,8 @@ export function computeEntityVision(entity: DnDSceneEntity): DndEntityVision {
   const enablesVision = !isEnabled && darkvision > 0;
 
   return {
-    // Не задана — та же дальность по умолчанию, что у сцены приложения
-    rangeUnits: entity.token?.vision?.range ?? TOKEN_VISION_RANGE_DEFAULT,
+    // Не задана — дальность по умолчанию правил, в футах
+    rangeUnits: entity.token?.vision?.range ?? TOKEN_VISION_RANGE_DEFAULT_FEET,
     darkvisionUnits: darkvision,
     ...(enablesVision ? { enabled: true } : {}),
   };

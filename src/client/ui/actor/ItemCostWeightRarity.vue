@@ -3,8 +3,11 @@
 
   import { computed } from 'vue';
 
-  import { formatItemCost } from '@vtt/shared';
-  import { RARITY_COLORS, RARITY_LABELS } from '@vtt/shared/system/dnd.js';
+  import {
+    formatItemCost,
+    RARITY_COLORS,
+    RARITY_LABELS,
+  } from '@vtt/shared/system/dnd.js';
 
   import { ITEM_FORM_LABELS, WEIGHT_UNIT_LABEL } from './constants';
 

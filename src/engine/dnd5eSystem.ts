@@ -11,7 +11,6 @@ import type {
   EffectAura,
   EntityResource,
   EntityVitality,
-  Feature,
   GridSettings,
   HealthCondition,
   ItemStorageFitInput,
@@ -48,7 +47,12 @@ import type {
   DeferredEffectOutcome,
   EngineDeferredTrigger,
 } from './deferredEffectSaves.js';
-import type { DnDGameItem, DnDSceneEntity, Spell } from './dndEntities.js';
+import type {
+  DnDGameItem,
+  DnDSceneEntity,
+  Feature,
+  Spell,
+} from './dndEntities.js';
 import type {
   DamageEventsResult,
   TriggerEventOptions,
@@ -104,7 +108,7 @@ import {
 import {
   D20_DICE_BY_MODE,
   resolveInitiativeRollMode,
-  rollD20WithMode,
+  rollD20DataWithMode,
   RULES_DISTANCE_UNIT,
   RULES_FEET_PER_CELL,
 } from './attackUtils.js';
@@ -1882,7 +1886,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.42';
+  readonly version = '0.11.43';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2073,13 +2077,15 @@ export class Dnd5eVttSystem implements VttSystem {
       };
     }
 
-    // Сервер (или если rollFn не передан): Автоматический математический бросок
-    const roll = rollD20WithMode(rollMode);
+    // Сервер (или если rollFn не передан): бросок без роллера — тоже с
+    // костями для чата, чтобы данные броска были всегда
+    const { value: roll, rollData } = rollD20DataWithMode(rollMode);
 
     return {
       roll,
       modifier,
       total: roll + modifier,
+      rollData,
     };
   }
 

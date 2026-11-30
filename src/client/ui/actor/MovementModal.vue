@@ -1,9 +1,10 @@
 <script setup lang="ts">
-  import type { ActorMovement, MovementType } from '@vtt/shared';
   import type {
     ActiveEffect,
+    ActorMovement,
     DnDCustomBonus,
     DnDCustomBonusContext,
+    MovementType,
   } from '@vtt/shared/system/dnd.js';
 
   import { computed, reactive, ref, watch } from 'vue';

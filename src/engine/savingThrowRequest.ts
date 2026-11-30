@@ -13,10 +13,11 @@
  * @module system/dnd/savingThrowRequest
  */
 
-import type { AbilityType, RollRequestOutcome, SceneEntity } from '@vtt/shared';
+import type { RollRequestOutcome, SceneEntity } from '@vtt/shared';
 
 import type { ConditionRef } from './conditionKeys.js';
 import type { CreatureCategory } from './creatureTypes.js';
+import type { AbilityType } from './types.js';
 
 import { z } from 'zod';
 

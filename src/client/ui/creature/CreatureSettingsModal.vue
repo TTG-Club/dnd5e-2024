@@ -10,12 +10,8 @@
   import { requireSocket } from '@/core/entityUtils';
   import {
     DEFAULT_TOKEN_FRAME_URL,
-    TOKEN_DARKVISION_MIN,
-    TOKEN_DARKVISION_STEP,
     TOKEN_SCALE_DEFAULT,
     TOKEN_SIZE_OPTIONS,
-    TOKEN_VISION_RANGE_MIN,
-    TOKEN_VISION_RANGE_STEP,
   } from '@/core/tokenConsts';
   import AssetBrowser from '@/shared_ui/components/AssetBrowser.vue';
   import LightEmitterEditor from '@/shared_ui/components/LightEmitterEditor.vue';
@@ -37,7 +33,11 @@
     readSneakAttackAutoAdd,
     resolveCreatureHitPointsByRules,
     resolveCreatureTokenScale,
+    TOKEN_DARKVISION_MIN_FEET,
+    TOKEN_DARKVISION_STEP_FEET,
     TOKEN_SCALE_TO_CREATURE_SIZE,
+    TOKEN_VISION_RANGE_MIN_FEET,
+    TOKEN_VISION_RANGE_STEP_FEET,
   } from '@vtt/shared/system/dnd.js';
 
   import { saveEntityFields } from '../../composables/useEntityDraftWrite';
@@ -1239,8 +1239,8 @@
 
                     <WorldDistanceInput
                       v-model="visionSettings.range"
-                      :min="TOKEN_VISION_RANGE_MIN"
-                      :step="TOKEN_VISION_RANGE_STEP"
+                      :min="TOKEN_VISION_RANGE_MIN_FEET"
+                      :step="TOKEN_VISION_RANGE_STEP_FEET"
                       size="md"
                       :disabled="!(isAdmin || isOwner)"
                     />
@@ -1257,8 +1257,8 @@
 
                     <WorldDistanceInput
                       v-model="visionSettings.darkvision"
-                      :min="TOKEN_DARKVISION_MIN"
-                      :step="TOKEN_DARKVISION_STEP"
+                      :min="TOKEN_DARKVISION_MIN_FEET"
+                      :step="TOKEN_DARKVISION_STEP_FEET"
                       size="md"
                       :disabled="!(isAdmin || isOwner)"
                     />

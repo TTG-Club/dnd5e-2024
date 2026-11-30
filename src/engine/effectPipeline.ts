@@ -12,13 +12,7 @@
 
 // IncomingAttackContext — нейтральный контрактный тип (system/contracts/combat),
 // D&D его лишь реэкспортит для своих потребителей.
-import type {
-  AbilityType,
-  DefensibleDamageType,
-  IncomingAttackContext,
-  MovementType,
-  SkillType,
-} from '@vtt/shared';
+import type { IncomingAttackContext } from '@vtt/shared';
 
 import type {
   ActiveEffect,
@@ -43,6 +37,12 @@ import type {
 import type { FormulaContext } from './formulaParser.js';
 import type { DnDProficiencyBonusParams } from './proficiencyBonus.js';
 import type { BonusDamageFormula, TargetHpGate } from './spellUtils.js';
+import type {
+  AbilityType,
+  DefensibleDamageType,
+  MovementType,
+  SkillType,
+} from './types.js';
 
 import { isCreatureEntity, isRecord } from '@vtt/shared';
 

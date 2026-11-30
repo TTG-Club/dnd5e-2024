@@ -2,11 +2,6 @@
   import type {
     AbilityType,
     ActorMovement,
-    MovementType,
-    ProficiencyLevel,
-    SkillType,
-  } from '@vtt/shared';
-  import type {
     AttackRollMode,
     ClassCounterDefinition,
     DnDActor,
@@ -14,7 +9,10 @@
     DnDCustomBonusContext,
     DnDCustomSkill,
     DnDSkillSettings,
+    MovementType,
+    ProficiencyLevel,
     SkillEffectInfluence,
+    SkillType,
   } from '@vtt/shared/system/dnd.js';
 
   import type { RollBonusEvaluator } from '../../composables/rollBonusEvaluator';

@@ -12,9 +12,8 @@
  * @module system/dnd/spellAreaScaling
  */
 
-import type { SpellAreaOfEffect } from '@vtt/shared';
-
 import type { Spell } from './dndEntities.js';
+import type { SpellAreaOfEffect } from './spellTypes.js';
 
 /** Что читает рост области */
 export type SpellAreaScalingSource = Pick<

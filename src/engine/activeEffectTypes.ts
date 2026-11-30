@@ -9,20 +9,14 @@
  */
 
 import type {
-  AbilityType,
   AreaEffectTrigger,
   BaseActiveEffect,
-  DamagePart,
-  DefensibleDamageType,
   EffectAura,
   EffectDuration,
   EffectDurationType,
   EffectOrigin,
   EffectTurnAnchor,
   EffectTurnTiming,
-  MovementType,
-  SkillType,
-  SpellSchool,
 } from '@vtt/shared';
 
 import type {
@@ -48,6 +42,14 @@ import type {
   EffectTrigger,
 } from './effectTriggerTypes.js';
 import type { EffectVariantPick } from './effectVariants.js';
+import type { SpellSchool } from './spellTypes.js';
+import type {
+  AbilityType,
+  DamagePart,
+  DefensibleDamageType,
+  MovementType,
+  SkillType,
+} from './types.js';
 
 import { z } from 'zod';
 

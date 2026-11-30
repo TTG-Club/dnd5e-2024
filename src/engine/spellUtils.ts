@@ -5,14 +5,6 @@
  * формул урона с учётом усиления и масштабирования заговоров.
  */
 
-import type {
-  AbilityType,
-  DamagePart,
-  DamagePartTarget,
-  DamageType,
-  SpellSaveType,
-} from '@vtt/shared';
-
 import type { ActiveEffect, ResolvedActorStats } from './activeEffectTypes.js';
 import type { ConditionRef } from './conditionKeys.js';
 import type { CreatureSpellcastingBlock } from './creatureSpellcasting.js';
@@ -31,7 +23,14 @@ import type {
   SpellRollSource,
 } from './dndEntities.js';
 import type { DamageTypeChoice, HealKind } from './formulaTokens.js';
-import type { DnDAbilityScores } from './types.js';
+import type { SpellSaveType } from './spellTypes.js';
+import type {
+  AbilityType,
+  DamagePart,
+  DamagePartTarget,
+  DamageType,
+  DnDAbilityScores,
+} from './types.js';
 
 import { isActorEntity, isRecord } from '@vtt/shared';
 

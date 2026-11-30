@@ -5,20 +5,7 @@
  * При переключении на другую систему — замени этот файл.
  */
 
-import type {
-  AbilityType,
-  ActorArmorClass,
-  ActorMovement,
-  ArmorCalculation,
-  BaseActor,
-  BaseCreature,
-  DamagePart,
-  DistanceUnit,
-  MovementType,
-  ProficiencyLevel,
-  SkillType,
-  WeaponRangeType,
-} from '@vtt/shared';
+import type { BaseActor, BaseCreature, DistanceUnit } from '@vtt/shared';
 
 import type { ResolvedActorStats } from './activeEffectTypes.js';
 import type { DnDCustomBonusContext } from './customBonuses.js';
@@ -28,14 +15,23 @@ import type {
   DnDGameItem,
   DnDSceneEntity,
   Spell,
+  WeaponRangeType,
 } from './dndEntities.js';
 import type { ActorSpeciesEntry } from './speciesTypes.js';
 import type {
+  AbilityType,
+  ActorArmorClass,
+  ActorMovement,
+  ArmorCalculation,
+  DamagePart,
   DnDActorSystem,
   DnDCurrency,
   DnDCustomBonus,
   DnDHitPoints,
   DnDProficiencies,
+  MovementType,
+  ProficiencyLevel,
+  SkillType,
 } from './types.js';
 
 import { isCreatureEntity, isRecord } from '@vtt/shared';

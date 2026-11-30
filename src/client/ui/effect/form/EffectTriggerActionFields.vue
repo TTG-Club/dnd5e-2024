@@ -4,9 +4,10 @@
   заменяется целиком при каждой правке.
 -->
 <script setup lang="ts">
-  import type { AbilityType, DamagePart } from '@vtt/shared';
   import type {
+    AbilityType,
     ConditionRef,
+    DamagePart,
     EffectCastOwner,
     EffectEscape,
     EffectFlagKey,

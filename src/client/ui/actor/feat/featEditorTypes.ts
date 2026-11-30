@@ -14,10 +14,11 @@
  * повышение характеристики по выбору всегда привязано к строке-выбору.
  */
 
-import type { AbilityType, DefensibleDamageType } from '@vtt/shared';
 import type {
+  AbilityType,
   ConditionKey,
   DamageDefenseKind,
+  DefensibleDamageType,
   FeatAbilityScoreIncrease,
   FeatChoice,
   FeatChoiceOption,

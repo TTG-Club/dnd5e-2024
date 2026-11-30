@@ -1,18 +1,16 @@
 <script setup lang="ts">
-  import type {
-    DamagePart,
-    DistanceUnit,
-    SpellAreaShape,
-    SpellSaveType,
-  } from '@vtt/shared';
+  import type { DistanceUnit } from '@vtt/shared';
   import type {
     ActiveEffect,
     CreatureAction,
     CreatureActionRangeType,
     CreatureDamageAlternative,
     CreatureRecharge,
+    DamagePart,
     EffectFormContext,
     SaveDamageEffect,
+    SpellAreaShape,
+    SpellSaveType,
   } from '@vtt/shared/system/dnd.js';
 
   import { computed, reactive, toRefs, watch } from 'vue';

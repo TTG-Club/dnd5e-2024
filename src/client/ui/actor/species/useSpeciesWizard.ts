@@ -1,4 +1,3 @@
-import type { DefensibleDamageType } from '@vtt/shared';
 import type {
   ActiveEffect,
   ActorSpeciesEntry,
@@ -6,6 +5,7 @@ import type {
   CreatureSize,
   DamageDefenseEntry,
   DamageDefenseKind,
+  DefensibleDamageType,
   DnDActor,
   EffectFlagKey,
   FeatChoice,

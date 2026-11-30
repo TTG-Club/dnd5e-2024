@@ -1,10 +1,10 @@
 import type {
-  AbilityType,
   RollRequestOptions,
   RollRequestOutcome,
   SceneEntity,
 } from '@vtt/shared';
 import type {
+  AbilityType,
   ConditionRef,
   CreatureCategory,
   SaveSourceTraits,

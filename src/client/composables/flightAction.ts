@@ -101,9 +101,7 @@ function findEntityTokenId(
 /**
  * Кнопки «Полёт» и «Левитация» для выделенного героя: только те виды, что у
  * него есть. Кнопка включает вид состоянием фишки — летун держится в воздухе
- * и меняет высоту; горящая — выключает, и фишку без опоры ядро уронит. Ядро
- * без включения состоянием кнопок не показывает: эффект «Полёт» там просто
- * даёт Скорость полёта.
+ * и меняет высоту; горящая — выключает, и фишку без опоры ядро уронит.
  *
  * @param api - API ядра для системы
  * @param entity - выделенный герой
@@ -115,12 +113,14 @@ export function buildFlightShelfButtons(
   entity: DnDSceneEntity,
   tokenId: string | null,
 ): ActionShelfButton[] {
-  // Включение вида СОСТОЯНИЕМ фишки (`Token.activeMovementModeId`): в типе
-  // ядра `setActive` и `activeOf` необязательны, поэтому проверка остаётся
+  // Включение вида СОСТОЯНИЕМ фишки (`Token.activeMovementModeId`): с VTTG
+  // 0.9.945 ядро даёт `setActive` и `activeOf` всегда, кнопки от них не
+  // зависят. Вызов через `?.` — только потому, что тип ядра пока помечает их
+  // необязательными
   const { setActive, activeOf } = api.movementMode;
   const heroTokenId = findEntityTokenId(entity.id, tokenId);
 
-  if (!setActive || !activeOf || !heroTokenId) {
+  if (!heroTokenId) {
     return [];
   }
 
@@ -128,7 +128,7 @@ export function buildFlightShelfButtons(
     resolveMovementModesState(entity, resolveEntityStats(entity)),
   );
 
-  const activeModeId = activeOf(heroTokenId);
+  const activeModeId = activeOf?.(heroTokenId) ?? null;
 
   return FLIGHT_BUTTON_SPECS.flatMap((spec): ActionShelfButton[] => {
     if (!modes.some((mode) => mode.id === spec.modeId)) {
@@ -146,7 +146,7 @@ export function buildFlightShelfButtons(
         active,
         // Горящая кнопка приземляет, а не включает заново
         onClick: async () => {
-          await setActive(heroTokenId, active ? null : spec.modeId);
+          await setActive?.(heroTokenId, active ? null : spec.modeId);
         },
       },
     ];

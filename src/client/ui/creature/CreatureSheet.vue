@@ -1,19 +1,16 @@
 <script setup lang="ts">
+  import type { BaseCreature, TypedWebSocketClient } from '@vtt/shared';
   import type {
     AbilityType,
-    BaseCreature,
-    ProficiencyLevel,
-    SkillType,
-    TypedWebSocketClient,
-  } from '@vtt/shared';
-  import type {
     AttackRollMode,
     DnDCreature,
     DnDCustomBonusContext,
     DnDSavingThrowSettings,
     DnDSkillSettings,
+    ProficiencyLevel,
     RestTriggerOptions,
     RestType,
+    SkillType,
     Spell,
   } from '@vtt/shared/system/dnd.js';
 

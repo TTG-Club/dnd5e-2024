@@ -20,12 +20,11 @@
  *   выпадает случайно.
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { ActiveEffect } from './activeEffectTypes.js';
 import type { CreatureDamageAlternative } from './creatureDamageAlternatives.js';
 import type { CantripScalingTier } from './dndEntities.js';
 import type { DamageTypeChoice } from './formulaTokens.js';
+import type { DamagePart } from './types.js';
 
 import { listCreatureDamageAlternatives } from './creatureDamageAlternatives.js';
 import {

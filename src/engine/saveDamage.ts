@@ -8,9 +8,8 @@
  * пришлось повторять в каждом пути.
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type { Spell } from './dndEntities.js';
+import type { AbilityType } from './types.js';
 
 import { buildSaveEvasionFlag } from './activeEffectTypes.js';
 import { INCAPACITATED_CONDITION_KEY } from './conditionKeys.js';

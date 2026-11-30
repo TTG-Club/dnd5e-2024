@@ -16,8 +16,6 @@
  * @module system/dnd/featChoices
  */
 
-import type { AbilityType, ProficiencyLevel, SkillType } from '@vtt/shared';
-
 import type { DnDActor, Spell } from './dndEntities.js';
 import type {
   FeatChoice,
@@ -29,6 +27,7 @@ import type {
   FeatData,
 } from './featTypes.js';
 import type { DamageDefenseEntry } from './speciesTypes.js';
+import type { AbilityType, ProficiencyLevel, SkillType } from './types.js';
 
 import { CLASS_KEY_OPTIONS, classKeyFromUrl } from './classTypes.js';
 import {

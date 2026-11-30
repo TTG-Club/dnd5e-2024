@@ -3,8 +3,8 @@
   спасброска быть не может, шаг объясняет, как его получить.
 -->
 <script setup lang="ts">
-  import type { AbilityType } from '@vtt/shared';
   import type {
+    AbilityType,
     ActiveEffect,
     EffectFormLayout,
     EffectSave,

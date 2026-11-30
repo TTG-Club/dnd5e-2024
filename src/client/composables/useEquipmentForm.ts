@@ -1,14 +1,11 @@
-import type {
-  AmmunitionType,
-  EquipmentCategoryDefinition,
-  ItemRarity,
-  SourceDefinition,
-} from '@vtt/shared';
+import type { ItemRarity, SourceDefinition } from '@vtt/shared';
 import type {
   ActiveEffect,
+  AmmunitionType,
   CurrencyType,
   DnDEquipmentCategory,
   DnDGameItem,
+  EquipmentCategoryDefinition,
   ItemContainer,
 } from '@vtt/shared/system/dnd.js';
 

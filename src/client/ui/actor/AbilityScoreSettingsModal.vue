@@ -9,8 +9,8 @@
    *
    * Само число листа окно не правит: его меняют кнопками в овале плитки.
    */
-  import type { AbilityType } from '@vtt/shared';
   import type {
+    AbilityType,
     DnDCustomBonus,
     DnDCustomBonusContext,
   } from '@vtt/shared/system/dnd.js';

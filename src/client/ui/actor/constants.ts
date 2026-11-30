@@ -6,18 +6,12 @@
  * чтобы избежать дублирования в компонентах.
  */
 
-import type {
-  AbilityType,
-  ArmorCalculation,
-  ChatBadge,
-  DistanceUnit,
-  ProficiencyLevel,
-  SpellCastingTimeUnit,
-  WeaponRangeType,
-} from '@vtt/shared';
+import type { ChatBadge, DistanceUnit } from '@vtt/shared';
 import type {
   AbilityDelimiter,
+  AbilityType,
   ActiveEffectDetailSectionKey,
+  ArmorCalculation,
   AttackKind,
   AttackRollModeReasonLineKind,
   CarriedEffectSourceKind,
@@ -28,9 +22,12 @@ import type {
   HitDie,
   HpDisplayMode,
   PersonalityTextFieldKey,
+  ProficiencyLevel,
   RestType,
   SkillInfluenceTone,
+  SpellCastingTimeUnit,
   SpellCastRollKind,
+  WeaponRangeType,
 } from '@vtt/shared/system/dnd.js';
 
 import {

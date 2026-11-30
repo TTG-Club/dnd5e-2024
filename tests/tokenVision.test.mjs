@@ -10,10 +10,10 @@ const engine = await loadEngineBundle(
   "export * from './src/engine/visionUtils.ts';",
 );
 
-/** Умолчания зрения — как в `@/core/tokenConsts` хоста и `ui/actor/constants.ts` */
+/** Умолчания зрения — свои константы системы (футы правил) и `ui/actor/constants.ts` */
 const PORTS = {
-  TOKEN_VISION_RANGE_DEFAULT: 60,
-  TOKEN_DARKVISION_DEFAULT: 0,
+  TOKEN_VISION_RANGE_DEFAULT_FEET: engine.TOKEN_VISION_RANGE_DEFAULT_FEET,
+  TOKEN_DARKVISION_DEFAULT_FEET: engine.TOKEN_DARKVISION_DEFAULT_FEET,
   TOKEN_VISION_ANGLE_DEFAULT: 360,
   isTokenVisionEnabled: engine.isTokenVisionEnabled,
 };

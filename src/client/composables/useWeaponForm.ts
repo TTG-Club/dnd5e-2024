@@ -1,22 +1,18 @@
+import type { DistanceUnit, ItemRarity, SourceDefinition } from '@vtt/shared';
 import type {
   AbilityType,
+  ActiveEffect,
   AmmunitionType,
+  CurrencyType,
   DamagePart,
-  DistanceUnit,
-  ItemRarity,
-  SourceDefinition,
+  DnDCustomBonus,
+  DnDGameItem,
+  SaveDamageEffect,
   SpellSaveType,
   WeaponCategory,
   WeaponProficiencyMode,
   WeaponProperty,
   WeaponRangeType,
-} from '@vtt/shared';
-import type {
-  ActiveEffect,
-  CurrencyType,
-  DnDCustomBonus,
-  DnDGameItem,
-  SaveDamageEffect,
 } from '@vtt/shared/system/dnd.js';
 
 import { computed, ref, watch } from 'vue';

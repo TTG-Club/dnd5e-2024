@@ -1,5 +1,3 @@
-import type { MovementType } from '@vtt/shared';
-
 import type { DnDActor } from './dndEntities.js';
 import type { FeatData } from './featTypes.js';
 import type { GrantedSpellSource } from './grantedSpells.js';
@@ -8,7 +6,7 @@ import type {
   SpeciesDefinition,
   SpeciesFeature,
 } from './speciesTypes.js';
-import type { ActorCounterState } from './types.js';
+import type { ActorCounterState, MovementType } from './types.js';
 
 import { counterIdentity } from './counterIds.js';
 import {

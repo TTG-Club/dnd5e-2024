@@ -1,16 +1,16 @@
+import type { SourceDefinition } from '@vtt/shared';
 import type {
   AmmunitionTypeDefinition,
   ArmorBaseTypeDefinition,
   DamageTypeDefinition,
   EquipmentCategoryDefinition,
   EquipmentPropertyDefinition,
-  SourceDefinition,
+  SpeciesDefinition,
   ToolPropertyDefinition,
   WeaponBaseTypeDefinition,
   WeaponCategoryDefinition,
   WeaponPropertyDefinition,
-} from '@vtt/shared';
-import type { SpeciesDefinition } from '@vtt/shared/system/dnd.js';
+} from '@vtt/shared/system/dnd.js';
 
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';

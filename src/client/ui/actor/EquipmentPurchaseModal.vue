@@ -14,10 +14,10 @@
 
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { Z_INDEX } from '@/shared_ui/consts';
-  import { formatItemCost } from '@vtt/shared';
   import {
     formatCoins,
     formatCopperAmount,
+    formatItemCost,
     summarizePurchase,
   } from '@vtt/shared/system/dnd.js';
 

@@ -4,7 +4,7 @@
    *
    * Позволяет выбрать навыки из списка класса с ограничением по количеству.
    */
-  import type { SkillType } from '@vtt/shared';
+  import type { SkillType } from '@vtt/shared/system/dnd.js';
 
   import { computed } from 'vue';
 

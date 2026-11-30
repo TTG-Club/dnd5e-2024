@@ -6,7 +6,6 @@
 // Корневой вход `@nuxt/ui` типов компонентов не отдаёт — берём из подпути
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue';
 
-import type { SkillType } from '@vtt/shared';
 import type {
   AreaEffectTrigger,
   ConditionRef,
@@ -47,6 +46,7 @@ import type {
   EffectTurnTiming,
   EffectVariantPick,
   SaveOverridePeriod,
+  SkillType,
   TriggerAttackKind,
 } from '@vtt/shared/system/dnd.js';
 

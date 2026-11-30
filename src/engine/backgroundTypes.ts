@@ -5,11 +5,12 @@
  * и запись на акторе (ActorBackgroundEntry).
  */
 
-import type { AbilityType, SkillType, SourceDefinition } from '@vtt/shared';
+import type { SourceDefinition } from '@vtt/shared';
 
 import type { ActiveEffect } from './activeEffectTypes.js';
 import type { FeatData } from './featTypes.js';
 import type { StartingEquipmentOption } from './startingEquipment.js';
+import type { AbilityType, SkillType } from './types.js';
 
 /** Ключ предыстории (string для поддержки пользовательских предысторий) */
 export type BackgroundKey = string;

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-  import type { AbilityType, ActorMovement, MovementType } from '@vtt/shared';
   import type {
+    AbilityType,
     ActiveEffect,
+    ActorMovement,
     CreatureSystem,
     DnDCustomBonus,
     DnDCustomBonusContext,
     DnDProficiencySettings,
+    MovementType,
   } from '@vtt/shared/system/dnd.js';
 
   import { computed, ref } from 'vue';
@@ -319,7 +321,7 @@
    * @param payload.bonuses - свои бонусы к классу доспеха
    */
   function onArmorClassApply(payload: {
-    armorClass: import('@vtt/shared').ActorArmorClass;
+    armorClass: import('@vtt/shared/system/dnd.js').ActorArmorClass;
     bonuses: DnDCustomBonus[];
   }) {
     emit('update:system', {

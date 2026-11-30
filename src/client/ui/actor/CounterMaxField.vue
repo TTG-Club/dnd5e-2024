@@ -1,6 +1,8 @@
 <script setup lang="ts">
-  import type { AbilityType } from '@vtt/shared';
-  import type { CounterMaxSource } from '@vtt/shared/system/dnd.js';
+  import type {
+    AbilityType,
+    CounterMaxSource,
+  } from '@vtt/shared/system/dnd.js';
 
   import { computed, ref } from 'vue';
 

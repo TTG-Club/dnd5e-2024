@@ -5,23 +5,23 @@
  * При переключении на другую систему — замени этот файл.
  */
 
-import type {
-  AbilityType,
-  ActorMovement,
-  MovementType,
-  SkillType,
-  TokenDispositionSetting,
-  ToolCategory,
-  WeaponProperty,
-} from '@vtt/shared';
+import type { BaseGameItem, TokenDispositionSetting } from '@vtt/shared';
 
 import type { ConditionKey, ConditionRef } from './conditionKeys.js';
 import type {
   DnDActor,
   DnDEquipmentCategory,
   SpellUsesRecovery,
+  ToolCategory,
+  WeaponProperty,
 } from './dndEntities.js';
-import type { CreatureSize } from './types.js';
+import type {
+  AbilityType,
+  ActorMovement,
+  CreatureSize,
+  MovementType,
+  SkillType,
+} from './types.js';
 
 import { DEFAULT_CARRYING_CAPACITY } from './carryingCapacity.js';
 import {
@@ -1147,6 +1147,36 @@ export function currencyShortLabel(
     CURRENCY_OPTIONS.find((option) => option.value === currency)?.labelShort
     ?? currency
   );
+}
+
+/**
+ * Стоимость предмета строкой: строка — как есть, объект — «число монета»
+ * («15 зм»). Монета без вида — золотые; код монеты читается без учёта
+ * регистра, чужая монета остаётся своим кодом.
+ *
+ * @param cost - стоимость предмета: строка или `{ value, currency }`
+ * @returns подпись стоимости; нет стоимости — пустая строка
+ */
+export function formatItemCost(cost: BaseGameItem['cost']): string {
+  if (!cost) {
+    return '';
+  }
+
+  if (typeof cost === 'string') {
+    return cost;
+  }
+
+  if (!cost.currency) {
+    return `${cost.value} ${currencyShortLabel()}`;
+  }
+
+  const currency = cost.currency.toLowerCase();
+
+  const label = isCurrencyType(currency)
+    ? currencyShortLabel(currency)
+    : cost.currency;
+
+  return `${cost.value} ${label}`;
 }
 
 /** Минимальное количество монет одного вида в кошельке */

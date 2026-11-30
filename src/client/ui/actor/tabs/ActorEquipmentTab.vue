@@ -26,7 +26,6 @@
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
   import { useChatStore } from '@/stores/chatStore';
   import { useHotbarStore } from '@/stores/hotbarStore';
-  import { formatItemCost } from '@vtt/shared';
   import {
     calculateWeaponAttackModifier,
     calculateWeaponDamageModifier,
@@ -40,6 +39,7 @@
     describeWeaponDamage,
     describeWeaponDamageDisplay,
     findLoadedAmmunition,
+    formatItemCost,
     getWeaponDamageParts,
     hasItemUseEffects,
     isDnDGameItem,

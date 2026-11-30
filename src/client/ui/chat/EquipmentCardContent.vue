@@ -5,9 +5,9 @@
 
   import CardErrorFallback from '@/shared_ui/components/CardErrorFallback.vue';
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import { formatItemCost } from '@vtt/shared';
   import {
     describeWeaponDamageDisplay,
+    formatItemCost,
     getEquipmentCategoryIcon,
     isDnDGameItem,
     RARITY_COLORS,

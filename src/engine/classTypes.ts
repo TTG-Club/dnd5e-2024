@@ -5,16 +5,13 @@
  * записи классов на акторе и вспомогательные утилиты.
  */
 
-import type {
-  AbilityType,
-  ArmorCategory,
-  SkillType,
-  SourceDefinition,
-} from '@vtt/shared';
+import type { SourceDefinition } from '@vtt/shared';
 
 import type { ActiveEffect } from './activeEffectTypes.js';
+import type { ArmorCategory } from './dndEntities.js';
 import type { FeatData, FeatGrantedClassSpells } from './featTypes.js';
 import type { StartingEquipmentOption } from './startingEquipment.js';
+import type { AbilityType, SkillType } from './types.js';
 
 import { isRecord } from '@vtt/shared';
 

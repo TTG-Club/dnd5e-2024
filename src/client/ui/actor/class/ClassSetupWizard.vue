@@ -13,13 +13,14 @@
    * сразу или выбрать самому. Таблица класса числами не спрашивает, а
    * показывает норму на листе.
    */
-  import type { SkillType, TypedWebSocketClient } from '@vtt/shared';
+  import type { TypedWebSocketClient } from '@vtt/shared';
   import type {
     ClassDefinition,
     DnDAbilityScores,
     DnDActor,
     GrantedSpellSource,
     HitPointMethod,
+    SkillType,
   } from '@vtt/shared/system/dnd.js';
 
   import type { WizardAsiState } from './wizard';

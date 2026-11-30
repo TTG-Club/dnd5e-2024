@@ -8,8 +8,8 @@
   лежат флагами в списке флагов.
 -->
 <script setup lang="ts">
-  import type { AbilityType } from '@vtt/shared';
   import type {
+    AbilityType,
     ActiveEffect,
     CastRuleSave,
     EffectCastRule,

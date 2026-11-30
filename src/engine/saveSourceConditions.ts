@@ -17,12 +17,11 @@
  * @module system/dnd/saveSourceConditions
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type { ActiveEffect } from './activeEffectTypes.js';
 import type { CreatureCategory } from './creatureTypes.js';
 import type { FormulaContext } from './formulaParser.js';
 import type { SaveSourceTraits } from './saveSourceTraits.js';
+import type { AbilityType } from './types.js';
 
 import { listSavingThrowBonusKeys } from './attackUtils.js';
 import {

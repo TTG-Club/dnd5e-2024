@@ -11,7 +11,7 @@
  * @module system/dnd/abilityCheckRequest
  */
 
-import type { AbilityType, SkillType } from '@vtt/shared';
+import type { AbilityType, SkillType } from './types.js';
 
 import { z } from 'zod';
 

@@ -21,12 +21,11 @@
  * @module system/dnd/sourceFormulaBinding
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { ActiveEffect, EffectChange } from './activeEffectTypes.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 import type { SaveDcSource } from './effectSaveDc.js';
 import type { FormulaContext } from './formulaParser.js';
+import type { DamagePart } from './types.js';
 
 import { bindOwnerTokens } from './classEffectScope.js';
 import { resolveDiceCountExpressions } from './diceCountExpressions.js';

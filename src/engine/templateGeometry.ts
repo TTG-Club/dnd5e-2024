@@ -12,12 +12,12 @@ import type {
   PreparedSight3d,
   ScenePoint3d,
   SceneVerticalModel,
-  SpellAreaOfEffect,
   Token,
   VerticalRange,
 } from '@vtt/shared';
 
 import type { SceneDistanceScale } from './attackUtils.js';
+import type { SpellAreaOfEffect } from './spellTypes.js';
 
 import {
   getPointVerticalRange,

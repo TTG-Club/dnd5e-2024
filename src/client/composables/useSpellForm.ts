@@ -1,8 +1,13 @@
+import type { DistanceUnit, SourceDefinition } from '@vtt/shared';
 import type {
   AbilityType,
+  ActiveEffect,
+  CantripScalingTier,
+  ClassKey,
   DamagePart,
-  DistanceUnit,
-  SourceDefinition,
+  ProjectileCountTier,
+  SaveDamageEffect,
+  Spell,
   SpellAreaShape,
   SpellCastingTimeUnit,
   SpellDeliveryType,
@@ -10,14 +15,6 @@ import type {
   SpellSaveType,
   SpellSchool,
   SpellTargetType,
-} from '@vtt/shared';
-import type {
-  ActiveEffect,
-  CantripScalingTier,
-  ClassKey,
-  ProjectileCountTier,
-  SaveDamageEffect,
-  Spell,
   SpellUsesRecovery,
 } from '@vtt/shared/system/dnd.js';
 

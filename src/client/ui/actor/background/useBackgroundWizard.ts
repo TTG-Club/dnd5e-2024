@@ -1,7 +1,8 @@
 import type { Ref } from 'vue';
 
-import type { AbilityType, Feature, TypedWebSocketClient } from '@vtt/shared';
+import type { TypedWebSocketClient } from '@vtt/shared';
 import type {
+  AbilityType,
   ActorBackgroundEntry,
   AppliedFeatMeta,
   BackgroundDefinition,
@@ -9,6 +10,7 @@ import type {
   DnDActorSystem,
   FeatChoice,
   FeatData,
+  Feature,
   ResolvedGrantedSpell,
 } from '@vtt/shared/system/dnd.js';
 

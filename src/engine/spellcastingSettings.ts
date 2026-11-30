@@ -14,10 +14,9 @@
  * @module system/dnd/spellcastingSettings
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type { DnDCustomBonusContext } from './customBonuses.js';
 import type {
+  AbilityType,
   DnDSpellcastingSettings,
   DnDSpellcastingValueSettings,
 } from './types.js';

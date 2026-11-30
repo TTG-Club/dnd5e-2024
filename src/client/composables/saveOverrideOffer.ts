@@ -14,8 +14,8 @@
  * Бросок в чате остаётся «провалом», следом идёт строка о замене.
  */
 
-import type { AbilityType } from '@vtt/shared';
 import type {
+  AbilityType,
   AvailableSaveOverride,
   DnDSceneEntity,
   SavingThrowResult,

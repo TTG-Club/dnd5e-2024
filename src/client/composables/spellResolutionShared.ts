@@ -1,15 +1,15 @@
 import type {
-  AbilityType,
-  DamagePartTarget,
   MeasurementTemplate,
   SceneEntity,
   Token,
   TypedWebSocketClient,
 } from '@vtt/shared';
 import type {
+  AbilityType,
   ActiveEffect,
   CreatureCategory,
   DamageDefenseOutcome,
+  DamagePartTarget,
   DamageTypeChoice,
   HpChangeDetail,
   LevelSceneInput,

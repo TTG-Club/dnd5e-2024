@@ -15,8 +15,6 @@
  * @module system/dnd/effectEscape
  */
 
-import type { SkillType } from '@vtt/shared';
-
 import type {
   ActiveEffect,
   EffectEscape,
@@ -29,6 +27,7 @@ import type {
 import type { AttackRollMode } from './attackUtils.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 import type { EffectActionCost } from './effectTriggerTypes.js';
+import type { SkillType } from './types.js';
 import type { WorldDistanceMeasure } from './worldDistance.js';
 
 import {

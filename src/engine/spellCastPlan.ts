@@ -10,9 +10,8 @@
  * они списывают ресурсы и пишут в чат.
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { Spell } from './dndEntities.js';
+import type { DamagePart } from './types.js';
 
 import { damagePartNeedsOwnResolution } from './damageParts.js';
 import { hasSourceTurnSaveDc } from './effectAutomation.js';

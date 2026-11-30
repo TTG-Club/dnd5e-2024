@@ -1,6 +1,7 @@
 <script setup lang="ts">
-  import type { AbilityType, ActorArmorClass } from '@vtt/shared';
   import type {
+    AbilityType,
+    ActorArmorClass,
     AttackRollMode,
     DeathSavesState,
     DnDActor,

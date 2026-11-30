@@ -1,14 +1,11 @@
+import type { ItemRarity, SourceDefinition } from '@vtt/shared';
 import type {
   AbilityType,
-  ItemRarity,
-  SourceDefinition,
-  ToolCategory,
-  ToolProficiencyMode,
-} from '@vtt/shared';
-import type {
   ActiveEffect,
   CurrencyType,
   DnDGameItem,
+  ToolCategory,
+  ToolProficiencyMode,
 } from '@vtt/shared/system/dnd.js';
 
 import { computed, ref, watch } from 'vue';

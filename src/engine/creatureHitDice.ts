@@ -16,8 +16,6 @@
  * собирать её обязан владелец правил, а не каждое окно по-своему.
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type {
   CreatureHitDie,
   CreatureHitPoints,
@@ -25,7 +23,7 @@ import type {
 } from './creatureTypes.js';
 import type { DnDCustomBonusContext } from './customBonuses.js';
 import type { DnDCreature } from './dndEntities.js';
-import type { CreatureSize } from './types.js';
+import type { AbilityType, CreatureSize } from './types.js';
 
 import { z } from 'zod';
 

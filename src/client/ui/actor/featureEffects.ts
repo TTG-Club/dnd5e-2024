@@ -1,5 +1,8 @@
-import type { Feature } from '@vtt/shared';
-import type { ActiveEffect, DnDActor } from '@vtt/shared/system/dnd.js';
+import type {
+  ActiveEffect,
+  DnDActor,
+  Feature,
+} from '@vtt/shared/system/dnd.js';
 
 import type { AppliedFeatFeature } from './feat/featApply';
 

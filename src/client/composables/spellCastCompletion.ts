@@ -9,8 +9,9 @@
  * бросалась против нуля. Здесь один способ на все пути.
  */
 
-import type { AbilityType, MeasurementTemplate } from '@vtt/shared';
+import type { MeasurementTemplate } from '@vtt/shared';
 import type {
+  AbilityType,
   ActiveEffect,
   DnDSceneEntity,
   Spell,

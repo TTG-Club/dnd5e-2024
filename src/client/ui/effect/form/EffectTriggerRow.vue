@@ -8,8 +8,8 @@
   import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue';
   import type { WritableComputedRef } from 'vue';
 
-  import type { AbilityType } from '@vtt/shared';
   import type {
+    AbilityType,
     EffectFormLayout,
     EffectPay,
     EffectTrigger,

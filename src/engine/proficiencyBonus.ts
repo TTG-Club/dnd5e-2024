@@ -12,9 +12,7 @@
  * @module system/dnd/proficiencyBonus
  */
 
-import type { AbilityType } from '@vtt/shared';
-
-import type { DnDProficiencySettings } from './types.js';
+import type { AbilityType, DnDProficiencySettings } from './types.js';
 
 import { isRecord } from '@vtt/shared';
 

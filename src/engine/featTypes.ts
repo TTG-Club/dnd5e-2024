@@ -9,12 +9,11 @@
  * предметов колонка), поэтому в {@link FeatData} их нет.
  */
 
-import type { AbilityType, SkillType } from '@vtt/shared';
-
 import type { CounterDefinitionExtras, CounterRecovery } from './classTypes.js';
 import type { ConditionKey } from './conditionKeys.js';
 import type { DamageDefenseKind } from './damageConstants.js';
 import type { DamageDefenseEntry, GrantedSpellRef } from './speciesTypes.js';
+import type { AbilityType, SkillType } from './types.js';
 
 /**
  * Повышение характеристик, выдаваемое чертой.

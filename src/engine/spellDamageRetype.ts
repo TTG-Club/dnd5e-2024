@@ -13,10 +13,9 @@
  * @module system/dnd/spellDamageRetype
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { DamageTypeChoiceSource } from './damageTypeChoice.js';
 import type { DnDSceneEntity } from './dndEntities.js';
+import type { DamagePart } from './types.js';
 
 import { SPELL_DAMAGE_TYPE_KEY } from './activeEffectTypes.js';
 import { isDefensibleDamageType } from './damageConstants.js';

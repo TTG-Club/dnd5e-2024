@@ -10,8 +10,6 @@
  * молчит, а не бьёт всегда.
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type { ActiveEffect } from './activeEffectTypes.js';
 import type { AttackFlagCategory } from './attackUtils.js';
 import type { DnDSceneEntity } from './dndEntities.js';
@@ -22,6 +20,7 @@ import type {
 } from './effectTriggerTypes.js';
 import type { SceneOffset } from './forcedMovement.js';
 import type { SceneSight } from './sceneSight.js';
+import type { AbilityType } from './types.js';
 
 import {
   ATTACK_ABILITY_CONDITION_PREFIX,

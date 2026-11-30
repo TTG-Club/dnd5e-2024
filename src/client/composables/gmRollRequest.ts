@@ -11,16 +11,13 @@
  */
 
 import type { GmRollRequestContext } from '@/core/systems/uiSystemRegistry';
-import type {
-  AbilityType,
-  RollRequestOptions,
-  RollRequestOutcome,
-  SkillType,
-} from '@vtt/shared';
+import type { RollRequestOptions, RollRequestOutcome } from '@vtt/shared';
 import type {
   AbilityCheckRequestPayload,
+  AbilityType,
   DnDSceneEntity,
   SavingThrowResult,
+  SkillType,
 } from '@vtt/shared/system/dnd.js';
 
 import type { GmRollRequestKind } from '../ui/roll-request/constants';

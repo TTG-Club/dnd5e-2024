@@ -11,31 +11,13 @@
  */
 
 import type {
-  AbilityType,
-  AmmunitionType,
   BaseActor,
   BaseCreature,
   BaseGameItem,
   CompendiumSeparator,
-  DamagePart,
   DistanceUnit,
-  Feature,
+  EquipmentCategory,
   SourceDefinition,
-  SpellAreaOfEffect,
-  SpellCastingTimeUnit,
-  SpellComponents,
-  SpellDeliveryType,
-  SpellDurationUnit,
-  SpellSaveType,
-  SpellScaling,
-  SpellSchool,
-  SpellTargetType,
-  ToolCategory,
-  ToolProficiencyMode,
-  WeaponCategory,
-  WeaponProficiencyMode,
-  WeaponProperty,
-  WeaponRangeType,
 } from '@vtt/shared';
 
 import type { ActiveEffect, EffectUseArea } from './activeEffectTypes.js';
@@ -51,8 +33,222 @@ import type { DND_EQUIPMENT_CATEGORIES } from './consts.js';
 import type { CreatureSystem } from './creatureTypes.js';
 import type { FeatData } from './featTypes.js';
 import type { SpeciesDefinition } from './speciesTypes.js';
-import type { SaveDamageEffect } from './spellTypes.js';
-import type { DnDActorSystem, DnDCustomBonus } from './types.js';
+import type {
+  SaveDamageEffect,
+  SpellAreaOfEffect,
+  SpellCastingTimeUnit,
+  SpellComponents,
+  SpellDeliveryType,
+  SpellDurationUnit,
+  SpellSaveType,
+  SpellScaling,
+  SpellSchool,
+  SpellTargetType,
+} from './spellTypes.js';
+import type {
+  AbilityType,
+  DamagePart,
+  DamageType,
+  DnDActorSystem,
+  DnDCustomBonus,
+} from './types.js';
+
+// ── Понятия предметов D&D: оружие, доспехи, инструменты, особенности ──────
+// Свои объявления системы. Форма совпадает с прежней формой ядра: справочники
+// (`system:*`) ядро присылает в той же форме, и они проходят проверку типов.
+
+/** Категория инструмента D&D 5e */
+export type ToolCategory = 'artisan' | 'gaming' | 'musical' | 'other';
+
+/** Режим учёта владения инструментом */
+export type ToolProficiencyMode =
+  'auto' | 'none' | 'half' | 'proficient' | 'expertise';
+
+/** Определение свойства инструмента */
+export interface ToolPropertyDefinition {
+  key: string;
+  name: string;
+  nameEn: string;
+  source: string;
+  description: string;
+}
+
+/** Категории, относящиеся к броне (имеют КД, модификаторы и т.д.) */
+export type ArmorCategory = 'light' | 'medium' | 'heavy' | 'shield';
+
+/** Категория оружия D&D 5e */
+export type WeaponCategory = 'simple' | 'martial';
+
+/** Тип дальности оружия */
+export type WeaponRangeType = 'melee' | 'ranged';
+
+/** Свойство оружия D&D 5e */
+export type WeaponProperty =
+  | 'ammunition'
+  | 'finesse'
+  | 'heavy'
+  | 'light'
+  | 'loading'
+  | 'reach'
+  | 'special'
+  | 'thrown'
+  | 'two-handed'
+  | 'versatile'
+  | 'range'
+  | 'reload'
+  | 'burst-fire'
+  | 'adamantine'
+  | 'magical';
+
+/** Тип боеприпаса D&D 5e */
+export type AmmunitionType =
+  'arrows' | 'bolts' | 'bullets' | 'blowgun-needles' | 'sling-bullets';
+
+/**
+ * Режим учёта бонуса мастерства для оружия.
+ *
+ * - `auto` — автоматически: проверяет владение актёра по baseType
+ * - `always` — всегда учитывать бонус мастерства
+ * - `never` — никогда не учитывать бонус мастерства
+ */
+export type WeaponProficiencyMode = 'auto' | 'always' | 'never';
+
+/** Определение свойства оружия (SRD / модуль) */
+export interface WeaponPropertyDefinition {
+  /** Уникальный ключ (совпадает с WeaponProperty) */
+  key: WeaponProperty;
+  /** Русское название */
+  name: string;
+  /** Английское название */
+  nameEn: string;
+  /** Источник (PHB, DMG, модуль) */
+  source: string;
+  /** Полное описание правила */
+  description: string;
+}
+
+/** Определение свойства снаряжения (SRD / модуль) */
+export interface EquipmentPropertyDefinition {
+  /** Уникальный ключ (напр. 'adamantine', 'magical') */
+  key: string;
+  /** Русское название */
+  name: string;
+  /** Английское название */
+  nameEn: string;
+  /** Источник (PHB, DMG, модуль) */
+  source: string;
+  /** Полное описание правила */
+  description: string;
+}
+
+/** Определение базового типа оружия (SRD / модуль) */
+export interface WeaponBaseTypeDefinition {
+  /** Уникальный ключ (напр. 'longsword', 'dagger') */
+  key: string;
+  /** Русское название */
+  name: string;
+  /** Английское название */
+  nameEn: string;
+  /** Категория: простое или воинское */
+  category: WeaponCategory;
+  /** Тип боя: ближний или дальний */
+  rangeType: WeaponRangeType;
+  /** Иконка Tabler (напр. 'tabler:sword') */
+  icon: string;
+  /** Ключ оружейного приёма этого вида оружия */
+  mastery?: string;
+}
+
+/** Определение типа урона (SRD / модуль) */
+export interface DamageTypeDefinition {
+  /** Уникальный ключ (совпадает с DamageType) */
+  key: DamageType;
+  /** Русское название */
+  name: string;
+  /** Английское название */
+  nameEn: string;
+}
+
+/** Определение категории оружия (SRD / модуль) */
+export interface WeaponCategoryDefinition {
+  /** Уникальный ключ (совпадает с WeaponCategory) */
+  key: string;
+  /** Русское название */
+  name: string;
+  /** Английское название */
+  nameEn: string;
+}
+
+/** Определение категории снаряжения (SRD / модуль) */
+export interface EquipmentCategoryDefinition {
+  /** Уникальный ключ категории снаряжения */
+  key: string;
+  /** Русское название */
+  name: string;
+  /** Английское название */
+  nameEn: string;
+  /** Является ли бронёй (у брони есть КД, профициентность и т.д.) */
+  isArmor: boolean;
+}
+
+/** Определение базового типа доспеха (SRD / модуль) */
+export interface ArmorBaseTypeDefinition {
+  /** Уникальный ключ (напр. 'leather', 'chain-mail') */
+  key: string;
+  /** Русское название */
+  name: string;
+  /** Английское название */
+  nameEn: string;
+  /** Категория снаряжения */
+  category: EquipmentCategory;
+  /** Иконка Tabler */
+  icon: string;
+}
+
+/** Определение типа боеприпаса (SRD / модуль) */
+export interface AmmunitionTypeDefinition {
+  /** Уникальный ключ (совпадает с AmmunitionType) */
+  key: string;
+  /** Русское название */
+  name: string;
+  /** Английское название */
+  nameEn: string;
+}
+
+/** Особенность персонажа (от вида, класса, черты, предыстории и т. п.) с описанием и уровнем получения */
+export interface Feature {
+  id: string;
+  name: string;
+  /** Английское название */
+  nameEn?: string;
+  description: string;
+  /** Уровень, на котором получена особенность */
+  level?: number;
+  /** Тип особенности для вывода в UI (напр. 'Вид', 'Класс', 'Черта') */
+  featureType?:
+    'species' | 'class' | 'subclass' | 'feat' | 'background' | 'custom';
+  /** Ключ источника из справочника sources.json (напр. 'phb', 'dmg') */
+  sourceKey?: string;
+  /** Принадлежит ли к System Reference Document (SRD) */
+  isSRD?: boolean;
+  /**
+   * Происхождение выданной актёру особенности — имя класса/вида, который её
+   * предоставил (напр. «Волшебник» или «Волшебник — Школа воплощения»). По нему
+   * удаление класса/вида находит и снимает свои особенности. Не путать с
+   * источником-книгой (его несёт `sourceKey`).
+   */
+  grantedBy?: string;
+  /** Можно ли выбрать черту повторно */
+  repeatable?: boolean;
+  /** Текст с пояснением условий повторного выбора */
+  repeatableText?: string;
+  /**
+   * ID заклинаний компендиума, которые особенность/черта предоставляет
+   * автоматически. Такие заклинания всегда подготовлены и не тратят
+   * лимит ручного выбора.
+   */
+  grantedSpells?: string[];
+}
 
 /**
  * Существо (NPC) D&D 5e — наследует нейтральную базу `BaseCreature` и добавляет

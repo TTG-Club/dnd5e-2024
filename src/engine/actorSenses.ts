@@ -22,10 +22,8 @@
  * @module system/dnd/actorSenses
  */
 
-import type { Feature } from '@vtt/shared';
-
 import type { SenseType } from './activeEffectTypes.js';
-import type { DnDActor } from './dndEntities.js';
+import type { DnDActor, Feature } from './dndEntities.js';
 import type { FeatData, FeatSenseKind } from './featTypes.js';
 
 /**

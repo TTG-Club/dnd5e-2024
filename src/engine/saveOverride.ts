@@ -20,8 +20,6 @@
  * @module system/dnd/saveOverride
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type {
   EffectSaveOverride,
   SaveOverridePeriod,
@@ -29,7 +27,7 @@ import type {
 import type { DnDSceneEntity } from './dndEntities.js';
 import type { EffectTriggerUsageLedger } from './effectTriggerUsage.js';
 import type { EffectPromptOption } from './triggerPrompt.js';
-import type { ActorCounterState } from './types.js';
+import type { AbilityType, ActorCounterState } from './types.js';
 
 import { z } from 'zod';
 

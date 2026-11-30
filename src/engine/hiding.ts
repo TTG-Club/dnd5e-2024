@@ -18,10 +18,9 @@
  * @module system/dnd/hiding
  */
 
-import type { SkillType } from '@vtt/shared';
-
 import type { ActiveEffect, EffectFlagKey } from './activeEffectTypes.js';
 import type { EffectActionCost } from './effectTriggerTypes.js';
+import type { SkillType } from './types.js';
 
 import { HIDDEN_CONDITION_KEY } from './conditionKeys.js';
 import { buildConditionActiveEffect } from './conditionTemplates.js';

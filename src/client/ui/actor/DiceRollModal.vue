@@ -1,10 +1,12 @@
 <script setup lang="ts">
-  import type { ChatBadge, DamageApplyResult, DamageType } from '@vtt/shared';
+  import type { ChatBadge } from '@vtt/shared';
   import type {
     AttackHitConsequences,
     AttackRollMode,
     AttackRollModeReasons,
+    DamageApplyResult,
     DamageHitDetails,
+    DamageType,
     DndIncomingAttackContext,
     IncomingAttackContext,
     RollContext,

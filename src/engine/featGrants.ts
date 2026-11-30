@@ -8,8 +8,6 @@
  * (заклинания-источники, флаги защит, синтетический эффект черты).
  */
 
-import type { AbilityType, DefensibleDamageType } from '@vtt/shared';
-
 import type {
   ActiveEffect,
   EffectChange,
@@ -31,7 +29,11 @@ import type {
   GrantedSpellSource,
 } from './grantedSpells.js';
 import type { DamageDefenseEntry, GrantedSpellRef } from './speciesTypes.js';
-import type { ActorCounterState } from './types.js';
+import type {
+  AbilityType,
+  ActorCounterState,
+  DefensibleDamageType,
+} from './types.js';
 
 import { generateId } from '@vtt/shared';
 

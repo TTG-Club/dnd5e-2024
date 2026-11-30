@@ -14,11 +14,10 @@
  * @module system/dnd/effectPaidTokens
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { ActiveEffect } from './activeEffectTypes.js';
 import type { EffectPaid } from './effectPayTypes.js';
 import type { EffectTrigger } from './effectTriggerTypes.js';
+import type { DamagePart } from './types.js';
 
 import { labelFormulaVariables } from './consts.js';
 import { resolveDiceCountExpressions } from './diceCountExpressions.js';

@@ -1,17 +1,14 @@
 <script setup lang="ts">
+  import type { BaseActor, TypedWebSocketClient } from '@vtt/shared';
   import type {
     AbilityType,
-    BaseActor,
-    Feature,
-    TypedWebSocketClient,
-  } from '@vtt/shared';
-  import type {
     BackgroundDefinition,
     ClassCounterDefinition,
     ClassDefinition,
     DnDActor,
     DnDGameItem,
     FeatAwaitingChoices,
+    Feature,
     LongRestOptions,
     ResolvedGrantedSpell,
     RestTriggerOptions,

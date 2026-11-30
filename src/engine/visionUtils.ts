@@ -18,6 +18,27 @@ import { formatRulesFeetInWorld } from './worldDistance.js';
 /** Значение дальности, означающее зрение без ограничений. */
 const VISION_RANGE_UNLIMITED = 0;
 
+/**
+ * Дальность обычного зрения фишки по умолчанию, футы правил: так читается
+ * фишка без записанной дальности
+ */
+export const TOKEN_VISION_RANGE_DEFAULT_FEET = 60;
+
+/** Наименьшая дальность обычного зрения в окне настроек, футы правил */
+export const TOKEN_VISION_RANGE_MIN_FEET = 0;
+
+/** Шаг поля дальности обычного зрения в окне настроек, футы правил */
+export const TOKEN_VISION_RANGE_STEP_FEET = 5;
+
+/** Тёмное зрение фишки по умолчанию, футы правил; 0 — тёмного зрения нет */
+export const TOKEN_DARKVISION_DEFAULT_FEET = 0;
+
+/** Наименьшая дальность тёмного зрения в окне настроек, футы правил */
+export const TOKEN_DARKVISION_MIN_FEET = 0;
+
+/** Шаг поля тёмного зрения в окне настроек, футы правил */
+export const TOKEN_DARKVISION_STEP_FEET = 5;
+
 /** Подпись для зрения без ограничения по дальности. */
 const VISION_RANGE_UNLIMITED_LABEL = 'без ограничений';
 

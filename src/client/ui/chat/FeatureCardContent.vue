@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import type { Feature } from '@vtt/shared';
+  import type { Feature } from '@vtt/shared/system/dnd.js';
 
   import { computed } from 'vue';
 

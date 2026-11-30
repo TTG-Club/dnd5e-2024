@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import type { ProficiencyLevel } from '@vtt/shared';
+  import type { ProficiencyLevel } from '@vtt/shared/system/dnd.js';
 
   import { computed } from 'vue';
 

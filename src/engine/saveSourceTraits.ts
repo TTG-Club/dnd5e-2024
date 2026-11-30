@@ -17,10 +17,9 @@
  * @module system/dnd/saveSourceTraits
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { ActiveEffect } from './activeEffectTypes.js';
 import type { CantripScalingTier } from './dndEntities.js';
+import type { DamagePart } from './types.js';
 
 import { splitQuotedList } from './conditionSyntax.js';
 import { DAMAGE_TYPE_TOKEN_GLOBAL_REGEX } from './formulaTokens.js';

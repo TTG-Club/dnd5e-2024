@@ -7,13 +7,13 @@
     CompendiumSeparator,
     CompendiumTreeNode,
     CompendiumView,
-    Feature,
     TypedWebSocketClient,
   } from '@vtt/shared';
   import type {
     ClassDefinition,
     CompendiumEntry,
     DnDGameItem,
+    Feature,
     GrantedSpellSource,
     SpeciesDefinition,
     Spell,

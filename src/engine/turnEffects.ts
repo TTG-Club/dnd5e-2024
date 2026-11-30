@@ -10,8 +10,6 @@
  */
 
 import type {
-  AbilityType,
-  DamagePart,
   DiceRollData,
   SystemSceneSurroundings,
   SystemTriggerContext,
@@ -41,6 +39,7 @@ import type { FormulaContext } from './formulaParser.js';
 import type { SaveSourceTraits } from './saveSourceTraits.js';
 import type { SceneSight } from './sceneSight.js';
 import type { TriggerEventData } from './triggerConditions.js';
+import type { AbilityType, DamagePart } from './types.js';
 
 import {
   SECONDS_PER_DAY,

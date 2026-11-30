@@ -8,7 +8,7 @@
  * `useSpeciesWizard.buildUpdates`) и умеют их откатывать по провенансу.
  */
 
-import type { Feature, TypedWebSocketClient } from '@vtt/shared';
+import type { TypedWebSocketClient } from '@vtt/shared';
 import type {
   ActiveEffect,
   ActorCounterState,
@@ -16,6 +16,7 @@ import type {
   AppliedFeatMeta,
   DnDActor,
   FeatData,
+  Feature,
   GrantedSpellSource,
   ResolvedGrantedSpell,
   Spell,

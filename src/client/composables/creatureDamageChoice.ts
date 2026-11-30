@@ -1,4 +1,3 @@
-import type { DamagePart } from '@vtt/shared';
 import type {
   CreatureAction,
   CreatureDamageAlternative,
@@ -6,6 +5,7 @@ import type {
   CreatureDamageCondition,
   CreatureDamageContext,
   CreatureDamageOption,
+  DamagePart,
   DamageSetDisplay,
   DnDCreature,
   Spell,

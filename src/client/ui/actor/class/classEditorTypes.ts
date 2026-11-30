@@ -15,8 +15,9 @@
  *   `string | number`, разрежённые (пустая ячейка не пишется → рендер «—»).
  */
 
-import type { AbilityType, SourceDefinition } from '@vtt/shared';
+import type { SourceDefinition } from '@vtt/shared';
 import type {
+  AbilityType,
   ActiveEffect,
   CasterType,
   ClassCounterDefinition,

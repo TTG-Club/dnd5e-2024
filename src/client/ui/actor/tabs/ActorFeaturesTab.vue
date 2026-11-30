@@ -1,9 +1,10 @@
 <script setup lang="ts">
-  import type { Feature, TypedWebSocketClient } from '@vtt/shared';
+  import type { TypedWebSocketClient } from '@vtt/shared';
   import type {
     ActiveEffect,
     DnDActor,
     DnDGameItem,
+    Feature,
   } from '@vtt/shared/system/dnd.js';
 
   import type { FeatureOriginKey } from '../constants';

@@ -9,12 +9,13 @@
  * касания — с разрешения ведущего), тем же разбором, что и у заклинаний.
  */
 
-import type { MeasurementTemplate, SkillType } from '@vtt/shared';
+import type { MeasurementTemplate } from '@vtt/shared';
 import type {
   CreatureAction,
   DnDGameItem,
   DnDSceneEntity,
   EffectActivationCost,
+  SkillType,
   Spell,
 } from '@vtt/shared/system/dnd.js';
 

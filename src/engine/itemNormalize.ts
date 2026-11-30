@@ -15,9 +15,12 @@
  * @module system/dnd/itemNormalize
  */
 
-import type { AmmunitionType } from '@vtt/shared';
-
-import type { DnDGameItem, ItemUses, ItemUsesRecovery } from './dndEntities.js';
+import type {
+  AmmunitionType,
+  DnDGameItem,
+  ItemUses,
+  ItemUsesRecovery,
+} from './dndEntities.js';
 
 import { generateId } from '@vtt/shared';
 

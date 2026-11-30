@@ -8,13 +8,10 @@
  */
 
 import type {
-  AbilityType,
   DiceRollData,
   DistanceUnit,
   RulesDistanceMeasure,
   SceneDistanceGrid,
-  SkillType,
-  WeaponRangeType,
 } from '@vtt/shared';
 
 import type {
@@ -29,8 +26,9 @@ import type {
   CreatureActionRangeType,
 } from './creatureTypes.js';
 import type { DamageApplyResult } from './damageUtils.js';
-import type { DnDGameItem, Spell } from './dndEntities.js';
+import type { DnDGameItem, Spell, WeaponRangeType } from './dndEntities.js';
 import type { EffectTriggerSaveMode } from './effectTriggerTypes.js';
+import type { AbilityType, SkillType } from './types.js';
 
 import { z } from 'zod';
 
@@ -1109,6 +1107,50 @@ export function rollD20WithMode(rollMode: AttackRollMode): number {
   const pair = [rollOne(), rollOne()];
 
   return rollMode === 'advantage' ? Math.max(...pair) : Math.min(...pair);
+}
+
+/**
+ * Бросает к20 без роллера и отдаёт кости для чата: одна к20 либо две — с
+ * преимуществом берётся большая, с помехой — меньшая. Формула и итог — без
+ * модификатора: его дописывает тот, кто бросок показывает.
+ *
+ * @param rollMode - режим броска
+ * @returns значение кости и данные броска
+ */
+export function rollD20DataWithMode(rollMode: AttackRollMode): {
+  value: number;
+  rollData: DiceRollData;
+} {
+  const count = rollMode === 'normal' ? 1 : 2;
+
+  const values = Array.from(
+    { length: count },
+    (): number => Math.floor(Math.random() * D20_SIDES) + 1,
+  );
+
+  const value =
+    rollMode === 'disadvantage' ? Math.min(...values) : Math.max(...values);
+
+  const keptIndex = values.indexOf(value);
+
+  return {
+    value,
+    rollData: {
+      formula: D20_DICE_BY_MODE[rollMode],
+      total: value,
+      dice: [
+        {
+          count,
+          sides: D20_SIDES,
+          values,
+          dropped: [...values.keys()].filter((index) => index !== keptIndex),
+          critSuccesses: value === D20_SIDES ? [keptIndex] : [],
+          critFailures: value === 1 ? [keptIndex] : [],
+        },
+      ],
+      details: `[${values.join(', ')}] = ${value}`,
+    },
+  };
 }
 
 /**

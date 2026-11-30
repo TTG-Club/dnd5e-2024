@@ -15,8 +15,6 @@
  * @module system/dnd/damageApplication
  */
 
-import type { DamagePart, DefensibleDamageType } from '@vtt/shared';
-
 import type { ActiveEffect, EffectOrigin } from './activeEffectTypes.js';
 import type { EffectChanges } from './combatEffectChanges.js';
 import type { DamageHit } from './damageHits.js';
@@ -31,6 +29,7 @@ import type {
   EffectTriggerUsageLedger,
   TriggerUsageChanges,
 } from './effectTriggerUsage.js';
+import type { DamagePart, DefensibleDamageType } from './types.js';
 
 import { generateId, isRecord } from '@vtt/shared';
 

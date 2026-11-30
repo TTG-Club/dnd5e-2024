@@ -4,7 +4,7 @@
  * @module client/ui/roll-request/constants
  */
 
-import type { AbilityType, SkillType } from '@vtt/shared';
+import type { AbilityType, SkillType } from '@vtt/shared/system/dnd.js';
 
 /** Имя окна в менеджере окон ядра (окна регистрируются по имени файла) */
 export const GM_ROLL_REQUEST_MODAL = 'GmRollRequestModal';

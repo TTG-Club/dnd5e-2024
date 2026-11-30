@@ -564,8 +564,16 @@ describe('поиск', () => {
 });
 
 describe('полка действий', () => {
-  /** Режим вида перемещения ядра, в котором ничего не включено */
-  const IDLE_MOVEMENT_MODE = { set: () => {}, current: () => null };
+  /**
+   * Режим вида перемещения ядра, в котором ничего не включено. Постоянный вид
+   * фишки (`setActive` / `activeOf`) ядро VTTG 0.9.945+ даёт всегда
+   */
+  const IDLE_MOVEMENT_MODE = {
+    set: () => {},
+    current: () => null,
+    setActive: () => Promise.resolve(true),
+    activeOf: () => null,
+  };
 
   /**
    * Регистрация засады на заглушке API ядра.
@@ -793,16 +801,15 @@ describe('полка действий', () => {
     findFly().onClick();
     assert.deepEqual(calls[1], ['flyer-token', null], 'приземлиться');
 
-    const withoutActiveModes = (
-      await registerOn(flyer, IDLE_MOVEMENT_MODE, tokens)
-    ).shelf;
+    const withoutToken = (await registerOn(flyer, IDLE_MOVEMENT_MODE, []))
+      .shelf;
 
     assert.equal(
-      withoutActiveModes
+      withoutToken
         .list({ entityId: 'flyer', tokenId: 'flyer-token' })
         .some((button) => button.id === 'fly'),
       false,
-      'ядро без включения состоянием — кнопки нет',
+      'без фишки героя на сцене — кнопки нет',
     );
   });
 

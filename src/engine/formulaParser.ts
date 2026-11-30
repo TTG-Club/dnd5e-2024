@@ -20,7 +20,7 @@
  * - Отклоняет любой невалидный ввод
  */
 
-import type { AbilityType, MovementType } from '@vtt/shared';
+import type { AbilityType, MovementType } from './types.js';
 
 import { isActorEntity } from '@vtt/shared';
 

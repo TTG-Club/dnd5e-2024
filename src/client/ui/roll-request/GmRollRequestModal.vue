@@ -7,7 +7,7 @@
   Списки взаимоисключающие: открыт только один, следующий закрывает прежний.
 -->
 <script setup lang="ts">
-  import type { AbilityType, SkillType } from '@vtt/shared';
+  import type { AbilityType, SkillType } from '@vtt/shared/system/dnd.js';
 
   import type { GmRollRequestGroup, GmRollRequestKind } from './constants';
 

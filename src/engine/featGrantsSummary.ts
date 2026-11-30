@@ -17,11 +17,9 @@
  * @module system/dnd/featGrantsSummary
  */
 
-import type { Feature } from '@vtt/shared';
-
 import type { BackgroundDefinition } from './backgroundTypes.js';
 import type { CounterRecovery } from './classTypes.js';
-import type { DnDGameItem } from './dndEntities.js';
+import type { DnDGameItem, Feature } from './dndEntities.js';
 import type { FeatCounterDefinition, FeatData } from './featTypes.js';
 import type { GrantedSpellRef } from './speciesTypes.js';
 import type { WorldDistanceMeasure } from './worldDistance.js';

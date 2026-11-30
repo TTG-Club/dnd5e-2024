@@ -3,8 +3,10 @@
 
   import { computed } from 'vue';
 
-  import { formatItemCost } from '@vtt/shared';
-  import { EQUIPMENT_CATEGORY_ICONS } from '@vtt/shared/system/dnd.js';
+  import {
+    EQUIPMENT_CATEGORY_ICONS,
+    formatItemCost,
+  } from '@vtt/shared/system/dnd.js';
 
   import { useContextMenu } from '../../composables/useContextMenu';
   import { useListRowClass } from '../../composables/useListRowClass';
