@@ -150,7 +150,7 @@ export function checkWeaponRangeOnScene(
   }
 
   return {
-    ...checkRange(weapon, measurement.distance, measurement.units),
+    ...checkRange(weapon, measurement.distance, measurement.scene),
     distance: measurement.distance,
     unitLabel: measurement.unitLabel,
   };

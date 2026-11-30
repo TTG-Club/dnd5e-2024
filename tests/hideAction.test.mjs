@@ -7,7 +7,11 @@ import { loadHandler } from './helpers/sourceHandler.mjs';
 
 const engine = await loadEngineBundle(`
   export * from './src/engine/index.ts';
-  export { getEntityOwnerIds, withTokenDisposition } from '@vtt/shared';
+  export {
+    formatDistance,
+    getEntityOwnerIds,
+    withTokenDisposition,
+  } from '@vtt/shared';
 `);
 
 const labels = await loadEngineBundle(
@@ -618,7 +622,18 @@ describe('полка действий', () => {
       buildVerticalMovementModes: engine.buildVerticalMovementModes,
       resolveMovementModesState: engine.resolveMovementModesState,
       useWorldStore: () => ({ currentScene: { tokens: sceneTokens } }),
+      JUMP_RUN_UP_FEET: engine.JUMP_RUN_UP_FEET,
+      LEVITATE_VERTICAL_FEET: engine.LEVITATE_VERTICAL_FEET,
+      formatDistance: engine.formatDistance,
+      RULES_DISTANCE_UNIT: engine.RULES_DISTANCE_UNIT,
+      toSceneFeetLimit: engine.toSceneFeetLimit,
     };
+
+    ports.formatRulesFeetOnScene = await loadHandler(
+      'src/client/composables/sceneDistanceLabel.ts',
+      'formatRulesFeetOnScene',
+      ports,
+    );
 
     for (const name of [
       'describeJump',
@@ -634,6 +649,7 @@ describe('полка действий', () => {
 
     for (const name of [
       'FLIGHT_BUTTON_SPECS',
+      'resolveSpecTooltip',
       'findEntityTokenId',
       'buildFlightShelfButtons',
     ]) {

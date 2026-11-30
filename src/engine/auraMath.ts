@@ -39,7 +39,11 @@ import {
   isEffectDormant,
   listLiveEffects,
 } from './activeEffectTypes.js';
-import { RULES_FEET_PER_CELL, toSceneFeetLimit } from './attackUtils.js';
+import {
+  isWithinSceneLimit,
+  RULES_FEET_PER_CELL,
+  toSceneFeetLimit,
+} from './attackUtils.js';
 import { bindOwnerTokens } from './classEffectScope.js';
 import { INCAPACITATED_CONDITION_KEY } from './conditionKeys.js';
 import { resolveEffectConditionKey } from './conditionTemplates.js';
@@ -443,8 +447,9 @@ export function isAuraReachingTarget(
     resolveGridUnitsPerCell(gridSettings) || RULES_FEET_PER_CELL;
 
   // Радиус записан в футах, а клетка и высоты — в единицах сцены: на сцене в
-  // метрах аура в 10 футов — 3 м (2 клетки по 1,5 м), а не 10 м
-  const auraRadius = toSceneFeetLimit(auraRadiusFeet, gridSettings.units);
+  // метрах аура в 10 футов — 3 м (2 клетки по 1,5 м), а не 10 м. Пересчёт —
+  // тот же, каким ядро рисует круг ауры
+  const auraRadius = toSceneFeetLimit(auraRadiusFeet, gridSettings);
 
   const targetTokenSizePx = (targetToken.scale ?? 1) * cellSize;
   const targetCenterX = targetToken.x + targetTokenSizePx / 2;
@@ -477,7 +482,7 @@ export function isAuraReachingTarget(
     (Math.max(0, centerDistancePx - (totalReachPx - auraRadiusPx)) / cellSize)
     * distancePerCell;
 
-  return Math.hypot(planGap, verticalGap) <= auraRadius;
+  return isWithinSceneLimit(Math.hypot(planGap, verticalGap), auraRadius);
 }
 
 /**
@@ -751,10 +756,11 @@ export function listAdjacentAllies(
     getEntity(targetToken.actorId),
   );
 
-  // Расстояние модели — в единицах сцены: 5 футов на сцене в метрах — 2 м
+  // Расстояние модели — в единицах сцены: 5 футов на сцене 1,5 м на клетку —
+  // ровно клетка, 1,5 м
   const adjacentRange = toSceneFeetLimit(
     ALLY_ADJACENT_RANGE_FEET,
-    scene.gridSettings.units,
+    scene.gridSettings,
   );
 
   return tokens.flatMap((token) => {
@@ -766,11 +772,14 @@ export function listAdjacentAllies(
 
     if (
       !ally
-      || getLevelReachDistance(
-        model,
-        toLevelSubject(token, model.gridSettings, ally),
-        target,
-      ) > adjacentRange
+      || !isWithinSceneLimit(
+        getLevelReachDistance(
+          model,
+          toLevelSubject(token, model.gridSettings, ally),
+          target,
+        ),
+        adjacentRange,
+      )
       || getRelativeDisposition(attackerSide, withTokenDisposition(token, ally))
         !== 'ally'
     ) {

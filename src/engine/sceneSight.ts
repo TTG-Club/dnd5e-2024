@@ -35,13 +35,9 @@ import type {
 import type { EffectFlagKey } from './activeEffectTypes.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 
-import {
-  brighterLightLevel,
-  convertDistance,
-  resolveSceneDistanceUnit,
-} from '@vtt/shared';
+import { brighterLightLevel } from '@vtt/shared';
 
-import { RULES_DISTANCE_UNIT } from './attackUtils.js';
+import { RULES_DISTANCE_UNIT, toSceneFeetLimit } from './attackUtils.js';
 import { resolveActorStats } from './effectPipeline.js';
 import { computeEntityVision } from './entityVision.js';
 import { isTokenVisionEnabled } from './visionUtils.js';
@@ -82,27 +78,23 @@ export interface SightAbility {
  * кэш отдал бы зрение до правки.
  *
  * @param viewer - смотрящий
- * @param gridSettings - сетка сцены смотрящего: её единица; нет — футы
+ * @param gridSettings - сетка сцены смотрящего: единица и масштаб; нет — футы
  * @returns зрение смотрящего в единицах сцены
  */
 export function resolveSightAbility(
   viewer: DnDSceneEntity,
-  gridSettings?: Pick<GridSettings, 'units'>,
+  gridSettings?: Pick<GridSettings, 'units' | 'scale'>,
 ): SightAbility {
   const byRules = computeEntityVision(viewer);
-  const sceneUnit = resolveSceneDistanceUnit(gridSettings);
+  const scene = gridSettings ?? RULES_DISTANCE_UNIT;
 
   const isEnabled = byRules.enabled ?? isTokenVisionEnabled(viewer.token);
 
   return {
     enabled:
       isEnabled && !resolveActorStats(viewer).activeFlags.has(BLINDED_FLAG),
-    range: convertDistance(byRules.rangeUnits, RULES_DISTANCE_UNIT, sceneUnit),
-    darkvision: convertDistance(
-      byRules.darkvisionUnits,
-      RULES_DISTANCE_UNIT,
-      sceneUnit,
-    ),
+    range: toSceneFeetLimit(byRules.rangeUnits, scene),
+    darkvision: toSceneFeetLimit(byRules.darkvisionUnits, scene),
   };
 }
 

@@ -18,10 +18,12 @@ import {
   buildVerticalMovementModes,
   FLY_MOVEMENT_MODE_ID,
   LEVITATE_MOVEMENT_MODE_ID,
+  LEVITATE_VERTICAL_FEET,
   resolveMovementModesState,
 } from '@vtt/shared/system/dnd.js';
 
 import { ACTION_SHELF_BUTTONS } from '../ui/stealth/hideLabels';
+import { formatRulesFeetOnScene } from './sceneDistanceLabel';
 import { resolveEntityStats } from './useResolvedStats';
 
 /** Вид перемещения, которому полагается кнопка полки */
@@ -34,8 +36,11 @@ interface FlightButtonSpec {
   icon: string;
   /** Подпись */
   label: string;
-  /** Подсказка выключенной кнопки */
-  tooltip: string;
+  /**
+   * Подсказка выключенной кнопки; функция — подсказка с расстоянием в
+   * единицах текущей сцены
+   */
+  tooltip: string | (() => string);
   /** Подсказка горящей */
   activeTooltip: string;
 }
@@ -55,10 +60,24 @@ const FLIGHT_BUTTON_SPECS: readonly FlightButtonSpec[] = [
     id: ACTION_SHELF_BUTTONS.levitateId,
     icon: ACTION_SHELF_BUTTONS.levitateIcon,
     label: ACTION_SHELF_BUTTONS.levitate,
-    tooltip: ACTION_SHELF_BUTTONS.levitateTooltip,
+    tooltip: () =>
+      ACTION_SHELF_BUTTONS.levitateTooltip(
+        formatRulesFeetOnScene(LEVITATE_VERTICAL_FEET),
+      ),
     activeTooltip: ACTION_SHELF_BUTTONS.levitateActiveTooltip,
   },
 ];
+
+/**
+ * Подсказка выключенной кнопки: строка как есть, функция — с расстоянием в
+ * единицах текущей сцены.
+ *
+ * @param spec - кнопка вида
+ * @returns подсказка
+ */
+function resolveSpecTooltip(spec: FlightButtonSpec): string {
+  return typeof spec.tooltip === 'string' ? spec.tooltip : spec.tooltip();
+}
 
 /**
  * Фишка героя на текущей сцене: выделенная, иначе первая.
@@ -123,7 +142,7 @@ export function buildFlightShelfButtons(
         id: spec.id,
         icon: spec.icon,
         label: spec.label,
-        tooltip: active ? spec.activeTooltip : spec.tooltip,
+        tooltip: active ? spec.activeTooltip : resolveSpecTooltip(spec),
         active,
         // Горящая кнопка приземляет, а не включает заново
         onClick: async () => {

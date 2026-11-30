@@ -16,8 +16,7 @@
  * @module system/dnd/attackKind
  */
 
-import type { DistanceUnit } from '@vtt/shared';
-
+import type { SceneDistanceScale } from './attackUtils.js';
 import type { CreatureAction } from './creatureTypes.js';
 import type { DnDGameItem } from './dndEntities.js';
 
@@ -143,20 +142,20 @@ export function withWeaponAttackKind(
  *
  * @param action - действие существа
  * @param distance - расстояние до цели в единицах сцены
- * @param sceneUnit - единица сцены (по умолчанию футы)
+ * @param scene - сетка либо единица сцены (по умолчанию футы)
  * @returns виды, из которых выбирать
  */
 export function listReachableCreatureActionAttackKinds(
   action: CreatureAction,
   distance: number,
-  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
+  scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): readonly AttackKind[] {
   return listCreatureActionAttackKinds(action).filter(
     (kind) =>
       checkCreatureActionRange(
         withCreatureActionAttackKind(action, kind),
         distance,
-        sceneUnit,
+        scene,
       ).allowed,
   );
 }
@@ -167,17 +166,16 @@ export function listReachableCreatureActionAttackKinds(
  *
  * @param weapon - оружие
  * @param distance - расстояние до цели в единицах сцены
- * @param sceneUnit - единица сцены (по умолчанию футы)
+ * @param scene - сетка либо единица сцены (по умолчанию футы)
  * @returns виды, из которых выбирать
  */
 export function listReachableWeaponAttackKinds(
   weapon: DnDGameItem,
   distance: number,
-  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
+  scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): readonly AttackKind[] {
   return listWeaponAttackKinds(weapon).filter(
     (kind) =>
-      checkRange(withWeaponAttackKind(weapon, kind), distance, sceneUnit)
-        .allowed,
+      checkRange(withWeaponAttackKind(weapon, kind), distance, scene).allowed,
   );
 }

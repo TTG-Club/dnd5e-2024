@@ -7,7 +7,6 @@ import type { EffectActionCost, HideCost } from '@vtt/shared/system/dnd.js';
 import {
   HIDDEN_CONDITION_ICON,
   HIDE_CHECK_DC,
-  JUMP_RUN_UP_FEET,
 } from '@vtt/shared/system/dnd.js';
 
 /** Значок засады: состояние, кнопка полки, сообщение */
@@ -90,12 +89,17 @@ export const ACTION_SHELF_BUTTONS = {
   jump: 'Прыжок',
   jumpIcon: 'tabler:arrow-bounce',
   jumpHotkey: 'KeyW',
-  jumpTooltip: (standing: number, running: number): string =>
-    `Прыжок в длину: ${standing} фт с места, ${running} фт с разбегом ${JUMP_RUN_UP_FEET} фт. Наведите на клетку — увидите дальность, щёлкните — прыжок`,
-  jumpStandingTooltip: (standing: number): string =>
-    `Прыжок в длину с места: ${standing} фт. Наведите на клетку — увидите дальность, щёлкните — прыжок`,
-  jumpFixedCostTooltip: (distance: number, cost: number): string =>
-    `Прыжок: до ${distance} фт за ${cost} фт хода, без разбега. Наведите на клетку — увидите дальность, щёлкните — прыжок`,
+  /*
+   * Расстояния в подсказках прыжка и левитации — уже подписи в единицах
+   * сцены («4,5 м»): подсказка описывает то, что произойдёт на карте
+   * (`formatRulesFeetOnScene`)
+   */
+  jumpTooltip: (standing: string, running: string, runUp: string): string =>
+    `Прыжок в длину: ${standing} с места, ${running} с разбегом ${runUp}. Наведите на клетку — увидите дальность, щёлкните — прыжок`,
+  jumpStandingTooltip: (standing: string): string =>
+    `Прыжок в длину с места: ${standing}. Наведите на клетку — увидите дальность, щёлкните — прыжок`,
+  jumpFixedCostTooltip: (distance: string, cost: string): string =>
+    `Прыжок: до ${distance} за ${cost} хода, без разбега. Наведите на клетку — увидите дальность, щёлкните — прыжок`,
   jumpActiveTooltip:
     'Режим прыжка: щёлкните клетку, чтобы прыгнуть. Escape, правый щелчок или эта кнопка — выйти',
   /** Причина недоступной кнопки «Прыжок» */
@@ -110,8 +114,8 @@ export const ACTION_SHELF_BUTTONS = {
   levitateId: 'levitate',
   levitate: 'Левитация',
   levitateIcon: 'tabler:arrows-vertical',
-  levitateTooltip:
-    'Левитация: держится в воздухе, только вверх или вниз, до 20 фт за перемещение',
+  levitateTooltip: (rise: string): string =>
+    `Левитация: держится в воздухе, только вверх или вниз, до ${rise} за перемещение`,
   levitateActiveTooltip:
     'Левитация: фишка поднимается и опускается на месте. Эта кнопка — опуститься',
   /** Причина недоступной кнопки */

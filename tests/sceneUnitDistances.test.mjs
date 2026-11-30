@@ -44,10 +44,29 @@ describe('toSceneRangeLimit', () => {
     assert.equal(engine.toSceneRangeLimit(30, 'ft', 'ft'), 30);
   });
 
-  it('на сцене в метрах футы пересчитываются и округляются', () => {
-    assert.equal(engine.toSceneRangeLimit(5, 'ft', 'm'), 2);
-    assert.equal(engine.toSceneRangeLimit(10, 'ft', 'm'), 3);
-    assert.equal(engine.toSceneRangeLimit(30, 'ft', 'm'), 9);
+  it('на сцене 1,5 м на клетку футы сопоставляются клеткам', () => {
+    assert.equal(engine.toSceneRangeLimit(5, 'ft', METER_GRID), 1.5);
+    assert.equal(engine.toSceneRangeLimit(10, 'ft', METER_GRID), 3);
+    assert.equal(engine.toSceneRangeLimit(30, 'ft', METER_GRID), 9);
+    assert.equal(engine.toSceneRangeLimit(60, 'ft', METER_GRID), 18);
+  });
+
+  it('на сцене 2 м на клетку и без масштаба пересчёт точный', () => {
+    const twoMeters = { ...METER_GRID, scale: 2 };
+
+    assert.equal(engine.toSceneRangeLimit(10, 'ft', twoMeters), 3.048);
+    assert.equal(engine.toSceneRangeLimit(10, 'ft', 'm'), 3.048);
+  });
+
+  it('своя единица системы без коэффициента — число как есть', () => {
+    assert.equal(
+      engine.toSceneRangeLimit(30, 'ft', { units: 'hex', scale: 1 }),
+      30,
+    );
+  });
+
+  it('запись в метрах пересчитывается точно', () => {
+    assert.equal(engine.toSceneRangeLimit(3, 'm', FEET_GRID), 3 / 0.3048);
   });
 });
 
@@ -189,6 +208,8 @@ describe('помощь выбраться: «рядом» — 5 фт проти�
         }),
         toReachDistance: engine.toReachDistance,
         toSceneFeetLimit: engine.toSceneFeetLimit,
+        isWithinSceneLimit: engine.isWithinSceneLimit,
+        snapSceneDistanceToRulesFoot: engine.snapSceneDistanceToRulesFoot,
         useWorldEntities: () => ({
           findCurrentDndEntity: (id) => ({ id }),
         }),
@@ -220,11 +241,20 @@ describe('countSceneRangeSteps: шаги в футах по пути на сце
   });
 
   it('на сцене в метрах клетка 1,5 м — шаг в 5 футов', () => {
-    assert.equal(engine.countSceneRangeSteps(1.5, 5, 'm'), 1);
-    assert.equal(engine.countSceneRangeSteps(4.5, 5, 'm'), 3);
-    assert.equal(engine.countSceneRangeSteps(15, 5, 'm'), 10);
-    assert.equal(engine.countSceneRangeSteps(3, 10, 'm'), 1);
-    assert.equal(engine.countSceneRangeSteps(1.5, 10, 'm'), 0);
+    assert.equal(engine.countSceneRangeSteps(1.5, 5, METER_GRID), 1);
+    assert.equal(engine.countSceneRangeSteps(4.5, 5, METER_GRID), 3);
+    assert.equal(engine.countSceneRangeSteps(15, 5, METER_GRID), 10);
+    assert.equal(engine.countSceneRangeSteps(3, 10, METER_GRID), 1);
+    assert.equal(engine.countSceneRangeSteps(1.5, 10, METER_GRID), 0);
+  });
+
+  it('на сцене 2 м на клетку — точный пересчёт пути в футы', () => {
+    const twoMeters = { ...METER_GRID, scale: 2 };
+
+    // 4 м — 13,1 фута: один шаг по 10 футов; 6 м — 19,7 фута: тоже один
+    assert.equal(engine.countSceneRangeSteps(4, 10, twoMeters), 1);
+    assert.equal(engine.countSceneRangeSteps(6, 10, twoMeters), 1);
+    assert.equal(engine.countSceneRangeSteps(8, 10, twoMeters), 2);
   });
 });
 
@@ -319,6 +349,42 @@ describe('перемещение: «за каждые N фт» и падение
       );
     });
   }
+});
+
+describe('падение: сетка берётся у самого перемещения', () => {
+  it('фишки на сценах в футах и метрах — урон по сцене перемещения', () => {
+    const system = new engine.Dnd5eVttSystem();
+    const victim = withHp(createCreature, 40);
+    const height = 6 * METER_GRID.scale;
+
+    // «Сцена вокруг» — в футах (другая фишка той же сущности), а падение
+    // случилось на сцене 1,5 м на клетку: 9 м — 30 футов, 3к6
+    const result = withRandom([MAX_ROLL], () =>
+      system.applyMovementEffects(
+        victim,
+        {
+          from: createToken('victim', 0, 0, { aboveFloor: height }),
+          to: createToken('victim', 0, 0),
+          distance: 0,
+          steps: [],
+          forced: false,
+          stopped: false,
+          verticalDistance: height,
+          fell: true,
+          gridSettings: METER_GRID,
+        },
+        {
+          getSceneSurroundings: (entity) => ({
+            token: createToken(entity.id, 0, 0),
+            gridSettings: FEET_GRID,
+            neighbors: [],
+          }),
+        },
+      ),
+    );
+
+    assert.match(result.chatSummary, /падает на 9 м: 3к6/);
+  });
 });
 
 describe('толчок и сдвиг зоны: футы действия против сцены', () => {

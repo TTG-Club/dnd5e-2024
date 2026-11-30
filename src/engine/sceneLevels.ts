@@ -33,7 +33,6 @@ import type { CreatureSize } from './types.js';
 
 import {
   buildSceneVerticalModel,
-  convertDistance,
   getTokenPlanCenter,
   getTokenVerticalRange,
   getVerticalLayerGap,
@@ -43,11 +42,10 @@ import {
   normalizeFloorId,
   prepareSight3d,
   resolveGridCellSize,
-  resolveSceneDistanceUnit,
 } from '@vtt/shared';
 
 import { hasEntityCondition } from './activeEffectTypes.js';
-import { RULES_DISTANCE_UNIT } from './attackUtils.js';
+import { toSceneFeetLimit } from './attackUtils.js';
 import { PRONE_CONDITION_KEY } from './conditionKeys.js';
 import { normalizeCreatureSize } from './consts.js';
 
@@ -89,24 +87,21 @@ export function resolveDndEntityHeight(entity: DnDSceneEntity): number {
 
 /**
  * Рост сущности по правилам D&D в единицах сцены — тем же пересчётом, каким
- * ядро переводит ответ хука `resolveEntityHeight`: на сцене в метрах средний
- * рост 5 футов — 1,52 м, а не 5 м. Без округления: рост — не предел дальности,
+ * ядро переводит ответ хука `resolveEntityHeight` (с клеткой правил —
+ * правилом совпадения клеток): на сцене 1,5 м на клетку средний рост 5 футов
+ * — 1,5 м, а не 5 м. Без округления: рост — не предел дальности,
  * и своя мера системы обязана совпасть с мерой ядра (факты зрения, отрезок
  * фишки).
  *
  * @param entity - сущность сцены
- * @param gridSettings - сетка сцены: её единица
+ * @param gridSettings - сетка сцены: её единица и масштаб
  * @returns рост в единицах сцены
  */
 export function resolveDndEntitySceneHeight(
   entity: DnDSceneEntity,
-  gridSettings: Pick<GridSettings, 'units'>,
+  gridSettings: Pick<GridSettings, 'units' | 'scale'>,
 ): number {
-  return convertDistance(
-    resolveDndEntityHeight(entity),
-    RULES_DISTANCE_UNIT,
-    resolveSceneDistanceUnit(gridSettings),
-  );
+  return toSceneFeetLimit(resolveDndEntityHeight(entity), gridSettings);
 }
 
 /** Сцена в объёме, нужном вертикали: сетка, этажи, постройки и области */

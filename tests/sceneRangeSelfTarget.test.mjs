@@ -16,7 +16,11 @@ import { loadHandler } from './helpers/sourceHandler.mjs';
  */
 
 const engine = await loadEngineBundle(`
-  export { checkSpellRange } from './src/engine/attackUtils.ts';
+  export {
+    checkSpellRange,
+    roundSceneDistanceLabel,
+    snapSceneDistanceToRulesFoot,
+  } from './src/engine/attackUtils.ts';
   export {
     buildLevelModel,
     measureLevelDistance,
@@ -88,6 +92,8 @@ async function loadRangeCheck(tokens) {
     }),
     createSceneLevelMeasure,
     toReachDistance: engine.toReachDistance,
+    snapSceneDistanceToRulesFoot: engine.snapSceneDistanceToRulesFoot,
+    roundSceneDistanceLabel: engine.roundSceneDistanceLabel,
     DISTANCE_UNIT_SHORT: { ft: 'фт' },
     checkSpellRange: engine.checkSpellRange,
     Math,

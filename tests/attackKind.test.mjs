@@ -272,8 +272,10 @@ describe('виды атаки у действия существа', () => {
   });
 
   it('сцена в метрах: пределы в футах пересчитываются в метры', () => {
-    // Клетка 1,5 м: соседняя фишка — 1,5 м, округлённые до 2 (как у
-    // `measureTokenDistanceOnScene`); через клетку — 3 м
+    // Клетка 1,5 м — клетка правил: досягаемость 5 фт — ровно соседняя
+    // клетка, 1,5 м; через клетку — 3 м
+    const meters = { units: 'm', scale: 1.5 };
+
     const bite = {
       name: 'Укус',
       description: [],
@@ -282,27 +284,38 @@ describe('виды атаки у действия существа', () => {
       distanceUnit: 'ft',
     };
 
-    assert.deepEqual(engine.checkCreatureActionRange(bite, 2, 'm'), {
+    assert.deepEqual(engine.checkCreatureActionRange(bite, 1.5, meters), {
       allowed: true,
       disadvantage: false,
     });
 
-    assert.equal(engine.checkCreatureActionRange(bite, 3, 'm').allowed, false);
+    assert.equal(
+      engine.checkCreatureActionRange(bite, 3, meters).allowed,
+      false,
+    );
+
+    // 2 м на клетку — пересчёт точный: 5 фт = 1,524 м, соседняя клетка (2 м)
+    // уже вне досягаемости
+    assert.equal(
+      engine.checkCreatureActionRange(bite, 2, { units: 'm', scale: 2 })
+        .allowed,
+      false,
+    );
 
     // Без distanceUnit — футы по умолчанию
     const { distanceUnit: _unit, ...biteNoUnit } = bite;
 
     assert.equal(
-      engine.checkCreatureActionRange(biteNoUnit, 2, 'm').allowed,
+      engine.checkCreatureActionRange(biteNoUnit, 1.5, meters).allowed,
       true,
     );
 
     assert.equal(
-      engine.checkCreatureActionRange(biteNoUnit, 3, 'm').allowed,
+      engine.checkCreatureActionRange(biteNoUnit, 3, meters).allowed,
       false,
     );
 
-    // Длинный лук 150/600 фт ≈ 46/183 м
+    // Длинный лук 150/600 фт — 30/120 клеток по 1,5 м: 45/180 м
     const bow = {
       name: 'Длинный лук',
       description: [],
@@ -312,26 +325,29 @@ describe('виды атаки у действия существа', () => {
       distanceUnit: 'ft',
     };
 
-    assert.deepEqual(engine.checkCreatureActionRange(bow, 45, 'm'), {
+    assert.deepEqual(engine.checkCreatureActionRange(bow, 45, meters), {
       allowed: true,
       disadvantage: false,
     });
 
-    assert.deepEqual(engine.checkCreatureActionRange(bow, 47, 'm'), {
+    assert.deepEqual(engine.checkCreatureActionRange(bow, 46.5, meters), {
       allowed: true,
       disadvantage: true,
     });
 
     // 150 м — раньше сравнивалось с «150 фт» напрямую и давало помеху
     // на 151 м; теперь это ещё длинная дистанция
-    assert.deepEqual(engine.checkCreatureActionRange(bow, 183, 'm'), {
+    assert.deepEqual(engine.checkCreatureActionRange(bow, 180, meters), {
       allowed: true,
       disadvantage: true,
     });
 
-    assert.equal(engine.checkCreatureActionRange(bow, 184, 'm').allowed, false);
+    assert.equal(
+      engine.checkCreatureActionRange(bow, 181.5, meters).allowed,
+      false,
+    );
 
-    // «Ужасный облик» банши без вида атаки: 60 фт ≈ 18 м
+    // «Ужасный облик» банши без вида атаки: 60 фт — 12 клеток, 18 м
     const horrifyingVisage = {
       name: 'Ужасный облик',
       description: [],
@@ -342,23 +358,27 @@ describe('виды атаки у действия существа', () => {
     };
 
     assert.deepEqual(
-      engine.checkCreatureActionRange(horrifyingVisage, 18, 'm'),
+      engine.checkCreatureActionRange(horrifyingVisage, 18, meters),
       { allowed: true, disadvantage: false },
     );
 
     assert.equal(
-      engine.checkCreatureActionRange(horrifyingVisage, 20, 'm').allowed,
+      engine.checkCreatureActionRange(horrifyingVisage, 19.5, meters).allowed,
       false,
     );
 
-    // «Рукопашная или дальнобойная» копья: 5 фт ≈ 2 м, 30/120 фт ≈ 9/37 м
+    // «Рукопашная или дальнобойная» копья: 5 фт — 1,5 м, 30/120 фт — 9/36 м
     assert.deepEqual(
-      engine.listReachableCreatureActionAttackKinds(JAVELIN_ACTION, 2, 'm'),
+      engine.listReachableCreatureActionAttackKinds(
+        JAVELIN_ACTION,
+        1.5,
+        meters,
+      ),
       ['melee', 'ranged'],
     );
 
     assert.deepEqual(
-      engine.listReachableCreatureActionAttackKinds(JAVELIN_ACTION, 9, 'm'),
+      engine.listReachableCreatureActionAttackKinds(JAVELIN_ACTION, 9, meters),
       ['ranged'],
     );
 
@@ -766,25 +786,30 @@ describe('дальность оружия на сцене в метрах', () =
     const struck = engine.withWeaponAttackKind(JAVELIN, 'melee');
     const thrown = engine.withWeaponAttackKind(JAVELIN, 'ranged');
 
-    // 5 фт ≈ 2 м после округления, 30/120 фт ≈ 9/37 м
-    assert.equal(engine.checkRange(struck, 2, 'm').allowed, true);
-    assert.equal(engine.checkRange(struck, 3, 'm').allowed, false);
+    // Клетка 1,5 м — клетка правил: 5 фт — 1 клетка, 30/120 фт — 6/24
+    // клетки (9/36 м)
+    const meters = { units: 'm', scale: 1.5 };
 
-    assert.deepEqual(engine.checkRange(thrown, 9, 'm'), {
+    assert.equal(engine.checkRange(struck, 1.5, meters).allowed, true);
+    assert.equal(engine.checkRange(struck, 3, meters).allowed, false);
+
+    assert.deepEqual(engine.checkRange(thrown, 9, meters), {
       allowed: true,
       disadvantage: false,
     });
 
-    assert.deepEqual(engine.checkRange(thrown, 30, 'm'), {
+    assert.deepEqual(engine.checkRange(thrown, 10.5, meters), {
       allowed: true,
       disadvantage: true,
     });
 
-    assert.equal(engine.checkRange(thrown, 38, 'm').allowed, false);
+    assert.equal(engine.checkRange(thrown, 36, meters).allowed, true);
+    assert.equal(engine.checkRange(thrown, 37.5, meters).allowed, false);
 
-    assert.deepEqual(engine.listReachableWeaponAttackKinds(JAVELIN, 6, 'm'), [
-      'ranged',
-    ]);
+    assert.deepEqual(
+      engine.listReachableWeaponAttackKinds(JAVELIN, 6, meters),
+      ['ranged'],
+    );
 
     // Сцена в футах — как раньше
     assert.equal(engine.checkRange(struck, 5, 'ft').allowed, true);

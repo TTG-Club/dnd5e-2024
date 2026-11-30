@@ -22,7 +22,6 @@
     ACTION_LIMIT_READY_STATE,
     AREA_SHAPE_LABELS,
     creatureActionHasSave,
-    DEFAULT_REACH_FEET,
     describeCreatureDamageCondition,
     findCreatureActionBlock,
     getActionDescriptionMarkdown,
@@ -33,6 +32,7 @@
     readAlternativeShownParts,
     resolveCreatureActionAttackBonus,
     resolveEntityActionBlocks,
+    resolveRecordReach,
     RULES_DISTANCE_UNIT,
     SAVE_TYPE_LABELS,
   } from '@vtt/shared/system/dnd.js';
@@ -593,7 +593,7 @@
 
     if (action.rangeType === 'meleeOrRanged') {
       return `${kind}, ${formatMeleeOrRangedDistances({
-        reach: action.reach ?? DEFAULT_REACH_FEET,
+        reach: resolveRecordReach(action),
         range: action.range,
         unitLabel: unit,
       })}`;
@@ -607,7 +607,7 @@
       return `${kind}, ${formatAttackRange(action.range, unit)}`;
     }
 
-    return `${kind}${CREATURE_ACTIONS_BLOCK_LABELS.reachPrefix}${action.reach ?? DEFAULT_REACH_FEET} ${unit}`;
+    return `${kind}${CREATURE_ACTIONS_BLOCK_LABELS.reachPrefix}${resolveRecordReach(action)} ${unit}`;
   }
 
   /**

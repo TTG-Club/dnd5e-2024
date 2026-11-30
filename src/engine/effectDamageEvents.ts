@@ -13,9 +13,10 @@
  * друга без конца.
  */
 
-import type { DistanceUnit, ServerRollRequester } from '@vtt/shared';
+import type { ServerRollRequester } from '@vtt/shared';
 
 import type { ActiveEffect } from './activeEffectTypes.js';
+import type { SceneDistanceScale } from './attackUtils.js';
 import type { DamageHit } from './damageHits.js';
 import type {
   DeferredEffectApply,
@@ -1257,8 +1258,11 @@ export function settleHealingEvents(
 export interface MovementEventData {
   /** Длина пройденного пути, единицы сцены */
   distance: number;
-  /** Единица сцены; нет — футы */
-  sceneUnit?: DistanceUnit;
+  /**
+   * Сетка сцены (единица и масштаб) либо одна единица; нет — футы. По сетке
+   * футы правил сопоставляются клеткам сцены
+   */
+  sceneUnit?: SceneDistanceScale;
   /** Фишку переставили правила (толчок, притягивание), а не носитель */
   forced: boolean;
   /** Смещение фишки за перемещение, px: по нему зона идёт за носителем */

@@ -20,12 +20,18 @@ import type {
 } from '@vtt/shared';
 
 import type { EffectFlagKey } from './activeEffectTypes.js';
+import type { SceneDistanceScale } from './attackUtils.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 
 import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
 
 import { hasEntityCondition } from './activeEffectTypes.js';
-import { countSceneRangeSteps, RULES_DISTANCE_UNIT } from './attackUtils.js';
+import {
+  countSceneRangeSteps,
+  resolveSceneScaleUnit,
+  roundSceneDistanceLabel,
+  RULES_DISTANCE_UNIT,
+} from './attackUtils.js';
 import { PRONE_CONDITION_KEY } from './conditionKeys.js';
 import { buildConditionActiveEffect } from './conditionTemplates.js';
 import {
@@ -65,16 +71,16 @@ const FALL_LABELS = {
 
 /**
  * Число костей урона за падение: 1к6 за каждые полные 10 футов, не больше
- * 20к6. Высота — в единицах сцены: на сцене в метрах 10 футов — 3 м
- * (`countSceneRangeSteps`).
+ * 20к6. Высота — в единицах сцены: на сцене 1,5 м на клетку 10 футов — 3 м,
+ * две клетки (`countSceneRangeSteps`).
  *
  * @param fallHeight - высота падения, единицы сцены
- * @param sceneUnit - единица сцены; нет — футы
+ * @param sceneUnit - сетка либо единица сцены; нет — футы
  * @returns кости урона; меньше 10 футов — 0
  */
 export function resolveFallDiceCount(
   fallHeight: number,
-  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
+  sceneUnit: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): number {
   return Math.min(
     FALL_MAX_DICE,
@@ -86,12 +92,12 @@ export function resolveFallDiceCount(
  * Формула урона от падения в записи системы (`3к6`).
  *
  * @param fallHeight - высота падения, единицы сцены
- * @param sceneUnit - единица сцены; нет — футы
+ * @param sceneUnit - сетка либо единица сцены; нет — футы
  * @returns формула либо `null` — падение без урона
  */
 export function resolveFallDamageFormula(
   fallHeight: number,
-  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
+  sceneUnit: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): string | null {
   const dice = resolveFallDiceCount(fallHeight, sceneUnit);
 
@@ -147,22 +153,24 @@ export type FallDamageRoller = (formula: string) => { total: number };
  * @param entity - упавшая сущность
  * @param fallHeight - высота падения, единицы сцены
  * @param rollFormula - бросок формулы урона
- * @param sceneUnit - единица сцены; нет — футы
+ * @param sceneUnit - сетка либо единица сцены; нет — футы
  * @returns итог для чата
  */
 export function applyFallToEntity(
   entity: DnDSceneEntity,
   fallHeight: number,
   rollFormula: FallDamageRoller,
-  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
+  sceneUnit: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): FallOutcome {
+  const unit = resolveSceneScaleUnit(sceneUnit);
+
   // Футы — целыми, как раньше; метры — до десятых: 4,5 м, а не 5
   const height =
-    sceneUnit === RULES_DISTANCE_UNIT
+    unit === RULES_DISTANCE_UNIT
       ? Math.round(fallHeight)
-      : Math.round(fallHeight * 10) / 10;
+      : roundSceneDistanceLabel(fallHeight);
 
-  const head = FALL_LABELS.fell(entity.name, height, sceneUnit);
+  const head = FALL_LABELS.fell(entity.name, height, unit);
 
   if (hasActiveFlag(entity, FEATHER_FALL_FLAG)) {
     return {

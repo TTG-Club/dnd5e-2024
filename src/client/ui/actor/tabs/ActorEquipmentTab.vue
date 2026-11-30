@@ -35,7 +35,6 @@
     createInventoryItem,
     CURRENCY_OPTIONS,
     DEFAULT_CREATURE_SIZE,
-    DEFAULT_REACH_FEET,
     describeDamagePart,
     describeWeaponAttack,
     describeWeaponDamage,
@@ -53,6 +52,7 @@
     loadWeaponAmmunition,
     normalizeItemQuantity,
     receiveIntoWallet,
+    resolveRecordReach,
     RULES_DISTANCE_UNIT,
     setItemUsesCurrent,
     spendItemUses,
@@ -1202,7 +1202,7 @@
     // Метательное рукопашное: им и бьют, и бросают — видны обе дальности
     if (item.type === 'weapon' && isThrowableMeleeWeapon(item)) {
       const distances = formatMeleeOrRangedDistances({
-        reach: item.reach ?? DEFAULT_REACH_FEET,
+        reach: resolveRecordReach(item),
         range: item.range,
         unitLabel:
           DISTANCE_UNIT_SHORT[item.distanceUnit ?? RULES_DISTANCE_UNIT],

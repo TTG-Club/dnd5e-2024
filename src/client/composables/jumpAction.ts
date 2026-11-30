@@ -16,11 +16,13 @@ import type { DnDSceneEntity } from '@vtt/shared/system/dnd.js';
 
 import {
   JUMP_MOVEMENT_MODE_ID,
+  JUMP_RUN_UP_FEET,
   resolveJumpDistances,
   resolveTurnSpeed,
 } from '@vtt/shared/system/dnd.js';
 
 import { ACTION_SHELF_BUTTONS } from '../ui/stealth/hideLabels';
+import { formatRulesFeetOnScene } from './sceneDistanceLabel';
 import { resolveEntityStats } from './useResolvedStats';
 
 /**
@@ -38,16 +40,23 @@ function describeJump(entity: DnDSceneEntity): string | undefined {
     return undefined;
   }
 
+  // Подсказка описывает прыжок на карте — расстояния в единицах сцены
+  const standing = formatRulesFeetOnScene(jump.standingLong);
+
   if (jump.fixedCost !== undefined) {
     return ACTION_SHELF_BUTTONS.jumpFixedCostTooltip(
-      jump.standingLong,
-      jump.fixedCost,
+      standing,
+      formatRulesFeetOnScene(jump.fixedCost),
     );
   }
 
   return jump.runningLong > jump.standingLong
-    ? ACTION_SHELF_BUTTONS.jumpTooltip(jump.standingLong, jump.runningLong)
-    : ACTION_SHELF_BUTTONS.jumpStandingTooltip(jump.standingLong);
+    ? ACTION_SHELF_BUTTONS.jumpTooltip(
+        standing,
+        formatRulesFeetOnScene(jump.runningLong),
+        formatRulesFeetOnScene(JUMP_RUN_UP_FEET),
+      )
+    : ACTION_SHELF_BUTTONS.jumpStandingTooltip(standing);
 }
 
 /**

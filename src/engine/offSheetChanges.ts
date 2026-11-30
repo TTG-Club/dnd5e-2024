@@ -10,10 +10,14 @@
  * @module system/dnd/offSheetChanges
  */
 
+import type { DistanceUnit } from '@vtt/shared';
+
 import type { DnDSceneEntity } from './dndEntities.js';
 
+import { convertDistance } from '@vtt/shared';
+
 import { ATTACK_REACH_KEY } from './activeEffectTypes.js';
-import { DEFAULT_REACH_FEET } from './attackUtils.js';
+import { resolveRecordReach, RULES_DISTANCE_UNIT } from './attackUtils.js';
 import { collectActiveEffects } from './effectPipeline.js';
 import { evaluateFormula } from './formulaParser.js';
 import { buildResolvedFormulaContext } from './resolvedFormulaContext.js';
@@ -60,16 +64,25 @@ export function sumOffSheetChange(entity: DnDSceneEntity, key: string): number {
  * @param attacker - кто атакует
  * @returns тот же источник, если прибавки нет, иначе копия
  */
-export function withMeleeReachBonus<Source extends { reach?: number }>(
-  source: Source,
-  attacker: DnDSceneEntity,
-): Source {
+export function withMeleeReachBonus<
+  Source extends { reach?: number; distanceUnit?: DistanceUnit },
+>(source: Source, attacker: DnDSceneEntity): Source {
   const bonus = sumOffSheetChange(attacker, ATTACK_REACH_KEY);
 
-  return bonus === 0
-    ? source
-    : {
-        ...source,
-        reach: Math.max(0, (source.reach ?? DEFAULT_REACH_FEET) + bonus),
-      };
+  if (bonus === 0) {
+    return source;
+  }
+
+  // Прибавка и досягаемость по умолчанию — в футах правил, а досягаемость
+  // записи — в её единице: у записи в метрах футы сначала переводятся в метры
+  const unit = source.distanceUnit ?? RULES_DISTANCE_UNIT;
+
+  return {
+    ...source,
+    reach: Math.max(
+      0,
+      resolveRecordReach(source)
+        + convertDistance(bonus, RULES_DISTANCE_UNIT, unit),
+    ),
+  };
 }

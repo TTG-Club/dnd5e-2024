@@ -205,11 +205,18 @@ describe('зрение существа', () => {
       darkvision: DARKVISION_FEET,
     });
 
+    // Клетка 1,5 м — клетка правил: 120/60 фт — ровно 24/12 клеток
     assert.deepEqual(engine.resolveSightAbility(scout, METER_GRID), {
       enabled: true,
-      range: 36.576,
-      darkvision: 18.288,
+      range: 36,
+      darkvision: 18,
     });
+
+    // 2 м на клетку — точный пересчёт
+    assert.deepEqual(
+      engine.resolveSightAbility(scout, { ...METER_GRID, scale: 2 }),
+      { enabled: true, range: 36.576, darkvision: 18.288 },
+    );
 
     // Сетка в футах и сетка без единицы — футы, как раньше
     assert.equal(engine.resolveSightAbility(scout, GRID).darkvision, 60);

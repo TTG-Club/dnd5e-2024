@@ -318,7 +318,14 @@ describe('рост существа', () => {
     ogre.system.size = 'large';
 
     assert.equal(engine.resolveDndEntitySceneHeight(ogre, GRID), 10);
-    assert.equal(engine.resolveDndEntitySceneHeight(ogre, METER_GRID), 3.048);
+    // Клетка 1,5 м — клетка правил: 10 фт — две клетки, 3 м
+    assert.equal(engine.resolveDndEntitySceneHeight(ogre, METER_GRID), 3);
+
+    assert.equal(
+      engine.resolveDndEntitySceneHeight(ogre, { ...METER_GRID, scale: 2 }),
+      3.048,
+    );
+
     // Сетка без единицы — футы, как у старых сцен ядра
     assert.equal(engine.resolveDndEntitySceneHeight(ogre, {}), 10);
   });

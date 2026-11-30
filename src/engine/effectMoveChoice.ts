@@ -122,20 +122,37 @@ function listMoveDistances(
   return [...distances, action.distance];
 }
 
+/** Подпись расстояния варианта: по умолчанию — футы правил («10 фт») */
+export type MoveDistanceLabeler = (feet: number) => string;
+
+/**
+ * Подпись расстояния в футах правил — когда сцены нет.
+ *
+ * @param feet - расстояние, футы
+ * @returns подпись «10 фт»
+ */
+function labelMoveFeet(feet: number): string {
+  return `${feet}${MOVE_CHOICE_PROMPT_LABELS.feet}`;
+}
+
 /**
  * Варианты выбора для действия «Переместить».
  *
  * @param action - действие с выбором
+ * @param labelDistance - подпись расстояния (на клиенте — в единицах сцены)
  * @returns варианты: «не двигать» и по одному на вид и расстояние
  */
-function listMoveOptions(action: EffectTriggerMoveAction): MoveChoiceOption[] {
+function listMoveOptions(
+  action: EffectTriggerMoveAction,
+  labelDistance: MoveDistanceLabeler,
+): MoveChoiceOption[] {
   const kinds = action.kind === 'choose' ? CHOOSE_MOVE_KINDS : [action.kind];
 
   const moves = kinds.flatMap((kind) =>
     listMoveDistances(action, kinds.length).map(
       (distance): MoveChoiceOption => ({
         id: `${kind}:${distance}`,
-        label: `${MOVE_CHOICE_LABELS[kind]}${distance}${MOVE_CHOICE_PROMPT_LABELS.feet}`,
+        label: `${MOVE_CHOICE_LABELS[kind]}${labelDistance(distance)}`,
         kind,
         distance,
       }),
@@ -152,10 +169,13 @@ function listMoveOptions(action: EffectTriggerMoveAction): MoveChoiceOption[] {
  * Действия «Переместить» эффектов, о которых надо спросить применившего.
  *
  * @param effects - эффекты заклинания, действия или применения
+ * @param labelDistance - подпись расстояния варианта; нет — футы правил.
+ *   Клиент подписывает в единицах сцены: перемещение идёт по карте
  * @returns вопросы по порядку эффектов
  */
 export function listMoveChoices(
   effects: readonly ActiveEffect[],
+  labelDistance: MoveDistanceLabeler = labelMoveFeet,
 ): MoveChoiceRequest[] {
   return effects.flatMap((effect) =>
     effect.disabled
@@ -169,7 +189,7 @@ export function listMoveChoices(
                     triggerId: trigger.id,
                     actionIndex,
                     effectName: effect.name,
-                    options: listMoveOptions(action),
+                    options: listMoveOptions(action, labelDistance),
                   },
                 ]
               : [],

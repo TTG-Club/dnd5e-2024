@@ -18,6 +18,7 @@
     readAlternativeShownParts,
     resolveActionLimit,
     resolveCreatureActionAttackBonus,
+    resolveRecordReach,
     RULES_DISTANCE_UNIT,
     SAVE_EFFECT_OPTIONS,
     SAVE_TYPE_LABELS,
@@ -76,7 +77,9 @@
   );
 
   /** Досягаемость ближнего боя действия (по умолчанию — стандартная) */
-  const reachValue = computed(() => props.action?.reach ?? DEFAULT_REACH_FEET);
+  const reachValue = computed(() =>
+    props.action ? resolveRecordReach(props.action) : DEFAULT_REACH_FEET,
+  );
 
   /** Части урона/лечения действия (для общего DamagePartsSummary) */
   const damageParts = computed(() => props.action?.damageParts ?? []);

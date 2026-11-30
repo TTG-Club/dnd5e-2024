@@ -1882,7 +1882,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.37';
+  readonly version = '0.11.38';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2003,6 +2003,20 @@ export class Dnd5eVttSystem implements VttSystem {
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   getRulesDistanceUnit(): DistanceUnit {
     return RULES_DISTANCE_UNIT;
+  }
+
+  /**
+   * Клетка правил D&D (VTTG 0.9.943+): 5 футов. По ней ядро сопоставляет
+   * клетки сцены с клетками правил, если клетка сцены — та же клетка в другой
+   * единице (1,5 м): ход 30 фт — ровно 6 клеток, разбег 10 фт — 2 клетки,
+   * тёмное зрение 60 фт — 12 клеток, а не 6,1 / 2,03 / 12,2. Тем же правилом
+   * система переводит свои пороги (`toSceneRangeLimit`), поэтому ядро и
+   * правила совпадают клетка в клетку. Ядро старше метод не зовёт и считает
+   * точно — отсюда `compatibility.minimum` 0.9.943.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getRulesCellSize(): number {
+    return RULES_FEET_PER_CELL;
   }
 
   /**
@@ -2538,9 +2552,13 @@ export class Dnd5eVttSystem implements VttSystem {
     const options = buildTriggerEventOptions(entity, context);
     const vertical = movement.verticalDistance ?? 0;
 
-    // Путь и высота — в единицах сцены, правила «за 10 футов» — в футах
+    // Путь и высота — в единицах сцены, правила «за 10 футов» — в футах:
+    // сетка сцены (единица и масштаб) переводит одно в другое. Сетку берём у
+    // самого перемещения (VTTG 0.9.943): у сущности бывают фишки на
+    // нескольких сценах, и «сцена вокруг» могла оказаться другой
     const sceneUnit =
-      context?.getSceneSurroundings?.(entity)?.gridSettings.units;
+      movement.gridSettings
+      ?? context?.getSceneSurroundings?.(entity)?.gridSettings;
 
     const fall =
       movement.fell && vertical > 0

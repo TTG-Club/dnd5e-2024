@@ -103,7 +103,7 @@ export function resolveAreaTargets(
   const template = withTemplateAreaHeight(
     input.template,
     input.source.areaOfEffect,
-    input.scene?.gridSettings.units,
+    input.scene?.gridSettings,
   );
 
   const candidates = listAreaCandidates(

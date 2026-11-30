@@ -83,7 +83,7 @@ export function resolveAreaShift(
   // Футы действия — в единицы сцены, как у толчка фишки
   const distance = toSceneFeetLimit(
     action.distance ?? DEFAULT_TRIGGER_MOVE_DISTANCE,
-    scene.gridSettings.units,
+    scene.gridSettings,
   );
 
   const center = resolveAreaCenter(area);
