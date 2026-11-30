@@ -104,7 +104,7 @@
 
   const worldStore = useWorldStore();
   const toast = useToast();
-  const { fieldLabel, formatRulesFeet } = useWorldDistance();
+  const { fieldLabel, formatRulesFeet, measure } = useWorldDistance();
 
   /** Путь к папке актера в проводнике файлов (data/actors/<id>) */
   const actorFolderPath = computed(() => {
@@ -634,6 +634,10 @@
           angle: visionSettings.value.angle,
         },
         light: { ...lightSettings.value },
+        // Свет правится в единице мира (VTTG 0.9.945): единица — рядом с
+        // числами, иначе персонажа, которого ещё нет в мире, приложение
+        // прочтёт в футах. Зрение — футы правил и от неё не зависит
+        distanceUnit: measure.value.small,
       };
 
       // Синхронизация размера персонажа с масштабом токена. Произвольный

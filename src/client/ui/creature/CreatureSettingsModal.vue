@@ -101,7 +101,7 @@
 
   const worldStore = useWorldStore();
   const toast = useToast();
-  const { fieldLabel } = useWorldDistance();
+  const { fieldLabel, measure } = useWorldDistance();
 
   /** Путь к папке существа в проводнике файлов (data/creatures/<id>) */
   const creatureFolderPath = computed(() => {
@@ -558,6 +558,10 @@
           angle: visionSettings.value.angle,
         },
         light: { ...lightSettings.value },
+        // Свет правится в единице мира (VTTG 0.9.945): единица — рядом с
+        // числами, иначе существо из черновика своего компендиума или
+        // нового листа приложение прочтёт в футах. Зрение — футы правил
+        distanceUnit: measure.value.small,
       };
 
       // Синхронизация размера существа с масштабом токена. Произвольный
