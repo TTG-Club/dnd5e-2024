@@ -73,6 +73,31 @@ describe('виды перемещения D&D 2024', () => {
     );
   });
 
+  it('ответ называет единицу правил — ядро переведёт футы в единицу сцены', () => {
+    assert.equal(
+      system.getMovementModes(hero(10)).units,
+      engine.RULES_DISTANCE_UNIT,
+    );
+
+    assert.equal(engine.RULES_DISTANCE_UNIT, 'ft');
+
+    // Полёт и другие виды со сменой высоты идут тем же ответом — та же единица
+    const flyer = hero(10);
+
+    flyer.system = {
+      ...flyer.system,
+      movement: { ...flyer.system.movement, fly: 60 },
+    };
+
+    const flying = system.getMovementModes(flyer);
+
+    assert.equal(flying.units, engine.RULES_DISTANCE_UNIT);
+
+    assert.ok(
+      flying.modes.some((mode) => mode.id === engine.FLY_MOVEMENT_MODE_ID),
+    );
+  });
+
   it('прыжок с Силой 15: с места 7 фт, с разбегом 15 фт, по прямой', () => {
     const jump = modeOf(
       system.getMovementModes(hero(15)),

@@ -53,6 +53,7 @@ import type { DnDSceneEntity } from './dndEntities.js';
 
 import { isTurnMovementSpent } from './actionRestrictions.js';
 import { hasEntityCondition } from './activeEffectTypes.js';
+import { RULES_DISTANCE_UNIT } from './attackUtils.js';
 import { PRONE_CONDITION_KEY } from './conditionKeys.js';
 import { JUMP_OBSTACLE_RATIO, JUMP_RUN_UP_FEET } from './consts.js';
 import { HOVER_FLAG } from './falling.js';
@@ -461,6 +462,11 @@ export function buildVerticalMovementModes(
  * участки: ядро зону не рисует, а режим прыжка не включается. Дальше — виды
  * со сменой высоты ({@link buildVerticalMovementModes}).
  *
+ * Все расстояния — в футах правил: сцену система не видит. Ответ называет
+ * свою единицу (`units`), и ядро VTTG 0.9.940+ переводит их в единицу сцены —
+ * на сцене в метрах 30 футов хода становятся 9,1 м, а не 30 м. Старое ядро
+ * поле не читает и считает числа единицами сцены, как раньше.
+ *
  * @param speed - Скорость, которой сущность перемещается
  * @param jump - дальности прыжка
  * @param state - скорости и состояние сущности; нет — только ходьба и прыжок
@@ -477,6 +483,7 @@ export function buildMovementModes(
 
   return {
     defaultModeId: WALK_MOVEMENT_MODE_ID,
+    units: RULES_DISTANCE_UNIT,
     modes: [
       {
         id: WALK_MOVEMENT_MODE_ID,
