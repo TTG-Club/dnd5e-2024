@@ -10,6 +10,13 @@
  * токена система при этом не переписывает: база остаётся базой, а эффект,
  * снятый с листа, сразу пропадает и со сцены.
  *
+ * Дальности в ответе — в футах правил: так их хранят и настройки зрения
+ * токена (окно настроек D&D подписывает их футами). Сцену хук не видит, а
+ * ядро VTTG 0.9.942+ по `getRulesDistanceUnit` переводит футы в единицу
+ * сцены. Поэтому сущности D&D хук отвечает всегда — и дальностью обычного
+ * зрения, и тёмным зрением, даже если правила их не меняли: иначе ядро взяло
+ * бы футы токена как есть, и на сцене в метрах 60 фт открывали бы 60 м.
+ *
  * Хук зовётся часто — на каждом кадре тумана, — поэтому ответ кэшируется по
  * объекту сущности: стор приложения заменяет сущность новым объектом при
  * каждом изменении, и старый ответ уходит вместе со старым объектом.
@@ -19,8 +26,10 @@
 
 import type { DnDSceneEntity } from './dndEntities.js';
 
+import { TOKEN_VISION_RANGE_DEFAULT } from '@vtt/shared';
+
 import { resolveActorStats } from './effectPipeline.js';
-import { isTokenVisionEnabled, resolveTokenDarkvision } from './visionUtils.js';
+import { isTokenVisionEnabled } from './visionUtils.js';
 
 /**
  * Зрение сущности по правилам системы — поверх настроек токена. Форма
@@ -30,53 +39,52 @@ import { isTokenVisionEnabled, resolveTokenDarkvision } from './visionUtils.js';
 export interface DndEntityVision {
   /** Зрение включено: эффект дал зрение токену, у которого оно выключено */
   enabled?: boolean;
+  /** Дальность обычного зрения в футах; 0 — без предела */
+  rangeUnits: number;
   /** Дальность тёмного зрения в футах; 0 — нет */
-  darkvisionUnits?: number;
+  darkvisionUnits: number;
 }
 
 /** Кэш ответов по объекту сущности — см. описание модуля */
-const visionCache = new WeakMap<DnDSceneEntity, DndEntityVision | undefined>();
+const visionCache = new WeakMap<DnDSceneEntity, DndEntityVision>();
 
 /**
  * Считает зрение сущности без кэша. Нужен там, где сущность правят на месте
  * (сервер): кэш по объекту отдал бы зрение до правки.
  *
  * @param entity - сущность
- * @returns поправка к зрению токена либо `undefined`, если правила ничего не
- *   меняют
+ * @returns зрение сущности в футах правил: дальность из настроек токена,
+ *   тёмное зрение — итог правил поверх токена
  */
-export function computeEntityVision(
-  entity: DnDSceneEntity,
-): DndEntityVision | undefined {
+export function computeEntityVision(entity: DnDSceneEntity): DndEntityVision {
   const isEnabled = isTokenVisionEnabled(entity.token);
-  const tokenDarkvision = resolveTokenDarkvision(entity.token);
   const darkvision = resolveActorStats(entity).senses.darkvision;
 
-  if (darkvision === tokenDarkvision) {
-    return undefined;
-  }
-
   // Эффект дал тёмное зрение токену с выключенным зрением — зрение включается:
-  // иначе сцена его бы не увидела, а человек не понял бы, почему
+  // иначе сцена его бы не увидела, а человек не понял бы, почему. База при
+  // выключенном зрении — ноль, поэтому тёмное зрение здесь — только от правил
+  const enablesVision = !isEnabled && darkvision > 0;
+
   return {
+    // Не задана — та же дальность по умолчанию, что у сцены приложения
+    rangeUnits: entity.token?.vision?.range ?? TOKEN_VISION_RANGE_DEFAULT,
     darkvisionUnits: darkvision,
-    ...(!isEnabled && darkvision > 0 ? { enabled: true } : {}),
+    ...(enablesVision ? { enabled: true } : {}),
   };
 }
 
 /**
- * Зрение сущности по правилам D&D: поправка к зрению токена от эффектов,
- * предметов и умений.
+ * Зрение сущности по правилам D&D: дальности токена в футах правил и тёмное
+ * зрение от эффектов, предметов и умений.
  *
  * @param entity - сущность
- * @returns поправка к зрению токена либо `undefined`, если правила ничего не
- *   меняют
+ * @returns зрение сущности в футах правил
  */
-export function resolveEntityVision(
-  entity: DnDSceneEntity,
-): DndEntityVision | undefined {
-  if (visionCache.has(entity)) {
-    return visionCache.get(entity);
+export function resolveEntityVision(entity: DnDSceneEntity): DndEntityVision {
+  const cached = visionCache.get(entity);
+
+  if (cached) {
+    return cached;
   }
 
   const resolved = computeEntityVision(entity);

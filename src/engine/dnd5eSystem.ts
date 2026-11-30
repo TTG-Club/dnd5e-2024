@@ -7,6 +7,7 @@ import type {
   ConditionDefinition,
   CustomArea,
   DiceRollData,
+  DistanceUnit,
   EffectAura,
   EntityResource,
   EntityVitality,
@@ -1881,7 +1882,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.36';
+  readonly version = '0.11.37';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -1989,6 +1990,19 @@ export class Dnd5eVttSystem implements VttSystem {
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   getDefaultGridSettings(): SystemGridDefaults {
     return { units: RULES_DISTANCE_UNIT, scale: RULES_FEET_PER_CELL };
+  }
+
+  /**
+   * Единица расстояний правил D&D (VTTG 0.9.942+): футы. В них хук зрения
+   * отдаёт дальности, хук света — радиусы, а эффекты записывают радиус ауры;
+   * сцену хуки не видят, и ядро само переводит эти величины в единицу сцены
+   * (на сцене в метрах тёмное зрение 60 фт — 18,3 м, а не 60 м). Ядро старше
+   * метод не зовёт и берёт числа как единицы сцены — отсюда
+   * `compatibility.minimum` 0.9.942.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getRulesDistanceUnit(): DistanceUnit {
+    return RULES_DISTANCE_UNIT;
   }
 
   /**
@@ -2780,6 +2794,8 @@ export class Dnd5eVttSystem implements VttSystem {
    * Зрение сущности по правилам D&D — хук сцены приложения: тёмное зрение от
    * эффектов, предметов и умений поверх настроек токена. Ядро, которое хука
    * ещё не знает, его просто не зовёт — сцена тогда видит только токен.
+   * Дальности — в футах правил (`getRulesDistanceUnit`): ядро переведёт их в
+   * единицу сцены.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   resolveEntityVision(entity: SceneEntity): DndEntityVision | undefined {
@@ -2793,6 +2809,8 @@ export class Dnd5eVttSystem implements VttSystem {
    * поверх света фишки. Хук для сцены приложения по образцу
    * `resolveEntityVision`: ядро зовёт его при расчёте света фишки. Хук в
    * контракте необязательный: без него сцена видит только свет фишки.
+   * Радиусы — в футах правил (`getRulesDistanceUnit`): ядро переведёт их в
+   * единицу сцены.
    */
   // eslint-disable-next-line class-methods-use-this -- хук для ядра: вызывается на экземпляре системы
   resolveEntityLight(entity: SceneEntity): DndEntityLight | undefined {
@@ -2843,7 +2861,9 @@ export class Dnd5eVttSystem implements VttSystem {
   /**
    * Достаёт ли аура по вертикали (VTTG 0.9.780): аура тянется на радиус во все
    * стороны от существа, и зазор между отрезками фишек по высоте не больше
-   * радиуса. План и перекрытия ядро проверило до вызова.
+   * радиуса. План и перекрытия ядро проверило до вызова. Отрезки — в единицах
+   * сцены; радиус, записанный в футах правил, ядро VTTG 0.9.942+ по
+   * `getRulesDistanceUnit` уже перевело в единицы сцены — сравнение прямое.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   auraReachesVertically(
