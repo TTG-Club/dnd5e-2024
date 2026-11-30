@@ -33,6 +33,7 @@
     readAlternativeShownParts,
     resolveCreatureActionAttackBonus,
     resolveEntityActionBlocks,
+    RULES_DISTANCE_UNIT,
     SAVE_TYPE_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
@@ -573,7 +574,8 @@
    *   «Рукопашная или дальнобойная, 5 фт. / 30/120 фт.»
    */
   function getActionSubtitle(action: CreatureAction): string {
-    const unit = DISTANCE_UNIT_SHORT[action.distanceUnit ?? 'ft'];
+    const unit =
+      DISTANCE_UNIT_SHORT[action.distanceUnit ?? RULES_DISTANCE_UNIT];
 
     if (action.areaOfEffect) {
       const shape =

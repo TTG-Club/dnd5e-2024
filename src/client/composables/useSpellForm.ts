@@ -35,6 +35,7 @@ import {
   getSpellDamageParts,
   PROJECTILE_DISTRIBUTION_OPTIONS,
   readSpellOwnSaveDC,
+  RULES_DISTANCE_UNIT,
   SAVE_EFFECT_OPTIONS,
   SAVE_TYPE_OPTIONS,
   SPELL_LEVEL_OPTIONS,
@@ -77,7 +78,7 @@ export function useSpellForm(
 
   // Дистанция
   const range = ref(0);
-  const rangeUnit = ref<DistanceUnit>('ft');
+  const rangeUnit = ref<DistanceUnit>(RULES_DISTANCE_UNIT);
   const rangeSpecial = ref('');
 
   // Длительность
@@ -92,7 +93,7 @@ export function useSpellForm(
   const areaSize = ref(20);
   const areaWidth = ref(5);
   const areaHeight = ref(10);
-  const areaUnit = ref<DistanceUnit>('ft');
+  const areaUnit = ref<DistanceUnit>(RULES_DISTANCE_UNIT);
   const areaResizable = ref(false);
 
   // Цели
@@ -366,7 +367,7 @@ export function useSpellForm(
         materialConsumed.value = false;
 
         range.value = 0;
-        rangeUnit.value = 'ft';
+        rangeUnit.value = RULES_DISTANCE_UNIT;
         rangeSpecial.value = '';
 
         durationValue.value = 0;
@@ -378,7 +379,7 @@ export function useSpellForm(
         areaShape.value = 'circle';
         areaSize.value = 20;
         areaWidth.value = 5;
-        areaUnit.value = 'ft';
+        areaUnit.value = RULES_DISTANCE_UNIT;
 
         targetType.value = 'creature';
         targetCount.value = 1;

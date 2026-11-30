@@ -1203,8 +1203,6 @@ export function parseCost(
 
 export type { HealthCondition, HpDisplayMode } from '@vtt/shared';
 
-export { getHealthCondition, HEALTH_CONDITIONS } from '@vtt/shared';
-
 // ============================================================
 // Существа — Типы (Creature Categories)
 // ============================================================

@@ -34,6 +34,7 @@
     MAX_SAVE_OVERRIDE_USES,
     MIN_COOLDOWN_TURNS,
     normalizeCooldownTurns,
+    RULES_DISTANCE_UNIT,
     SAVE_EFFECT_OPTIONS,
     SAVE_TYPE_OPTIONS,
   } from '@vtt/shared/system/dnd.js';
@@ -158,12 +159,12 @@
     areaSize: 15,
     areaWidth: 5,
     areaHeight: 0,
-    areaUnit: 'ft',
+    areaUnit: RULES_DISTANCE_UNIT,
     areaResizable: false,
     reach: 5,
     rangeNormal: 0,
     rangeLong: 0,
-    distanceUnit: 'ft',
+    distanceUnit: RULES_DISTANCE_UNIT,
     rangeType: 'melee',
     activeEffects: [],
     recharge: 'none',
@@ -305,13 +306,13 @@
         form.areaSize = action.areaOfEffect?.size ?? 15;
         form.areaWidth = action.areaOfEffect?.width ?? 5;
         form.areaHeight = action.areaOfEffect?.height ?? 0;
-        form.areaUnit = action.areaOfEffect?.unit ?? 'ft';
+        form.areaUnit = action.areaOfEffect?.unit ?? RULES_DISTANCE_UNIT;
         form.areaResizable = action.areaOfEffect?.resizable ?? false;
 
         form.reach = action.reach ?? 5;
         form.rangeNormal = action.range?.normal ?? 0;
         form.rangeLong = action.range?.long ?? 0;
-        form.distanceUnit = action.distanceUnit ?? 'ft';
+        form.distanceUnit = action.distanceUnit ?? RULES_DISTANCE_UNIT;
         form.rangeType = action.rangeType ?? 'melee';
 
         form.activeEffects = action.activeEffects
@@ -337,12 +338,12 @@
         form.areaSize = 15;
         form.areaWidth = 5;
         form.areaHeight = 0;
-        form.areaUnit = 'ft';
+        form.areaUnit = RULES_DISTANCE_UNIT;
         form.areaResizable = false;
         form.reach = 5;
         form.rangeNormal = 0;
         form.rangeLong = 0;
-        form.distanceUnit = 'ft';
+        form.distanceUnit = RULES_DISTANCE_UNIT;
         form.rangeType = 'melee';
         form.activeEffects = [];
         form.recharge = 'none';

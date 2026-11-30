@@ -7,6 +7,7 @@ import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
 import {
   checkSpellRange,
   getSpellMaxRange,
+  RULES_DISTANCE_UNIT,
   toReachDistance,
 } from '@vtt/shared/system/dnd.js';
 
@@ -103,7 +104,7 @@ export function measureTokenDistanceOnScene(
     return null;
   }
 
-  const units = scene.gridSettings.units ?? 'ft';
+  const units = scene.gridSettings.units ?? RULES_DISTANCE_UNIT;
 
   // На сетке расстояние и так кратно клетке. Без сетки оно непрерывное, и
   // округление до целой единицы — допуск в полфута: фишка, поставленная «почти
@@ -164,7 +165,10 @@ export function getSpellMaxRangeOnScene(spell: Spell): number | null {
     return null;
   }
 
-  return getSpellMaxRange(spell, scene.gridSettings.units ?? 'ft');
+  return getSpellMaxRange(
+    spell,
+    scene.gridSettings.units ?? RULES_DISTANCE_UNIT,
+  );
 }
 
 /**

@@ -21,9 +21,11 @@ import type { DistanceUnit } from '@vtt/shared';
 import type { CreatureAction } from './creatureTypes.js';
 import type { DnDGameItem } from './dndEntities.js';
 
-import { DEFAULT_DISTANCE_UNIT } from '@vtt/shared';
-
-import { checkCreatureActionRange, checkRange } from './attackUtils.js';
+import {
+  checkCreatureActionRange,
+  checkRange,
+  RULES_DISTANCE_UNIT,
+} from './attackUtils.js';
 import { getDefaultWeaponAbility } from './calculations.js';
 import { THROWN_WEAPON_PROPERTY } from './consts.js';
 
@@ -147,7 +149,7 @@ export function withWeaponAttackKind(
 export function listReachableCreatureActionAttackKinds(
   action: CreatureAction,
   distance: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
 ): readonly AttackKind[] {
   return listCreatureActionAttackKinds(action).filter(
     (kind) =>
@@ -171,7 +173,7 @@ export function listReachableCreatureActionAttackKinds(
 export function listReachableWeaponAttackKinds(
   weapon: DnDGameItem,
   distance: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
 ): readonly AttackKind[] {
   return listWeaponAttackKinds(weapon).filter(
     (kind) =>

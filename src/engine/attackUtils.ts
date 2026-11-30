@@ -32,7 +32,7 @@ import type { EffectTriggerSaveMode } from './effectTriggerTypes.js';
 
 import { z } from 'zod';
 
-import { convertDistance, DEFAULT_DISTANCE_UNIT } from '@vtt/shared';
+import { convertDistance } from '@vtt/shared';
 
 import {
   buildSaveVsConditionFlag,
@@ -1179,7 +1179,7 @@ export const RULES_FEET_PER_CELL = 5;
  */
 export function toSceneFeetLimit(
   feet: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
 ): number {
   return toSceneRangeLimit(feet, RULES_DISTANCE_UNIT, sceneUnit);
 }
@@ -1204,7 +1204,7 @@ export function toSceneFeetLimit(
 export function countSceneRangeSteps(
   distance: number,
   stepFeet: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
 ): number {
   if (!(stepFeet > 0) || !(distance > 0)) {
     return 0;
@@ -1286,11 +1286,11 @@ function checkAttackRangeOnScene(
 export function checkRange(
   weapon: DnDGameItem,
   distance: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
 ): { allowed: boolean; disadvantage: boolean } {
   return checkAttackRangeOnScene(
     weapon,
-    weapon.distanceUnit ?? DEFAULT_DISTANCE_UNIT,
+    weapon.distanceUnit ?? RULES_DISTANCE_UNIT,
     distance,
     sceneUnit,
   );
@@ -1323,9 +1323,9 @@ export function checkRange(
 export function checkCreatureActionRange(
   action: CreatureAction,
   distance: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
 ): { allowed: boolean; disadvantage: boolean } {
-  const unit = action.distanceUnit ?? DEFAULT_DISTANCE_UNIT;
+  const unit = action.distanceUnit ?? RULES_DISTANCE_UNIT;
 
   if (!action.rangeType && action.range) {
     const maxRange = toSceneRangeLimit(
@@ -1377,7 +1377,11 @@ export function getSpellMaxRange(
   sceneUnit: DistanceUnit,
 ): number | null {
   if (spell.deliveryType === 'melee' || spell.deliveryType === 'touch') {
-    return toSceneRangeLimit(DEFAULT_REACH_FEET, 'ft', sceneUnit);
+    return toSceneRangeLimit(
+      DEFAULT_REACH_FEET,
+      RULES_DISTANCE_UNIT,
+      sceneUnit,
+    );
   }
 
   if (

@@ -20,6 +20,7 @@
     getMovementList,
     resolveInitiativeRollMode,
     rollDamageFormula,
+    RULES_DISTANCE_UNIT,
   } from '@vtt/shared/system/dnd.js';
 
   import { useProficiencyBonus } from '../../composables/useProficiencyBonus';
@@ -182,7 +183,7 @@
     climb: 0,
     burrow: 0,
     hover: false,
-    units: 'ft',
+    units: RULES_DISTANCE_UNIT,
   };
 
   const creatureMovement = computed<ActorMovement>(
@@ -220,7 +221,8 @@
 
   /** Сокращение единиц измерения — оно одно у плитки и у подсказки */
   const movementUnitLabel = computed(
-    () => DISTANCE_UNIT_SHORT[creatureMovement.value.units ?? 'ft'],
+    () =>
+      DISTANCE_UNIT_SHORT[creatureMovement.value.units ?? RULES_DISTANCE_UNIT],
   );
 
   const isMovementOpen = ref(false);

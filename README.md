@@ -448,7 +448,9 @@ npm run release -- 0.2.5     # явный номер
 Ключевые поля `system.json`: `manifest` (стабильная ссылка на свежий манифест — по
 ней проверяются обновления), `download` (архив конкретной версии), `compatibility`
 (минимальная и проверенная версия VTTG), `authors`, `url`, `license`, `readme`,
-`bugs`, `changelog`, а также поля VTTG: `dataPath`, `client`, `defaultDistanceUnit`.
+`bugs`, `changelog`, а также поля VTTG: `dataPath`, `client`. Единицу и масштаб
+сетки новой сцены система отдаёт хуком `getDefaultGridSettings`, а не полем
+манифеста.
 
 ## Система эффектов
 
@@ -3449,10 +3451,8 @@ Shift / Ctrl / Alt / Cmd; погашенная кнопка (Q — «Атака�
 
 С VTTG 0.9.751 система отдаёт ядру виды перемещения (`getMovementModes`,
 `src/engine/movementModes.ts`); ядро по ним красит маршрут, пишет подпись у
-курсора и двигает фишку. `getMovementRange` система пока тоже отдаёт (ядро
-зовёт его, только когда у системы нет `getMovementModes`, — у нас он есть); он
-уйдёт на шаге «Удаление старого» вместе с членом контракта в ядре
-(`docs/NEUTRAL_CORE_PLAN.md`). Числа ходьбы у них общие (`resolveTurnSpeed`).
+курсора и двигает фишку. Старого `getMovementRange` у системы нет: ядро зовёт
+его, только когда нет `getMovementModes`. Скорость на ход — `resolveTurnSpeed`.
 
 - **Ходьба** — вид по умолчанию, по маршруту: до Скорости шагом, до двух
   Скоростей — «Рывок».
@@ -3801,7 +3801,7 @@ Shift / Ctrl / Alt / Cmd; погашенная кнопка (Q — «Атака�
 «за каждые N фт пути» и падение. Хуки ниже сетки не получают, отвечают в
 футах, и на сцене в метрах их числа ложатся как метры:
 
-- `getTotalMovementSpeed`, `getMovementRange`, `getMovementModes` — Скорость,
+- `getTotalMovementSpeed`, `getMovementModes` — Скорость,
   «Рывок» и прыжки (30 футов становятся 30 м);
 - `resolveEntityLight` — радиусы света;
 - `resolveEntityVision` — дальность тёмного зрения (`darkvisionUnits`); правило

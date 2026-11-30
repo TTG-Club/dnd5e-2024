@@ -22,7 +22,7 @@ import type {
 import type { EffectFlagKey } from './activeEffectTypes.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 
-import { DEFAULT_DISTANCE_UNIT, DISTANCE_UNIT_SHORT } from '@vtt/shared';
+import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
 
 import { hasEntityCondition } from './activeEffectTypes.js';
 import { countSceneRangeSteps, RULES_DISTANCE_UNIT } from './attackUtils.js';
@@ -74,7 +74,7 @@ const FALL_LABELS = {
  */
 export function resolveFallDiceCount(
   fallHeight: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
 ): number {
   return Math.min(
     FALL_MAX_DICE,
@@ -91,7 +91,7 @@ export function resolveFallDiceCount(
  */
 export function resolveFallDamageFormula(
   fallHeight: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
 ): string | null {
   const dice = resolveFallDiceCount(fallHeight, sceneUnit);
 
@@ -154,7 +154,7 @@ export function applyFallToEntity(
   entity: DnDSceneEntity,
   fallHeight: number,
   rollFormula: FallDamageRoller,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  sceneUnit: DistanceUnit = RULES_DISTANCE_UNIT,
 ): FallOutcome {
   // Футы — целыми, как раньше; метры — до десятых: 4,5 м, а не 5
   const height =

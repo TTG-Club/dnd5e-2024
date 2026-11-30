@@ -30,6 +30,7 @@ import {
   isDnDEffect,
   parseCost,
   parseCustomBonuses,
+  RULES_DISTANCE_UNIT,
   SAVE_EFFECT_OPTIONS,
   SAVE_TYPE_OPTIONS,
   toStoredCustomBonus,
@@ -105,7 +106,7 @@ export function useWeaponForm(
   const ammunitionType = ref<AmmunitionType | ''>('');
   const consumable = ref(false);
   const mastery = ref<string>(NO_SELECTION);
-  const distanceUnit = ref<DistanceUnit>('ft');
+  const distanceUnit = ref<DistanceUnit>(RULES_DISTANCE_UNIT);
   const sourceKey = ref<string | undefined>(FALLBACK_SOURCE_KEY);
   const source = ref<SourceDefinition | undefined>(undefined);
   const isSRD = ref(false);
@@ -265,7 +266,7 @@ export function useWeaponForm(
         ammunitionType.value = weapon.ammunitionType ?? '';
         consumable.value = weapon.consumable ?? false;
         mastery.value = weapon.mastery ?? NO_SELECTION;
-        distanceUnit.value = weapon.distanceUnit ?? 'ft';
+        distanceUnit.value = weapon.distanceUnit ?? RULES_DISTANCE_UNIT;
         sourceKey.value = weapon.sourceKey ?? FALLBACK_SOURCE_KEY;
         source.value = weapon.source;
         isSRD.value = weapon.isSRD ?? false;
@@ -327,7 +328,7 @@ export function useWeaponForm(
         ammunitionType.value = '';
         consumable.value = false;
         mastery.value = NO_SELECTION;
-        distanceUnit.value = 'ft';
+        distanceUnit.value = RULES_DISTANCE_UNIT;
         sourceKey.value = FALLBACK_SOURCE_KEY;
         source.value = undefined;
         isSRD.value = false;
@@ -514,7 +515,9 @@ export function useWeaponForm(
       isSRD: isSRD.value || undefined,
       isReadOnly: false,
       distanceUnit:
-        distanceUnit.value !== 'ft' ? distanceUnit.value : undefined,
+        distanceUnit.value !== RULES_DISTANCE_UNIT
+          ? distanceUnit.value
+          : undefined,
       isAdamantine: isAdamantine.value || undefined,
       isMagical: isMagical.value || undefined,
       isFocus: isFocus.value || undefined,

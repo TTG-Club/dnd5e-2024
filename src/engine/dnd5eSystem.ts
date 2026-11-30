@@ -17,7 +17,6 @@ import type {
   ItemStorageVerdict,
   MeasurementTemplate,
   MovementModes,
-  MovementRange,
   SceneEntity,
   ScenePoint3d,
   ServerRollRequester,
@@ -78,7 +77,6 @@ import type {
 } from './turnEffects.js';
 
 import {
-  getHealthCondition,
   HEALTH_CONDITIONS,
   isActorEntity,
   isCreatureEntity,
@@ -277,34 +275,6 @@ import {
   resolveTurnSummaryLabel,
   settleEffectsByWorldTime,
 } from './turnEffects.js';
-
-/**
- * Type-guard: значение — валидное состояние здоровья (`HealthCondition`).
- *
- * @param value - проверяемый элемент
- * @returns true, если value имеет форму HealthCondition
- */
-function isHealthCondition(value: unknown): value is HealthCondition {
-  return (
-    isRecord(value)
-    && typeof value.key === 'string'
-    && typeof value.minPercent === 'number'
-    && typeof value.maxPercent === 'number'
-    && typeof value.color === 'string'
-  );
-}
-
-/**
- * Type-guard: значение — массив валидных состояний здоровья.
- * Внешние `customConditions` приходят как `unknown[]` (контракт VttSystem)
- * и валидируются здесь перед передачей в типизированный расчёт.
- *
- * @param value - проверяемое значение
- * @returns true, если value — массив HealthCondition
- */
-function isHealthConditionArray(value: unknown): value is HealthCondition[] {
-  return Array.isArray(value) && value.every(isHealthCondition);
-}
 
 /** Подпись момента в сводке сработавших зон */
 const AREA_SUMMARY_LABEL = 'область';
@@ -1910,7 +1880,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.33';
+  readonly version = '0.11.34';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2747,44 +2717,10 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
-   * Дальность хода сущности за один ход — старый член контракта: ядро зовёт его,
-   * только когда у системы нет {@link getMovementModes}, а он у нас есть, так
-   * что на поддерживаемом ядре метод не вызывается. Держится до шага
-   * «Удаление старого» (`docs/NEUTRAL_CORE_PLAN.md`) — уйдёт вместе с членом
-   * контракта в ядре; на нём стоят тесты дальности хода.
-   * Скорость на ход — {@link resolveTurnSpeed}.
-   *
-   * «Рывок» даёт прибавку, равную Скорости, — отсюда удвоение предела.
-   *
-   * Ауры с карты приходят отдельным списком по той же причине, что и у
-   * {@link getTotalMovementSpeed}; хост передаёт их с VTTG 0.9.637.
-   *
-   * @param entity - сущность токена
-   * @param ambientEffects - эффекты аур, накрывающих токен
-   */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  getMovementRange(
-    entity: SceneEntity,
-    ambientEffects: readonly BaseActiveEffect[] = [],
-  ): MovementRange | null {
-    // Сущность без данных системы считать не по чему
-    if (!isDndSceneEntity(entity)) {
-      return null;
-    }
-
-    const base = resolveTurnSpeed(
-      entity,
-      resolveActorStats(entity, collectDndAmbientEffects(ambientEffects)),
-    );
-
-    return base > 0 ? { base, extended: base * 2 } : { base: 0, extended: 0 };
-  }
-
-  /**
    * Виды перемещения сущности (VTTG 0.9.751+): ходьба с «Рывком» по маршруту
-   * и прыжок по прямой. Ядро с этим методом `getMovementRange` уже не зовёт —
-   * тот остаётся для старого приложения, и числа ходьбы у них общие
-   * (`resolveTurnSpeed`).
+   * и прыжок по прямой. Скорость на ход — `resolveTurnSpeed`; «Рывок» даёт
+   * прибавку, равную Скорости. Ауры с карты приходят отдельным списком по той
+   * же причине, что и у {@link getTotalMovementSpeed}.
    *
    * @param entity - сущность токена
    * @param ambientEffects - эффекты аур, накрывающих токен
@@ -3355,25 +3291,6 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
-   * Определяет состояние здоровья по текущим и максимальным ХП по правилам системы.
-   */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  getHealthCondition(
-    currentHp: number,
-    maxHp: number,
-    isActor?: boolean,
-    customConditions?: unknown[],
-  ):
-    { key: string; nameEn: string; nameRu: string; color: string } | undefined {
-    return getHealthCondition(
-      currentHp,
-      maxHp,
-      isActor,
-      isHealthConditionArray(customConditions) ? customConditions : undefined,
-    );
-  }
-
-  /**
    * Возвращает таблицу состояний здоровья D&D 5e по умолчанию (пороги %ХП).
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
@@ -3382,71 +3299,13 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
-   * Возвращает сводку ХП актёра для HUD выбранного токена (панель над сценой).
-   * Читает `system.hitPoints` защитно из нейтрального блоба — ядро не знает
-   * имён D&D-полей.
-   *
-   * Максимум берётся с учётом эффектов (ключ `hitPoints.max`) — тем же
-   * расчётом, что у плитки хитов листа и у ограничения текущих хитов сверху.
-   * Иначе после «Ложной жизни» HUD показывал бы 25/20: текущие хиты выше
-   * собственного максимума.
-   */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  getActorHudSummary(actor: BaseActor): {
-    hp: { current: number; max: number; temp: number };
-  } {
-    const hitPoints = isRecord(actor.system.hitPoints)
-      ? actor.system.hitPoints
-      : undefined;
-
-    const baseMax = typeof hitPoints?.max === 'number' ? hitPoints.max : 0;
-
-    return {
-      hp: {
-        current: typeof hitPoints?.current === 'number' ? hitPoints.current : 0,
-        max: isDndSceneEntity(actor) ? resolveEntityMaxHp(actor) : baseMax,
-        temp: typeof hitPoints?.temp === 'number' ? hitPoints.temp : 0,
-      },
-    };
-  }
-
-  /**
-   * Возвращает хиты сущности для полосы и подписи НАД ТОКЕНОМ на сцене.
-   *
-   * Ядро читало `system.hitPoints` непрозрачным блобом и брало поле `max`, где
-   * записан исходный запас листа. Но записанный максимум — не весь максимум:
-   * эффект с ключом `hitPoints.max` («Помощь») поднимает потолок, и вылеченная
-   * до 25 сущность с `max: 20` рисовалась над токеном как «25/20» — полоса
-   * упиралась в край и спорила с листом.
-   *
-   * Поэтому максимум считается тем же `resolveEntityMaxHp`, что и плитка хитов
-   * листа, лечение и ограничение текущих хитов сверху: разнобой не должен
-   * вернуться с другой стороны. Текущие хиты — `resolveEntityCurrentHp`: у
-   * существа без явного `current` это полный запас ЛИСТА (см. `hitPoints.ts`).
-   *
-   * Сущность не в форме D&D — `undefined`, ядро откатится на чтение блоба само.
-   */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  getEntityHitPoints(
-    entity: SceneEntity,
-  ): { current: number; max: number; temp: number } | undefined {
-    if (!isDndSceneEntity(entity)) {
-      return undefined;
-    }
-
-    return {
-      current: resolveEntityCurrentHp(entity),
-      max: resolveEntityMaxHp(entity),
-      // Временные хиты необязательны у обоих видов сущностей — читаем защитно,
-      // как это делает `getActorHudSummary`
-      temp: resolveEntityTempHp(entity),
-    };
-  }
-
-  /**
    * Ресурсы сущности для полосок ядра (VTTG 0.9.920+): у D&D 5e это одна
    * полоса — хиты. Числа те же, что у плитки хитов листа: максимум с учётом
-   * эффектов (`hitPoints.max`), временные хиты отдельно.
+   * эффектов (`hitPoints.max`), временные хиты отдельно. Максимум считается
+   * тем же `resolveEntityMaxHp`, что у лечения и ограничения текущих хитов
+   * сверху, — иначе после «Помощи» над фишкой было бы «25/20». Текущие хиты —
+   * `resolveEntityCurrentHp`: у существа без явного `current` это полный запас
+   * листа; временные необязательны у обоих видов сущностей и читаются защитно.
    *
    * Хиты помечены здоровьем (`health`): только тогда ядро красит полосу и
    * пишет слово над фишкой по таблице состояний здоровья мира («Невредим…

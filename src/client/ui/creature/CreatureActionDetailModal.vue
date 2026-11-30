@@ -18,6 +18,7 @@
     readAlternativeShownParts,
     resolveActionLimit,
     resolveCreatureActionAttackBonus,
+    RULES_DISTANCE_UNIT,
     SAVE_EFFECT_OPTIONS,
     SAVE_TYPE_LABELS,
   } from '@vtt/shared/system/dnd.js';
@@ -70,7 +71,8 @@
 
   /** Единица расстояния действия в коротком виде */
   const distanceUnitLabel = computed(
-    () => DISTANCE_UNIT_SHORT[props.action?.distanceUnit ?? 'ft'],
+    () =>
+      DISTANCE_UNIT_SHORT[props.action?.distanceUnit ?? RULES_DISTANCE_UNIT],
   );
 
   /** Досягаемость ближнего боя действия (по умолчанию — стандартная) */

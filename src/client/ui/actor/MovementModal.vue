@@ -19,6 +19,7 @@
     MOVEMENT_LABELS,
     MOVEMENT_PRIORITY,
     NEW_CUSTOM_BONUS,
+    RULES_DISTANCE_UNIT,
     toStoredCustomBonus,
   } from '@vtt/shared/system/dnd.js';
 
@@ -75,7 +76,7 @@
     climb: 0,
     burrow: 0,
     hover: false,
-    units: 'ft',
+    units: RULES_DISTANCE_UNIT,
   });
 
   /** Свои бонусы черновика: правятся до «Применить», лист их пока не видит */

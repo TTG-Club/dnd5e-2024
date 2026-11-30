@@ -40,11 +40,11 @@
 - **Бой.** `useInitiativeStore().encounter` с полями `entries`, `currentTurnIndex`, `round`,
   `isActive`; ходящий — `entries[currentTurnIndex].actorId` (`src/client/composables/encounterTurn.ts`),
   штамп хода — `${round}:${currentTurnIndex}`.
-- **Хиты.** Методы `getEntityHitPoints`, `getActorHudSummary`, `getHealthCondition`,
-  `getDefaultHealthConditions`; `HEALTH_CONDITIONS`, `HpDisplayMode`, `DamageApplyResult`; боевой
-  канал `entity:apply-combat-state` с парой `pickCombatState` / `settleCombatState`.
-- **Расстояния.** `convertDistance`, `DEFAULT_DISTANCE_UNIT`, `DISTANCE_UNIT_SHORT`,
-  `DISTANCE_UNIT_OPTIONS`, `GridSettings.units` и `.scale`, `resolveGridUnitsPerCell`.
+- **Хиты.** Метод `getDefaultHealthConditions`; `HEALTH_CONDITIONS`, `HpDisplayMode`,
+  `DamageApplyResult`; боевой канал `entity:apply-combat-state` с парой `pickCombatState` /
+  `settleCombatState`.
+- **Расстояния.** `convertDistance`, `DISTANCE_UNIT_SHORT`, `DISTANCE_UNIT_OPTIONS`,
+  `GridSettings.units` и `.scale`, `resolveGridUnitsPerCell`.
 - **Кубики.** `useDiceRollerStore()` — `parseAndRoll`, `animateRoll`, `enable`, `isDiceBoxReady`,
   `waitForNextAnimation`; `DiceRollData` и `DiceGroupResult` с числовыми `sides` и `values`.
 - **Листы.** `api.actorSheet({ actorType: 'character' })`. Новому актёру ядро зовёт
@@ -107,12 +107,13 @@
   серия спасбросков и метка смерти.
 - `rollCreatureInstanceResource` / `applyCreatureInstanceResource` — бросок формулы хитов статблока
   и запись запаса копии внутри системы вместо записи `system.hitPoints` ядром.
-- `getEntityHitPoints` и `getActorHudSummary` остаются до шага «Удаление старого» и уйдут вместе с
-  удалением этих членов контракта в ядре. Ядро ниже `compatibility.minimum` систему не запустит, а
-  ядро 0.9.926+ их по сути не зовёт: `getActorHudSummary` — только у системы без
+- `getEntityHitPoints`, `getActorHudSummary` и `getHealthCondition` из системы удалены (0.11.34).
+  Ядро 0.9.926+ их у нас не зовёт: `getActorHudSummary` — только у системы без
   `getEntityResources` и `getEntityHitPoints`, а `getEntityHitPoints` — запасным путём, когда
   `getEntityResources` или `getEntityVitality` ответили `undefined`. У нас это бывает только для
-  сущности не в форме D&D, и тогда `getEntityHitPoints` тоже отдаёт `undefined`.
+  сущности не в форме D&D, и метод тогда тоже отдавал `undefined` — поведение не изменилось.
+  Метод `getHealthCondition` ядро у системы не вызывает: таблицу состояний считает своя функция
+  `getHealthCondition` из `@vtt/shared`.
 
 **Проверка.** Полоска над фишкой и в панели выделенной фишки, ±ХП, временные хиты, фишка «лежит»
 на нуле, новый экземпляр существа с брошенными хитами, значения совпадают с листом.
@@ -202,9 +203,12 @@
   `RULES_DISTANCE_UNIT` и `RULES_FEET_PER_CELL` в `src/engine/attackUtils.ts`). Тот же
   `RULES_FEET_PER_CELL` — запасной масштаб клетки у аур (`auraMath.ts`) и у объёма шаблона.
 - `getDistanceUnits()` не объявляем: встроенный список (футы, метры, мили, километры) нам подходит.
-- На шаге «Удаление старого» убрать `defaultDistanceUnit` из `system.json`: для сцен ядро это поле
-  не читает — сервер только пересылает его в списке систем, и никто его там не использует.
-- ⚠️ Известный долг, который этот этап делает заметнее: `getMovementRange`, `getMovementModes`,
+- Поле `defaultDistanceUnit` из `system.json` удалено (0.11.34): для сцен ядро его не читает —
+  сервер только пересылал его в списке систем.
+- `DEFAULT_DISTANCE_UNIT` из `@vtt/shared` система больше не берёт: запасная единица у оружия,
+  действий существ, падения и проверок дальности — своя `RULES_DISTANCE_UNIT`, литералы `'ft'`
+  в клиенте (подписи и умолчания форм) заменены на неё же (0.11.34).
+- ⚠️ Известный долг, который этот этап делает заметнее: `getMovementModes`,
   `getTotalMovementSpeed` и `resolveEntityHeight` отдают числа в футах при любой единице сцены
   (`src/engine/movementModes.ts`). На сцене в метрах дальность хода завышена. Чинить переводом
   через `convertDistance`, как уже сделано для дальности атак (`toSceneRangeLimit` в
@@ -347,13 +351,25 @@
   (она работает и на старом ядре с новыми ручками, и на новом), и только после неё — ядро без
   старых. Система обновляется по своему манифесту сама.
 
-**Что делаем в системе в этом заходе.**
+**Сделано в системе заранее (0.11.34)** — система уже не пользуется ручками, которые уходят, и
+работает на ядре и со старыми, и без них:
 
-- `HOST_CONTRACT_VERSION` → `2.0.0`, `compatibility.minimum` → версия ядра с удалением.
-- Убрать реализацию `getEntityHitPoints`, `getActorHudSummary` и `getMovementRange` в
-  `src/engine/dnd5eSystem.ts` (тесты дальности хода, которые стоят на `getMovementRange`,
-  перевести на `getMovementModes`).
-- Полный прогон из раздела «Как проверять».
+- ✅ Удалены реализации `getEntityHitPoints`, `getActorHudSummary`, `getHealthCondition` и
+  `getMovementRange` в `src/engine/dnd5eSystem.ts` вместе с проверкой таблицы состояний
+  `isHealthConditionArray` и неиспользуемым реэкспортом `getHealthCondition` /
+  `HEALTH_CONDITIONS` из `src/engine/consts.ts`. Тесты переведены на `getEntityResources` и
+  `getMovementModes`.
+- ✅ `DEFAULT_DISTANCE_UNIT` и литералы `'ft'` заменены своей `RULES_DISTANCE_UNIT`.
+- ✅ Поле `defaultDistanceUnit` убрано из `system.json`.
+
+**Что осталось до удаления старых ручек в приложении.** Делается, когда выйдет приложение с
+контрактом хоста `2.0.0`:
+
+- поднять `HOST_CONTRACT_VERSION` (`scripts/lib/hostContract.mjs`) до `2.0.0` и
+  `compatibility.minimum` в `system.json` — до версии ядра с удалением;
+- убрать проверку наличия `setActive` / `activeOf` у `api.movementMode` в
+  `src/client/composables/flightAction.ts`, если в типе ядра они станут обязательными;
+- полный прогон из раздела «Как проверять».
 
 Проверки наличия ручек, ставшие всегда истинными после подъёма `minimum` до 0.9.926
 (`'actionShelf' in api`, `'movementMode' in api`, `'chatFollowUpActions' in api`,

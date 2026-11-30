@@ -310,4 +310,4 @@ calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
 | `ActorMovement.units` | `types/base.ts` | нейтральное |
 | `DnDGameItem.distanceUnit` | `system/dnd/dndEntities.ts` | D&D-форма — reach/range оружия (default `ft`) |
 | `CreatureAction.distanceUnit` | `system/dnd/creatureTypes.ts` | D&D-форма — досягаемость действия существа |
-| `SystemManifest.defaultDistanceUnit` | `types/module.ts` | манифест системы (`'ft' \| 'm'`) — единица по умолчанию для системы |
+| `RULES_DISTANCE_UNIT` | `attackUtils.ts` | единица правил системы (`ft`) — запасная, когда у сцены, оружия или действия своей нет; сетку новой сцены система отдаёт через `getDefaultGridSettings` |

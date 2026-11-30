@@ -112,13 +112,16 @@ describe('getEntityResources — хиты одной главной полосо
     assert.equal(hitPoints.max, 11);
   });
 
-  it('совпадает с прежним ответом getEntityHitPoints', () => {
-    const hero = heroWith({ current: 4, max: 9, temp: 2 });
+  it('без поля временных хитов временные — ноль', () => {
+    const hero = heroWith({ current: 4, max: 9 });
+
+    delete hero.system.hitPoints.temp;
+
     const [hitPoints] = system.getEntityResources(hero);
 
     assert.deepEqual(
       { current: hitPoints.current, max: hitPoints.max, temp: hitPoints.temp },
-      system.getEntityHitPoints(hero),
+      { current: 4, max: 9, temp: 0 },
     );
   });
 });

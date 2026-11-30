@@ -12,6 +12,7 @@
     describeWeaponDamage,
     formatDiceLetters,
     getWeaponDamageParts,
+    RULES_DISTANCE_UNIT,
     sumWeaponModifierParts,
     WEAPON_MASTERY_MAP,
     withLoadedAmmunition,
@@ -289,7 +290,11 @@
                   <p class="text-highlighted">
                     {{ item.range.normal }}
                     <span v-if="item.range.long">/{{ item.range.long }}</span>
-                    {{ DISTANCE_UNIT_SHORT[item.distanceUnit ?? 'ft'] }}
+                    {{
+                      DISTANCE_UNIT_SHORT[
+                        item.distanceUnit ?? RULES_DISTANCE_UNIT
+                      ]
+                    }}
                   </p>
                 </div>
 

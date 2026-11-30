@@ -43,6 +43,7 @@
     listSkillEffectInfluences,
     resolveAbilityCheckRollMode,
     resolveInitiativeRollMode,
+    RULES_DISTANCE_UNIT,
     SKILL_PROFICIENCY_NEXT,
     SKILLS_LIST,
   } from '@vtt/shared/system/dnd.js';
@@ -753,7 +754,9 @@
               }}</span>
 
               <span class="text-[10px] font-medium text-dimmed">{{
-                DISTANCE_UNIT_SHORT[actor.system.movement.units ?? 'ft']
+                DISTANCE_UNIT_SHORT[
+                  actor.system.movement.units ?? RULES_DISTANCE_UNIT
+                ]
               }}</span>
             </div>
           </div>
@@ -768,7 +771,9 @@
                 <span class="tabular-nums opacity-70"
                   >{{ item.value }}
                   {{
-                    DISTANCE_UNIT_SHORT[actor.system.movement.units ?? 'ft']
+                    DISTANCE_UNIT_SHORT[
+                      actor.system.movement.units ?? RULES_DISTANCE_UNIT
+                    ]
                   }}</span
                 >
 

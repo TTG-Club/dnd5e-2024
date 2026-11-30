@@ -53,6 +53,7 @@
     loadWeaponAmmunition,
     normalizeItemQuantity,
     receiveIntoWallet,
+    RULES_DISTANCE_UNIT,
     setItemUsesCurrent,
     spendItemUses,
     STARTING_EQUIPMENT_ITEM_KINDS,
@@ -1203,7 +1204,8 @@
       const distances = formatMeleeOrRangedDistances({
         reach: item.reach ?? DEFAULT_REACH_FEET,
         range: item.range,
-        unitLabel: DISTANCE_UNIT_SHORT[item.distanceUnit ?? 'ft'],
+        unitLabel:
+          DISTANCE_UNIT_SHORT[item.distanceUnit ?? RULES_DISTANCE_UNIT],
       });
 
       return [
