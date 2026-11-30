@@ -5,7 +5,7 @@
  *
  * Логика системо-зависима, поэтому живёт в системе D&D и вызывается Ядром
  * (нейтральный `targetStore`) через контракт `VttSystem`:
- * `applyDamageToEntity` / `applyEffectsToEntity` / `getEntityArmorClass` /
+ * `applyDamageToEntity` / `applyEffectsToEntity` / `getEntityDefense` (КД) /
  * `getEntityActiveFlags`. Стор отвечает лишь за выбор цели и WS-отправку.
  *
  * Здесь же живёт БОЕВОЕ СОСТОЯНИЕ — `pickCombatState` / `applyCombatState`:

@@ -701,7 +701,7 @@
           }
         : undefined;
 
-    return targetStore.getTargetAc(attackContext);
+    return targetStore.getTargetDefense(attackContext);
   });
 
   /**

@@ -126,6 +126,8 @@ export function registerClientSystem(api: ClientSystemAPI) {
     creatureDeleteConfirmModal: CreatureDeleteConfirmModal,
     activeEffectFormModal: ActiveEffectFormModal,
     quickSpellsModal: QuickSpellsModal,
+    quickSpellsLabel: 'Заклинания',
+    defenseLabel: 'Класс доспеха',
     quickEquipmentModal: QuickEquipmentModal,
     quickActionsModal: QuickCreatureActionsModal,
     selectedEntityActions: SelectedEntityEscapeBar,

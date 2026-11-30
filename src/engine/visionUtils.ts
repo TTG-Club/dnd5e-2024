@@ -12,6 +12,7 @@ import type { TokenSettings } from '@vtt/shared';
 
 import type { WorldDistanceMeasure } from './worldDistance.js';
 
+import { RULES_FEET_PER_CELL } from './attackUtils.js';
 import { FEET_UNIT_LABEL } from './consts.js';
 import { formatRulesFeetInWorld } from './worldDistance.js';
 
@@ -27,8 +28,8 @@ export const TOKEN_VISION_RANGE_DEFAULT_FEET = 60;
 /** Наименьшая дальность обычного зрения в окне настроек, футы правил */
 export const TOKEN_VISION_RANGE_MIN_FEET = 0;
 
-/** Шаг поля дальности обычного зрения в окне настроек, футы правил */
-export const TOKEN_VISION_RANGE_STEP_FEET = 5;
+/** Шаг поля дальности обычного зрения в окне настроек: клетка правил, футы */
+export const TOKEN_VISION_RANGE_STEP_FEET = RULES_FEET_PER_CELL;
 
 /** Тёмное зрение фишки по умолчанию, футы правил; 0 — тёмного зрения нет */
 export const TOKEN_DARKVISION_DEFAULT_FEET = 0;
@@ -36,8 +37,8 @@ export const TOKEN_DARKVISION_DEFAULT_FEET = 0;
 /** Наименьшая дальность тёмного зрения в окне настроек, футы правил */
 export const TOKEN_DARKVISION_MIN_FEET = 0;
 
-/** Шаг поля тёмного зрения в окне настроек, футы правил */
-export const TOKEN_DARKVISION_STEP_FEET = 5;
+/** Шаг поля тёмного зрения в окне настроек: клетка правил, футы */
+export const TOKEN_DARKVISION_STEP_FEET = RULES_FEET_PER_CELL;
 
 /** Подпись для зрения без ограничения по дальности. */
 const VISION_RANGE_UNLIMITED_LABEL = 'без ограничений';

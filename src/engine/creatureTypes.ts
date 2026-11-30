@@ -18,6 +18,8 @@ import type {
 import type { StartingEquipmentItem } from './startingEquipment.js';
 import type {
   AbilityType,
+  ActorArmorClass,
+  ActorMovement,
   CreatureSize,
   DamagePart,
   DnDAbilityScores,
@@ -380,7 +382,7 @@ export interface CreatureSystem {
   // ── Боевые параметры ────────────────────────────────────────────────────
 
   /** Класс доспеха (теперь структурированный объект) */
-  armorClass: import('./types.js').ActorArmorClass;
+  armorClass: ActorArmorClass;
 
   /**
    * Свои бонусы к классу доспеха. Формат тот же, что у листа персонажа, —
@@ -391,7 +393,7 @@ export interface CreatureSystem {
   /** Хиты */
   hitPoints: CreatureHitPoints;
   /** Структурированное передвижение (аналог ActorMovement) */
-  movement: import('./types.js').ActorMovement;
+  movement: ActorMovement;
 
   /** Свои бонусы к каждому виду передвижения */
   movementBonuses?: Partial<Record<MovementType, DnDCustomBonus[]>>;
@@ -401,7 +403,7 @@ export interface CreatureSystem {
   /** Бонус к инициативе (опционально, по умолчанию используется модификатор Ловкости) */
   initiativeBonus?: number;
   /** Какая характеристика используется для инициативы (обычно dexterity) */
-  initiativeAbility?: import('./types.js').AbilityType;
+  initiativeAbility?: AbilityType;
 
   /** Свои бонусы к инициативе — с пометкой источника, в отличие от `initiativeBonus` */
   initiativeBonuses?: DnDCustomBonus[];

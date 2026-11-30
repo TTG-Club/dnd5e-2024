@@ -54,8 +54,8 @@ import type {
 } from './types.js';
 
 // ── Понятия предметов D&D: оружие, доспехи, инструменты, особенности ──────
-// Свои объявления системы. Форма совпадает с прежней формой ядра: справочники
-// (`system:*`) ядро присылает в той же форме, и они проходят проверку типов.
+// Свои объявления системы. Справочники из `data/` ядро присылает как есть
+// (`system:reference`), их форму проверяет `systemReferenceData` по этим типам.
 
 /** Категория инструмента D&D 5e */
 export type ToolCategory = 'artisan' | 'gaming' | 'musical' | 'other';
@@ -73,8 +73,7 @@ export interface ToolPropertyDefinition {
   description: string;
 }
 
-/** Категории, относящиеся к броне (имеют КД, модификаторы и т.д.) */
-export type ArmorCategory = 'light' | 'medium' | 'heavy' | 'shield';
+export type { ArmorCategory } from './rulesConcepts.js';
 
 /** Категории оружия D&D 5e — ключи справочника `weapon-categories` */
 export const WEAPON_CATEGORIES = ['simple', 'martial'] as const;

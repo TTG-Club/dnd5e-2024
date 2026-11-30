@@ -1091,22 +1091,14 @@ export const D20_DICE_BY_MODE: Readonly<Record<AttackRollMode, string>> = {
 
 /**
  * Бросает к20 без роллера (сервер, авто-спасброски): с преимуществом —
- * большая из двух, с помехой — меньшая.
+ * большая из двух, с помехой — меньшая. Тот же бросок, что
+ * {@link rollD20DataWithMode}, без данных для чата.
  *
  * @param rollMode - режим броска
  * @returns значение кости
  */
 export function rollD20WithMode(rollMode: AttackRollMode): number {
-  /** Одна к20 */
-  const rollOne = (): number => Math.floor(Math.random() * D20_SIDES) + 1;
-
-  if (rollMode === 'normal') {
-    return rollOne();
-  }
-
-  const pair = [rollOne(), rollOne()];
-
-  return rollMode === 'advantage' ? Math.max(...pair) : Math.min(...pair);
+  return rollD20DataWithMode(rollMode).value;
 }
 
 /**
@@ -1250,8 +1242,16 @@ export const RULES_DISTANCE: Readonly<RulesDistanceMeasure> = {
 export type SceneDistanceScale = DistanceUnit | SceneDistanceGrid;
 
 /**
- * Размер клетки сцены, известной только по единице: не число, поэтому
- * правило совпадения клеток ядра его не принимает и пересчёт точный.
+ * Размер клетки сцены, известной только по единице (`NaN`).
+ *
+ * Ядро при пересчёте расстояний правил в единицы сцены и обратно
+ * (`convertRulesDistance`, `convertSceneDistanceToRules`) сначала пробует
+ * правило совпадения клеток (`matchRulesCellToScene`). Оно работает только с
+ * положительным конечным масштабом сцены: на `NaN` проверка «масштаб больше
+ * нуля» не проходит, правило не действует, и ядро переводит число точным
+ * пересчётом единиц (`convertDistance`): 5 футов = 1,524 м, а не ровно одна
+ * клетка 1,5 м. Масштаб в точный пересчёт не входит, поэтому `NaN` в итог не
+ * попадает.
  */
 const UNKNOWN_SCENE_CELL = Number.NaN;
 

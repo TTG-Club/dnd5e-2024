@@ -1887,7 +1887,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.45';
+  readonly version = '0.11.46';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3058,10 +3058,11 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
-   * Возвращает итоговый КД сущности D&D 5e с учётом контекста входящей атаки.
+   * Возвращает итоговый КД сущности D&D 5e с учётом контекста входящей атаки
+   * (защита сущности в контракте ядра).
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  getEntityArmorClass(entity: SceneEntity, attackContext?: unknown): number {
+  getEntityDefense(entity: SceneEntity, attackContext?: unknown): number {
     if (!isDndSceneEntity(entity)) {
       return BASE_UNARMORED_AC;
     }

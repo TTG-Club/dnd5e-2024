@@ -18,6 +18,9 @@ import type {
 } from './classTypes.js';
 import type { DeathSavesState } from './deathSaves.js';
 import type { EffectTriggerUsageLedger } from './effectTriggerUsage.js';
+import type { AbilityType, SkillType } from './rulesConcepts.js';
+
+export type { AbilityType, SkillType } from './rulesConcepts.js';
 
 /**
  * Текущее состояние счётчика классового ресурса на акторе
@@ -550,40 +553,10 @@ export interface DnDActorSystem {
 export type CreatureSize =
   'tiny' | 'small' | 'medium' | 'large' | 'huge' | 'gargantuan';
 
-// ── Понятия правил D&D: характеристики, навыки, урон, передвижение, КД ──────
-// Свои объявления системы. Ядро держит такие же для совместимости, но они
-// уходят из него: форма здесь совпадает с прежней формой ядра, поэтому
-// значения, которые система передаёт в ядро, проходят проверку типов.
-
-/** Ключ характеристики D&D: сила, ловкость, телосложение, интеллект, мудрость, харизма */
-export type AbilityType =
-  | 'strength'
-  | 'dexterity'
-  | 'constitution'
-  | 'intelligence'
-  | 'wisdom'
-  | 'charisma';
-
-/** Ключ навыка D&D (акробатика, уход за животными, магия, атлетика и т. д.) */
-export type SkillType =
-  | 'acrobatics'
-  | 'animalHandling'
-  | 'arcana'
-  | 'athletics'
-  | 'deception'
-  | 'history'
-  | 'insight'
-  | 'intimidation'
-  | 'investigation'
-  | 'medicine'
-  | 'nature'
-  | 'perception'
-  | 'performance'
-  | 'persuasion'
-  | 'sleightOfHand'
-  | 'stealth'
-  | 'survival'
-  | 'religion';
+// ── Понятия правил D&D: владение, урон, передвижение, КД ───────────────────
+// Объявления самой системы: в ядре приложения понятий D&D нет, оно знает
+// только нейтральные формы сущностей. Ключи характеристик и навыков лежат в
+// `rulesConcepts.ts` и отсюда реэкспортируются.
 
 /** Уровень владения навыком (D&D 5e) */
 export type ProficiencyLevel = 'none' | 'half' | 'proficient' | 'expertise';

@@ -42,16 +42,31 @@ export interface DamageApplyResult {
   defenseOutcome?: DamageDefenseOutcome;
 }
 
-/** Сводка применения урона, как её вернул `applyDamageToEntity` */
+/**
+ * Все исходы защит от урона — по одному на каждый вариант
+ * `DamageDefenseOutcome`. Запись проверяется по типу в обе стороны: новый
+ * вариант без строки здесь или лишняя строка — ошибка типов, поэтому схема
+ * ниже не может разойтись с типом.
+ */
+const DAMAGE_DEFENSE_OUTCOMES = {
+  immunity: 'immunity',
+  resistance: 'resistance',
+  vulnerability: 'vulnerability',
+  normal: 'normal',
+} as const satisfies { [Outcome in DamageDefenseOutcome]: Outcome };
+
+/**
+ * Сводка применения урона, как её вернул `applyDamageToEntity`. Схема
+ * проверяется по {@link DamageApplyResult}: поле с другим типом — ошибка
+ * типов.
+ */
 const damageApplyResultSchema = z.object({
   actorName: z.string(),
   hpBefore: z.number(),
   hpAfter: z.number(),
   tempAbsorbed: z.number().optional(),
-  defenseOutcome: z
-    .enum(['immunity', 'resistance', 'vulnerability', 'normal'])
-    .optional(),
-});
+  defenseOutcome: z.nativeEnum(DAMAGE_DEFENSE_OUTCOMES).optional(),
+}) satisfies z.ZodType<DamageApplyResult>;
 
 /**
  * Читает сводку применения урона, которую ядро вернуло как `unknown`

@@ -1,14 +1,17 @@
 /**
- * Проверка справочников системы, которые присылает сервер (`system:all-data`).
+ * Справочники D&D, которые присылает сервер из папки данных системы.
  *
- * Приложение пересылает записи справочников из папки данных системы как есть
- * и гарантирует у них только ключ и названия (`SystemReferenceEntry`).
- * Остальные поля — форма D&D: здесь они проверяются запись за записью, и
- * негодная запись отбрасывается, не стирая соседние.
+ * Приложение отдаёт справочник по ключу (`system:request-reference` →
+ * `system:reference`): ключ — имя файла `<ключ>.json` в `data/`. Какие ключи
+ * есть, знает только система — их список здесь. Приложение гарантирует у
+ * записей только ключ и названия (`SystemReferenceEntry`); остальные поля —
+ * форма D&D: здесь они проверяются запись за записью, и негодная запись
+ * отбрасывается, не стирая соседние.
  *
  * @module systems/dnd5e/systemReferenceData
  */
 
+import type { SourceDefinition } from '@vtt/shared';
 import type {
   AmmunitionTypeDefinition,
   ArmorBaseTypeDefinition,
@@ -43,18 +46,25 @@ const ruleReferenceShape = {
   description: z.string(),
 };
 
+/** Свойство оружия (`weapon-properties.json`): ключ — из словаря свойств D&D */
 const weaponPropertySchema = z.object({
   ...ruleReferenceShape,
   key: z.enum(WEAPON_PROPERTIES),
 });
 
+/** Свойство снаряжения (`equipment-properties.json`): правило с описанием */
 const equipmentPropertySchema = z.object({
   ...ruleReferenceShape,
   key: z.string().min(1),
 });
 
+/** Свойство инструмента (`tool-properties.json`): та же форма, что у снаряжения */
 const toolPropertySchema = equipmentPropertySchema;
 
+/**
+ * Базовый вид оружия (`weapon-base-types.json`): категория, дальность, иконка
+ * и необязательный оружейный приём
+ */
 const weaponBaseTypeSchema = z.object({
   ...referenceNamesShape,
   key: z.string().min(1),
@@ -64,28 +74,59 @@ const weaponBaseTypeSchema = z.object({
   mastery: z.string().optional(),
 });
 
+/** Тип урона (`damage-types.json`): ключ — из словаря типов урона D&D */
 const damageTypeSchema = z.object({
   ...referenceNamesShape,
   key: z.string().refine(isDamageType),
 });
 
+/**
+ * Запись из одного ключа и названий: категории оружия
+ * (`weapon-categories.json`) и боеприпасы (`ammunition-types.json`)
+ */
 const namedReferenceSchema = z.object({
   ...referenceNamesShape,
   key: z.string().min(1),
 });
 
+/** Категория снаряжения (`equipment-categories.json`): доспех или нет */
 const equipmentCategorySchema = z.object({
   ...referenceNamesShape,
   key: z.string().min(1),
   isArmor: z.boolean(),
 });
 
+/** Базовый вид доспеха (`armor-base-types.json`): категория и иконка */
 const armorBaseTypeSchema = z.object({
   ...referenceNamesShape,
   key: z.string().min(1),
   category: z.string().min(1),
   icon: z.string(),
 });
+
+/** Книга-источник (`sources.json`): ключ, названия и аббревиатура */
+const sourceDefinitionSchema = z.object({
+  ...referenceNamesShape,
+  key: z.string().min(1),
+  abbreviation: z.string(),
+});
+
+/**
+ * Ключи справочников D&D — имена файлов в `data/` без `.json`. Система
+ * запрашивает их все при подключении.
+ */
+export const SYSTEM_REFERENCE_KINDS: readonly string[] = [
+  'weapon-properties',
+  'weapon-base-types',
+  'damage-types',
+  'weapon-categories',
+  'ammunition-types',
+  'sources',
+  'equipment-categories',
+  'equipment-properties',
+  'armor-base-types',
+  'tool-properties',
+];
 
 /**
  * Читает список записей справочника: годные остаются, негодные отбрасываются.
@@ -109,68 +150,81 @@ function readReferenceList<Entry>(
   });
 }
 
-/** Справочники D&D после проверки — в форме стора системы */
-export interface SystemReferenceData {
-  weaponProperties: WeaponPropertyDefinition[];
-  weaponBaseTypes: WeaponBaseTypeDefinition[];
-  damageTypes: DamageTypeDefinition[];
-  weaponCategories: WeaponCategoryDefinition[];
-  ammunitionTypes: AmmunitionTypeDefinition[];
-  equipmentCategories: EquipmentCategoryDefinition[];
-  equipmentProperties: EquipmentPropertyDefinition[];
-  armorBaseTypes: ArmorBaseTypeDefinition[];
-  toolProperties: ToolPropertyDefinition[];
-}
+/** Справочник D&D после проверки: ключ и записи в форме стора системы */
+export type SystemReference =
+  | { kind: 'weapon-properties'; entries: WeaponPropertyDefinition[] }
+  | { kind: 'weapon-base-types'; entries: WeaponBaseTypeDefinition[] }
+  | { kind: 'damage-types'; entries: DamageTypeDefinition[] }
+  | { kind: 'weapon-categories'; entries: WeaponCategoryDefinition[] }
+  | { kind: 'ammunition-types'; entries: AmmunitionTypeDefinition[] }
+  | { kind: 'sources'; entries: SourceDefinition[] }
+  | { kind: 'equipment-categories'; entries: EquipmentCategoryDefinition[] }
+  | { kind: 'equipment-properties'; entries: EquipmentPropertyDefinition[] }
+  | { kind: 'armor-base-types'; entries: ArmorBaseTypeDefinition[] }
+  | { kind: 'tool-properties'; entries: ToolPropertyDefinition[] };
 
-/** Справочники, как их прислал сервер: поля ответа `system:all-data` */
-export interface ReceivedSystemReferenceData {
-  weaponProperties: unknown;
-  weaponBaseTypes: unknown;
-  damageTypes: unknown;
-  weaponCategories: unknown;
-  ammunitionTypes: unknown;
-  equipmentCategories: unknown;
-  equipmentProperties: unknown;
-  armorBaseTypes: unknown;
-  toolProperties: unknown;
+/** Справочник, как его прислал сервер: ответ `system:reference` */
+export interface ReceivedSystemReference {
+  /** Ключ справочника из запроса */
+  kind: string;
+  /** Записи справочника — форма D&D ещё не проверена */
+  entries: unknown;
 }
 
 /**
- * Проверяет справочники из ответа сервера.
+ * Проверяет справочник из ответа сервера.
  *
- * @param data - ответ `system:all-data`
- * @returns справочники в форме D&D
+ * @param response - ответ `system:reference`
+ * @returns справочник в форме D&D; `undefined` — ключ не из справочников D&D
  */
-export function readSystemReferenceData(
-  data: ReceivedSystemReferenceData,
-): SystemReferenceData {
-  return {
-    weaponProperties: readReferenceList(
-      data.weaponProperties,
-      weaponPropertySchema,
-    ),
-    weaponBaseTypes: readReferenceList(
-      data.weaponBaseTypes,
-      weaponBaseTypeSchema,
-    ),
-    damageTypes: readReferenceList(data.damageTypes, damageTypeSchema),
-    weaponCategories: readReferenceList(
-      data.weaponCategories,
-      namedReferenceSchema,
-    ),
-    ammunitionTypes: readReferenceList(
-      data.ammunitionTypes,
-      namedReferenceSchema,
-    ),
-    equipmentCategories: readReferenceList(
-      data.equipmentCategories,
-      equipmentCategorySchema,
-    ),
-    equipmentProperties: readReferenceList(
-      data.equipmentProperties,
-      equipmentPropertySchema,
-    ),
-    armorBaseTypes: readReferenceList(data.armorBaseTypes, armorBaseTypeSchema),
-    toolProperties: readReferenceList(data.toolProperties, toolPropertySchema),
-  };
+export function readSystemReference(
+  response: ReceivedSystemReference,
+): SystemReference | undefined {
+  const { kind, entries } = response;
+
+  switch (kind) {
+    case 'weapon-properties':
+      return {
+        kind,
+        entries: readReferenceList(entries, weaponPropertySchema),
+      };
+    case 'weapon-base-types':
+      return {
+        kind,
+        entries: readReferenceList(entries, weaponBaseTypeSchema),
+      };
+    case 'damage-types':
+      return { kind, entries: readReferenceList(entries, damageTypeSchema) };
+    case 'weapon-categories':
+      return {
+        kind,
+        entries: readReferenceList(entries, namedReferenceSchema),
+      };
+    case 'ammunition-types':
+      return {
+        kind,
+        entries: readReferenceList(entries, namedReferenceSchema),
+      };
+    case 'sources':
+      return {
+        kind,
+        entries: readReferenceList(entries, sourceDefinitionSchema),
+      };
+    case 'equipment-categories':
+      return {
+        kind,
+        entries: readReferenceList(entries, equipmentCategorySchema),
+      };
+    case 'equipment-properties':
+      return {
+        kind,
+        entries: readReferenceList(entries, equipmentPropertySchema),
+      };
+    case 'armor-base-types':
+      return { kind, entries: readReferenceList(entries, armorBaseTypeSchema) };
+    case 'tool-properties':
+      return { kind, entries: readReferenceList(entries, toolPropertySchema) };
+    default:
+      return undefined;
+  }
 }
