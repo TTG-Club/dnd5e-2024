@@ -223,7 +223,7 @@
   const systemDataStore = useSystemDataStore();
   const chatStore = useChatStore();
   const worldStore = useWorldStore();
-  const { recordValue, recordUnitShort } = useWorldDistance();
+  const { recordValue, recordUnitShort, formatRecord } = useWorldDistance();
 
   /**
    * Счётчик легендарных действий за раунд: «3/раунд». Хвост встаёт сразу за
@@ -585,7 +585,8 @@
         AREA_SHAPE_LABELS[action.areaOfEffect.shape]
         ?? action.areaOfEffect.shape;
 
-      return `${shape} ${toWorld(action.areaOfEffect.size)} ${unit}`;
+      // Область — в своей единице: она бывает крупной при мелкой дальности
+      return `${shape} ${formatRecord(action.areaOfEffect.size, action.areaOfEffect.unit)}`;
     }
 
     if (!action.rangeType) {

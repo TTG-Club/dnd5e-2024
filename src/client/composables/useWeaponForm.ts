@@ -31,6 +31,7 @@ import {
   parseCost,
   parseCustomBonuses,
   recordDistanceToRules,
+  resolveRecordReach,
   RULES_DISTANCE_UNIT,
   SAVE_EFFECT_OPTIONS,
   SAVE_TYPE_OPTIONS,
@@ -110,16 +111,24 @@ export function useWeaponForm(
   const mastery = ref<string>(NO_SELECTION);
   const distanceUnit = ref<DistanceUnit>(RULES_DISTANCE_UNIT);
 
-  const { recordField } = useWorldDistance();
+  const { recordField, recordUnitField } = useWorldDistance();
 
   /** Досягаемость в единице мира */
-  const reachInWorld = recordField(reach, RULES_DISTANCE_UNIT);
+  const reachInWorld = recordField(reach, distanceUnit);
 
   /** Нормальная дистанция в единице мира */
-  const rangeNormalInWorld = recordField(rangeNormal, RULES_DISTANCE_UNIT);
+  const rangeNormalInWorld = recordField(rangeNormal, distanceUnit);
 
   /** Максимальная дистанция в единице мира */
-  const rangeLongInWorld = recordField(rangeLong, RULES_DISTANCE_UNIT);
+  const rangeLongInWorld = recordField(rangeLong, distanceUnit);
+
+  /** Единица расстояний оружия из пары мира: смена не меняет показанные числа */
+  const distanceUnitInWorld = recordUnitField(distanceUnit, [
+    reach,
+    rangeNormal,
+    rangeLong,
+  ]);
+
   const sourceKey = ref<string | undefined>(FALLBACK_SOURCE_KEY);
   const source = ref<SourceDefinition | undefined>(undefined);
   const isSRD = ref(false);
@@ -254,15 +263,15 @@ export function useWeaponForm(
         costValue.value = parsed.value;
         costCurrency.value = parsed.currency;
 
-        // Форма держит расстояния в футах правил: старая запись в другой
-        // единице (метры) приводится к футам тем пересчётом, каким её читает
-        // движок, и сохранится уже в футах
-        const toFeet = (value: number): number =>
+        // Форма держит расстояния в единице правил — футах либо милях: старая
+        // запись в метрах приводится к футам, в километрах — к милям тем
+        // пересчётом, каким её читает движок
+        const toRules = (value: number): number =>
           recordDistanceToRules(value, weapon.distanceUnit).value;
 
-        reach.value = weapon.reach === undefined ? 5 : toFeet(weapon.reach);
-        rangeNormal.value = toFeet(weapon.range?.normal ?? 0);
-        rangeLong.value = toFeet(weapon.range?.long ?? 0);
+        reach.value = toRules(resolveRecordReach(weapon));
+        rangeNormal.value = toRules(weapon.range?.normal ?? 0);
+        rangeLong.value = toRules(weapon.range?.long ?? 0);
 
         attackAbility.value =
           weapon.attackAbility ?? getDefaultWeaponAbility(weapon.rangeType);
@@ -286,7 +295,7 @@ export function useWeaponForm(
         ammunitionType.value = weapon.ammunitionType ?? '';
         consumable.value = weapon.consumable ?? false;
         mastery.value = weapon.mastery ?? NO_SELECTION;
-        distanceUnit.value = RULES_DISTANCE_UNIT;
+        distanceUnit.value = recordDistanceToRules(0, weapon.distanceUnit).unit;
         sourceKey.value = weapon.sourceKey ?? FALLBACK_SOURCE_KEY;
         source.value = weapon.source;
         isSRD.value = weapon.isSRD ?? false;
@@ -589,6 +598,7 @@ export function useWeaponForm(
     firesAmmunition,
     mastery,
     distanceUnit,
+    distanceUnitInWorld,
     sourceKey,
     source,
     isSRD,

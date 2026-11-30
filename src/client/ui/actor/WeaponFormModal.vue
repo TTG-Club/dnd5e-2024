@@ -115,6 +115,7 @@
     reachInWorld,
     rangeNormalInWorld,
     rangeLongInWorld,
+    distanceUnitInWorld,
     attackAbility,
     proficiencyMode,
     attackBonus,
@@ -571,6 +572,7 @@
             >
               <template #actions>
                 <WorldUnitSelect
+                  v-model="distanceUnitInWorld"
                   size="xs"
                   class="w-36"
                 />

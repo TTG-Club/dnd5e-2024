@@ -476,7 +476,12 @@
             {{ MOVEMENT_SETTINGS_LABELS.units }}
           </span>
 
-          <WorldUnitSelect class="flex-1" />
+          <!-- Скорость — всегда мелкая единица мира: в милях она не имеет
+               смысла, а единицу скорости правила не читают -->
+          <WorldUnitSelect
+            small-only
+            class="flex-1"
+          />
         </div>
 
         <!-- Кнопки -->

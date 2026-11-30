@@ -39,6 +39,7 @@ import {
   localizeFeetLabel,
   recordDistanceToWorld,
   rulesFeetToWorld,
+  switchRecordDistanceUnit,
   worldDistanceToRecord,
   worldDistanceUnitLabel,
   worldToRulesFeet,
@@ -86,6 +87,14 @@ export interface WorldDistanceApi {
     value: Ref<number>,
     rulesUnit: MaybeRefOrGetter<DistanceUnit>,
   ) => WritableComputedRef<number>;
+  /**
+   * Выбор единицы правил записи (футы, мили) поверх её чисел: смена единицы
+   * не меняет показанные числа — хранимые пересчитываются в новую единицу
+   */
+  recordUnitField: (
+    rulesUnit: Ref<DistanceUnit>,
+    values: readonly Ref<number>[],
+  ) => WritableComputedRef<DistanceUnit>;
 }
 
 /**
@@ -155,6 +164,24 @@ export function useWorldDistance(): WorldDistanceApi {
             toValue(rulesUnit),
             measure.value,
           );
+        },
+      }),
+    recordUnitField: (rulesUnit, values) =>
+      computed({
+        get: () => rulesUnit.value,
+        set: (nextUnit: DistanceUnit) => {
+          const converted = switchRecordDistanceUnit(
+            values.map((value) => value.value),
+            rulesUnit.value,
+            nextUnit,
+            measure.value,
+          );
+
+          values.forEach((value, index) => {
+            value.value = converted[index] ?? value.value;
+          });
+
+          rulesUnit.value = nextUnit;
         },
       }),
   };

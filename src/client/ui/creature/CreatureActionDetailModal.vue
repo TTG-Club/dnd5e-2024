@@ -70,7 +70,20 @@
     'bring-to-front': [];
   }>();
 
-  const { recordValue, recordUnitShort } = useWorldDistance();
+  const { recordValue, recordUnitShort, formatRecord } = useWorldDistance();
+
+  /**
+   * Размер области подписью в единице мира — в единице самой области (она
+   * может быть крупной, когда дальность в мелкой): «9 м», «1 км»
+   */
+  const areaSizeText = computed(() =>
+    props.action?.areaOfEffect
+      ? formatRecord(
+          props.action.areaOfEffect.size,
+          props.action.areaOfEffect.unit,
+        )
+      : '',
+  );
 
   /** Единица расстояния действия в коротком виде — единица мира */
   const distanceUnitLabel = computed(() =>
@@ -355,8 +368,7 @@
                     AREA_SHAPE_LABELS[action.areaOfEffect.shape]
                     ?? action.areaOfEffect.shape
                   }}
-                  {{ toWorld(action.areaOfEffect.size) }}
-                  {{ distanceUnitLabel }}
+                  {{ areaSizeText }}
                 </span>
               </div>
 

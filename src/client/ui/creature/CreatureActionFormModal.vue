@@ -34,6 +34,7 @@
     MIN_COOLDOWN_TURNS,
     normalizeCooldownTurns,
     recordDistanceToRules,
+    resolveRecordReach,
     RULES_DISTANCE_UNIT,
     RULES_FEET_PER_CELL,
     SAVE_EFFECT_OPTIONS,
@@ -175,36 +176,39 @@
     cooldownTurns: null,
   });
 
-  const { toWorld, recordField } = useWorldDistance();
+  const { toWorld, recordField, recordUnitField } = useWorldDistance();
 
-  // Поля расстояний в единице мира: форма держит футы правил, показывает и
-  // принимает числа в единице мира
-  const areaSizeInWorld = recordField(
-    toRef(form, 'areaSize'),
-    RULES_DISTANCE_UNIT,
-  );
+  // Поля расстояний в единице мира: форма держит единицу правил (футы либо
+  // мили), показывает и принимает числа в выбранной единице мира
+  const areaUnitRef = toRef(form, 'areaUnit');
+  const distanceUnitRef = toRef(form, 'distanceUnit');
+  const areaSizeRef = toRef(form, 'areaSize');
+  const areaWidthRef = toRef(form, 'areaWidth');
+  const areaHeightRef = toRef(form, 'areaHeight');
+  const reachRef = toRef(form, 'reach');
+  const rangeNormalRef = toRef(form, 'rangeNormal');
+  const rangeLongRef = toRef(form, 'rangeLong');
 
-  const areaWidthInWorld = recordField(
-    toRef(form, 'areaWidth'),
-    RULES_DISTANCE_UNIT,
-  );
+  const areaSizeInWorld = recordField(areaSizeRef, areaUnitRef);
+  const areaWidthInWorld = recordField(areaWidthRef, areaUnitRef);
+  const areaHeightInWorld = recordField(areaHeightRef, areaUnitRef);
+  const reachInWorld = recordField(reachRef, distanceUnitRef);
+  const rangeNormalInWorld = recordField(rangeNormalRef, distanceUnitRef);
+  const rangeLongInWorld = recordField(rangeLongRef, distanceUnitRef);
 
-  const areaHeightInWorld = recordField(
-    toRef(form, 'areaHeight'),
-    RULES_DISTANCE_UNIT,
-  );
+  /** Единица области из пары мира: смена не меняет показанные числа */
+  const areaUnitInWorld = recordUnitField(areaUnitRef, [
+    areaSizeRef,
+    areaWidthRef,
+    areaHeightRef,
+  ]);
 
-  const reachInWorld = recordField(toRef(form, 'reach'), RULES_DISTANCE_UNIT);
-
-  const rangeNormalInWorld = recordField(
-    toRef(form, 'rangeNormal'),
-    RULES_DISTANCE_UNIT,
-  );
-
-  const rangeLongInWorld = recordField(
-    toRef(form, 'rangeLong'),
-    RULES_DISTANCE_UNIT,
-  );
+  /** Единица дальности и досягаемости из пары мира */
+  const distanceUnitInWorld = recordUnitField(distanceUnitRef, [
+    reachRef,
+    rangeNormalRef,
+    rangeLongRef,
+  ]);
 
   /** «Раз в N ходов» — только без перезарядки: вместе они не сочетаются */
   const isCooldownShown = computed(() => form.recharge === 'none');
@@ -338,26 +342,26 @@
         form.useArea = !!action.areaOfEffect;
         form.areaShape = action.areaOfEffect?.shape ?? 'cone';
 
-        // Форма держит расстояния в футах правил: запись в другой единице
-        // (метры) приводится к футам и сохранится уже в футах
+        // Форма держит расстояния в единице правил — футах либо милях: запись
+        // в метрах приводится к футам, в километрах — к милям
         const areaRecordUnit = action.areaOfEffect?.unit;
 
-        const toAreaFeet = (value: number): number =>
+        const toAreaRules = (value: number): number =>
           recordDistanceToRules(value, areaRecordUnit).value;
 
-        form.areaSize = toAreaFeet(action.areaOfEffect?.size ?? 15);
-        form.areaWidth = toAreaFeet(action.areaOfEffect?.width ?? 5);
-        form.areaHeight = toAreaFeet(action.areaOfEffect?.height ?? 0);
-        form.areaUnit = RULES_DISTANCE_UNIT;
+        form.areaSize = toAreaRules(action.areaOfEffect?.size ?? 15);
+        form.areaWidth = toAreaRules(action.areaOfEffect?.width ?? 5);
+        form.areaHeight = toAreaRules(action.areaOfEffect?.height ?? 0);
+        form.areaUnit = recordDistanceToRules(0, areaRecordUnit).unit;
         form.areaResizable = action.areaOfEffect?.resizable ?? false;
 
-        const toFeet = (value: number): number =>
+        const toRules = (value: number): number =>
           recordDistanceToRules(value, action.distanceUnit).value;
 
-        form.reach = action.reach === undefined ? 5 : toFeet(action.reach);
-        form.rangeNormal = toFeet(action.range?.normal ?? 0);
-        form.rangeLong = toFeet(action.range?.long ?? 0);
-        form.distanceUnit = RULES_DISTANCE_UNIT;
+        form.reach = toRules(resolveRecordReach(action));
+        form.rangeNormal = toRules(action.range?.normal ?? 0);
+        form.rangeLong = toRules(action.range?.long ?? 0);
+        form.distanceUnit = recordDistanceToRules(0, action.distanceUnit).unit;
         form.rangeType = action.rangeType ?? 'melee';
 
         form.activeEffects = action.activeEffects
@@ -865,7 +869,10 @@
                   </UFormField>
 
                   <UFormField :label="FORM_FIELD_LABELS.unitShort">
-                    <WorldUnitSelect size="md" />
+                    <WorldUnitSelect
+                      v-model="areaUnitInWorld"
+                      size="md"
+                    />
                   </UFormField>
 
                   <UFormField
@@ -913,6 +920,7 @@
                   </span>
 
                   <WorldUnitSelect
+                    v-model="distanceUnitInWorld"
                     size="xs"
                     class="w-36"
                   />

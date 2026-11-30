@@ -1,18 +1,27 @@
 <script setup lang="ts">
   /**
    * Поле единицы расстояния в записи (оружие, заклинание, передвижение,
-   * действие существа). Единицу выбирает мастер для всего мира в настройках
-   * мира, поэтому поле неактивно: оно показывает единицу мира и подсказкой
-   * говорит, где её менять. Числа записи форма показывает в этой единице, а
-   * хранит в футах.
+   * действие существа). Систему мер выбирает мастер для всего мира в
+   * настройках мира, поэтому список — только из её пары: в мире «футы —
+   * мили» — футы и мили, в мире «метры — километры» — метры и километры.
+   * Единиц другой системы мер в списке нет; у системы мер из одной единицы
+   * поле неактивно.
+   *
+   * Значение поля — единица правил записи: мелкая единица мира хранится как
+   * футы, крупная — как мили. Числа записи форма показывает в выбранной
+   * единице мира.
    */
   import type { DistanceUnit } from '@vtt/shared';
 
   import { computed } from 'vue';
 
-  import { DISTANCE_UNIT_LABELS, isDistanceUnit } from '@vtt/shared';
   import {
-    resolveWorldRecordUnit,
+    DISTANCE_UNIT_LABELS,
+    isDistanceUnit,
+    resolveDistanceUnitShort,
+  } from '@vtt/shared';
+  import {
+    listWorldRecordUnitOptions,
     RULES_DISTANCE_UNIT,
   } from '@vtt/shared/system/dnd.js';
 
@@ -21,30 +30,73 @@
 
   const props = withDefaults(
     defineProps<{
-      /** Единица правил записи: футы либо мили (крупная) */
-      rulesUnit?: DistanceUnit;
+      /** Только мелкая единица мира: крупная здесь не имеет смысла */
+      smallOnly?: boolean;
       /** Размер поля */
       size?: 'xs' | 'sm' | 'md';
     }>(),
-    { rulesUnit: RULES_DISTANCE_UNIT, size: 'sm' },
+    { smallOnly: false, size: 'sm' },
   );
+
+  /** Единица правил записи: футы (мелкая единица мира) либо мили (крупная) */
+  const rulesUnit = defineModel<DistanceUnit>({ default: RULES_DISTANCE_UNIT });
 
   const { measure } = useWorldDistance();
 
-  /** Единица мира, в которой форма показывает числа записи */
-  const worldUnit = computed(() =>
-    resolveWorldRecordUnit(props.rulesUnit, measure.value),
+  /**
+   * Подпись единицы в списке.
+   *
+   * @param unit - единица мира
+   * @returns «Метры (m)» и т. п.; своя единица системы — её ключ
+   */
+  function labelUnit(unit: DistanceUnit): string {
+    return isDistanceUnit(unit) ? DISTANCE_UNIT_LABELS[unit] : unit;
+  }
+
+  /** Пункты списка: единицы пары мира со значением — единицей правил */
+  const items = computed(() =>
+    listWorldRecordUnitOptions(measure.value)
+      .slice(0, props.smallOnly ? 1 : undefined)
+      .map((option) => ({
+        value: option.rulesUnit,
+        label: labelUnit(option.worldUnit),
+        short: resolveDistanceUnitShort(option.worldUnit),
+      })),
   );
 
-  /** Единственный пункт списка — единица мира */
-  const items = computed(() => [
-    {
-      value: worldUnit.value,
-      label: isDistanceUnit(worldUnit.value)
-        ? DISTANCE_UNIT_LABELS[worldUnit.value]
-        : worldUnit.value,
-    },
-  ]);
+  /** Выбирать не из чего: у системы мер одна единица либо поле только мелкое */
+  const isLocked = computed(() => items.value.length < 2);
+
+  /**
+   * Выбранный пункт. Запись в единице, которой нет в списке (мили в мире
+   * своей единицы системы), показывается первой единицей мира — так её
+   * числа и выводит форма.
+   */
+  const selectedUnit = computed<DistanceUnit>(() =>
+    items.value.some((item) => item.value === rulesUnit.value)
+      ? rulesUnit.value
+      : (items.value[0]?.value ?? RULES_DISTANCE_UNIT),
+  );
+
+  /** Короткая подпись выбранной единицы: поле бывает узким («м», «км») */
+  const selectedShort = computed(
+    () =>
+      items.value.find((item) => item.value === selectedUnit.value)?.short
+      ?? '',
+  );
+
+  /**
+   * Выбор единицы из списка.
+   *
+   * @param value - значение пункта
+   */
+  function handleSelect(value: unknown): void {
+    const picked = items.value.find((item) => item.value === value);
+
+    if (picked && picked.value !== rulesUnit.value) {
+      rulesUnit.value = picked.value;
+    }
+  }
 </script>
 
 <template>
@@ -52,14 +104,20 @@
   <UTooltip :text="WORLD_UNIT_FIELD_LABELS.hint">
     <div :title="WORLD_UNIT_FIELD_LABELS.hint">
       <USelect
-        :model-value="worldUnit"
+        :model-value="selectedUnit"
         :items="items"
         value-key="value"
         label-key="label"
         :size="size"
-        disabled
-        class="pointer-events-none w-full"
-      />
+        :disabled="isLocked"
+        :ui="{ content: 'min-w-40' }"
+        class="w-full"
+        :class="{ 'pointer-events-none': isLocked }"
+        @update:model-value="handleSelect"
+      >
+        <!-- В поле — короткая подпись, в списке — полное название -->
+        <span class="truncate">{{ selectedShort }}</span>
+      </USelect>
     </div>
   </UTooltip>
 </template>

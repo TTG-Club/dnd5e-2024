@@ -27,7 +27,11 @@ import {
   WORLD_MEASURES,
 } from '@vtt/shared';
 
-import { RULES_DISTANCE, RULES_DISTANCE_UNIT } from './attackUtils.js';
+import {
+  RULES_DISTANCE,
+  RULES_DISTANCE_UNIT,
+  RULES_LARGE_DISTANCE_UNIT,
+} from './attackUtils.js';
 
 /** Система мер в объёме, нужном пересчёту: мелкая и крупная единица, клетка */
 export type WorldDistanceMeasure = Pick<
@@ -38,9 +42,6 @@ export type WorldDistanceMeasure = Pick<
 /** Система мер правил D&D — «футы — мили»: пересчёта нет */
 export const RULES_WORLD_MEASURE: Readonly<WorldDistanceMeasure> =
   WORLD_MEASURES.imperial;
-
-/** Крупная единица правил D&D: мили (дальность некоторых заклинаний) */
-export const RULES_LARGE_DISTANCE_UNIT: DistanceUnit = 'mi';
 
 /** Короткая подпись футов в текстах движка: «30 фт» */
 export const FEET_SHORT_LABEL = 'фт';
@@ -57,6 +58,12 @@ const LARGE_DISTANCE_UNITS: ReadonlySet<DistanceUnit> = new Set(['mi', 'km']);
 
 /** До скольких знаков после запятой округляются числа в единицах мира */
 const WORLD_DISTANCE_ROUNDING_FACTOR = 100;
+
+/**
+ * До скольких знаков хранится число записи в милях: километры переводятся в
+ * мили дробью (1 км — 0,6667 мили), и сотых не хватает, чтобы вернуть 1 км
+ */
+const RECORD_MILES_ROUNDING_FACTOR = 10_000;
 
 /** Расстояние записи в единице мира: число и единица */
 export interface WorldRecordDistance {
@@ -204,9 +211,7 @@ export function recordDistanceToRules(
 
   if (isLargeDistanceUnit(unit)) {
     return {
-      value: roundWorldDistance(
-        convertWorldMeasureDistance(value, unit, RULES_LARGE_DISTANCE_UNIT),
-      ),
+      value: largeDistanceToRulesMiles(value, unit),
       unit: RULES_LARGE_DISTANCE_UNIT,
     };
   }
@@ -272,16 +277,99 @@ export function worldDistanceToRecord(
   measure: WorldDistanceMeasure = RULES_WORLD_MEASURE,
 ): number {
   if (rulesUnit === RULES_LARGE_DISTANCE_UNIT) {
-    return roundWorldDistance(
-      convertWorldMeasureDistance(
-        value,
-        measure.large ?? measure.small,
-        RULES_LARGE_DISTANCE_UNIT,
-      ),
-    );
+    return largeDistanceToRulesMiles(value, measure.large ?? measure.small);
   }
 
   return worldToRulesFeet(value, measure);
+}
+
+/**
+ * Число в крупной единице — в мили правил игровым пересчётом ядра, без
+ * округления до сотых: 1 км — 0,6667 мили, и показ обратно даёт ровно 1 км,
+ * а не 1,01. Мили остаются как есть; своя единица системы (без соотношения
+ * с милями) — тоже.
+ *
+ * @param value - число в крупной единице
+ * @param unit - крупная единица: мили, километры либо своя единица системы
+ * @returns число в милях правил, до десятитысячных
+ */
+function largeDistanceToRulesMiles(value: number, unit: DistanceUnit): number {
+  if (!Number.isFinite(value) || unit === RULES_LARGE_DISTANCE_UNIT) {
+    return value;
+  }
+
+  const worldUnitsPerMile = convertWorldMeasureDistance(
+    1,
+    RULES_LARGE_DISTANCE_UNIT,
+    unit,
+  );
+
+  return (
+    Math.round((value / worldUnitsPerMile) * RECORD_MILES_ROUNDING_FACTOR)
+    / RECORD_MILES_ROUNDING_FACTOR
+  );
+}
+
+/** Вариант единицы в поле записи: единица правил и её единица мира */
+export interface WorldRecordUnitOption {
+  /** Единица правил записи: футы либо мили */
+  rulesUnit: DistanceUnit;
+  /** Та же единица в системе мер мира */
+  worldUnit: DistanceUnit;
+}
+
+/**
+ * Единицы, которые можно выбрать в поле записи: мелкая единица мира (запись
+ * в футах) и, если у системы мер она есть, крупная (запись в милях).
+ * Единиц другой системы мер в списке нет.
+ *
+ * @param measure - система мер мира; нет — футы — мили
+ * @returns варианты: один, если у системы мер одна единица
+ */
+export function listWorldRecordUnitOptions(
+  measure: WorldDistanceMeasure = RULES_WORLD_MEASURE,
+): WorldRecordUnitOption[] {
+  const smallOption: WorldRecordUnitOption = {
+    rulesUnit: RULES_DISTANCE_UNIT,
+    worldUnit: measure.small,
+  };
+
+  return measure.large === undefined
+    ? [smallOption]
+    : [
+        smallOption,
+        { rulesUnit: RULES_LARGE_DISTANCE_UNIT, worldUnit: measure.large },
+      ];
+}
+
+/**
+ * Числа записи после смены единицы в форме: показанное число остаётся тем же
+ * (ввели 1 и выбрали мили — остаётся 1 миля), а хранимое пересчитывается в
+ * новую единицу правил.
+ *
+ * @param values - числа записи в прежней единице правил
+ * @param fromUnit - прежняя единица правил
+ * @param toUnit - новая единица правил
+ * @param measure - система мер мира; нет — футы — мили
+ * @returns числа в новой единице правил
+ */
+export function switchRecordDistanceUnit(
+  values: readonly number[],
+  fromUnit: DistanceUnit,
+  toUnit: DistanceUnit,
+  measure: WorldDistanceMeasure = RULES_WORLD_MEASURE,
+): number[] {
+  if (fromUnit === toUnit) {
+    return [...values];
+  }
+
+  return values.map((value) =>
+    worldDistanceToRecord(
+      recordDistanceToWorld(value, fromUnit, measure).value,
+      toUnit,
+      measure,
+    ),
+  );
 }
 
 /**

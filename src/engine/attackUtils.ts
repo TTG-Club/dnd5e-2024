@@ -38,6 +38,7 @@ import {
   convertDistance,
   convertNamedDistance,
   convertSceneDistanceToRules,
+  convertWorldMeasureDistance,
 } from '@vtt/shared';
 
 import {
@@ -1145,6 +1146,25 @@ export function buildAttackFormula(
 /** Единица, в которой записаны расстояния правил D&D: футы */
 export const RULES_DISTANCE_UNIT: DistanceUnit = 'ft';
 
+/** Крупная единица правил D&D: мили (дальность некоторых заклинаний) */
+export const RULES_LARGE_DISTANCE_UNIT: DistanceUnit = 'mi';
+
+/** Метрические единицы сцены: метры и километры */
+const METRIC_SCENE_UNITS: ReadonlySet<DistanceUnit> = new Set(['m', 'km']);
+
+/** Километр — опорная единица метрической семьи для миль правил */
+const KILOMETER_UNIT: DistanceUnit = 'km';
+
+/**
+ * Километров в миле правил по игровому пересчёту ядра (1 миля = 1,5 км) —
+ * тем же, каким система мер мира показывает мили в километрах
+ */
+const GAME_KILOMETERS_PER_MILE = convertWorldMeasureDistance(
+  1,
+  RULES_LARGE_DISTANCE_UNIT,
+  KILOMETER_UNIT,
+);
+
 /**
  * Сторона клетки по правилам: 5 футов. Клетка правил для ядра
  * (`getRulesCellSize`), масштаб новой сцены и запасной масштаб там, где сцена
@@ -1222,6 +1242,12 @@ export function isWithinSceneLimit(distance: number, limit: number): boolean {
  * сцене в футах пересчёта нет; на сцене 2 м на клетку пересчёт точный. Запись
  * в другой единице (метры) пересчитывается точно.
  *
+ * Мили правил на метрической сцене (метры, километры) переводятся игровым
+ * пересчётом системы мер ядра — 1 миля = 1,5 км: в метрическом мире форма и
+ * карточка показывают такую дальность в километрах по нему же, и «1 км» в
+ * карточке (0,6667 мили) — 1000 м на сцене, а не 1073 м точного пересчёта.
+ * На сцене в футах и милях пересчёт точный.
+ *
  * @param value - предел в единицах записи
  * @param unit - единица записи
  * @param scene - сетка сцены (единица и масштаб) либо одна единица
@@ -1232,6 +1258,16 @@ export function toSceneRangeLimit(
   unit: DistanceUnit,
   scene: SceneDistanceScale,
 ): number {
+  const sceneUnit = resolveSceneScaleUnit(scene);
+
+  if (unit === RULES_LARGE_DISTANCE_UNIT && METRIC_SCENE_UNITS.has(sceneUnit)) {
+    return convertDistance(
+      value * GAME_KILOMETERS_PER_MILE,
+      KILOMETER_UNIT,
+      sceneUnit,
+    );
+  }
+
   return convertNamedDistance(
     value,
     unit,

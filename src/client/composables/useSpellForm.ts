@@ -162,10 +162,13 @@ export function useSpellForm(
   const scalingAdditionalAreaSize = ref(0);
   const scalingDescription = ref('');
 
-  const { recordField } = useWorldDistance();
+  const { recordField, recordUnitField } = useWorldDistance();
 
   /** Дистанция в единице мира */
   const rangeInWorld = recordField(range, rangeUnit);
+
+  /** Единица дистанции из пары мира: смена не меняет показанное число */
+  const rangeUnitInWorld = recordUnitField(rangeUnit, [range]);
 
   /** Размер области в единице мира */
   const areaSizeInWorld = recordField(areaSize, areaUnit);
@@ -181,6 +184,14 @@ export function useSpellForm(
     scalingAdditionalAreaSize,
     areaUnit,
   );
+
+  /** Единица области из пары мира: смена не меняет показанные числа */
+  const areaUnitInWorld = recordUnitField(areaUnit, [
+    areaSize,
+    areaWidth,
+    areaHeight,
+    scalingAdditionalAreaSize,
+  ]);
 
   /** Поуровневые тиры масштабирования заговора (полный набор частей на уровень) */
   const cantripScalingTiers = ref<CantripScalingTier[]>([]);
@@ -716,6 +727,7 @@ export function useSpellForm(
     range,
     rangeUnit,
     rangeInWorld,
+    rangeUnitInWorld,
     rangeSpecial,
     durationValue,
     durationUnit,
@@ -727,6 +739,7 @@ export function useSpellForm(
     areaWidth,
     areaHeight,
     areaUnit,
+    areaUnitInWorld,
     areaSizeInWorld,
     areaWidthInWorld,
     areaHeightInWorld,

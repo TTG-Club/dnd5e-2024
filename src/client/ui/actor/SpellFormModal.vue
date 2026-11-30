@@ -116,7 +116,7 @@
     materialCost,
     materialConsumed,
     rangeInWorld,
-    rangeUnit,
+    rangeUnitInWorld,
     rangeSpecial,
     durationValue,
     durationUnit,
@@ -126,7 +126,7 @@
     areaSizeInWorld,
     areaWidthInWorld,
     areaHeightInWorld,
-    areaUnit,
+    areaUnitInWorld,
     areaResizable,
     targetType,
     targetCount,
@@ -815,7 +815,7 @@
 
                   <UFormField :label="FORM_FIELD_LABELS.unitShort">
                     <WorldUnitSelect
-                      :rules-unit="rangeUnit"
+                      v-model="rangeUnitInWorld"
                       size="md"
                     />
                   </UFormField>
@@ -935,7 +935,7 @@
 
                   <UFormField :label="FORM_FIELD_LABELS.unitShort">
                     <WorldUnitSelect
-                      :rules-unit="areaUnit"
+                      v-model="areaUnitInWorld"
                       size="md"
                     />
                   </UFormField>
