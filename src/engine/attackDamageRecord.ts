@@ -780,6 +780,7 @@ export function dealRecordedDamage(
     // Урон по хитам без того, что сняли временные: на нуле хитов потеря
     // ноль, а спасброски от смерти считают удар
     dealt: damage - hpChange.tempAbsorbed,
+    taken: Math.max(0, damage),
     types: resolved.damageTypes,
     critical: record.critical,
     sourceId: record.sourceId,

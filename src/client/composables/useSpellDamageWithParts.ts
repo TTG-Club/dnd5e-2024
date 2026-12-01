@@ -194,6 +194,7 @@ export function useSpellDamageWithParts() {
       recordDamageHit(updatedEntity, {
         ...hit,
         amount: hpBefore + tempBefore - hpAfter - tempAfter,
+        taken: Math.max(0, totalDamage),
       });
 
       const appliedEffects: string[] = [];

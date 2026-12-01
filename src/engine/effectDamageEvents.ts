@@ -98,6 +98,7 @@ import { resolveEntityCurrentHp } from './hitPoints.js';
 import { listChoiceCandidates } from './triggerChoice.js';
 import {
   isTriggerConditionMet,
+  resolveEventDamageTaken,
   withCombatRound,
   withSceneSight,
 } from './triggerConditions.js';
@@ -658,7 +659,7 @@ function runTriggerEventSource(
     ambientEffects: options.ambientEffects ?? [],
     activeTurnActorId: options.activeTurnActorId,
     endCast: options.endCast,
-    eventDamage: eventData.damage?.amount,
+    eventDamage: resolveEventDamageTaken(eventData.damage),
     eventData,
     criticalTargetId: eventData.attack?.criticalTargetId,
     surroundings: options.surroundings,
@@ -811,7 +812,7 @@ function settleTriggerForRecipient(
     ambientEffects,
     activeTurnActorId: options.activeTurnActorId,
     endCast: options.endCast,
-    eventDamage: eventData.damage?.amount,
+    eventDamage: resolveEventDamageTaken(eventData.damage),
     criticalTargetId: eventData.attack?.criticalTargetId,
     surroundings: options.surroundings,
     moveToken: options.moveToken,
@@ -1025,6 +1026,7 @@ function mergeLandingHits(hits: readonly DamageHit[]): DamageHit | undefined {
 
   return {
     amount: landed.reduce((total, hit) => total + hit.amount, 0),
+    taken: landed.reduce((total, hit) => total + (hit.taken ?? hit.amount), 0),
     types: [...new Set(landed.flatMap((hit) => hit.types))],
     critical: landed.some((hit) => hit.critical),
     sourceId: lastHit.sourceId,

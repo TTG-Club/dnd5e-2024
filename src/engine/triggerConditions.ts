@@ -97,6 +97,24 @@ export interface TriggerDamageData {
   types: readonly string[];
   /** Критическое попадание */
   critical: boolean;
+  /**
+   * Весь урон удара после защит — до временных хитов и нуля хитов. Его читает
+   * `@damage`: «Стойкость нежити» считает Сл от удара целиком, а не от хитов,
+   * которые у цели оставались. Нет поля — равен `amount`
+   */
+  taken?: number;
+}
+
+/**
+ * Урон события для `@damage`: весь удар, а не только потерянные хиты.
+ *
+ * @param damage - урон события
+ * @returns урон удара либо `undefined`, если у события урона нет
+ */
+export function resolveEventDamageTaken(
+  damage: TriggerDamageData | undefined,
+): number | undefined {
+  return damage ? (damage.taken ?? damage.amount) : undefined;
 }
 
 /** Чем бьют: вид атаки, от которого зависят части условия */

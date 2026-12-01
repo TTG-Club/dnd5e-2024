@@ -272,6 +272,7 @@ export function applyTargetDamage(
       // Урон по хитам без того, что сняли временные: на нуле хитов потеря
       // ноль, а спасброски от смерти считают удар
       dealt: finalAmount - (tempBefore - hpChange.tempAfter),
+      taken: Math.max(0, finalAmount),
       types: damageType ? [damageType] : [],
       critical,
       sourceId,

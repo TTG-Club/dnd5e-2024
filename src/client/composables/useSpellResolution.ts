@@ -404,6 +404,7 @@ export function useSpellResolution() {
           critical: false,
           ...options.hit,
           amount: hpBefore + tempBefore - hpAfter - tempAfter,
+          taken: Math.max(0, finalDamage),
           types: damageType ? [damageType] : [],
         });
       }

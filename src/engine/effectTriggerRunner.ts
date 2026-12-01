@@ -170,6 +170,7 @@ import {
   countEffectTag,
   isTriggerConditionMet,
   listConditionCountedTags,
+  resolveEventDamageTaken,
   withCombatRound,
   withSceneSight,
 } from './triggerConditions.js';
@@ -378,7 +379,11 @@ export function resolveTriggerSaveDc(
   save: EffectTriggerSave,
   event?: TriggerSaveEvent,
 ): number {
-  return resolveSaveDc(save, event?.entity, event?.eventData.damage?.amount);
+  return resolveSaveDc(
+    save,
+    event?.entity,
+    resolveEventDamageTaken(event?.eventData.damage),
+  );
 }
 
 /** Кость автоматического успеха спасброска — условная */
