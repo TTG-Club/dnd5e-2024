@@ -35,6 +35,8 @@ import type {
   SystemUnsupportedDecision,
   Token,
   TurnOrderMode,
+  UnansweredRollRequest,
+  UnansweredRollRequestAnswer,
   VttSystem,
 } from '@vtt/shared';
 
@@ -253,6 +255,7 @@ import {
   releaseOffSceneEffects,
 } from './scenePresence.js';
 import { createContextSightSource, createSceneSight } from './sceneSight.js';
+import { answerSavingThrowOnServer } from './serverSaveAnswer.js';
 import { SPELL_SCHOOL_LABELS } from './spellTypes.js';
 import { damagePartIsHealing } from './spellUtils.js';
 import { parseSystemClientEvent } from './systemClientEvents.js';
@@ -1937,7 +1940,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.47';
+  readonly version = '0.11.48';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2717,6 +2720,20 @@ export class Dnd5eVttSystem implements VttSystem {
     template: MeasurementTemplate,
   ): boolean {
     return isPointInTemplateGeometry(pointX, pointY, gridSize, template);
+  }
+
+  /**
+   * Ответ за мастера на сервере (VTTG 0.9.957): игрок просил мастера бросить
+   * спасбросок существа (`recipient: 'gm'`, `serverFallback`), а мастера нет в
+   * сети или он не ответил за срок. Бросает сервер по своей сущности —
+   * клиент игрока за существо мастера не бросает.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  answerRollRequestOnServer(
+    entity: SceneEntity,
+    request: UnansweredRollRequest,
+  ): UnansweredRollRequestAnswer | undefined {
+    return answerSavingThrowOnServer(entity, request);
   }
 
   /**

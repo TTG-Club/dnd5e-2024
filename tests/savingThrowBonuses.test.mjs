@@ -17,10 +17,11 @@ import { reactive } from 'vue';
 export const fixture = reactive({
   rolls: [], formulas: [], messages: [], prompts: [], requests: [], entities: [],
   outcome: { status: 'noRecipient' }, ambient: [], modalCalls: [],
-  currentUser: null,
+  currentUser: null, isGM: false,
 });
 export const worldStore = {
   connectionState: { loggedAsUserId: 'player' },
+  get isGM() { return fixture.isGM; },
   get currentUser() { return fixture.currentUser; },
   get currentWorld() {
     return { actors: fixture.entities, creatures: [], users: [{ id: 'player', role: 'player' }] };
@@ -201,6 +202,7 @@ beforeEach(() => {
 
   runtime.fixture.outcome = { status: 'noRecipient' };
   runtime.fixture.currentUser = null;
+  runtime.fixture.isGM = false;
 });
 
 /** Создаёт эффект с полями реального контракта системы. */
@@ -1195,4 +1197,169 @@ it('отдых группы: короткие подписи для меню ч�
       ['long', 'Продолжительный отдых', 'Продолжительный'],
     ],
   );
+});
+
+// ── Кто бросает за существо мастера ─────────────────────────────────────────
+
+/**
+ * Существо мастера без владельцев.
+ *
+ * @param {object} overrides - поля сущности
+ * @returns {object} существо
+ */
+function createGmCreature(overrides = {}) {
+  return createEntity('creature', {
+    ownerId: undefined,
+    ownerIds: [],
+    ...overrides,
+  });
+}
+
+it('игрок по существу мастера: запрос мастеру с ответом сервера, сам не бросает', async () => {
+  const wolf = createGmCreature();
+
+  runtime.fixture.outcome = {
+    status: 'answered',
+    result: { roll: 9, modifier: 3, total: 12, passed: false },
+    respondedByUserId: 'gm',
+  };
+
+  const result = await runtime
+    .useSpellSavingThrows()
+    .resolveSavingThrowForTarget({
+      entity: wolf,
+      ability: 'constitution',
+      dc: 15,
+      sourceEntityId: 'caster',
+    });
+
+  assert.equal(runtime.fixture.requests.length, 1);
+  assert.equal(runtime.fixture.requests[0].recipient, 'gm');
+  assert.equal(runtime.fixture.requests[0].serverFallback, true);
+  assert.deepEqual(result, { roll: 9, modifier: 3, total: 12, passed: false });
+  assert.equal(runtime.fixture.formulas.length, 0, 'клиент игрока не бросал');
+  assert.equal(runtime.fixture.prompts.length, 0, 'окна у игрока нет');
+});
+
+it('игрок по существу мастера с ручными спасбросками: окна у игрока нет', async () => {
+  const wolf = createGmCreature({ autoSaves: false });
+
+  runtime.fixture.outcome = {
+    status: 'answered',
+    result: { roll: 15, modifier: 3, total: 18, passed: true },
+    respondedByUserId: 'gm',
+  };
+
+  const results = await runtime
+    .useSpellSavingThrows()
+    .resolveSavingThrowsForTargets([
+      {
+        entity: wolf,
+        ability: 'constitution',
+        dc: 15,
+        sourceEntityId: 'caster',
+      },
+    ]);
+
+  assert.equal(runtime.fixture.requests[0].recipient, 'gm');
+  assert.equal(runtime.fixture.prompts.length, 0);
+
+  assert.deepEqual(results.get(wolf.id), {
+    roll: 15,
+    modifier: 3,
+    total: 18,
+    passed: true,
+  });
+});
+
+it('мастера нет и сервер не ответил: игрок не бросает за существо, действие сворачивается', async () => {
+  const wolf = createGmCreature();
+  const warn = console.warn;
+
+  console.warn = () => {};
+
+  try {
+    for (const outcome of [
+      { status: 'noRecipient' },
+      { status: 'timeout' },
+      { status: 'rejected', reason: 'нет права' },
+    ]) {
+      runtime.fixture.outcome = outcome;
+
+      const result = await runtime
+        .useSpellSavingThrows()
+        .resolveSavingThrowForTarget({
+          entity: wolf,
+          ability: 'constitution',
+          dc: 15,
+          sourceEntityId: 'caster',
+        });
+
+      assert.equal(result, null, outcome.status);
+    }
+  } finally {
+    console.warn = warn;
+  }
+
+  assert.equal(runtime.fixture.formulas.length, 0);
+});
+
+it('ответ сервера за мастера (takenOver) засчитывается как бросок', async () => {
+  const wolf = createGmCreature();
+
+  runtime.fixture.outcome = {
+    status: 'takenOver',
+    result: { roll: 4, modifier: 3, total: 7, passed: false },
+    respondedByUserId: '__server__',
+  };
+
+  const result = await runtime
+    .useSpellSavingThrows()
+    .resolveSavingThrowForTarget({
+      entity: wolf,
+      ability: 'constitution',
+      dc: 15,
+      sourceEntityId: 'caster',
+    });
+
+  assert.deepEqual(result, { roll: 4, modifier: 3, total: 7, passed: false });
+});
+
+it('мастер по своему существу: бросает сам, без запроса', async () => {
+  runtime.fixture.isGM = true;
+
+  const wolf = createGmCreature({ activeEffects: [] });
+
+  runtime.fixture.rolls.push(rolled(12, [7], [], []));
+
+  const result = await runtime
+    .useSpellSavingThrows()
+    .resolveSavingThrowForTarget({
+      entity: wolf,
+      ability: 'constitution',
+      dc: 15,
+    });
+
+  assert.equal(runtime.fixture.requests.length, 0);
+  assert.equal(result?.roll, 7);
+});
+
+it('цель с владельцем-игроком: запрос владельцу, без адресата «мастер»', async () => {
+  const hero = createEntity('actor', { ownerId: 'other-player' });
+
+  runtime.fixture.outcome = {
+    status: 'answered',
+    result: { roll: 11, modifier: 5, total: 16, passed: true },
+    respondedByUserId: 'other-player',
+  };
+
+  await runtime.useSpellSavingThrows().resolveSavingThrowForTarget({
+    entity: hero,
+    ability: 'constitution',
+    dc: 15,
+    sourceEntityId: 'caster',
+  });
+
+  assert.equal(runtime.fixture.requests[0].recipient, undefined);
+  assert.equal(runtime.fixture.requests[0].serverFallback, undefined);
 });

@@ -7,6 +7,7 @@ import type {
   AbilityType,
   ConditionRef,
   CreatureCategory,
+  RollAddressee,
   SaveSourceTraits,
   SavingThrowCircumstances,
   SavingThrowRequestPayload,
@@ -20,11 +21,7 @@ import { getRollRequestService } from '@/core/api/rollRequestService';
 import { useChatStore } from '@/stores/chatStore';
 import { useDiceRollerStore } from '@/stores/diceRollerStore';
 import { useWorldStore } from '@/stores/worldStore';
-import {
-  getEntityOwnerIds,
-  isEntityOwner,
-  isNeutralRollAnswer,
-} from '@vtt/shared';
+import { getEntityOwnerIds, isNeutralRollAnswer } from '@vtt/shared';
 import {
   buildAttackFormula,
   formatSavingThrowRequestTitle,
@@ -38,6 +35,7 @@ import {
   resolveActorStats,
   resolveAutoSaves,
   resolvePublicEntityName,
+  resolveRollAddressee,
   resolveSaveSourceAdjustments,
   resolveSavingThrowModifier,
   resolveSavingThrowRollMode,
@@ -300,11 +298,17 @@ function resolveTargetSaveInfo(target: SavingThrowTarget): ActorSaveInfo {
  * Собирает запрос броска для ядра: адрес, подпись, нагрузка и формула
  * нейтрального броска на случай, если у адресата не окажется окна системы.
  *
+ * Запрос мастеру (существо без владельцев, нажал игрок) идёт с
+ * `serverFallback`: мастера нет в сети или он не ответил — бросает сервер, а
+ * не клиент игрока.
+ *
  * @param target - цель спасброска
+ * @param addressee - кто бросает: владельцы цели или мастер
  * @returns параметры запроса для `rollRequests`
  */
 function buildRollRequestOptions(
   target: SavingThrowTarget,
+  addressee: Exclude<RollAddressee, 'self'>,
 ): RollRequestOptions {
   const payload: SavingThrowRequestPayload = {
     kind: SAVING_THROW_REQUEST_KIND,
@@ -331,6 +335,7 @@ function buildRollRequestOptions(
   return {
     entityId: target.entity.id,
     sourceEntityId: target.sourceEntityId,
+    ...(addressee === 'gm' ? { recipient: 'gm', serverFallback: true } : {}),
     title: formatSavingThrowRequestTitle(
       target.ability,
       target.dc,
@@ -383,9 +388,10 @@ function readSavingThrowAnswer(
 /**
  * Композабл для обработки спасбросков от заклинаний.
  *
- * Спасбросок цели под ЧУЖИМ владением уходит запросом её владельцу
- * (`api.rollRequests`): по правилам бросает владелец, а не тот, кто нажал.
- * Свои цели и цели без владельца по-прежнему бросают здесь же.
+ * Кто бросает, решает общее правило `resolveRollAddressee`: свою цель —
+ * нажавший у себя; цель под чужим владением — её владелец по запросу
+ * (`api.rollRequests`); существо без владельцев — мастер: у себя, если нажал
+ * он, иначе по запросу мастеру.
  */
 export function useSpellSavingThrows() {
   const diceRollerStore = useDiceRollerStore();
@@ -534,37 +540,51 @@ export function useSpellSavingThrows() {
   }
 
   /**
-   * Под чужим ли владением цель: такая бросает сама, у своего владельца.
+   * Кто бросает за цель: нажавший у себя, владельцы цели или мастер.
    *
-   * Сущность без владельца и своя собственная бросают здесь же — просить
-   * некого. В сети ли владелец, не проверяем: ядро само ответит
-   * `noRecipient`, и мы откатимся на свой бросок.
+   * В сети ли адресат, не проверяем: ядро само ответит `noRecipient` — у
+   * владельцев мы тогда бросим сами, а за мастера ответит сервер.
+   *
+   * @param entity - сущность-цель
+   * @returns кто бросает
+   */
+  function resolveTargetAddressee(entity: SceneEntity): RollAddressee {
+    return resolveRollAddressee(
+      getEntityOwnerIds(entity),
+      worldStore.connectionState.loggedAsUserId ?? null,
+      worldStore.isGM,
+    );
+  }
+
+  /**
+   * Бросает ли за цель кто-то другой — владелец или мастер по запросу.
    *
    * @param entity - сущность-цель
    * @returns true, если спасбросок надо просить у другого пользователя
    */
-  function isForeignOwnedTarget(entity: SceneEntity): boolean {
-    return (
-      getEntityOwnerIds(entity).length > 0
-      && !isEntityOwner(entity, worldStore.connectionState.loggedAsUserId)
-    );
+  function isRemoteRollTarget(entity: SceneEntity): boolean {
+    return resolveTargetAddressee(entity) !== 'self';
   }
 
   /**
    * Приводит исход запроса к результату спасброска.
    *
    * Каждый из шести исходов разобран явно: ответ и бросок «за адресата» дают
-   * результат, отказ и таймаут сворачивают действие (`null`), а отсутствие
-   * адресата и отказ сервера откатывают на СВОЙ бросок — ровно то поведение,
-   * что было до появления канала.
+   * результат, отказ и таймаут сворачивают действие (`null`). Отсутствие
+   * адресата и отказ сервера у владельцев откатывают на СВОЙ бросок — ровно
+   * то поведение, что было до появления канала. За мастера свой бросок
+   * запрещён: без мастера отвечает сервер (`takenOver`), а если не ответил и
+   * он — действие сворачивается, но не виснет.
    *
    * @param target - цель спасброска
    * @param outcome - исход запроса от ядра
+   * @param addressee - кому ушёл запрос
    * @returns результат спасброска или `null`, если действие свёрнуто
    */
   function resolveRequestOutcome(
     target: SavingThrowTarget,
     outcome: RollRequestOutcome,
+    addressee: Exclude<RollAddressee, 'self'>,
   ): Promise<SavingThrowResult | null> {
     switch (outcome.status) {
       case 'answered':
@@ -595,7 +615,12 @@ export function useSpellSavingThrows() {
         break;
     }
 
-    // Адресата нет в сети либо сервер запрос не принял — бросаем сами, ровно
+    // За существо мастера клиент игрока не бросает
+    if (addressee === 'gm') {
+      return Promise.resolve(null);
+    }
+
+    // Владельца нет в сети либо сервер запрос не принял — бросаем сами, ровно
     // как до появления канала.
     return resolveSavingThrowLocally(target);
   }
@@ -609,15 +634,17 @@ export function useSpellSavingThrows() {
   async function resolveSavingThrowForTarget(
     target: SavingThrowTarget,
   ): Promise<SavingThrowResult | null> {
-    if (!isForeignOwnedTarget(target.entity)) {
+    const addressee = resolveTargetAddressee(target.entity);
+
+    if (addressee === 'self') {
       return resolveSavingThrowLocally(target);
     }
 
     const outcome = await getRollRequestService().request(
-      buildRollRequestOptions(target),
+      buildRollRequestOptions(target, addressee),
     );
 
-    return resolveRequestOutcome(target, outcome);
+    return resolveRequestOutcome(target, outcome, addressee);
   }
 
   /**
@@ -636,7 +663,11 @@ export function useSpellSavingThrows() {
   ): Promise<Map<string, SavingThrowResult | null>> {
     const results = new Map<string, SavingThrowResult | null>();
 
-    const foreignTargets: SavingThrowTarget[] = [];
+    const foreignTargets: Array<{
+      target: SavingThrowTarget;
+      addressee: Exclude<RollAddressee, 'self'>;
+    }> = [];
+
     const autoTargets: SavingThrowTarget[] = [];
     const manualTargets: SavingThrowTarget[] = [];
 
@@ -651,8 +682,10 @@ export function useSpellSavingThrows() {
     }
 
     for (const target of uniqueTargets.values()) {
-      if (isForeignOwnedTarget(target.entity)) {
-        foreignTargets.push(target);
+      const addressee = resolveTargetAddressee(target.entity);
+
+      if (addressee !== 'self') {
+        foreignTargets.push({ target, addressee });
       } else if (resolveAutoSaves(target.entity)) {
         autoTargets.push(target);
       } else {
@@ -665,7 +698,9 @@ export function useSpellSavingThrows() {
     const foreignOutcomes =
       foreignTargets.length > 0
         ? getRollRequestService().requestMany(
-            foreignTargets.map(buildRollRequestOptions),
+            foreignTargets.map((entry) =>
+              buildRollRequestOptions(entry.target, entry.addressee),
+            ),
           )
         : null;
 
@@ -677,11 +712,11 @@ export function useSpellSavingThrows() {
       const outcomes = await foreignOutcomes;
 
       for (const [index, outcome] of outcomes.entries()) {
-        const target = foreignTargets[index];
+        const { target, addressee } = foreignTargets[index];
 
         results.set(
           target.entity.id,
-          await resolveRequestOutcome(target, outcome),
+          await resolveRequestOutcome(target, outcome, addressee),
         );
       }
     }
@@ -690,7 +725,7 @@ export function useSpellSavingThrows() {
   }
 
   return {
-    isForeignOwnedTarget,
+    isRemoteRollTarget,
     openSavingThrowModal,
     rollSavingThrow,
     resolveSavingThrowForTarget,

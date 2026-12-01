@@ -279,11 +279,8 @@ function spellSummaryChatOptions(
 export function useSpellResolution() {
   const chatStore = useChatStore();
 
-  const {
-    isForeignOwnedTarget,
-    resolveSavingThrowsForTargets,
-    rollSavingThrow,
-  } = useSpellSavingThrows();
+  const { isRemoteRollTarget, resolveSavingThrowsForTargets, rollSavingThrow } =
+    useSpellSavingThrows();
 
   const { resolveSpellDamageWithParts } = useSpellDamageWithParts();
 
@@ -1054,16 +1051,16 @@ export function useSpellResolution() {
       spell.saveType !== 'none' || listEffectsWithOwnSave(spell).length > 0;
 
     /**
-     * Разрешать спасбросок снаружи надо, если он вообще есть И либо цель под
-     * чужим владением (бросает её владелец, а не мы), либо у неё выключены
-     * автоспасброски (нужно окно).
+     * Разрешать спасбросок снаружи надо, если он вообще есть И либо за цель
+     * бросает другой (её владелец, а за существо мастера при касте игрока —
+     * мастер), либо у неё выключены автоспасброски (нужно окно).
      *
      * @param entity - цель
      * @returns `true`, если цель уходит в асинхронную пачку
      */
     const needsResolvedSave = (entity: DnDSceneEntity): boolean =>
       hasSavingThrow
-      && (isForeignOwnedTarget(entity) || !resolveAutoSaves(entity));
+      && (isRemoteRollTarget(entity) || !resolveAutoSaves(entity));
 
     /**
      * Одна цель: своя авто-цель — сразу с одиночной сводкой, иначе

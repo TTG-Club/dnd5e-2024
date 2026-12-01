@@ -232,14 +232,12 @@ async function resolveChecks(
   entities: readonly DnDSceneEntity[],
   payload: AbilityCheckRequestPayload,
 ): Promise<Map<string, SavingThrowResult | null>> {
-  const { isForeignOwnedTarget } = useSpellSavingThrows();
+  const { isRemoteRollTarget } = useSpellSavingThrows();
   const results = new Map<string, SavingThrowResult | null>();
 
-  const foreignEntities = entities.filter(isForeignOwnedTarget);
+  const foreignEntities = entities.filter(isRemoteRollTarget);
 
-  const ownEntities = entities.filter(
-    (entity) => !isForeignOwnedTarget(entity),
-  );
+  const ownEntities = entities.filter((entity) => !isRemoteRollTarget(entity));
 
   const foreignOutcomes =
     foreignEntities.length > 0
