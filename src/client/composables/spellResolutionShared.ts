@@ -313,17 +313,38 @@ export interface ActorSaveInfo {
 }
 
 /**
- * Собирает строку в чат о свёрнутом действии: окно спасброска закрыли, не
- * бросив.
+ * Строка в чат об исходе, засчитанном без броска: «Спасбросок Ловкость —
+ * Арт — успех засчитан без броска — Мастер».
  *
- * Общая для обоих путей разрешения (многочастного и одночастного): отмена
- * должна выглядеть в чате одинаково, кто бы её ни поймал.
- *
- * @param actionName - название заклинания или действия существа
- * @returns готовая строка сообщения
+ * @param rollLabel - подпись броска (с публичным именем цели)
+ * @param forced - какой исход засчитан
+ * @param forcedBy - кто засчитал; нет — без имени
+ * @returns строка для чата
  */
-export function formatSaveCancelledMessage(actionName: string): string {
-  return `${actionName}${SAVING_THROW_ROLL_LABELS.cancelledSuffix}`;
+export function formatForcedSaveLine(
+  rollLabel: string,
+  forced: 'success' | 'failure',
+  forcedBy?: string,
+): string {
+  const suffix =
+    forced === 'success'
+      ? SAVING_THROW_ROLL_LABELS.forcedSuccessSuffix
+      : SAVING_THROW_ROLL_LABELS.forcedFailureSuffix;
+
+  return forcedBy
+    ? `${rollLabel}${suffix}${SAVING_THROW_ROLL_LABELS.forcedByPrefix}${forcedBy}`
+    : `${rollLabel}${suffix}`;
+}
+
+/**
+ * Строка в чат об отказе от спасброска цели: «Неизвестный: спасбросок
+ * отклонён — эффект не применён». Одна на цель.
+ *
+ * @param publicName - имя цели для всех (`resolvePublicEntityName`)
+ * @returns строка для чата
+ */
+export function formatSaveDeclinedLine(publicName: string): string {
+  return `${publicName}${SAVING_THROW_ROLL_LABELS.declinedSuffix}`;
 }
 
 /**

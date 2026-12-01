@@ -201,6 +201,14 @@
      * («Согласная цель не совершает спасбросок»)
      */
     allowWilling?: boolean;
+    /**
+     * Спасбросок можно засчитать без броска: «Засчитать успех» и «Засчитать
+     * провал». Ждущий получает исход с пометкой `forced`, в чат уходит
+     * честная строка `forcedChatLine`
+     */
+    allowForcedOutcome?: boolean;
+    /** Строка в чат о засчитанном без броска исходе; нет — в чат ничего */
+    forcedChatLine?: (forced: 'success' | 'failure') => string;
     /** Тип урона для расчета сопротивлений */
     damageType?: string;
     /** Сложность проверки/спасброска для вывода успеха или провала */
@@ -383,6 +391,8 @@
     targetDc: undefined,
     actorName: undefined,
     allowWilling: false,
+    allowForcedOutcome: false,
+    forcedChatLine: undefined,
   });
 
   const emit = defineEmits<{
@@ -1434,6 +1444,28 @@
       chatStore.isPrivateRoll = prevPrivate;
       chatStore.isGmOnlyRoll = prevGmOnly;
     }
+  }
+
+  /**
+   * Исход засчитан без броска: «тут точно успех» или «тут точно провал».
+   * Костей нет, в чат — честная строка, ждущему — исход с пометкой.
+   *
+   * @param forced - какой исход засчитан
+   */
+  function forceOutcome(forced: 'success' | 'failure'): void {
+    if (!claimRoll()) {
+      return;
+    }
+
+    const line = props.forcedChatLine?.(forced);
+
+    if (line && !props.skipChatMessage) {
+      chatStore.sendMessage(line, 'text');
+    }
+
+    props.onCheckRoll?.({ total: 0, natural: 0, modifier: 0, forced });
+
+    isOpen.value = false;
   }
 
   /**
@@ -2505,6 +2537,40 @@
               @click.left.exact.prevent="declineRequest"
             />
           </UTooltip>
+        </div>
+
+        <!-- Исход без броска: «тут точно успех» или «тут точно провал» -->
+        <div
+          v-if="allowForcedOutcome"
+          class="flex gap-2"
+        >
+          <UButton
+            color="success"
+            variant="soft"
+            size="md"
+            block
+            class="flex-1"
+            :icon="DICE_ROLL_LABELS.forceSuccessIcon"
+            :title="DICE_ROLL_LABELS.forceHint"
+            :disabled="hasRolled"
+            @click.left.exact.prevent="forceOutcome('success')"
+          >
+            {{ DICE_ROLL_LABELS.forceSuccess }}
+          </UButton>
+
+          <UButton
+            color="error"
+            variant="soft"
+            size="md"
+            block
+            class="flex-1"
+            :icon="DICE_ROLL_LABELS.forceFailureIcon"
+            :title="DICE_ROLL_LABELS.forceHint"
+            :disabled="hasRolled"
+            @click.left.exact.prevent="forceOutcome('failure')"
+          >
+            {{ DICE_ROLL_LABELS.forceFailure }}
+          </UButton>
         </div>
 
         <!-- Согласная цель: спасбросок не бросается вовсе -->

@@ -24,10 +24,12 @@ import { useWorldStore } from '@/stores/worldStore';
 import { getEntityOwnerIds, isNeutralRollAnswer } from '@vtt/shared';
 import {
   buildAttackFormula,
+  buildForcedSavingThrowResult,
   formatSavingThrowRequestTitle,
   getNaturalD20Roll,
   hasSaveSource,
   isDndSceneEntity,
+  isSavingThrowDeclinedAnswer,
   listSavingThrowBonusKeys,
   NO_SOURCE_ADJUSTMENTS,
   parseNaturalD20Roll,
@@ -49,6 +51,8 @@ import { buildRollBonusEvaluator } from './rollBonusEvaluator';
 import { offerSaveOverride } from './saveOverrideOffer';
 import {
   determineRollMode,
+  formatForcedSaveLine,
+  formatSaveDeclinedLine,
   formatSavingThrowRollLabel,
   formatSavingThrowTitle,
 } from './spellResolutionShared';
@@ -415,6 +419,11 @@ export function useSpellSavingThrows() {
 
     const title = formatSavingThrowTitle(target.ability);
 
+    const rollLabel = formatSavingThrowRollLabel(
+      target.ability,
+      resolvePublicEntityName(target.entity),
+    );
+
     return openDiceRollWindow(
       {
         title: options.takeover
@@ -422,11 +431,16 @@ export function useSpellSavingThrows() {
           : title,
         // Подпись уходит в чат, который читают все: скрытое имя существа в
         // неё не попадает. Окно видит только бросающий — в нём имя настоящее
-        rollLabel: formatSavingThrowRollLabel(
-          target.ability,
-          resolvePublicEntityName(target.entity),
-        ),
+        rollLabel,
         rollButtonText: SAVING_THROW_ROLL_LABELS.button,
+        // Исход без броска — и мастеру, и игроку-владельцу: доверие за столом
+        allowForcedOutcome: true,
+        forcedChatLine: (forced: 'success' | 'failure') =>
+          formatForcedSaveLine(
+            rollLabel,
+            forced,
+            worldStore.currentUser?.username,
+          ),
         actorName: target.entity.name,
         modifier: info.modifier,
         initialRollMode: determineRollMode(
@@ -438,6 +452,12 @@ export function useSpellSavingThrows() {
         targetDc: target.dc,
         evaluateBonusRollFormulas: info.evaluateBonusRollFormulas,
         onCheckRoll: (result: CheckRollResult) => {
+          if (result.forced) {
+            options.onResult(buildForcedSavingThrowResult(result.forced));
+
+            return;
+          }
+
           const outcome = buildSavingThrowResult(
             result.total,
             result.natural,
@@ -512,13 +532,31 @@ export function useSpellSavingThrows() {
     target: SavingThrowTarget,
   ): Promise<SavingThrowResult | null> {
     return new Promise((resolve) => {
+      /** Отказ от спасброска этой цели: строка в чат, цепочка по ней — нет */
+      const decline = (): void => {
+        postSaveDeclined(target.entity);
+        resolve(null);
+      };
+
       openSavingThrowModal(target, {
         onResult: resolve,
-        onCancel: () => {
-          resolve(null);
-        },
+        onCancel: decline,
+        onDecline: decline,
       });
     });
+  }
+
+  /**
+   * Пишет в чат строку об отказе от спасброска цели — одну на цель. Имя —
+   * публичное: скрытое имя существа в чат не уходит.
+   *
+   * @param entity - цель, от спасброска которой отказались
+   */
+  function postSaveDeclined(entity: SceneEntity): void {
+    chatStore.sendMessage(
+      formatSaveDeclinedLine(resolvePublicEntityName(entity)),
+      'text',
+    );
   }
 
   /**
@@ -535,7 +573,8 @@ export function useSpellSavingThrows() {
       : await requestManualSavingThrow(target);
 
     // Провал можно превратить в успех («Легендарное сопротивление») — до того,
-    // как по итогу лягут урон и эффекты
+    // как по итогу лягут урон и эффекты. Засчитанный без броска исход —
+    // решение человека, ресурс на него не предлагается (`needsSaveOverrideOffer`)
     return result ? offerSaveOverride(target, result) : null;
   }
 
@@ -589,6 +628,14 @@ export function useSpellSavingThrows() {
     switch (outcome.status) {
       case 'answered':
       case 'takenOver': {
+        // Адресат отказался от спасброска этой цели: с ней ничего не
+        // происходит, остальные цели — своим чередом
+        if (isSavingThrowDeclinedAnswer(outcome.result)) {
+          postSaveDeclined(target.entity);
+
+          return Promise.resolve(null);
+        }
+
         const result = readSavingThrowAnswer(target, outcome.result);
 
         if (!result) {
@@ -726,6 +773,7 @@ export function useSpellSavingThrows() {
 
   return {
     isRemoteRollTarget,
+    postSaveDeclined,
     openSavingThrowModal,
     rollSavingThrow,
     resolveSavingThrowForTarget,

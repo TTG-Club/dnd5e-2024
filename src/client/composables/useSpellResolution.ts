@@ -111,7 +111,6 @@ import { changeEntityCombatState } from './entityCombatWrite';
 import {
   buildSaveDamageDefense,
   formatRolledPartLine,
-  formatSaveCancelledMessage,
   getPartKindLabel,
   getTargetSpellEffects,
   isSaveAbility,
@@ -960,21 +959,24 @@ export function useSpellResolution() {
         )
       : null;
 
-    /** Отказ хоть одной цели — не применяем ничего: пачка целиком или никак */
-    const cancel = (): SpellTargetResult[] => {
-      chatStore.sendMessage(formatSaveCancelledMessage(spell.name), 'text');
-
-      return [];
-    };
-
     const resolvedSaves = new Map<string, SavingThrowResult>();
     const resolvedEffectSaves = new Map<string, EffectSaveResults>();
+
+    /**
+     * Цели, от спасброска которых отказались: цепочка по ним прерывается —
+     * ни урона, ни эффектов. Остальные цели получают свои исходы: исход на
+     * цель, а не «всё или ничего». Строку об отказе в чат уже написал тот,
+     * кто его принял
+     */
+    const declinedIds = new Set<string>();
 
     for (const entity of targets) {
       const saveResult = saves?.get(entity.id);
 
       if (saves && askedIds.has(entity.id) && !saveResult) {
-        return cancel();
+        declinedIds.add(entity.id);
+
+        continue;
       }
 
       const effectSaves = await resolveEffectSaves({
@@ -985,7 +987,9 @@ export function useSpellResolution() {
       });
 
       if (!effectSaves) {
-        return cancel();
+        declinedIds.add(entity.id);
+
+        continue;
       }
 
       if (saveResult) {
@@ -998,6 +1002,10 @@ export function useSpellResolution() {
     const results: SpellTargetResult[] = [];
 
     for (const entity of targets) {
+      if (declinedIds.has(entity.id)) {
+        continue;
+      }
+
       try {
         results.push(
           processTarget(entity, context, {

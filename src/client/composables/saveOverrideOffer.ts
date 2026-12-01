@@ -201,8 +201,10 @@ export function needsSaveOverrideOffer(
   entity: SaveOverrideTarget['entity'],
   result: SavingThrowResult,
 ): boolean {
+  // Засчитанный без броска провал — решение человека: ресурс не предлагается
   return (
     !result.passed
+    && !result.forced
     && isDndSceneEntity(entity)
     && findSaveOverride(entity) !== null
   );
@@ -248,7 +250,7 @@ export async function offerSaveOverride(
 ): Promise<SavingThrowResult> {
   const { entity, ability, sourceName } = target;
 
-  if (result.passed || !isDndSceneEntity(entity)) {
+  if (!needsSaveOverrideOffer(entity, result) || !isDndSceneEntity(entity)) {
     return result;
   }
 

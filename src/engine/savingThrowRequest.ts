@@ -223,10 +223,65 @@ export const savingThrowResultSchema = z.object({
   total: z.number(),
   /** Пройден ли спасбросок */
   passed: z.boolean(),
+  /**
+   * Исход засчитан без броска: «тут точно успех» или «тут точно провал».
+   * Числа выше тогда условные (нули) — по ним исход не считают
+   */
+  forced: z.enum(['success', 'failure']).optional(),
 });
 
 /** Результат броска спасброска */
 export type SavingThrowResult = z.infer<typeof savingThrowResultSchema>;
+
+/** Какой исход засчитан без броска */
+export type ForcedSaveOutcome = NonNullable<SavingThrowResult['forced']>;
+
+/**
+ * Спасбросок, засчитанный без броска: успех или провал, костей нет.
+ *
+ * @param forced - какой исход засчитан
+ * @returns результат спасброска с пометкой `forced`
+ */
+export function buildForcedSavingThrowResult(
+  forced: ForcedSaveOutcome,
+): SavingThrowResult {
+  return {
+    roll: 0,
+    modifier: 0,
+    total: 0,
+    passed: forced === 'success',
+    forced,
+  };
+}
+
+/**
+ * Ответ адресата «отказываюсь»: цепочка для этой цели прерывается, с ней
+ * ничего не происходит. Едет обычным ответом на запрос — так отказ один на
+ * цель, а не на всё действие.
+ */
+export const savingThrowDeclinedAnswerSchema = z.object({
+  declined: z.literal(true),
+});
+
+/** Ответ «отказываюсь» */
+export type SavingThrowDeclinedAnswer = z.infer<
+  typeof savingThrowDeclinedAnswerSchema
+>;
+
+/** Ответ «отказываюсь» — единственное значение */
+export const SAVING_THROW_DECLINED_ANSWER: SavingThrowDeclinedAnswer = {
+  declined: true,
+};
+
+/**
+ * Отказался ли адресат от спасброска этой цели.
+ *
+ * @param value - непрозрачный `result` из исхода запроса
+ * @returns `true`, если это ответ «отказываюсь»
+ */
+export function isSavingThrowDeclinedAnswer(value: unknown): boolean {
+  return savingThrowDeclinedAnswerSchema.safeParse(value).success;
+}
 
 /**
  * Разбирает ответ на запрос спасброска.

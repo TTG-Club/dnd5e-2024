@@ -11,6 +11,7 @@ import type {
   EffectPromptOption,
   EffectPromptRequestPayload,
   SaveOverrideRequestPayload,
+  SavingThrowResult,
   TargetChoiceCandidate,
   TargetChoiceRequestPayload,
 } from '@vtt/shared/system/dnd.js';
@@ -18,7 +19,10 @@ import type {
 import type { SavingThrowTarget } from './useSpellSavingThrows';
 
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
+import { useChatStore } from '@/stores/chatStore';
+import { useWorldStore } from '@/stores/worldStore';
 import {
+  buildForcedSavingThrowResult,
   EFFECT_PROMPT_CONFIRM,
   findSaveOverride,
   formatSaveOverrideQuestion,
@@ -31,15 +35,18 @@ import {
   parseTargetChoiceRequestPayload,
   readAutoRecharge,
   resolveAutoSaves,
+  resolvePublicEntityName,
   SAVE_OVERRIDE_ACCEPT,
   SAVE_OVERRIDE_DECLINE,
   SAVE_OVERRIDE_OPTIONS,
+  SAVING_THROW_DECLINED_ANSWER,
 } from '@vtt/shared/system/dnd.js';
 
 import {
   EFFECT_QUESTION_PROMPT_LABELS,
   REQUEST_ANSWER_CHAT,
   REQUEST_CARD,
+  SAVE_REQUEST_CARD,
 } from '../ui/effect/constants';
 import {
   answerActionRechargeInTurn,
@@ -51,6 +58,10 @@ import {
   answerWithSaveOverride,
   spendEntitySaveOverride,
 } from './saveOverrideOffer';
+import {
+  formatForcedSaveLine,
+  formatSavingThrowRollLabel,
+} from './spellResolutionShared';
 import { useSpellSavingThrows } from './useSpellSavingThrows';
 import { useWorldEntities } from './useWorldEntities';
 
@@ -72,6 +83,25 @@ const REQUESTED_ROLL_MODAL_KEY_PREFIX = 'roll-request:';
  * закрывать по снятию запроса всё равно нужно именно его.
  */
 const openRequestModals = new Map<string, string>();
+
+/** Спасбросок по чужому запросу, ждущий решения на карточке */
+interface PendingSaveCard {
+  request: RequestedRollPrompt;
+  reply: RequestedRollReply;
+  target: SavingThrowTarget;
+  /** Замок «ответить ровно один раз» */
+  settle: RequestSettler;
+  /** Показать (или обновить) карточку */
+  present: () => void;
+}
+
+/**
+ * Спасброски по чужим запросам, ждущие решения: идентификатор запроса →
+ * карточка. Запросов по одной области приходит столько, сколько целей, и
+ * каждая цель решается отдельно; по этому учёту карточки показывают «бросить
+ * за всех», а закрытие одной карточки не теряет остальные.
+ */
+const pendingSaveCards = new Map<string, PendingSaveCard>();
 
 /** Что не открылось — строка консоли, когда окно запроса не показалось */
 const REQUEST_MODAL_FAILURES = {
@@ -406,6 +436,14 @@ export function promptRequestedRoll(
     sourceDamageTypes: payload.sourceDamageTypes,
   };
 
+  // Окно «за адресата» (ГМ или инициатор взяли запрос на себя) — сразу окно,
+  // как раньше; прямой запрос — карточкой с четырьмя исходами
+  if (!resolveAutoSaves(entity) && !request.takeover) {
+    presentSaveRequestCard(request, reply, target);
+
+    return true;
+  }
+
   // Авто-спасброски: владелец не хочет окна на каждый спас — бросаем сразу,
   // бросок уходит в чат от его имени, инициатор получает готовый результат.
   // Провал владелец может превратить в успех, пока инициатор ждёт ответа.
@@ -445,13 +483,255 @@ export function promptRequestedRoll(
         },
         onCancel: hide,
         onDecline: () => {
-          settle(() => reply.decline());
+          settle(() => reply.answer(SAVING_THROW_DECLINED_ANSWER));
         },
       }),
     REQUEST_MODAL_FAILURES.save,
   );
 
   return true;
+}
+
+/**
+ * Отвечает итогом спасброска: засчитанный без броска исход уходит как есть,
+ * брошенный — после вопроса «провал в успех», если он нужен.
+ *
+ * @param entry - карточка запроса
+ * @param result - итог
+ */
+function answerSaveCard(
+  entry: PendingSaveCard,
+  result: SavingThrowResult,
+): void {
+  answerWithSaveOverride(
+    entry.target,
+    result,
+    (final) => {
+      entry.reply.answer(final);
+    },
+    entry.reply.onCancelled,
+  );
+}
+
+/**
+ * Засчитывает исход без броска: честная строка в чат и ответ инициатору.
+ *
+ * @param entry - карточка запроса
+ * @param forced - какой исход
+ */
+function forceSaveCard(
+  entry: PendingSaveCard,
+  forced: 'success' | 'failure',
+): void {
+  const { target } = entry;
+
+  useChatStore().sendMessage(
+    formatForcedSaveLine(
+      formatSavingThrowRollLabel(
+        target.ability,
+        resolvePublicEntityName(target.entity),
+      ),
+      forced,
+      useWorldStore().currentUser?.username,
+    ),
+    'text',
+  );
+
+  entry.reply.answer(buildForcedSavingThrowResult(forced));
+}
+
+/**
+ * Открывает окно броска по карточке. Окно с тем же ключом уже открыто —
+ * поднимается оно (`openDiceRollWindow` второго не откроет). Крестик окна
+ * только прячет его: карточка остаётся и ждёт решения.
+ *
+ * @param entry - карточка запроса
+ */
+function openSaveCardWindow(entry: PendingSaveCard): void {
+  const { requestId } = entry.request;
+  const modalKey = `${REQUESTED_ROLL_MODAL_KEY_PREFIX}${requestId}`;
+  const { bringToFront, getModal, setModalMinimized } = useModalManager();
+  const openModalId = openRequestModals.get(requestId);
+
+  if (openModalId && getModal(openModalId)?.props.open === true) {
+    setModalMinimized(openModalId, false);
+    bringToFront(openModalId);
+
+    return;
+  }
+
+  const { openSavingThrowModal } = useSpellSavingThrows();
+
+  const modalId = openSavingThrowModal(entry.target, {
+    modalKey,
+    onResult: (result) => {
+      entry.settle(() => answerSaveCard(entry, result));
+    },
+    onCancel: () => undefined,
+    onDecline: () => {
+      entry.settle(() => entry.reply.answer(SAVING_THROW_DECLINED_ANSWER));
+    },
+  });
+
+  if (modalId) {
+    openRequestModals.set(requestId, modalId);
+
+    entry.reply.onCancelled(() => {
+      entry.settle();
+      useModalManager().closeModal(modalId);
+    });
+  }
+}
+
+/**
+ * Бросает автоматически за все цели, что ещё ждут решения на карточках.
+ */
+function rollAllPendingSaves(): void {
+  const { rollSavingThrow } = useSpellSavingThrows();
+
+  for (const entry of [...pendingSaveCards.values()]) {
+    entry.settle(() => answerSaveCard(entry, rollSavingThrow(entry.target)));
+  }
+}
+
+/**
+ * Кнопки карточки спасброска: четыре исхода и — при нескольких ждущих
+ * целях — «бросить за всех».
+ *
+ * @returns кнопки
+ */
+function buildSaveCardActions(): RequestCardAction[] {
+  const card = SAVE_REQUEST_CARD;
+
+  const actions: RequestCardAction[] = [
+    {
+      id: card.rollActionId,
+      label: card.rollLabel,
+      hint: card.rollHint,
+      color: 'primary',
+    },
+    {
+      id: card.successActionId,
+      label: card.successLabel,
+      hint: card.successHint,
+    },
+    {
+      id: card.failureActionId,
+      label: card.failureLabel,
+      hint: card.failureHint,
+    },
+    {
+      id: card.declineActionId,
+      label: card.declineLabel,
+      hint: card.declineHint,
+    },
+  ];
+
+  return pendingSaveCards.size > 1
+    ? [
+        ...actions,
+        {
+          id: card.rollAllActionId,
+          label: `${card.rollAllLabelPrefix}${pendingSaveCards.size}`,
+          hint: card.rollAllHint,
+        },
+      ]
+    : actions;
+}
+
+/** Обновляет все ждущие карточки: число в «бросить за всех» */
+function refreshSaveCards(): void {
+  for (const entry of pendingSaveCards.values()) {
+    entry.present();
+  }
+}
+
+/**
+ * Карточка спасброска по чужому запросу — одна на цель. По области
+ * приходит по запросу на цель, и адресат решает за каждую отдельно:
+ * бросить (окно), засчитать успех или провал без броска, отказаться.
+ * Ответивший запрос уходит из учёта, остальные карточки остаются.
+ *
+ * @param request - запрос от ядра
+ * @param reply - ответ инициатору
+ * @param target - цель спасброска
+ */
+function presentSaveRequestCard(
+  request: RequestedRollPrompt,
+  reply: RequestedRollReply,
+  target: SavingThrowTarget,
+): void {
+  const existing = pendingSaveCards.get(request.requestId);
+
+  // Повторный вызов слота (F5, «К окну броска») — карточка та же
+  if (existing) {
+    existing.present();
+
+    return;
+  }
+
+  const settle = createRequestSettler(() => {
+    pendingSaveCards.delete(request.requestId);
+    openRequestModals.delete(request.requestId);
+    refreshSaveCards();
+  });
+
+  const entry: PendingSaveCard = {
+    request,
+    reply,
+    target,
+    settle,
+    present: () => {
+      reply.present({
+        icon: SAVE_REQUEST_CARD.icon,
+        text: target.entity.name,
+        actions: buildSaveCardActions(),
+        onAction: (actionId) => {
+          handleSaveCardAction(entry, actionId);
+        },
+      });
+    },
+  };
+
+  reply.onCancelled(() => {
+    settle();
+  });
+
+  pendingSaveCards.set(request.requestId, entry);
+  refreshSaveCards();
+}
+
+/**
+ * Кнопка карточки спасброска.
+ *
+ * @param entry - карточка запроса
+ * @param actionId - нажатая кнопка
+ */
+function handleSaveCardAction(entry: PendingSaveCard, actionId: string): void {
+  const card = SAVE_REQUEST_CARD;
+
+  switch (actionId) {
+    case card.rollActionId:
+      openSaveCardWindow(entry);
+
+      break;
+    case card.successActionId:
+      entry.settle(() => forceSaveCard(entry, 'success'));
+
+      break;
+    case card.failureActionId:
+      entry.settle(() => forceSaveCard(entry, 'failure'));
+
+      break;
+    case card.declineActionId:
+      entry.settle(() => entry.reply.answer(SAVING_THROW_DECLINED_ANSWER));
+
+      break;
+    case card.rollAllActionId:
+      rollAllPendingSaves();
+
+      break;
+  }
 }
 
 /**

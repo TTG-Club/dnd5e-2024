@@ -782,6 +782,8 @@ export interface TurnSaveOutcome {
   total: number;
   /** Успешен ли спас (эффект снят) */
   passed: boolean;
+  /** Исход засчитан без броска (успех или провал); числа тогда условные */
+  forced?: 'success' | 'failure';
   /**
    * Спасбросок против урона каждый ход: что даёт успех. Не задан — это
    * повторный спасбросок, снимающий эффект.
@@ -1975,6 +1977,12 @@ function formatRollBreakdown(
   return outcome.values.length > 0 ? `[${outcome.values.join(', ')}] = ` : '';
 }
 
+/** Как сводка называет исход спасброска, засчитанный без броска */
+export const FORCED_SAVE_SUMMARY_LABELS = {
+  success: 'успех засчитан без броска',
+  failure: 'провал засчитан без броска',
+} as const;
+
 /**
  * Общий форматтер сводки сработавших эффектов в строку чата.
  *
@@ -2029,8 +2037,13 @@ export function formatEffectsSummary(
   for (const save of saveOutcomes) {
     const abilityLabel = ABILITY_LABELS[save.ability];
 
+    // Засчитанный без броска исход костей не имеет — честно так и пишем
+    const rolled = save.forced
+      ? FORCED_SAVE_SUMMARY_LABELS[save.forced]
+      : `[${save.roll}] = ${save.total} vs ${save.dc}`;
+
     lines.push(
-      `${save.effectName}: спас ${abilityLabel} [${save.roll}] = ${save.total} vs ${save.dc} — ${formatSaveStatus(save)}`,
+      `${save.effectName}: спас ${abilityLabel} ${rolled} — ${formatSaveStatus(save)}`,
     );
   }
 
