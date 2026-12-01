@@ -15,6 +15,7 @@
   import FieldsetLabel from '@/shared_ui/components/FieldsetLabel.vue';
   import {
     BASE_UNARMORED_AC,
+    buildCreatureInitiativeSummary,
     calculateAbilityModifier,
     getCustomBonusesValue,
     getDisplayMovement,
@@ -400,10 +401,17 @@
     initiativeAbility: AbilityType;
     bonuses: DnDCustomBonus[];
   }) {
+    // Итог статблока идёт вслед за настройкой: иначе он остался бы прежним,
+    // и восстановление добавки по итогу при загрузке могло бы принять правку
+    // мастера за ошибку пака
     emit('update:system', {
       initiativeBonus: data.initiativeBonus,
       initiativeAbility: data.initiativeAbility,
       initiativeBonuses: data.bonuses,
+      initiative: buildCreatureInitiativeSummary(
+        props.system.abilities?.[data.initiativeAbility] ?? 10,
+        data.initiativeBonus,
+      ),
     });
   }
 </script>

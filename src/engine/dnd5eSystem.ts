@@ -326,6 +326,45 @@ const HEALING_EVENTS_SUMMARY_LABEL = 'от лечения';
 /** Подпись момента в сводке срабатываний «состояние снялось» */
 const CONDITION_LOST_SUMMARY_LABEL = 'при снятии состояния';
 
+/** Сводка в чат: у сущности закончился один эффект по сроку */
+const EFFECT_EXPIRED_SUMMARY_ONE = 'закончился эффект';
+
+/** Сводка в чат: у сущности закончилось несколько эффектов по сроку */
+const EFFECT_EXPIRED_SUMMARY_MANY = 'закончились эффекты';
+
+/**
+ * Строка в чат об эффектах, закончившихся по сроку: одна на сущность за
+ * границу хода, раунда или часов, сколько бы эффектов ни кончилось. Имя —
+ * публичное: скрытое имя цели в чат не попадает.
+ *
+ * @param entity - носитель
+ * @param expired - эффекты, снятые по сроку
+ * @returns строка для чата; `null` — снятых эффектов с названием нет
+ */
+export function formatExpiredEffectsSummary(
+  entity: SceneEntity,
+  expired: readonly ActiveEffect[],
+): string | null {
+  const names = [
+    ...new Set(
+      expired
+        .map((effect) => effect.name.trim())
+        .filter((name) => name.length > 0),
+    ),
+  ];
+
+  if (names.length === 0) {
+    return null;
+  }
+
+  const label =
+    names.length === 1
+      ? EFFECT_EXPIRED_SUMMARY_ONE
+      : EFFECT_EXPIRED_SUMMARY_MANY;
+
+  return `${resolvePublicEntityName(entity)}: ${label} ${names.map((name) => `«${name}»`).join(', ')}`;
+}
+
 /** Подпись момента в сводке срабатываний «носитель свалил цель» */
 const DOWNED_OTHER_SUMMARY_LABEL = 'когда цель свалена';
 
@@ -1036,6 +1075,17 @@ function expireWithConcentration(
     return { changed: false, chatSummary: null };
   }
 
+  // Что именно кончилось — одной строкой в чат: эффект со сроком исчезал с
+  // листа молча, и игроки не знали, что «Благословение» уже не действует
+  const effectsAfterIds = new Set(
+    (entity.activeEffects ?? []).map((effect) => effect.id),
+  );
+
+  const expiredSummary = formatExpiredEffectsSummary(
+    entity,
+    effectsBefore.filter((effect) => !effectsAfterIds.has(effect.id)),
+  );
+
   // «Состояние снялось» — и когда оно кончилось по сроку: «после окончания
   // испуга невосприимчив к Ужасающему облику на 24 часа». Граница срока отдаёт
   // ядру полный исход, как остальные срабатывания: строка в чат, спасбросок по
@@ -1047,7 +1097,7 @@ function expireWithConcentration(
   );
 
   const conditionsResult = mergeTriggerResults(
-    { changed: true, chatSummary: null },
+    { changed: true, chatSummary: expiredSummary },
     toDamageEventsTriggerResult(entity, events, CONDITION_LOST_SUMMARY_LABEL),
   );
 
@@ -1887,10 +1937,18 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.46';
+  readonly version = '0.11.47';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
+
+  /**
+   * Стена, закрытая дверь и область «закрывает обзор» режут область шаблона:
+   * цели за ними шаблон не задевает (`listAreaCandidates` — 3D-луч от точки
+   * начала), и ядро так же обрезает подсветку клеток шаблона на карте. Ядро
+   * старше VTTG 0.9.956 поле не читает и подсвечивает фигуру целиком.
+   */
+  readonly templatesBlockedBySight = true;
 
   /**
    * Выполняет валидацию данных актера по правилам системы D&D 5e.

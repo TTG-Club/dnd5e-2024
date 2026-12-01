@@ -50,6 +50,7 @@ export * from './counterTableColumns.js';
 export * from './creatureActionIds.js';
 export * from './creatureDamageAlternatives.js';
 export * from './creatureHitDice.js';
+export * from './creatureInitiative.js';
 export * from './creatureSpellcasting.js';
 export * from './creatureTypeCondition.js';
 export * from './creatureTypeGate.js';

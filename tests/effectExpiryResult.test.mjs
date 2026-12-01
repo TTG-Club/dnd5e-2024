@@ -197,3 +197,116 @@ describe('итог хуков срока', () => {
     assert.match(result.chatSummary, new RegExp(hero.name));
   });
 });
+
+describe('сообщение в чат об окончании эффекта', () => {
+  /**
+   * Эффект на один раунд.
+   *
+   * @param {string} name - название
+   * @returns {object} эффект
+   */
+  function oneRoundEffect(name) {
+    return createEffect(name, {
+      duration: { type: 'rounds', value: 1, remaining: 1 },
+    });
+  }
+
+  it('эффект на раунд кончился — одна строка с именем и названием', () => {
+    const system = new engine.Dnd5eVttSystem();
+
+    const hero = withHp(createActor, 30, {
+      activeEffects: [oneRoundEffect('Благословение')],
+    });
+
+    const result = system.decrementEffectDurations(hero, {});
+
+    assert.equal(result.changed, true);
+    assert.equal(hero.activeEffects.length, 0);
+
+    assert.equal(
+      result.chatSummary,
+      `${hero.name}: закончился эффект «Благословение»`,
+    );
+  });
+
+  it('несколько эффектов одной сущности — одним сообщением', () => {
+    const system = new engine.Dnd5eVttSystem();
+
+    const hero = withHp(createActor, 30, {
+      activeEffects: [
+        oneRoundEffect('Благословение'),
+        oneRoundEffect('Щит веры'),
+        createEffect('Навсегда'),
+      ],
+    });
+
+    const result = system.decrementEffectDurations(hero, {});
+
+    assert.equal(
+      result.chatSummary,
+      `${hero.name}: закончились эффекты «Благословение», «Щит веры»`,
+    );
+
+    assert.deepEqual(
+      hero.activeEffects.map((effect) => effect.name),
+      ['Навсегда'],
+    );
+  });
+
+  it('скрытое имя существа в чат не уходит', () => {
+    const system = new engine.Dnd5eVttSystem();
+
+    const wolf = withHp(createCreature, 11, {
+      name: 'Тайный волк',
+      token: { showName: false },
+      activeEffects: [oneRoundEffect('Ярость')],
+    });
+
+    const result = system.decrementEffectDurations(wolf, {});
+
+    assert.ok(!result.chatSummary.includes('Тайный волк'));
+    assert.ok(result.chatSummary.startsWith(engine.HIDDEN_ENTITY_NAME));
+    assert.match(result.chatSummary, /«Ярость»/u);
+  });
+
+  it('эффект до конца хода — та же строка на границе хода', () => {
+    const system = new engine.Dnd5eVttSystem();
+
+    const hero = withHp(createActor, 30, {
+      activeEffects: [
+        createEffect('Уклонение', {
+          duration: { type: 'turn', turnAnchor: 'carrier', turnTiming: 'end' },
+        }),
+      ],
+    });
+
+    const result = system.expireTurnEffects(
+      hero,
+      hero.id,
+      'end',
+      new Set([hero.id]),
+      {},
+    );
+
+    assert.equal(
+      result.chatSummary,
+      `${hero.name}: закончился эффект «Уклонение»`,
+    );
+  });
+
+  it('эффект ещё идёт — сообщения нет', () => {
+    const system = new engine.Dnd5eVttSystem();
+
+    const hero = withHp(createActor, 30, {
+      activeEffects: [
+        createEffect('Благословение', {
+          duration: { type: 'rounds', value: 10, remaining: 10 },
+        }),
+      ],
+    });
+
+    const result = system.decrementEffectDurations(hero, {});
+
+    assert.equal(result.chatSummary, null);
+  });
+});
