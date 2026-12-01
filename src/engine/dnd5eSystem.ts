@@ -1940,7 +1940,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.51';
+  readonly version = '0.11.52';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3051,7 +3051,12 @@ export class Dnd5eVttSystem implements VttSystem {
       - resolveEntityTempHp(entity);
 
     const rawHits = isRecord(state) ? parseDamageHits(state.damage) : [];
-    const hits = clampDamageHits(rawHits, loss);
+
+    const hits = clampDamageHits(
+      rawHits,
+      loss,
+      resolveEntityCurrentHp(entity) === 0,
+    );
 
     // Снимок выключил или снял «Подмогу» — хиты не выше нового максимума.
     // После подсчёта потери: опускание до максимума — не урон
