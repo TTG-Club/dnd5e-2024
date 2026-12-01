@@ -559,6 +559,12 @@ it('closing a manual saving throw declines this target: no result, one chat line
     .useSpellSavingThrows()
     .resolveSavingThrowForTarget({ entity, ability: 'constitution', dc: 16 });
 
+  // Своё окно: закрытие — отказ, поэтому окно сначала спрашивает подтверждение
+  assert.match(
+    runtime.fixture.prompts[0].props.confirmCancelText,
+    /не получит от этого действия ни урона, ни эффектов/u,
+  );
+
   runtime.fixture.prompts[0].props.onCancel();
   assert.equal(await pending, null);
   assert.equal(runtime.fixture.messages.length, 1);
@@ -1435,6 +1441,9 @@ it('три цели одного адресата: три карточки с ч
   lastCard(replies[0]).onAction('roll', []);
   assert.equal(runtime.fixture.prompts.length, 1);
   assert.equal(runtime.fixture.prompts[0].props.allowForcedOutcome, true);
+
+  // Окно с карточки: закрытие — возврат к карточке, без подтверждения
+  assert.equal(runtime.fixture.prompts[0].props.confirmCancelText, undefined);
 
   runtime.fixture.rolls.push(rolled(20, [15], [], [2]));
 

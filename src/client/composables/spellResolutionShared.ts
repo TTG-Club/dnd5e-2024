@@ -337,6 +337,17 @@ export function formatForcedSaveLine(
 }
 
 /**
+ * Пояснение подтверждения отказа при закрытии своего окна спасброска: что
+ * именно не случится с целью.
+ *
+ * @param entityName - имя цели (окно видит только бросающий)
+ * @returns пояснение
+ */
+export function formatSaveDeclineConfirmText(entityName: string): string {
+  return `${entityName}${SAVING_THROW_ROLL_LABELS.declineConfirmSuffix}`;
+}
+
+/**
  * Строка в чат об отказе от спасброска цели: «Неизвестный: спасбросок
  * отклонён — эффект не применён». Одна на цель.
  *

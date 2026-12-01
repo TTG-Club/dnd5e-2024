@@ -15,6 +15,7 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { CheckRollResult } from '../ui/actor/diceRollTypes';
+import type { SaveWindowOrigin } from './saveWindowClose';
 import type { ActorSaveInfo } from './spellResolutionShared';
 
 import { getRollRequestService } from '@/core/api/rollRequestService';
@@ -49,9 +50,11 @@ import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
 import { openDiceRollWindow } from './diceRollWindow';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
 import { offerSaveOverride } from './saveOverrideOffer';
+import { resolveSaveWindowCloseMeaning } from './saveWindowClose';
 import {
   determineRollMode,
   formatForcedSaveLine,
+  formatSaveDeclineConfirmText,
   formatSaveDeclinedLine,
   formatSavingThrowRollLabel,
   formatSavingThrowTitle,
@@ -134,10 +137,15 @@ export interface SavingThrowModalOptions {
    */
   onCancel: () => void;
   /**
-   * Отказ от чужого запроса — кнопка-иконка рядом с кнопкой броска. Только у
-   * броска по запросу
+   * Отказ от спасброска цели — кнопка «Отказаться» рядом с кнопкой броска
    */
   onDecline?: () => void;
+  /**
+   * Откуда окно: своё без запроса (закрыть — отказ, с подтверждением) или по
+   * чужому запросу (закрыть — спрятать, запрос ждёт на карточке). Нет —
+   * по запросу
+   */
+  origin?: SaveWindowOrigin;
 }
 
 /**
@@ -473,6 +481,15 @@ export function useSpellSavingThrows() {
         },
         onCancel: options.onCancel,
         ...(options.onDecline ? { onDecline: options.onDecline } : {}),
+        // Закрыть своё окно — отказ по цели: сначала подтверждение
+        ...(resolveSaveWindowCloseMeaning(options.origin ?? 'request')
+        === 'declineAfterConfirm'
+          ? {
+              confirmCancelText: formatSaveDeclineConfirmText(
+                target.entity.name,
+              ),
+            }
+          : {}),
       },
       options.modalKey === undefined ? {} : { modalKey: options.modalKey },
     );
@@ -539,6 +556,7 @@ export function useSpellSavingThrows() {
       };
 
       openSavingThrowModal(target, {
+        origin: 'own',
         onResult: resolve,
         onCancel: decline,
         onDecline: decline,
