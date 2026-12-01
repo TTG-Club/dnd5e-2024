@@ -16,7 +16,9 @@
 
   import { computed, ref, watch } from 'vue';
 
+  import { FilterListToolbar, FilterPanel } from '@/shared_ui/components';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
+  import { useCompendiumView } from '@/shared_ui/composables/useCompendiumView';
 
   import {
     COMPENDIUM_LABELS,
@@ -28,6 +30,12 @@
     REF_PICKER_LABELS,
   } from '../constants';
   import PickerListRow from '../PickerListRow.vue';
+  import {
+    buildPickerView,
+    FILTER_PANEL_STORAGE_KEYS,
+    orderedValueFormatter,
+    PICKER_MAIN_FILTER_ID,
+  } from '../utils/pickerFilters';
 
   /** Значение, доступное к выбору. */
   export interface PoolPickerOption {
@@ -84,7 +92,6 @@
 
   const searchQuery = ref('');
   const selectedGroupId = ref<string>(ALL_GROUPS_ID);
-  const selectedFilterValues = ref<string[]>([]);
 
   /** Отмеченные значения — правятся на копии, применяются кнопкой */
   const localSelected = ref<string[]>([]);
@@ -96,64 +103,45 @@
     () => props.filterLabel || REF_PICKER_LABELS.filterPlaceholder,
   );
 
-  /** Значения выбранного вида; «все» — весь набор строки */
+  /**
+   * Значения выбранного вида; «все» — весь набор строки. Пустое значение
+   * фильтра снимается: пустая строка встала бы в панели безымянным вариантом.
+   */
   const groupOptions = computed<PoolPickerOption[]>(() =>
-    selectedGroupId.value === ALL_GROUPS_ID
-      ? props.options
-      : props.options.filter(
-          (option) => option.group === selectedGroupId.value,
-        ),
+    props.options
+      .filter(
+        (option) =>
+          selectedGroupId.value === ALL_GROUPS_ID
+          || option.group === selectedGroupId.value,
+      )
+      .map((option) => ({ ...option, filter: option.filter || undefined })),
   );
 
-  /**
-   * Значения фильтра, которые встречаются в наборе. Считаются по всему набору, а
-   * не по выбранному виду: иначе отметка исчезала бы при переключении вида, а
-   * вместе с ней и половина списка.
-   */
-  const filterOptions = computed<string[]>(() => {
-    const values = new Set<string>();
+  /** Вид списка для общей панели фильтров: один фильтр строки дара */
+  const pickerView = computed(() =>
+    buildPickerView({ mainLabel: filterPlaceholder.value, mainPath: 'filter' }),
+  );
 
-    for (const option of props.options) {
-      if (option.filter) {
-        values.add(option.filter);
-      }
-    }
+  /** Порядок значений фильтра: его знает вызывающий, а не система */
+  const pickerFormatters = computed(() => ({
+    [PICKER_MAIN_FILTER_ID]: orderedValueFormatter(props.filterOrder),
+  }));
 
-    const order = props.filterOrder;
-
-    return [...values].sort((first, second) => {
-      const firstIndex = order.indexOf(first);
-      const secondIndex = order.indexOf(second);
-
-      // Незнакомые порядку значения уходят в конец и там равняются по алфавиту
-      if (firstIndex !== secondIndex) {
-        return (
-          (firstIndex < 0 ? order.length : firstIndex)
-          - (secondIndex < 0 ? order.length : secondIndex)
-        );
-      }
-
-      return first.localeCompare(second);
-    });
-  });
+  const { filteredEntries, resetFilters, filterController } = useCompendiumView(
+    {
+      view: pickerView,
+      items: groupOptions,
+      searchQuery,
+      formatters: pickerFormatters,
+    },
+  );
 
   /** Значения после фильтра и поиска по подписи */
-  const visibleOptions = computed<PoolPickerOption[]>(() => {
-    const query = searchQuery.value.trim().toLowerCase();
-    const allowed = new Set(selectedFilterValues.value);
-
-    return groupOptions.value.filter((option) => {
-      if (allowed.size > 0 && !allowed.has(option.filter ?? '')) {
-        return false;
-      }
-
-      return (
-        !query
-        || option.name.toLowerCase().includes(query)
-        || Boolean(option.nameEn?.toLowerCase().includes(query))
-      );
-    });
-  });
+  const visibleOptions = computed<PoolPickerOption[]>(() =>
+    filteredEntries.value.filter(
+      (option): option is PoolPickerOption => 'value' in option,
+    ),
+  );
 
   /** Сколько значений у вида — числом в его строке слева */
   function groupCount(groupId: string): number {
@@ -183,17 +171,6 @@
     localSelected.value = selectedKeys.value.has(value)
       ? localSelected.value.filter((selected) => selected !== value)
       : [...localSelected.value, value];
-  }
-
-  /**
-   * Переключает значение фильтра.
-   *
-   * @param value - значение фильтра
-   */
-  function toggleFilterValue(value: string): void {
-    selectedFilterValues.value = selectedFilterValues.value.includes(value)
-      ? selectedFilterValues.value.filter((selected) => selected !== value)
-      : [...selectedFilterValues.value, value];
   }
 
   /** Отмечает всё, что сейчас показано: «все простые» одним движением */
@@ -238,7 +215,7 @@
 
       searchQuery.value = '';
       selectedGroupId.value = ALL_GROUPS_ID;
-      selectedFilterValues.value = [];
+      resetFilters();
       localSelected.value = [...props.selected];
     },
     { immediate: true },
@@ -259,96 +236,55 @@
   >
     <template #body>
       <div class="flex min-h-0 flex-1">
-        <!-- Виды строки и фильтр: откуда значения и чем их сузить -->
-        <div
-          class="flex w-52 shrink-0 flex-col gap-1 overflow-y-auto border-r border-accented/30 p-3"
+        <!-- Колонка фильтров: общая панель приложения. Сверху — виды строки:
+          сначала выбирают, ЧТО за значения, потом сужают, какие именно -->
+        <FilterPanel
+          :controller="filterController"
+          :storage-key="FILTER_PANEL_STORAGE_KEYS.grantPool"
         >
-          <!-- Поиск здесь же, а не над списком: справа тогда остаётся ровно
-            список, и прокручивается он один — как в окне компендиума -->
-          <UInput
-            v-model="searchQuery"
-            icon="tabler:search"
-            :placeholder="COMPENDIUM_LABELS.searchPlaceholder"
-            size="md"
-            class="mb-2"
-            :ui="{ root: 'w-full' }"
-          />
-
-          <button
-            type="button"
-            :class="sidebarButtonClass(selectedGroupId === ALL_GROUPS_ID)"
-            @click.left.exact.prevent="selectedGroupId = ALL_GROUPS_ID"
-          >
-            <span class="truncate">{{ POOL_PICKER_LABELS.allGroups }}</span>
-
-            <span class="shrink-0 text-xs text-dimmed">
-              {{ options.length }}
-            </span>
-          </button>
-
-          <!-- Один вид собой колонку не наполняет: «Все» и он — одно и то же -->
-          <template v-if="groups.length > 1">
+          <div class="flex flex-col gap-1">
             <button
-              v-for="group in groups"
-              :key="group.id"
               type="button"
-              :class="sidebarButtonClass(selectedGroupId === group.id)"
-              @click.left.exact.prevent="selectedGroupId = group.id"
+              :class="sidebarButtonClass(selectedGroupId === ALL_GROUPS_ID)"
+              @click.left.exact.prevent="selectedGroupId = ALL_GROUPS_ID"
             >
-              <span class="truncate">{{ group.name }}</span>
+              <span class="truncate">{{ POOL_PICKER_LABELS.allGroups }}</span>
 
               <span class="shrink-0 text-xs text-dimmed">
-                {{ groupCount(group.id) }}
+                {{ options.length }}
               </span>
             </button>
-          </template>
 
-          <!-- Фильтр — под видами: сначала выбирают, ЧТО за значения, потом
-            сужают, какие именно -->
-          <template v-if="filterOptions.length > 0">
-            <div
-              class="mt-2 flex items-center justify-between gap-2 border-t border-accented/30 px-1 pt-3"
-            >
-              <span
-                class="truncate text-xs font-semibold tracking-wider text-muted uppercase"
+            <!-- Один вид собой колонку не наполняет: «Все» и он — одно и то же -->
+            <template v-if="groups.length > 1">
+              <button
+                v-for="group in groups"
+                :key="group.id"
+                type="button"
+                :class="sidebarButtonClass(selectedGroupId === group.id)"
+                @click.left.exact.prevent="selectedGroupId = group.id"
               >
-                {{ filterPlaceholder }}
-              </span>
+                <span class="truncate">{{ group.name }}</span>
 
-              <UButton
-                v-if="selectedFilterValues.length > 0"
-                icon="tabler:x"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                :aria-label="REF_PICKER_LABELS.filterReset"
-                @click.left.exact.prevent="selectedFilterValues = []"
-              />
-            </div>
+                <span class="shrink-0 text-xs text-dimmed">
+                  {{ groupCount(group.id) }}
+                </span>
+              </button>
+            </template>
+          </div>
+        </FilterPanel>
 
-            <button
-              v-for="value in filterOptions"
-              :key="value"
-              type="button"
-              :class="sidebarButtonClass(selectedFilterValues.includes(value))"
-              @click.left.exact.prevent="toggleFilterValue(value)"
-            >
-              <span class="truncate">{{ value }}</span>
-
-              <!-- Галочка: фильтр набирают отметками, а компендиум выше —
-                переключением, и на вид их путать нельзя -->
-              <UIcon
-                v-if="selectedFilterValues.includes(value)"
-                name="tabler:check"
-                class="h-4 w-4 shrink-0 text-primary"
-              />
-            </button>
-          </template>
-        </div>
-
-        <!-- Значения выбранного вида: справа ровно список, и прокручивается
-          он один — как в окне компендиума -->
+        <!-- Значения выбранного вида -->
         <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+          <!-- Поиск по названию — над списком; рядом число найденного и
+            плашки действующих фильтров -->
+          <FilterListToolbar
+            v-model:search="searchQuery"
+            class="px-3 pt-3 pb-1"
+            :controller="filterController"
+            :placeholder="COMPENDIUM_LABELS.searchPlaceholder"
+          />
+
           <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
             <div
               v-if="visibleOptions.length > 0"

@@ -4,7 +4,7 @@
  */
 
 import type { CompendiumFilterField } from '@/core/registries';
-import type { CompendiumView } from '@vtt/shared';
+import type { CompendiumFilter, CompendiumView } from '@vtt/shared';
 
 import {
   COMPENDIUM_CLASS_KIND,
@@ -41,6 +41,33 @@ export const COMPENDIUM_SECTION_FALLBACK_ICON = 'tabler:file';
  * официального компендиума TTG Club, чтобы свой раздел заклинаний или существ
  * выглядел привычно. Тип без записи здесь показывается простым списком.
  */
+/** Идентификатор фильтра по источнику: по нему окно подписывает книги. */
+export const COMPENDIUM_SOURCE_FILTER_ID = 'source';
+
+/**
+ * Фильтр «Источник» — по книге, из которой запись. Свёрнут, пока его не
+ * раскрыли: нужен реже фильтров по правилам и не должен их заслонять.
+ * Необязателен, как любой фильтр: раздел без него в виде его не покажет.
+ */
+const SOURCE_FILTER: CompendiumFilter = {
+  id: COMPENDIUM_SOURCE_FILTER_ID,
+  label: 'Источник',
+  type: 'enum',
+  path: 'sourceKey',
+  style: 'list',
+  collapsed: true,
+};
+
+/** Параметр «Источник» — общий для всех типов разделов. */
+const SOURCE_FILTER_FIELD: CompendiumFilterField = {
+  id: COMPENDIUM_SOURCE_FILTER_ID,
+  label: SOURCE_FILTER.label,
+  type: 'enum',
+  path: 'sourceKey',
+  style: 'list',
+  collapsed: true,
+};
+
 export const COMPENDIUM_SECTION_VIEWS: Readonly<
   Record<string, CompendiumView | undefined>
 > = {
@@ -83,6 +110,7 @@ export const COMPENDIUM_SECTION_VIEWS: Readonly<
         format: 'spellClass',
         style: 'list',
       },
+      SOURCE_FILTER,
     ],
   },
   [COMPENDIUM_CREATURE_KIND]: {
@@ -105,6 +133,7 @@ export const COMPENDIUM_SECTION_VIEWS: Readonly<
         format: 'creatureType',
         style: 'list',
       },
+      SOURCE_FILTER,
     ],
   },
   feat: {
@@ -119,6 +148,7 @@ export const COMPENDIUM_SECTION_VIEWS: Readonly<
         format: 'string',
         style: 'list',
       },
+      SOURCE_FILTER,
     ],
   },
 };
@@ -200,6 +230,7 @@ export const COMPENDIUM_SECTION_FILTER_FIELDS: Readonly<
       icon: 'tabler:book',
       color: 'info',
     },
+    SOURCE_FILTER_FIELD,
   ],
   [COMPENDIUM_CREATURE_KIND]: [
     {
@@ -228,6 +259,7 @@ export const COMPENDIUM_SECTION_FILTER_FIELDS: Readonly<
       style: 'list',
       groupable: true,
     },
+    SOURCE_FILTER_FIELD,
   ],
   feat: [
     {
@@ -239,10 +271,11 @@ export const COMPENDIUM_SECTION_FILTER_FIELDS: Readonly<
       style: 'list',
       groupable: true,
     },
+    SOURCE_FILTER_FIELD,
   ],
-  weapon: [RARITY_FILTER_FIELD, MAGICAL_FILTER_FIELD],
-  equipment: [RARITY_FILTER_FIELD, MAGICAL_FILTER_FIELD],
-  tool: [RARITY_FILTER_FIELD],
+  weapon: [RARITY_FILTER_FIELD, MAGICAL_FILTER_FIELD, SOURCE_FILTER_FIELD],
+  equipment: [RARITY_FILTER_FIELD, MAGICAL_FILTER_FIELD, SOURCE_FILTER_FIELD],
+  tool: [RARITY_FILTER_FIELD, SOURCE_FILTER_FIELD],
 };
 
 /** Подписи правки записей своего компендиума в окне раздела. */

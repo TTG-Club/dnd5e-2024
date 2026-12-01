@@ -20,7 +20,9 @@
   import { computed, ref, watch } from 'vue';
 
   import { loadCompendiumKindByPack } from '@/core/compendiumDataClient';
+  import { FilterListToolbar, FilterPanel } from '@/shared_ui/components';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
+  import { useCompendiumView } from '@/shared_ui/composables/useCompendiumView';
   import { useItemsStore } from '@/stores/itemsStore';
   import { compendiumEntryKey, isRecord } from '@vtt/shared';
   import { WORLD_PACK_ID } from '@vtt/shared/system/dnd.js';
@@ -31,15 +33,19 @@
   import {
     ALL_PACKS_ID,
     COMPENDIUM_LABELS,
-    COMPENDIUM_PACK_BUTTON_CLASS,
-    COMPENDIUM_PACK_BUTTON_IDLE_CLASS,
-    COMPENDIUM_PACK_BUTTON_SELECTED_CLASS,
     COMPENDIUM_PICKER_LABELS,
     MODAL_BUTTON_LABELS,
     REF_PICKER_LABELS,
   } from './constants';
   import PickerListRow from './PickerListRow.vue';
   import PickerSkeletonRows from './PickerSkeletonRows.vue';
+  import {
+    buildPickerView,
+    FILTER_PANEL_STORAGE_KEYS,
+    filterPanelStorageKey,
+    orderedValueFormatter,
+    PICKER_MAIN_FILTER_ID,
+  } from './utils/pickerFilters';
   import { pickerRowId, sortPickerRowsByName } from './utils/pickerRows';
 
   /** Выбранная ссылка: чем запись адресуется и откуда она взята. */
@@ -83,6 +89,13 @@
     sourceKey: string;
     /** Значение фильтра записи (напр. категория черты); пусто — не задано */
     filterValue: string;
+    /**
+     * То же значение для панели фильтров. `undefined` у записи без значения:
+     * пустая строка встала бы в панели безымянным вариантом.
+     */
+    filterKey?: string;
+    /** Сокращение источника для панели фильтров; `undefined` — источника нет */
+    sourceLabel?: string;
     /** Приписка слева от источника (напр. цена предмета); пусто — её нет */
     note: string;
     /** Сама запись — уходит вызывающему вместе со ссылкой */
@@ -234,9 +247,6 @@
   const searchQuery = ref('');
   const selectedPackId = ref<string>(ALL_PACKS_ID);
 
-  /** Отмеченные значения фильтра; пусто — фильтр ничего не сужает */
-  const selectedFilterValues = ref<string[]>([]);
-
   /** Подпись панели фильтра: вызывающий мог её и не назвать */
   const filterPlaceholder = computed(
     () => props.filterLabel || REF_PICKER_LABELS.filterPlaceholder,
@@ -269,16 +279,22 @@
       return null;
     }
 
+    const sourceKey =
+      isRecord(entry) && typeof entry.sourceKey === 'string'
+        ? entry.sourceKey
+        : '';
+
+    const filterValue = props.filterValue?.(entry)?.trim() ?? '';
+
     return {
       ...fields,
       rowId: pickerRowId(packId, fields.key),
       packId,
       packName,
-      sourceKey:
-        isRecord(entry) && typeof entry.sourceKey === 'string'
-          ? entry.sourceKey
-          : '',
-      filterValue: props.filterValue?.(entry)?.trim() ?? '',
+      sourceKey,
+      filterValue,
+      filterKey: filterValue || undefined,
+      sourceLabel: getSourceDefinition(sourceKey)?.abbreviation,
       note: props.entryNote?.(entry) ?? '',
       entry,
     };
@@ -357,87 +373,43 @@
   });
 
   /**
-   * Значения фильтра, которые встречаются в записях. Считаются по всем пакам, а
-   * не по выбранному: иначе отметка исчезала бы при переключении компендиума, а
-   * вместе с ней и половина списка.
+   * Вид списка для общей панели фильтров: фильтр вызывающего (категория,
+   * круг, раздел) и фильтр по источнику. Источник объявлен всегда: у записей
+   * без источника панель его блок не покажет.
    */
-  const filterOptions = computed<string[]>(() => {
-    if (!props.filterValue) {
-      return [];
-    }
+  const pickerView = computed(() =>
+    buildPickerView({
+      mainLabel: props.filterValue ? filterPlaceholder.value : '',
+      mainPath: 'filterKey',
+      sourceLabel: REF_PICKER_LABELS.filterSource,
+      sourcePath: 'sourceLabel',
+    }),
+  );
 
-    const values = new Set<string>();
+  /** Порядок значений фильтра вызывающего: его знает он, а не система */
+  const pickerFormatters = computed(() => ({
+    [PICKER_MAIN_FILTER_ID]: orderedValueFormatter(props.filterOrder),
+  }));
 
-    for (const pack of packs.value) {
-      for (const entry of pack.entries) {
-        if (entry.filterValue) {
-          values.add(entry.filterValue);
-        }
-      }
-    }
+  /** Ключ раскладки панели фильтров — свой у каждого набора типов записей */
+  const filterStorageKey = computed(() =>
+    filterPanelStorageKey(FILTER_PANEL_STORAGE_KEYS.refPicker, kinds.value),
+  );
 
-    const order = props.filterOrder;
-
-    return [...values].sort((first, second) => {
-      const firstIndex = order.indexOf(first);
-      const secondIndex = order.indexOf(second);
-
-      // Незнакомые порядку значения уходят в конец и там равняются по алфавиту
-      if (firstIndex !== secondIndex) {
-        return (
-          (firstIndex < 0 ? order.length : firstIndex)
-          - (secondIndex < 0 ? order.length : secondIndex)
-        );
-      }
-
-      return first.localeCompare(second);
+  const { filteredEntries, hasActiveFilters, resetFilters, filterController } =
+    useCompendiumView({
+      view: pickerView,
+      items: packEntries,
+      searchQuery,
+      formatters: pickerFormatters,
     });
-  });
 
-  /**
-   * Переключает значение фильтра.
-   *
-   * @param value - значение фильтра
-   */
-  function toggleFilterValue(value: string): void {
-    selectedFilterValues.value = selectedFilterValues.value.includes(value)
-      ? selectedFilterValues.value.filter((selected) => selected !== value)
-      : [...selectedFilterValues.value, value];
-  }
-
-  /**
-   * Оформление кнопки фильтра — тем же приёмом, что у компендиумов слева.
-   *
-   * @param value - значение фильтра
-   */
-  function filterButtonClass(value: string): string {
-    const stateClass = selectedFilterValues.value.includes(value)
-      ? COMPENDIUM_PACK_BUTTON_SELECTED_CLASS
-      : COMPENDIUM_PACK_BUTTON_IDLE_CLASS;
-
-    return `${COMPENDIUM_PACK_BUTTON_CLASS} ${stateClass}`;
-  }
-
-  /** Записи после поиска по названию (русскому и английскому) и фильтра */
-  const visibleEntries = computed<PickerEntry[]>(() => {
-    const query = searchQuery.value.trim().toLowerCase();
-    const allowed = new Set(selectedFilterValues.value);
-
-    return packEntries.value.filter((entry) => {
-      if (allowed.size > 0 && !allowed.has(entry.filterValue)) {
-        return false;
-      }
-
-      if (!query) {
-        return true;
-      }
-
-      return (
-        entry.name.toLowerCase().includes(query)
-        || entry.nameEn.toLowerCase().includes(query)
-      );
-    });
-  });
+  /** Записи после поиска по названию (русскому и английскому) и фильтров */
+  const visibleEntries = computed<PickerEntry[]>(() =>
+    filteredEntries.value.filter(
+      (entry): entry is PickerEntry => 'rowId' in entry,
+    ),
+  );
 
   /** Строки, нарисованные сейчас: длинный список показывается порциями */
   const {
@@ -456,7 +428,7 @@
    * без них записей этого типа в мире просто нет — и чинить это надо по-разному.
    */
   const emptyMessage = computed(() =>
-    searchQuery.value.trim() || selectedFilterValues.value.length > 0
+    searchQuery.value.trim() || hasActiveFilters.value
       ? COMPENDIUM_LABELS.nothingFound
       : REF_PICKER_LABELS.empty,
   );
@@ -596,7 +568,7 @@
 
       searchQuery.value = '';
       selectedPackId.value = ALL_PACKS_ID;
-      selectedFilterValues.value = [];
+      resetFilters();
       selectedEntries.value = [];
       void loadEntries();
     },
@@ -618,71 +590,29 @@
   >
     <template #body>
       <div class="flex min-h-0 flex-1">
-        <!-- Компендиумы: из какого пака берём запись -->
-        <div
-          class="flex w-52 shrink-0 flex-col gap-1 overflow-y-auto border-r border-accented/30 p-3"
+        <!-- Колонка фильтров: общая панель приложения. Сверху — компендиумы:
+          сначала выбирают, ОТКУДА берут запись, потом сужают, КАКУЮ именно -->
+        <FilterPanel
+          :controller="filterController"
+          :storage-key="filterStorageKey"
         >
-          <!-- Поиск здесь же, а не над списком: справа тогда остаётся ровно
-            список, и прокручивается он один — как в окне компендиума -->
-          <UInput
-            v-model="searchQuery"
-            icon="tabler:search"
-            :placeholder="COMPENDIUM_LABELS.searchPlaceholder"
-            size="md"
-            class="mb-2"
-            :ui="{ root: 'w-full' }"
-          />
-
           <CompendiumPackList
             v-model="selectedPackId"
             :packs="packs"
           />
-
-          <!-- Фильтр — под компендиумами той же колонкой: сначала выбирают,
-            ОТКУДА берут запись, потом сужают, КАКУЮ именно -->
-          <template v-if="filterOptions.length > 0">
-            <div
-              class="mt-2 flex items-center justify-between gap-2 border-t border-accented/30 px-1 pt-3"
-            >
-              <span
-                class="truncate text-xs font-semibold tracking-wider text-muted uppercase"
-              >
-                {{ filterPlaceholder }}
-              </span>
-
-              <UButton
-                v-if="selectedFilterValues.length > 0"
-                icon="tabler:x"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                :aria-label="REF_PICKER_LABELS.filterReset"
-                @click.left.exact.prevent="selectedFilterValues = []"
-              />
-            </div>
-
-            <button
-              v-for="value in filterOptions"
-              :key="value"
-              type="button"
-              :class="filterButtonClass(value)"
-              @click.left.exact.prevent="toggleFilterValue(value)"
-            >
-              <span class="truncate">{{ value }}</span>
-
-              <!-- Галочка: фильтр набирают отметками, а компендиум выше —
-                переключением, и на вид их путать нельзя -->
-              <UIcon
-                v-if="selectedFilterValues.includes(value)"
-                name="tabler:check"
-                class="h-4 w-4 shrink-0 text-primary"
-              />
-            </button>
-          </template>
-        </div>
+        </FilterPanel>
 
         <!-- Записи выбранного компендиума -->
         <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+          <!-- Поиск по названию — над списком; рядом число найденного и
+            плашки действующих фильтров -->
+          <FilterListToolbar
+            v-model:search="searchQuery"
+            class="px-3 pt-3 pb-1"
+            :controller="filterController"
+            :placeholder="COMPENDIUM_LABELS.searchPlaceholder"
+          />
+
           <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
             <PickerSkeletonRows v-if="isLoading" />
 
