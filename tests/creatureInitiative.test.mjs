@@ -121,4 +121,59 @@ describe('инициатива существа', () => {
       value: '-2',
     });
   });
+
+  it('сверка одна: мастер поднял Ловкость — добавка не «чинится»', () => {
+    // Ловкость 10, добавка 2, итог «+2» — сходится, сверка ставит флаг
+    const scout = packWolf({
+      abilities: { ...createCreature().system.abilities, dexterity: 10 },
+      initiative: { label: '12', value: '+2' },
+      initiativeBonus: 2,
+    });
+
+    engine.normalizeCreature(scout);
+
+    assert.equal(scout.system.initiativeBonusChecked, true);
+    assert.equal(scout.system.initiativeBonus, 2);
+
+    // Мастер поднял Ловкость до 14; итог статблока следует за правкой
+    scout.system.abilities.dexterity = 14;
+    engine.normalizeCreature(scout);
+
+    assert.equal(scout.system.initiativeBonus, 2);
+    assert.equal(engine.resolveActorStats(scout).initiative, 4);
+    assert.deepEqual(scout.system.initiative, { label: '14', value: '+4' });
+
+    // Перезагрузка мира — та же нормализация ещё раз: ничего не меняется
+    const reloaded = structuredClone(scout);
+
+    engine.normalizeCreature(reloaded);
+
+    assert.equal(reloaded.system.initiativeBonus, 2);
+    assert.deepEqual(reloaded.system, scout.system);
+  });
+
+  it('после сверки правка добавки мастером не откатывается', () => {
+    const wolf = packWolf();
+
+    engine.normalizeCreature(wolf);
+    assert.equal(wolf.system.initiativeBonus, 0);
+
+    // Мастер записал добавку, равную старому итогу: прежнее правило приняло
+    // бы её за ошибку пака
+    wolf.system.initiativeBonus = 2;
+    engine.normalizeCreature(wolf);
+
+    assert.equal(wolf.system.initiativeBonus, 2);
+    assert.equal(engine.resolveActorStats(wolf).initiative, 4);
+  });
+
+  it('волк из пака по-прежнему +2, итог статблока сходится', () => {
+    const wolf = packWolf();
+
+    engine.normalizeCreature(wolf);
+    engine.normalizeCreature(wolf);
+
+    assert.equal(engine.resolveActorStats(wolf).initiative, 2);
+    assert.deepEqual(wolf.system.initiative, { label: '12', value: '+2' });
+  });
 });

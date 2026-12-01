@@ -1940,7 +1940,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.50';
+  readonly version = '0.11.51';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2726,14 +2726,16 @@ export class Dnd5eVttSystem implements VttSystem {
    * Ответ за мастера на сервере (VTTG 0.9.957): игрок просил мастера бросить
    * спасбросок существа (`recipient: 'gm'`, `serverFallback`), а мастера нет в
    * сети или он не ответил за срок. Бросает сервер по своей сущности —
-   * клиент игрока за существо мастера не бросает.
+   * клиент игрока за существо мастера не бросает. С VTTG 0.9.958 ядро даёт
+   * окружение — ауры чужих фишек учитываются в броске.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   answerRollRequestOnServer(
     entity: SceneEntity,
     request: UnansweredRollRequest,
+    context?: Pick<SystemTriggerContext, 'resolveAmbientEffects'>,
   ): UnansweredRollRequestAnswer | undefined {
-    return answerSavingThrowOnServer(entity, request);
+    return answerSavingThrowOnServer(entity, request, context);
   }
 
   /**

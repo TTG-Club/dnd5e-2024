@@ -7,6 +7,7 @@ import type {
   AbilityType,
   ConditionRef,
   CreatureCategory,
+  ForcedSaveOutcome,
   RollAddressee,
   SaveSourceTraits,
   SavingThrowCircumstances,
@@ -15,6 +16,7 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { CheckRollResult } from '../ui/actor/diceRollTypes';
+import type { SaveRequestMissReason } from './saveRequestMiss';
 import type { SaveWindowOrigin } from './saveWindowClose';
 import type { ActorSaveInfo } from './spellResolutionShared';
 
@@ -48,8 +50,13 @@ import {
 
 import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
 import { openDiceRollWindow } from './diceRollWindow';
+import { isGameMasterUser } from './gmApprovalRequest';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
 import { offerSaveOverride } from './saveOverrideOffer';
+import {
+  formatSaveMissLine,
+  resolveSaveRequestOutcomeStep,
+} from './saveRequestMiss';
 import { resolveSaveWindowCloseMeaning } from './saveWindowClose';
 import {
   determineRollMode,
@@ -129,6 +136,12 @@ export interface SavingThrowModalOptions {
   modalKey?: string;
   /** Бросок ЗА адресата: ГМ или инициатор взял чужой запрос на себя */
   takeover?: boolean;
+  /**
+   * Можно ли засчитать исход без броска («Засчитать успех/провал»). Нет —
+   * можно (свой бросок, законный адресат, мастер). Инициатору-игроку, взявшему
+   * чужой запрос на себя, — нельзя (`mayDecideSaveWithoutRoll`)
+   */
+  allowForcedOutcome?: boolean;
   /** Бросок сделан */
   onResult: (result: SavingThrowResult) => void;
   /**
@@ -441,9 +454,10 @@ export function useSpellSavingThrows() {
         // неё не попадает. Окно видит только бросающий — в нём имя настоящее
         rollLabel,
         rollButtonText: SAVING_THROW_ROLL_LABELS.button,
-        // Исход без броска — и мастеру, и игроку-владельцу: доверие за столом
-        allowForcedOutcome: true,
-        forcedChatLine: (forced: 'success' | 'failure') =>
+        // Исход без броска — и мастеру, и игроку-владельцу: доверие за столом.
+        // Инициатору-игроку, взявшему чужой запрос, — нет: только бросок
+        allowForcedOutcome: options.allowForcedOutcome ?? true,
+        forcedChatLine: (forced: ForcedSaveOutcome) =>
           formatForcedSaveLine(
             rollLabel,
             forced,
@@ -606,10 +620,13 @@ export function useSpellSavingThrows() {
    * @returns кто бросает
    */
   function resolveTargetAddressee(entity: SceneEntity): RollAddressee {
+    // Владельцы-мастера — то же существо мастера: запрос мастеру с ответом
+    // сервера, а не «владельцам», за которых без мастера бросил бы игрок
     return resolveRollAddressee(
       getEntityOwnerIds(entity),
       worldStore.connectionState.loggedAsUserId ?? null,
       worldStore.isGM,
+      isGameMasterUser,
     );
   }
 
@@ -624,70 +641,87 @@ export function useSpellSavingThrows() {
   }
 
   /**
+   * Пишет в чат строку о цели без результата спасброска по запросу — одну на
+   * цель, с публичным именем. Цепочка по цели прерывается (ни урона, ни
+   * эффектов), и чат говорит почему.
+   *
+   * @param entity - цель
+   * @param reason - почему результата нет
+   */
+  function postSaveMissed(
+    entity: SceneEntity,
+    reason: SaveRequestMissReason,
+  ): void {
+    chatStore.sendMessage(
+      formatSaveMissLine(resolvePublicEntityName(entity), reason),
+      'text',
+    );
+  }
+
+  /**
    * Приводит исход запроса к результату спасброска.
    *
-   * Каждый из шести исходов разобран явно: ответ и бросок «за адресата» дают
-   * результат, отказ и таймаут сворачивают действие (`null`). Отсутствие
+   * Исходы разобраны явно (`resolveSaveRequestOutcomeStep`): ответ даёт
+   * результат; явный отказ адресата, снятый запрос, истёкший срок,
+   * незнакомый ответ, «некому ответить» за мастера и отказ сервера за
+   * мастера — результата нет (`null`), цель выпадает из урона и эффектов, и
+   * в чат уходит строка о причине (у явного отказа — своя). Отсутствие
    * адресата и отказ сервера у владельцев откатывают на СВОЙ бросок — ровно
    * то поведение, что было до появления канала. За мастера свой бросок
-   * запрещён: без мастера отвечает сервер (`takenOver`), а если не ответил и
-   * он — действие сворачивается, но не виснет.
+   * запрещён: без мастера отвечает сервер (`takenOver`).
    *
    * @param target - цель спасброска
    * @param outcome - исход запроса от ядра
    * @param addressee - кому ушёл запрос
-   * @returns результат спасброска или `null`, если действие свёрнуто
+   * @returns результат спасброска или `null`, если результата по цели нет
    */
   function resolveRequestOutcome(
     target: SavingThrowTarget,
     outcome: RollRequestOutcome,
     addressee: Exclude<RollAddressee, 'self'>,
   ): Promise<SavingThrowResult | null> {
-    switch (outcome.status) {
-      case 'answered':
-      case 'takenOver': {
-        // Адресат отказался от спасброска этой цели: с ней ничего не
-        // происходит, остальные цели — своим чередом
-        if (isSavingThrowDeclinedAnswer(outcome.result)) {
-          postSaveDeclined(target.entity);
-
-          return Promise.resolve(null);
-        }
-
-        const result = readSavingThrowAnswer(target, outcome.result);
-
-        if (!result) {
-          // Ответ чужой формы — бросать второй раз нельзя (адресат уже
-          // написал свой бросок в чат), поэтому сворачиваем действие.
-          console.warn(
-            `${SAVING_THROW_LOG_PREFIX} Незнакомая форма ответа на спасбросок «${target.entity.name}»`,
-            outcome.result,
-          );
-        }
-
-        return Promise.resolve(result);
-      }
-      case 'declined':
-      case 'timeout':
-        return Promise.resolve(null);
-      case 'rejected':
-        console.warn(
-          `${SAVING_THROW_LOG_PREFIX} Запрос спасброска не принят: ${outcome.reason}`,
-        );
-
-        break;
-      case 'noRecipient':
-        break;
+    if (outcome.status === 'rejected') {
+      console.warn(
+        `${SAVING_THROW_LOG_PREFIX} Запрос спасброска не принят: ${outcome.reason}`,
+      );
     }
 
-    // За существо мастера клиент игрока не бросает
-    if (addressee === 'gm') {
+    const next = resolveSaveRequestOutcomeStep(outcome, addressee);
+
+    if (next.step === 'rollLocally') {
+      // Владельца нет в сети либо сервер запрос не принял — бросаем сами,
+      // ровно как до появления канала
+      return resolveSavingThrowLocally(target);
+    }
+
+    if (next.step === 'miss') {
+      postSaveMissed(target.entity, next.reason);
+
       return Promise.resolve(null);
     }
 
-    // Владельца нет в сети либо сервер запрос не принял — бросаем сами, ровно
-    // как до появления канала.
-    return resolveSavingThrowLocally(target);
+    // Адресат отказался от спасброска этой цели: с ней ничего не
+    // происходит, строка об отказе — своя; остальные цели — своим чередом
+    if (isSavingThrowDeclinedAnswer(next.answer)) {
+      postSaveDeclined(target.entity);
+
+      return Promise.resolve(null);
+    }
+
+    const result = readSavingThrowAnswer(target, next.answer);
+
+    if (!result) {
+      // Ответ чужой формы — бросать второй раз нельзя (адресат уже написал
+      // свой бросок в чат): цель выпадает, чат говорит почему
+      console.warn(
+        `${SAVING_THROW_LOG_PREFIX} Незнакомая форма ответа на спасбросок «${target.entity.name}»`,
+        next.answer,
+      );
+
+      postSaveMissed(target.entity, 'unreadable');
+    }
+
+    return Promise.resolve(result);
   }
 
   /**

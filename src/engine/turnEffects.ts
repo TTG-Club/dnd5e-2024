@@ -37,6 +37,7 @@ import type {
 import type { SceneOffset } from './forcedMovement.js';
 import type { FormulaContext } from './formulaParser.js';
 import type { SaveSourceTraits } from './saveSourceTraits.js';
+import type { ForcedSaveOutcome } from './savingThrowRequest.js';
 import type { SceneSight } from './sceneSight.js';
 import type { TriggerEventData } from './triggerConditions.js';
 import type { AbilityType, DamagePart } from './types.js';
@@ -94,6 +95,7 @@ import {
   resolveSaveSourceAdjustments,
   withExtraFlags,
 } from './saveSourceConditions.js';
+import { FORCED_SAVE_SUMMARY_LABELS } from './savingThrowRequest.js';
 import { expandDamageParts } from './spellUtils.js';
 
 /** Период лимита, который заканчивается с концом хода */
@@ -783,7 +785,7 @@ export interface TurnSaveOutcome {
   /** Успешен ли спас (эффект снят) */
   passed: boolean;
   /** Исход засчитан без броска (успех или провал); числа тогда условные */
-  forced?: 'success' | 'failure';
+  forced?: ForcedSaveOutcome;
   /**
    * Спасбросок против урона каждый ход: что даёт успех. Не задан — это
    * повторный спасбросок, снимающий эффект.
@@ -1976,12 +1978,6 @@ function formatRollBreakdown(
 
   return outcome.values.length > 0 ? `[${outcome.values.join(', ')}] = ` : '';
 }
-
-/** Как сводка называет исход спасброска, засчитанный без броска */
-export const FORCED_SAVE_SUMMARY_LABELS = {
-  success: 'успех засчитан без броска',
-  failure: 'провал засчитан без броска',
-} as const;
 
 /**
  * Общий форматтер сводки сработавших эффектов в строку чата.

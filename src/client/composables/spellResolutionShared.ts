@@ -11,6 +11,7 @@ import type {
   DamageDefenseOutcome,
   DamagePartTarget,
   DamageTypeChoice,
+  ForcedSaveOutcome,
   HpChangeDetail,
   LevelSceneInput,
   ProjectileOutcome,
@@ -30,6 +31,7 @@ import {
   CREATURE_TYPE_LABELS,
   DAMAGE_STATUS_PHRASE_PREFIXES,
   damageReachesTarget,
+  FORCED_SAVE_SUMMARY_LABELS,
   isDndSceneEntity,
   isMagicRoll,
   isSaveAbility,
@@ -323,17 +325,13 @@ export interface ActorSaveInfo {
  */
 export function formatForcedSaveLine(
   rollLabel: string,
-  forced: 'success' | 'failure',
+  forced: ForcedSaveOutcome,
   forcedBy?: string,
 ): string {
-  const suffix =
-    forced === 'success'
-      ? SAVING_THROW_ROLL_LABELS.forcedSuccessSuffix
-      : SAVING_THROW_ROLL_LABELS.forcedFailureSuffix;
+  const separator = SAVING_THROW_ROLL_LABELS.forcedSeparator;
+  const line = `${rollLabel}${separator}${FORCED_SAVE_SUMMARY_LABELS[forced]}`;
 
-  return forcedBy
-    ? `${rollLabel}${suffix}${SAVING_THROW_ROLL_LABELS.forcedByPrefix}${forcedBy}`
-    : `${rollLabel}${suffix}`;
+  return forcedBy ? `${line}${separator}${forcedBy}` : line;
 }
 
 /**

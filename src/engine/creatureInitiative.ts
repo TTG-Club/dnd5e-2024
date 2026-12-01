@@ -9,8 +9,12 @@
  *
  * Часть существ компендиума пришла с итогом в `initiativeBonus` (волк: Ловкость
  * 15, итог «+2», добавка 2), и формула прибавляла Ловкость второй раз: +4
- * вместо +2. Здесь добавка восстанавливается по итогу — при загрузке и при
- * копировании в мир (`normalizeCreature`).
+ * вместо +2. Здесь добавка восстанавливается по итогу — ОДИН раз на существо
+ * (`normalizeCreature`: при копировании из пака в мир, а у существ, уже
+ * лежащих в мире, — при первой загрузке). Сверку отмечает флаг
+ * `initiativeBonusChecked`: после неё правка мастера (характеристика выросла,
+ * а итог статблока ещё старый) больше не принимается за ошибку пака. Итог
+ * статблока затем держится согласованным с характеристикой и добавкой.
  *
  * @module system/dnd/creatureInitiative
  */
@@ -20,13 +24,13 @@ import type { CreatureInitiative } from './creatureTypes.js';
 import { isRecord } from '@vtt/shared';
 
 import { calculateAbilityModifier } from './calculations.js';
-import { isAbilityType } from './consts.js';
+import { DEFAULT_ABILITY_SCORE, isAbilityType } from './consts.js';
 
 /** Знак минуса в статблоке сайта бывает типографским */
 const SIGNED_NUMBER_PATTERN = /^\s*(?:([+\-−])\s*)?(\d+)\s*$/u;
 
-/** Значение характеристики без записи — среднее */
-const DEFAULT_ABILITY_SCORE = 10;
+/** Флаг одноразовой сверки добавки с итогом статблока */
+const INITIATIVE_BONUS_CHECKED_KEY = 'initiativeBonusChecked';
 
 /** Основа «пассивной» инициативы статблока: 10 + итог */
 const INITIATIVE_LABEL_BASE = 10;
@@ -131,6 +135,84 @@ export function repairCreatureInitiativeBonus(
 }
 
 /**
+ * Итог статблока по характеристике и добавке существа; пишет его, только
+ * если он разошёлся. Свои бонусы (`initiativeBonuses`) в итог статблока не
+ * входят — как и в пак.
+ *
+ * @param system - `system` существа (мутабельная запись)
+ * @returns изменился ли итог
+ */
+function syncCreatureInitiativeSummary(
+  system: Record<string, unknown>,
+): boolean {
+  if (
+    !isRecord(system.initiative)
+    || typeof system.initiativeBonus !== 'number'
+  ) {
+    return false;
+  }
+
+  const modifier = resolveInitiativeAbilityModifier(system);
+
+  const summary = buildCreatureInitiativeSummaryFromModifier(
+    modifier,
+    system.initiativeBonus,
+  );
+
+  if (
+    system.initiative.value === summary.value
+    && system.initiative.label === summary.label
+  ) {
+    return false;
+  }
+
+  system.initiative = { ...system.initiative, ...summary };
+
+  return true;
+}
+
+/**
+ * Инициатива существа при нормализации: добавка сверяется с итогом пака ОДИН
+ * раз (флаг `initiativeBonusChecked`), затем итог статблока держится
+ * согласованным с характеристикой и добавкой. Идемпотентно.
+ *
+ * @param system - `system` существа (мутабельная запись)
+ * @returns изменилось ли что-то
+ */
+export function normalizeCreatureInitiative(
+  system: Record<string, unknown>,
+): boolean {
+  let changed = false;
+
+  if (system[INITIATIVE_BONUS_CHECKED_KEY] !== true) {
+    repairCreatureInitiativeBonus(system);
+    system[INITIATIVE_BONUS_CHECKED_KEY] = true;
+    changed = true;
+  }
+
+  return syncCreatureInitiativeSummary(system) || changed;
+}
+
+/**
+ * Итог статблока по модификатору и добавке.
+ *
+ * @param modifier - модификатор характеристики инициативы
+ * @param bonus - добавка сверх характеристики
+ * @returns итог статблока («+2» и «12»)
+ */
+function buildCreatureInitiativeSummaryFromModifier(
+  modifier: number,
+  bonus: number,
+): CreatureInitiative {
+  const total = modifier + bonus;
+
+  return {
+    label: String(INITIATIVE_LABEL_BASE + total),
+    value: total >= 0 ? `+${total}` : `${total}`,
+  };
+}
+
+/**
  * Итог статблока для новой настройки инициативы: после правки в окне он
  * сходится с формулой листа, и восстановление добавки его не тронет.
  *
@@ -142,10 +224,8 @@ export function buildCreatureInitiativeSummary(
   abilityScore: number,
   bonus: number,
 ): CreatureInitiative {
-  const total = calculateAbilityModifier(abilityScore) + bonus;
-
-  return {
-    label: String(INITIATIVE_LABEL_BASE + total),
-    value: total >= 0 ? `+${total}` : `${total}`,
-  };
+  return buildCreatureInitiativeSummaryFromModifier(
+    calculateAbilityModifier(abilityScore),
+    bonus,
+  );
 }

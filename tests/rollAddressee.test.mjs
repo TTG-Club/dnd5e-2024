@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 
 import { describe, it } from 'vitest';
 
-import { createCreature, engine } from './scenarios/_fixtures.mjs';
+import {
+  createCreature,
+  createEffect,
+  engine,
+} from './scenarios/_fixtures.mjs';
 
 /**
  * Кто бросает за цель: нажавший, владелец цели или мастер. Существо мастера
@@ -22,6 +26,26 @@ describe('кто бросает за цель', () => {
   it('существо без владельцев: игрок — мастеру, мастер — сам', () => {
     assert.equal(engine.resolveRollAddressee([], 'p1', false), 'gm');
     assert.equal(engine.resolveRollAddressee([], 'gm', true), 'self');
+  });
+
+  it('владельцы — только мастера: игрок просит мастера, мастер бросает сам', () => {
+    const isGameMasterId = (ownerId) => ownerId === 'gm';
+
+    assert.equal(
+      engine.resolveRollAddressee(['gm'], 'p1', false, isGameMasterId),
+      'gm',
+    );
+
+    assert.equal(
+      engine.resolveRollAddressee(['gm2'], 'gm', true, (id) => id === 'gm2'),
+      'self',
+    );
+
+    // Есть и игрок-владелец — запрос владельцам, как раньше
+    assert.equal(
+      engine.resolveRollAddressee(['gm', 'p2'], 'p1', false, isGameMasterId),
+      'owners',
+    );
   });
 
   it('неизвестный нажавший не считается владельцем', () => {
@@ -103,10 +127,11 @@ describe('спасбросок за мастера на сервере', () => {
     const wolf = hiddenWolf();
 
     const answer = withD20(18, () =>
-      engine.answerSavingThrowOnServer(wolf, {
-        ...SAVE_REQUEST,
-        reason: 'timeout',
-      }),
+      engine.answerSavingThrowOnServer(
+        wolf,
+        { ...SAVE_REQUEST, reason: 'timeout' },
+        { resolveAmbientEffects: () => [] },
+      ),
     );
 
     assert.ok(!answer.chatSummary.includes('Тайный волк'));
@@ -138,5 +163,104 @@ describe('спасбросок за мастера на сервере', () => {
 
     assert.equal(answer.result.roll, 3);
     assert.equal(answer.result.passed, false);
+  });
+
+  it('ауры окружения от ядра учитываются в броске', () => {
+    const wolf = hiddenWolf();
+
+    // Аура чужой фишки: автопровал спасбросков Ловкости
+    const aura = createEffect('aura_curse', {
+      flags: ['save.autoFail.dexterity'],
+    });
+
+    const withAura = withD20(18, () =>
+      engine.answerSavingThrowOnServer(wolf, SAVE_REQUEST, {
+        resolveAmbientEffects: () => [aura],
+      }),
+    );
+
+    const withoutAura = withD20(18, () =>
+      engine.answerSavingThrowOnServer(wolf, SAVE_REQUEST, {
+        resolveAmbientEffects: () => [],
+      }),
+    );
+
+    assert.equal(withoutAura.result.passed, true);
+    assert.equal(withAura.result.passed, false);
+    assert.ok(!withAura.chatSummary.includes('без учёта аур'));
+  });
+
+  it('старое ядро без окружения — бросок без аур, и чат это говорит', () => {
+    const answer = withD20(10, () =>
+      engine.answerSavingThrowOnServer(hiddenWolf(), SAVE_REQUEST),
+    );
+
+    assert.match(answer.chatSummary, /без учёта аур/u);
+  });
+});
+
+describe('кто решает спасбросок без броска', () => {
+  it('законный адресат и мастер — да, инициатор-игрок за адресата — нет', () => {
+    assert.equal(engine.mayDecideSaveWithoutRoll(false, false), true);
+    assert.equal(engine.mayDecideSaveWithoutRoll(false, true), true);
+    assert.equal(engine.mayDecideSaveWithoutRoll(true, true), true);
+    assert.equal(engine.mayDecideSaveWithoutRoll(true, false), false);
+  });
+});
+
+describe('ответ на запрос спасброска', () => {
+  it('противоречивый засчитанный исход не принимается', () => {
+    const base = { roll: 0, modifier: 0, total: 0 };
+
+    assert.equal(
+      engine.parseSavingThrowResult({
+        ...base,
+        passed: true,
+        forced: 'failure',
+      }),
+      null,
+    );
+
+    assert.equal(
+      engine.parseSavingThrowResult({
+        ...base,
+        passed: false,
+        forced: 'success',
+      }),
+      null,
+    );
+
+    assert.deepEqual(
+      engine.parseSavingThrowResult(
+        engine.buildForcedSavingThrowResult('failure'),
+      ),
+      engine.buildForcedSavingThrowResult('failure'),
+    );
+  });
+
+  it('ключ действия: одна область — один ключ, разные действия — разные', () => {
+    const fireball = {
+      ability: 'dexterity',
+      dc: 15,
+      sourceName: 'Огненный шар',
+    };
+
+    assert.equal(
+      engine.buildSaveRequestBatchKey('p1', fireball),
+      engine.buildSaveRequestBatchKey('p1', { ...fireball }),
+    );
+
+    assert.notEqual(
+      engine.buildSaveRequestBatchKey('p1', fireball),
+      engine.buildSaveRequestBatchKey('p2', fireball),
+    );
+
+    assert.notEqual(
+      engine.buildSaveRequestBatchKey('p1', fireball),
+      engine.buildSaveRequestBatchKey('p1', {
+        ...fireball,
+        sourceName: 'Гром',
+      }),
+    );
   });
 });

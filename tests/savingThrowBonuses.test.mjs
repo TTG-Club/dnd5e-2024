@@ -41,6 +41,7 @@ export const modalManager = { openModal(component, props) {
   fixture.prompts.push({ component, props }); return 'save-modal';
 }, closeModal(modalId) { fixture.modalCalls.push(['close', modalId]); },
 bringToFront(modalId) { fixture.modalCalls.push(['front', modalId]); },
+getModal() { return undefined; },
 setModalMinimized(modalId, minimized) {
   fixture.modalCalls.push(['minimized', modalId, minimized]);
 } };
@@ -1143,6 +1144,9 @@ it('отказ от добровольного выбора целей — «б�
 });
 
 it('окно броска по запросу: крестик прячет окно без отказа, слот открывает новое', () => {
+  // Запрос на себя взял мастер: ему доступен и отказ за цель
+  runtime.fixture.isGM = true;
+
   const entity = createEntity('actor', { autoSaves: false });
 
   const request = {
@@ -1188,6 +1192,145 @@ it('окно броска по запросу: крестик прячет ок�
   assert.deepEqual(second.log.answers, [{ declined: true }]);
   assert.equal(first.log.answers.length, 0);
   assert.equal(second.log.declines, 0);
+});
+
+it('игрок взял чужой запрос на себя: в окне только бросок — ни «Засчитать», ни «Отказаться»', () => {
+  runtime.fixture.isGM = false;
+
+  const entity = createEntity('actor', { autoSaves: false });
+
+  const request = {
+    entityId: entity.id,
+    requestId: 'player-takeover-save',
+    takeover: true,
+    payload: {
+      kind: runtime.SAVING_THROW_REQUEST_KIND,
+      ability: 'dexterity',
+      dc: 15,
+      againstMagic: true,
+    },
+  };
+
+  runtime.promptRequestedRoll(request, createReply().reply);
+
+  const { props } = runtime.fixture.prompts.at(-1);
+
+  assert.equal(props.allowForcedOutcome, false);
+  assert.equal(props.onDecline, undefined);
+});
+
+it('«Бросить за всех» — только за цели одного действия', () => {
+  const fireballPayload = {
+    kind: runtime.SAVING_THROW_REQUEST_KIND,
+    ability: 'dexterity',
+    dc: 15,
+    againstMagic: true,
+    sourceName: 'Огненный шар',
+  };
+
+  const first = createEntity('creature', { autoSaves: false });
+  const second = createEntity('creature', { autoSaves: false });
+  const third = createEntity('creature', { autoSaves: false });
+
+  /**
+   * Отправляет запрос спасброска карточкой.
+   *
+   * @param {object} entity - цель
+   * @param {string} requestId - запрос
+   * @param {string} requesterUserId - инициатор
+   * @returns {object} журнал ответа
+   */
+  function ask(entity, requestId, requesterUserId) {
+    const { log, reply } = createReply();
+
+    runtime.promptRequestedRoll(
+      {
+        entityId: entity.id,
+        requestId,
+        requesterUserId,
+        takeover: false,
+        payload: fireballPayload,
+      },
+      reply,
+    );
+
+    return log;
+  }
+
+  const fromCaster = [
+    ask(first, 'batch-a-1', 'caster-batch'),
+    ask(second, 'batch-a-2', 'caster-batch'),
+  ];
+
+  // Тот же огненный шар, но от другого инициатора — своё действие
+  const fromOther = ask(third, 'batch-b-1', 'other-batch');
+
+  const rollAllOf = (log) =>
+    log.cards.at(-1).actions.find((action) => action.id === 'rollAll');
+
+  assert.match(rollAllOf(fromCaster[0]).label, /2$/);
+  assert.equal(rollAllOf(fromOther), undefined);
+
+  runtime.fixture.rolls.push(rolled(14), rolled(16));
+  fromCaster[0].cards.at(-1).onAction('rollAll', []);
+
+  assert.equal(fromCaster[0].answers.length, 1);
+  assert.equal(fromCaster[1].answers.length, 1);
+  assert.equal(fromOther.answers.length, 0);
+});
+
+it('снятие запроса по карточке регистрируется один раз, сколько бы окно ни открывали', () => {
+  const entity = createEntity('creature', { autoSaves: false });
+  const { log, reply } = createReply();
+
+  runtime.promptRequestedRoll(
+    {
+      entityId: entity.id,
+      requestId: 'card-cancel-once',
+      requesterUserId: 'caster-once',
+      takeover: false,
+      payload: {
+        kind: runtime.SAVING_THROW_REQUEST_KIND,
+        ability: 'wisdom',
+        dc: 12,
+        againstMagic: true,
+      },
+    },
+    reply,
+  );
+
+  const card = log.cards.at(-1);
+
+  card.onAction('roll', []);
+  card.onAction('roll', []);
+
+  assert.equal(log.cancelHandlers.length, 1);
+});
+
+it('законный адресат по окну броска может засчитать исход и отказаться', () => {
+  runtime.fixture.isGM = true;
+
+  const entity = createEntity('actor', { autoSaves: false });
+
+  runtime.promptRequestedRoll(
+    {
+      entityId: entity.id,
+      requestId: 'gm-takeover-save',
+      takeover: true,
+      payload: {
+        kind: runtime.SAVING_THROW_REQUEST_KIND,
+        ability: 'dexterity',
+        dc: 15,
+        againstMagic: true,
+      },
+    },
+    createReply().reply,
+  );
+
+  const { props } = runtime.fixture.prompts.at(-1);
+
+  assert.equal(props.allowForcedOutcome, true);
+  assert.equal(typeof props.onDecline, 'function');
 });
 
 it('подпись просящего: имя игрока и, в скобках, персонаж', () => {

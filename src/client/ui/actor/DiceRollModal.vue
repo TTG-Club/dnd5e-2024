@@ -8,6 +8,7 @@
     DamageHitDetails,
     DamageType,
     DndIncomingAttackContext,
+    ForcedSaveOutcome,
     IncomingAttackContext,
     RollContext,
   } from '@vtt/shared/system/dnd.js';
@@ -115,6 +116,7 @@
     SPELL_LEVEL_SUFFIX,
     WILLING_SAVE_TOTAL,
   } from './constants';
+  import { isEscapeInNestedLayer } from './nestedLayerEscape';
   import {
     describeSneakAttackOptionBlock,
     stripCunningStrikePrefix,
@@ -214,7 +216,7 @@
      */
     allowForcedOutcome?: boolean;
     /** Строка в чат о засчитанном без броска исходе; нет — в чат ничего */
-    forcedChatLine?: (forced: 'success' | 'failure') => string;
+    forcedChatLine?: (forced: ForcedSaveOutcome) => string;
     /** Тип урона для расчета сопротивлений */
     damageType?: string;
     /** Сложность проверки/спасброска для вывода успеха или провала */
@@ -1181,6 +1183,38 @@
     return topDialog === ownDialog;
   }
 
+  /** Идёт пересылка Escape вложенному слою — свой перехват её пропускает */
+  let isRedispatchingNestedEscape = false;
+
+  /**
+   * Escape во вложенном списке окна: закрыть надо только список. Слой Reka
+   * слушает Escape на `window`, а глобальный Escape хоста — на `document` и
+   * закрыл бы всё окно мимо подтверждения. Поэтому исходное событие дальше
+   * не идёт, а слою уходит копия прямо на `window` — до `document` хоста она
+   * не доходит.
+   *
+   * @param event - нажатие Escape
+   */
+  function closeNestedLayer(event: KeyboardEvent): void {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    isRedispatchingNestedEscape = true;
+
+    try {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: event.key,
+          code: event.code,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    } finally {
+      isRedispatchingNestedEscape = false;
+    }
+  }
+
   // Escape у окна менеджера хост закрывает мимо `v-model`, и отказ по цели
   // прошёл бы без вопроса. Поэтому у окна, закрытие которого — отказ, Escape
   // перехватывается раньше хоста и идёт тем же путём, что и крестик:
@@ -1190,11 +1224,20 @@
     'keydown',
     (event: KeyboardEvent) => {
       if (
-        event.key !== 'Escape'
+        isRedispatchingNestedEscape
+        || event.key !== 'Escape'
         || !props.open
         || props.confirmCancelText === undefined
         || !isTopDialog()
       ) {
+        return;
+      }
+
+      // Открыт вложенный список или меню окна (USelect уходит в `body`
+      // поппером): Escape закрывает сам список, а не окно
+      if (isEscapeInNestedLayer(event.target)) {
+        closeNestedLayer(event);
+
         return;
       }
 
@@ -1577,7 +1620,7 @@
    *
    * @param forced - какой исход засчитан
    */
-  function forceOutcome(forced: 'success' | 'failure'): void {
+  function forceOutcome(forced: ForcedSaveOutcome): void {
     if (!claimRoll()) {
       return;
     }

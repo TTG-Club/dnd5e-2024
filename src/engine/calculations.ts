@@ -63,7 +63,7 @@ import {
 } from './consts.js';
 import { stampCounterIds } from './counterIds.js';
 import { stampCreatureActionIds } from './creatureActionIds.js';
-import { repairCreatureInitiativeBonus } from './creatureInitiative.js';
+import { normalizeCreatureInitiative } from './creatureInitiative.js';
 import {
   ensureCreatureSpellsInBlocks,
   normalizeCreatureSpellcastingBlocks,
@@ -1742,9 +1742,10 @@ export function normalizeCreature(creature: BaseCreature): void {
   }
 
   // Добавка к инициативе — сверх Ловкости; у части существ компендиума в ней
-  // записан итог статблока, и Ловкость считалась дважды. Восстанавливается
-  // после характеристик: по ним считается модификатор
-  repairCreatureInitiativeBonus(system);
+  // записан итог статблока, и Ловкость считалась дважды. Сверяется ОДИН раз
+  // (флаг `initiativeBonusChecked`), после характеристик: по ним считается
+  // модификатор. Итог статблока затем следует за характеристикой и добавкой
+  normalizeCreatureInitiative(system);
 
   if (!Array.isArray(system.savingThrows)) {
     system.savingThrows = [];

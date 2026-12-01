@@ -17,6 +17,7 @@
     BASE_UNARMORED_AC,
     buildCreatureInitiativeSummary,
     calculateAbilityModifier,
+    DEFAULT_ABILITY_SCORE,
     getCustomBonusesValue,
     getDisplayMovement,
     getMovementList,
@@ -119,7 +120,9 @@
   );
 
   const dexModifier = computed(() =>
-    calculateAbilityModifier(props.system.abilities?.dexterity ?? 10),
+    calculateAbilityModifier(
+      props.system.abilities?.dexterity ?? DEFAULT_ABILITY_SCORE,
+    ),
   );
 
   /** Класс доспеха плитки: итог листа, а без него — записанное значение */
@@ -336,7 +339,7 @@
     const ability = props.system.initiativeAbility ?? 'dexterity';
 
     const abilityModifier = calculateAbilityModifier(
-      props.system.abilities?.[ability] ?? 10,
+      props.system.abilities?.[ability] ?? DEFAULT_ABILITY_SCORE,
     );
 
     return (
@@ -401,15 +404,16 @@
     initiativeAbility: AbilityType;
     bonuses: DnDCustomBonus[];
   }) {
-    // Итог статблока идёт вслед за настройкой: иначе он остался бы прежним,
-    // и восстановление добавки по итогу при загрузке могло бы принять правку
-    // мастера за ошибку пака
+    // Итог статблока идёт вслед за настройкой сразу, не дожидаясь
+    // нормализации: так он согласован с характеристикой и добавкой и в
+    // данных, и в окне
     emit('update:system', {
       initiativeBonus: data.initiativeBonus,
       initiativeAbility: data.initiativeAbility,
       initiativeBonuses: data.bonuses,
       initiative: buildCreatureInitiativeSummary(
-        props.system.abilities?.[data.initiativeAbility] ?? 10,
+        props.system.abilities?.[data.initiativeAbility]
+          ?? DEFAULT_ABILITY_SCORE,
         data.initiativeBonus,
       ),
     });

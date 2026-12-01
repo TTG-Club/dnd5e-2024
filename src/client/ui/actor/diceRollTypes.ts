@@ -1,3 +1,5 @@
+import type { ForcedSaveOutcome } from '@vtt/shared/system/dnd.js';
+
 import type { AttackRollSnapshot } from '../../composables/attackRollSnapshot';
 import type { DamageTypeChoiceRequest } from '../../composables/damageTypeChoice';
 import type { BonusPartsRollContext } from '../../composables/useBonusDamageParts';
@@ -33,7 +35,7 @@ export interface CheckRollResult {
    * Исход засчитан без броска: «тут точно успех» или «тут точно провал».
    * Числа выше тогда условные (нули) — по ним исход не считают
    */
-  forced?: 'success' | 'failure';
+  forced?: ForcedSaveOutcome;
   /**
    * Сообщение чата с этим броском: исход действия дописывается в его
    * карточку, как урон в карточку атаки. Нет — броска в чате нет

@@ -11,6 +11,7 @@
 
 import type {
   SceneEntity,
+  SystemTriggerContext,
   UnansweredRollRequest,
   UnansweredRollRequestAnswer,
 } from '@vtt/shared';
@@ -22,6 +23,7 @@ import type {
 } from './savingThrowRequest.js';
 import type { EffectSaveSpec } from './turnEffects.js';
 
+import { isDnDEffect } from './activeEffectTypes.js';
 import { resolvePublicEntityName } from './chatTargets.js';
 import { isDndSceneEntity } from './entityGuards.js';
 import {
@@ -44,6 +46,11 @@ export const SERVER_SAVE_SUMMARY = {
   passed: ' — успех',
   /** Провал */
   failed: ' — провал',
+  /**
+   * Старое ядро не дало окружения сущности: бросок без аур чужих фишек —
+   * строка говорит об этом честно
+   */
+  withoutAuras: ' (без учёта аур)',
   /** Почему бросал сервер */
   reason: {
     timeout: '. Ведущий не ответил — бросил сервер',
@@ -89,6 +96,7 @@ function toEffectSaveSpec(payload: SavingThrowRequestPayload): EffectSaveSpec {
  * @param payload - что бросали
  * @param result - итог броска
  * @param reason - почему бросал сервер
+ * @param withAuras - учтены ли ауры окружения (ядро дало окружение)
  * @returns строка для чата
  */
 export function formatServerSaveSummary(
@@ -96,6 +104,7 @@ export function formatServerSaveSummary(
   payload: SavingThrowRequestPayload,
   result: SavingThrowResult,
   reason: UnansweredRollRequest['reason'],
+  withAuras = true,
 ): string {
   const parts = SERVER_SAVE_SUMMARY;
 
@@ -113,22 +122,31 @@ export function formatServerSaveSummary(
     String(result.roll),
     parts.naturalSuffix,
     result.passed ? parts.passed : parts.failed,
+    withAuras ? '' : parts.withoutAuras,
     parts.reason[reason],
   ].join('');
 }
 
 /**
  * Отвечает за мастера на запрос спасброска: бросок сервера по сущности, с
- * её эффектами (аур окружения сервер здесь не знает).
+ * её эффектами и аурами чужих фишек, которые её накрывают (их отдаёт ядро
+ * окружением `context.resolveAmbientEffects` — тем же, что у правил хода).
+ * Старое ядро окружения не даёт: бросок тогда без аур, и строка в чат так и
+ * говорит.
+ *
+ * `request.payload` пришёл от клиента инициатора: форма проверяется схемой
+ * нагрузки, чужая форма — ответа нет.
  *
  * @param entity - сущность, за которую просили бросить
  * @param request - нагрузка и причина
+ * @param context - окружение сущности от ядра (ауры)
  * @returns ответ для инициатора и строка в чат; `undefined` — запрос не про
  *   спасбросок или сущность без данных системы
  */
 export function answerSavingThrowOnServer(
   entity: SceneEntity,
   request: UnansweredRollRequest,
+  context?: Pick<SystemTriggerContext, 'resolveAmbientEffects'>,
 ): UnansweredRollRequestAnswer | undefined {
   const payload = parseSavingThrowRequestPayload(request.payload);
 
@@ -136,7 +154,17 @@ export function answerSavingThrowOnServer(
     return undefined;
   }
 
-  const save = rollEffectSaveOutcome(entity, toEffectSaveSpec(payload));
+  const resolveAmbientEffects = context?.resolveAmbientEffects;
+
+  const ambientEffects = resolveAmbientEffects
+    ? resolveAmbientEffects(entity).filter(isDnDEffect)
+    : [];
+
+  const save = rollEffectSaveOutcome(
+    entity,
+    toEffectSaveSpec(payload),
+    ambientEffects,
+  );
 
   const result: SavingThrowResult = {
     roll: save.roll,
@@ -152,6 +180,7 @@ export function answerSavingThrowOnServer(
       payload,
       result,
       request.reason,
+      resolveAmbientEffects !== undefined,
     ),
   };
 }

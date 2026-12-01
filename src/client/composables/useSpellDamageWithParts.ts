@@ -481,7 +481,10 @@ export function useSpellDamageWithParts() {
     // пока ничего ещё не применено.
     const landingSaves = new Map<string, SavingThrowResult>();
 
-    /** Цели, от спасброска которых отказались — исход на цель, не на всех */
+    /**
+     * Цели без результата спасброска (отказ, срок, незнакомый ответ, некому
+     * ответить) — исход на цель, не на всех
+     */
     const declinedIds = new Set<string>();
 
     if (isSaveAbility(spell.saveType)) {
@@ -502,8 +505,9 @@ export function useSpellDamageWithParts() {
       );
 
       for (const [entityId, save] of resolved) {
-        // Отказ от спасброска этой цели: цепочка по ней прерывается, строку
-        // в чат уже написал отказавший; остальные цели — своим чередом
+        // Результата по этой цели нет: цепочка по ней прерывается, строку о
+        // причине в чат уже написал разбор спасброска; остальные — своим
+        // чередом
         if (save === null) {
           declinedIds.add(entityId);
 
