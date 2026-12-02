@@ -1273,18 +1273,23 @@ export function hasAbilityImprovementAtLevel(
   });
 }
 
+/** Меньше первого уровня персонаж не бывает */
+const MIN_CHARACTER_LEVEL = 1;
+
 /**
- * Вычисляет суммарный уровень персонажа из массива классов
+ * Вычисляет суммарный уровень персонажа из массива классов.
+ *
+ * Нулевого уровня у персонажа не бывает: без классов или с классами по
+ * `level: 0` (недозаполненная запись) уровень — первый. Иначе бонус
+ * мастерства, кости хитов и пороги по уровню считались бы от нуля.
  *
  * @param classes - массив классов актора (может быть undefined/пустым)
  * @returns суммарный уровень (минимум 1)
  */
 export function getTotalLevel(classes?: ActorClassEntry[]): number {
-  if (!classes || classes.length === 0) {
-    return 1;
-  }
+  const total = (classes ?? []).reduce((sum, entry) => sum + entry.level, 0);
 
-  return classes.reduce((sum, entry) => sum + entry.level, 0);
+  return Math.max(MIN_CHARACTER_LEVEL, total);
 }
 
 /**

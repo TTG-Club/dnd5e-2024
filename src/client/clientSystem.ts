@@ -41,8 +41,9 @@ const DND5E_MODAL_MODULES: Record<
 /**
  * Содержательные ПОД-МОДУЛИ системы (персонаж, предметы, существа) — Foundry-стиль
  * «модули внутри системы». Каждый — `modules/<domain>/register.ts` с экспортом
- * `register()`. Glob выполняется ВНУТРИ чанка системы (`core → systems` не
- * образуется) и остаётся в ленивом `system-dnd5e` чанке.
+ * `register()`. Glob раскрывается при сборке системы, и под-модули попадают в
+ * её единый бандл `client.js` (IIFE без отдельных чанков), который приложение
+ * загружает при входе в мир на этой системе.
  */
 const DND5E_CONTENT_MODULES = import.meta.glob('./modules/*/register.ts', {
   eager: true,

@@ -826,6 +826,24 @@ describe('применение и включение', () => {
     assert.equal(layout.minSaveDc, 1, 'у своего эффекта Сл источника нет');
   });
 
+  it('переключатель предмета и оружия предлагает «При включении» — оно выполняется', () => {
+    const flameTongue = createEffect({ activation: { mode: 'toggle' } });
+
+    for (const context of ['item', 'weapon']) {
+      const layout = engine.resolveEffectFormLayout(context, flameTongue);
+
+      assert.ok(layout.triggerEvents.includes('activate'), context);
+    }
+
+    const constant = engine.resolveEffectFormLayout('item', createEffect());
+
+    assert.equal(
+      constant.triggerEvents.includes('activate'),
+      false,
+      'постоянный эффект предмета не включают',
+    );
+  });
+
   it('применяемое умение на цели бросает против Сл применившего', () => {
     const turn = createEffect({
       effectTarget: 'target',

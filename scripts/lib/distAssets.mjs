@@ -79,7 +79,7 @@ export function copyManifestAndData(root, dist) {
   cpSync(path.join(root, 'system.json'), path.join(dist, 'system.json'));
   stampHostRequirements(dist);
 
-  // Справочные данные и компендиум лежат внутри исходников движка.
+  // Справочные JSON-данные лежат внутри исходников движка.
   const dataSource = path.join(root, 'src', 'engine');
 
   return existsSync(dataSource)
