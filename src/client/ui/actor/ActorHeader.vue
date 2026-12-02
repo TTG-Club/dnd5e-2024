@@ -8,6 +8,7 @@
 
   import { computed, ref, toRef } from 'vue';
 
+  import TokenMediaPreview from '@/shared_ui/components/TokenMediaPreview.vue';
   import { useImageFallback } from '@/shared_ui/composables';
   import { useChatStore } from '@/stores/chatStore';
   import { getAssetUrl } from '@vtt/shared';
@@ -551,7 +552,7 @@
           class="relative h-full w-full bg-elevated"
           style="clip-path: circle(44% at 50% 50%); overflow: hidden"
         >
-          <img
+          <TokenMediaPreview
             v-if="showTokenImage"
             :src="
               getAssetUrl(actor.token?.imageUrl || actor.avatar, worldPort)

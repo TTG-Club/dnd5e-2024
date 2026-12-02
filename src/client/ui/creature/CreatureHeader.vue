@@ -6,6 +6,7 @@
 
   import { computed, reactive } from 'vue';
 
+  import TokenMediaPreview from '@/shared_ui/components/TokenMediaPreview.vue';
   import { useImageFallback } from '@/shared_ui/composables';
   import {
     getTokenTransformStyle,
@@ -223,7 +224,7 @@
           class="relative h-full w-full bg-elevated"
           style="clip-path: circle(44% at 50% 50%); overflow: hidden"
         >
-          <img
+          <TokenMediaPreview
             v-if="showTokenImage"
             :src="getAssetUrl(creature.token?.imageUrl, worldPort) || undefined"
             :alt="creature.name"
