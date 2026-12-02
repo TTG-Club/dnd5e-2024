@@ -28,7 +28,6 @@ import type { WorldDistanceMeasure } from '@vtt/shared/system/dnd.js';
 import { computed, toValue } from 'vue';
 
 import { useWorldMeasureStore } from '@/stores/worldMeasureStore';
-import { resolveDistanceUnitShort } from '@vtt/shared';
 import {
   convertRecordDistance,
   formatRecordDistanceInWorld,
@@ -39,6 +38,7 @@ import {
   recordDistanceToWorld,
   resolveRecordRulesUnit,
   resolveWorldRecordUnit,
+  resolveWorldUnitShort,
   RULES_DISTANCE_UNIT,
   RULES_FEET_PER_CELL,
   rulesFeetToWorld,
@@ -158,7 +158,10 @@ export function useWorldDistance(): WorldDistanceApi {
     recordValue: (value, unit) =>
       recordDistanceToWorld(value, unit, measure.value).value,
     recordUnitShort: (unit) =>
-      resolveDistanceUnitShort(resolveWorldRecordUnit(unit, measure.value)),
+      resolveWorldUnitShort(
+        resolveWorldRecordUnit(unit, measure.value),
+        measure.value,
+      ),
     recordCellSize: (rulesUnit) => {
       const cell = recordDistanceToWorld(
         convertRecordDistance(

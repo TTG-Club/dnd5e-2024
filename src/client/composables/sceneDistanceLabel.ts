@@ -13,8 +13,9 @@
  * @module composables/sceneDistanceLabel
  */
 
+import { useWorldMeasureStore } from '@/stores/worldMeasureStore';
 import { useWorldStore } from '@/stores/worldStore';
-import { formatDistance } from '@vtt/shared';
+import { formatDistance, listWorldMeasureUnitLabels } from '@vtt/shared';
 import {
   RULES_DISTANCE_UNIT,
   toSceneFeetLimit,
@@ -30,8 +31,11 @@ export function formatRulesFeetOnScene(feet: number): string {
   const gridSettings = useWorldStore().currentScene?.gridSettings;
   const unit = gridSettings?.units ?? RULES_DISTANCE_UNIT;
 
+  // Единица сцены — из пары системы мер мира: её подписи своих единиц
+  // (шаги, лиги) берутся оттуда
   return formatDistance(
     toSceneFeetLimit(feet, gridSettings ?? RULES_DISTANCE_UNIT),
     unit,
+    listWorldMeasureUnitLabels(useWorldMeasureStore().measure),
   );
 }

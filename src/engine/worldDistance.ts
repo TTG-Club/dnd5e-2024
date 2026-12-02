@@ -4,10 +4,11 @@
  *
  * Данные правил D&D (записи, компендиум) всегда в футах. Мир же меряет
  * расстояния одной системой мер, которую выбирает мастер (VTTG 0.9.944):
- * «футы — мили» или «метры — километры». В метрическом мире числа
- * пересчитываются при показе и при вводе игровым пересчётом ядра —
- * правилом совпадения клеток: 5 фт = 1,5 м, 30 фт = 9 м, 1 миля = 1,5 км.
- * Хранится по-прежнему в футах (крупная единица — в милях).
+ * «футы — мили», «метры — километры» либо своей — модуля или мастера (шаги
+ * и лиги). В мире не в футах числа пересчитываются при показе и при вводе
+ * пересчётом ядра через клетку: клетка — это 5 фт, 1,5 м и, скажем, 2 шага;
+ * 30 фт = 9 м = 12 шагов, 1 миля = 1,5 км. Хранится по-прежнему в футах
+ * (крупная единица — в милях).
  *
  * Движок стор мира не читает: систему мер ему передают параметром. Без
  * параметра — мир «футы — мили», и числа с подписями не меняются.
@@ -18,10 +19,11 @@
 import type { DistanceUnit, WorldMeasure } from '@vtt/shared';
 
 import {
+  convertDistanceByCells,
   convertRulesDistanceToWorld,
   convertWorldDistanceToRules,
-  convertWorldMeasureDistance,
   isDistanceUnit,
+  listWorldMeasureUnitLabels,
   resolveDistanceUnitShort,
   WORLD_MEASURES,
 } from '@vtt/shared';
@@ -35,10 +37,13 @@ import {
 } from './attackUtils.js';
 import { FEET_SHORT_LABEL } from './consts.js';
 
-/** Система мер в объёме, нужном пересчёту: мелкая и крупная единица, клетка */
+/**
+ * Система мер в объёме, нужном пересчёту и подписям: пара единиц, клетка,
+ * размер крупной единицы и подписи своих единиц
+ */
 export type WorldDistanceMeasure = Pick<
   WorldMeasure,
-  'small' | 'large' | 'cell'
+  'small' | 'large' | 'cell' | 'largeSize' | 'unitLabels'
 >;
 
 /** Система мер правил D&D — «футы — мили»: пересчёта нет */
@@ -153,6 +158,25 @@ export function worldToRulesFeet(
 }
 
 /**
+ * Короткая подпись единицы мира рядом с числом: своя единица системы мер
+ * (шаги, лиги) подписывается так, как её назвали модуль или мастер,
+ * встроенная — как всегда («фт», «м»).
+ *
+ * @param unit - единица мира
+ * @param measure - система мер мира; нет — только встроенные подписи
+ * @returns подпись единицы; незнакомая единица — её ключ
+ */
+export function resolveWorldUnitShort(
+  unit: DistanceUnit,
+  measure?: WorldDistanceMeasure,
+): string {
+  return resolveDistanceUnitShort(
+    unit,
+    measure ? listWorldMeasureUnitLabels(measure) : [],
+  );
+}
+
+/**
  * Подпись единицы мира рядом с числом. В мире футов остаётся подпись,
  * которую место писало всегда («фт.» или «фт»), чтобы тексты не менялись.
  *
@@ -166,7 +190,7 @@ export function worldDistanceUnitLabel(
 ): string {
   return !measure || isRulesFeetWorld(measure)
     ? feetLabel
-    : resolveDistanceUnitShort(measure.small);
+    : resolveWorldUnitShort(measure.small, measure);
 }
 
 /**
@@ -275,7 +299,7 @@ export function recordDistanceToWorld(
   if (rules.unit === RULES_LARGE_DISTANCE_UNIT) {
     return {
       value: roundWorldDistance(
-        convertWorldMeasureDistance(rules.value, rules.unit, worldUnit),
+        rulesMilesToWorld(rules.value, worldUnit, measure),
       ),
       unit: worldUnit,
     };
@@ -299,32 +323,64 @@ export function worldDistanceToRecord(
   measure: WorldDistanceMeasure = RULES_WORLD_MEASURE,
 ): number {
   if (rulesUnit === RULES_LARGE_DISTANCE_UNIT) {
-    return largeDistanceToRulesMiles(value, measure.large ?? measure.small);
+    return largeDistanceToRulesMiles(
+      value,
+      measure.large ?? measure.small,
+      measure,
+    );
   }
 
   return worldToRulesFeet(value, measure);
 }
 
 /**
- * Число в крупной единице — в мили правил игровым пересчётом ядра, без
- * округления до сотых: 1 км — 0,6667 мили, и показ обратно даёт ровно 1 км,
- * а не 1,01. Мили остаются как есть; своя единица системы (без соотношения
- * с милями) — тоже.
+ * Мили правил в единице мира пересчётом ядра через клетку, без округления:
+ * 1 миля — 1,5 км, а в мире «2 шага на клетку, лига — 3000 шагов» — 2000
+ * шагов, или 2/3 лиги. Единицу, которой система мер не знает, не пересчитать
+ * — число остаётся как есть.
  *
- * @param value - число в крупной единице
- * @param unit - крупная единица: мили, километры либо своя единица системы
+ * @param miles - расстояние, мили правил
+ * @param worldUnit - единица мира: крупная либо (у меры без крупной) мелкая
+ * @param measure - система мер мира; нет — только встроенные единицы
+ * @returns расстояние в единице мира
+ */
+function rulesMilesToWorld(
+  miles: number,
+  worldUnit: DistanceUnit,
+  measure?: WorldDistanceMeasure,
+): number {
+  if (worldUnit === RULES_LARGE_DISTANCE_UNIT) {
+    return miles;
+  }
+
+  return (
+    convertDistanceByCells(miles, RULES_LARGE_DISTANCE_UNIT, worldUnit, {
+      toMeasure: measure,
+    }) ?? miles
+  );
+}
+
+/**
+ * Число в единице мира — в мили правил пересчётом ядра через клетку, без
+ * округления до сотых: 1 км — 0,6667 мили, и показ обратно даёт ровно 1 км,
+ * а не 1,01. Мили остаются как есть; единица, которой система мер не знает,
+ * — тоже.
+ *
+ * @param value - число в единице мира
+ * @param unit - единица мира: мили, километры либо своя единица системы мер
+ * @param measure - система мер мира; нет — только встроенные единицы
  * @returns число в милях правил, до десятитысячных
  */
-function largeDistanceToRulesMiles(value: number, unit: DistanceUnit): number {
+function largeDistanceToRulesMiles(
+  value: number,
+  unit: DistanceUnit,
+  measure?: WorldDistanceMeasure,
+): number {
   if (!Number.isFinite(value) || unit === RULES_LARGE_DISTANCE_UNIT) {
     return value;
   }
 
-  const worldUnitsPerMile = convertWorldMeasureDistance(
-    1,
-    RULES_LARGE_DISTANCE_UNIT,
-    unit,
-  );
+  const worldUnitsPerMile = rulesMilesToWorld(1, unit, measure);
 
   return (
     Math.round((value / worldUnitsPerMile) * RECORD_MILES_ROUNDING_FACTOR)
@@ -432,13 +488,13 @@ export function formatRecordDistanceInWorld(
 ): string {
   const world = recordDistanceToWorld(value, unit, measure);
 
-  return `${world.value} ${resolveDistanceUnitShort(world.unit)}`;
+  return `${world.value} ${resolveWorldUnitShort(world.unit, measure)}`;
 }
 
 /**
  * Готовая подпись с футами («Досягаемость, фт», «Радиус, фт») — с единицей
- * мира: в метрическом мире «фт» заменяется на «м». В мире футов подпись не
- * меняется.
+ * мира: в метрическом мире «фт» заменяется на «м», в мире шагов — на «ш.». В
+ * мире футов подпись не меняется.
  *
  * @param label - подпись с «фт» отдельным словом
  * @param measure - система мер мира; нет — футы

@@ -10,6 +10,8 @@ const engine = await loadEngineBundle(`
   export {
     formatDistance,
     getEntityOwnerIds,
+    listWorldMeasureUnitLabels,
+    WORLD_MEASURES,
     withTokenDisposition,
   } from '@vtt/shared';
 `);
@@ -633,6 +635,9 @@ describe('полка действий', () => {
       JUMP_RUN_UP_FEET: engine.JUMP_RUN_UP_FEET,
       LEVITATE_VERTICAL_FEET: engine.LEVITATE_VERTICAL_FEET,
       formatDistance: engine.formatDistance,
+      // Мир «футы — мили»: своих подписей единиц у меры нет
+      listWorldMeasureUnitLabels: engine.listWorldMeasureUnitLabels,
+      useWorldMeasureStore: () => ({ measure: engine.WORLD_MEASURES.imperial }),
       RULES_DISTANCE_UNIT: engine.RULES_DISTANCE_UNIT,
       toSceneFeetLimit: engine.toSceneFeetLimit,
     };
