@@ -283,7 +283,7 @@ export function resolveForcedMovePosition(
 
   // Футы действия — в единицы сцены: на сцене в метрах толчок на 10 футов —
   // 3 м (2 клетки по 1,5 м), а не 10 м
-  const distance = toSceneFeetLimit(action.distance, gridSettings.units);
+  const distance = toSceneFeetLimit(action.distance, gridSettings);
 
   // «Не может телепортироваться» («Цепи Белета»): перенос не состоится, а
   // толчок и притягивание — обычное перемещение, их запрет не касается

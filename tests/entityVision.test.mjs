@@ -39,14 +39,18 @@ function ring(overrides) {
 }
 
 describe('зрение сущности для сцены', () => {
-  it('без блока зрения и эффектов правила ничего не меняют', () => {
-    assert.equal(engine.resolveEntityVision(createActor()), undefined);
+  it('без блока зрения и эффектов — дальности токена по умолчанию в футах', () => {
+    // Хук отвечает всегда: футы токена ядро переведёт в единицу сцены
+    assert.deepEqual(engine.resolveEntityVision(createActor()), {
+      rangeUnits: 60,
+      darkvisionUnits: 0,
+    });
   });
 
   it('«Сова» даёт тёмное зрение токену без настроек зрения', () => {
     assert.deepEqual(
       engine.resolveEntityVision(createActor({ activeEffects: [owl()] })),
-      { darkvisionUnits: 60 },
+      { rangeUnits: 60, darkvisionUnits: 60 },
     );
   });
 
@@ -58,7 +62,10 @@ describe('зрение сущности для сцены', () => {
       activeEffects: [owl()],
     });
 
-    assert.deepEqual(engine.resolveEntityVision(elf), { darkvisionUnits: 120 });
+    assert.deepEqual(engine.resolveEntityVision(elf), {
+      rangeUnits: 60,
+      darkvisionUnits: 120,
+    });
   });
 
   it('выключенное зрение эффект включает', () => {
@@ -70,6 +77,7 @@ describe('зрение сущности для сцены', () => {
     });
 
     assert.deepEqual(engine.resolveEntityVision(blindfolded), {
+      rangeUnits: 60,
       darkvisionUnits: 60,
       enabled: true,
     });
@@ -79,23 +87,24 @@ describe('зрение сущности для сцены', () => {
     const wearer = (item) => createActor({ equipment: [item] });
 
     assert.equal(
-      engine.resolveEntityVision(wearer(ring({ equipped: true }))),
-      undefined,
+      engine.resolveEntityVision(wearer(ring({ equipped: true })))
+        .darkvisionUnits,
+      0,
       'надето, но не настроено — не работает',
     );
 
-    assert.deepEqual(
+    assert.equal(
       engine.resolveEntityVision(
         wearer(ring({ equipped: true, isAttuned: true })),
-      ),
-      { darkvisionUnits: 60 },
+      ).darkvisionUnits,
+      60,
     );
 
     assert.equal(
       engine.resolveEntityVision(
         wearer(ring({ equipped: false, isAttuned: true })),
-      ),
-      undefined,
+      ).darkvisionUnits,
+      0,
       'снятое кольцо не работает',
     );
   });
@@ -114,7 +123,27 @@ describe('зрение сущности для сцены', () => {
 
     assert.deepEqual(
       system.resolveEntityVision(createActor({ activeEffects: [owl()] })),
-      { darkvisionUnits: 60 },
+      { rangeUnits: 60, darkvisionUnits: 60 },
     );
+  });
+
+  it('дальности — в футах правил: систему спрашивают о единице', () => {
+    const system = new engine.Dnd5eVttSystem();
+
+    assert.equal(system.getRulesDistanceUnit(), engine.RULES_DISTANCE_UNIT);
+    assert.equal(system.getRulesDistanceUnit(), 'ft');
+  });
+
+  it('дальность обычного зрения токена идёт в ответ как есть', () => {
+    const lookout = createActor({
+      token: {
+        vision: { enabled: true, range: 0, darkvision: 30, angle: 360 },
+      },
+    });
+
+    assert.deepEqual(engine.resolveEntityVision(lookout), {
+      rangeUnits: 0,
+      darkvisionUnits: 30,
+    });
   });
 });

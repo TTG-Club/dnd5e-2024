@@ -10,44 +10,20 @@
  * Режим локальный: у других участников ничего не рисуется.
  */
 
+import type { ActionShelfButton } from '@/core/registries/actionShelfRegistry';
 import type { ClientSystemAPI } from '@/core/systemBootstrap';
 import type { DnDSceneEntity } from '@vtt/shared/system/dnd.js';
 
-import type { ActionShelfButton } from './actionShelf';
-
 import {
   JUMP_MOVEMENT_MODE_ID,
+  JUMP_RUN_UP_FEET,
   resolveJumpDistances,
   resolveTurnSpeed,
 } from '@vtt/shared/system/dnd.js';
 
 import { ACTION_SHELF_BUTTONS } from '../ui/stealth/hideLabels';
+import { formatRulesFeetOnScene } from './sceneDistanceLabel';
 import { resolveEntityStats } from './useResolvedStats';
-
-/** Управление режимом вида перемещения — член `ClientSystemAPI` с VTTG 0.9.751 */
-type MovementModeControl = ClientSystemAPI['movementMode'];
-
-/**
- * Управление режимом вида перемещения, если ядро его умеет. Тип приложения
- * объявляет член обязательным, но старое приложение (до VTTG 0.9.751) его не
- * даёт — поэтому проверка по факту, как у полки (`actionShelf.ts`).
- *
- * @param api - API ядра для системы
- * @returns управление режимом либо `undefined` на старом приложении
- */
-export function findMovementModeControl(
-  api: ClientSystemAPI,
-): MovementModeControl | undefined {
-  if (!('movementMode' in api)) {
-    return undefined;
-  }
-
-  const control = api.movementMode;
-
-  return typeof control === 'object' && typeof control.set === 'function'
-    ? control
-    : undefined;
-}
 
 /**
  * Подсказка кнопки: докуда прыгает герой. Высота — второй строкой подписи у
@@ -64,16 +40,23 @@ function describeJump(entity: DnDSceneEntity): string | undefined {
     return undefined;
   }
 
+  // Подсказка описывает прыжок на карте — расстояния в единицах сцены
+  const standing = formatRulesFeetOnScene(jump.standingLong);
+
   if (jump.fixedCost !== undefined) {
     return ACTION_SHELF_BUTTONS.jumpFixedCostTooltip(
-      jump.standingLong,
-      jump.fixedCost,
+      standing,
+      formatRulesFeetOnScene(jump.fixedCost),
     );
   }
 
   return jump.runningLong > jump.standingLong
-    ? ACTION_SHELF_BUTTONS.jumpTooltip(jump.standingLong, jump.runningLong)
-    : ACTION_SHELF_BUTTONS.jumpStandingTooltip(jump.standingLong);
+    ? ACTION_SHELF_BUTTONS.jumpTooltip(
+        standing,
+        formatRulesFeetOnScene(jump.runningLong),
+        formatRulesFeetOnScene(JUMP_RUN_UP_FEET),
+      )
+    : ACTION_SHELF_BUTTONS.jumpStandingTooltip(standing);
 }
 
 /**
@@ -92,7 +75,7 @@ export const JUMP_SHELF_BUTTON_BASE = {
  *
  * Горит, пока режим прыжка включён для этой сущности; нажатие на горящую
  * выключает режим. Гаснет, если ход на прыжок не остался (Скорость 0, ход
- * отдан действию) или приложение режима не умеет.
+ * отдан действию).
  *
  * @param api - API ядра для системы
  * @param entity - выделенный герой
@@ -102,16 +85,7 @@ export function buildJumpShelfButton(
   api: ClientSystemAPI,
   entity: DnDSceneEntity,
 ): ActionShelfButton {
-  const control = findMovementModeControl(api);
-
-  if (!control) {
-    return {
-      ...JUMP_SHELF_BUTTON_BASE,
-      disabled: true,
-      disabledReason: ACTION_SHELF_BUTTONS.jumpNeedsHost,
-    };
-  }
-
+  const control = api.movementMode;
   const tooltip = describeJump(entity);
 
   if (!tooltip) {

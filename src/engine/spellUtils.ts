@@ -5,14 +5,6 @@
  * формул урона с учётом усиления и масштабирования заговоров.
  */
 
-import type {
-  AbilityType,
-  DamagePart,
-  DamagePartTarget,
-  DamageType,
-  SpellSaveType,
-} from '@vtt/shared';
-
 import type { ActiveEffect, ResolvedActorStats } from './activeEffectTypes.js';
 import type { ConditionRef } from './conditionKeys.js';
 import type { CreatureSpellcastingBlock } from './creatureSpellcasting.js';
@@ -31,7 +23,14 @@ import type {
   SpellRollSource,
 } from './dndEntities.js';
 import type { DamageTypeChoice, HealKind } from './formulaTokens.js';
-import type { DnDAbilityScores } from './types.js';
+import type { SpellSaveType } from './spellTypes.js';
+import type {
+  AbilityType,
+  DamagePart,
+  DamagePartTarget,
+  DamageType,
+  DnDAbilityScores,
+} from './types.js';
 
 import { isActorEntity, isRecord } from '@vtt/shared';
 
@@ -2610,6 +2609,29 @@ export function pickCantripTierParts(
     .sort((first, second) => second.level - first.level)[0];
 
   return active ? active.parts : null;
+}
+
+/**
+ * Части урона заклинания, которые реально бросаются у заклинателя данного
+ * уровня: у заговора — части действующей ступени (они целиком заменяют
+ * базовые), иначе — базовые `spell.damageParts`.
+ *
+ * Общая для каста и показа в листе: строка заговора должна показывать те же
+ * кости, что катит бросок («2к8» с 5-го уровня, а не базовые «1к8»).
+ *
+ * @param spell - заклинание
+ * @param casterLevel - суммарный уровень заклинателя
+ * @returns части урона/лечения (может быть пустым)
+ */
+export function getEffectiveSpellDamageParts(
+  spell: Spell,
+  casterLevel: number,
+): DamagePart[] {
+  if (spell.level !== 0) {
+    return getSpellDamageParts(spell);
+  }
+
+  return pickCantripTierParts(spell, casterLevel) ?? getSpellDamageParts(spell);
 }
 
 /**

@@ -16,6 +16,7 @@ import type {
 } from './effectFormLayout.js';
 import type { SaveDcSource } from './effectSaveDc.js';
 import type { EffectTrigger } from './effectTriggerTypes.js';
+import type { WorldDistanceMeasure } from './worldDistance.js';
 
 import {
   describeConditionName,
@@ -33,7 +34,7 @@ import {
   isToggleActivatedEffect,
 } from './activeEffectTypes.js';
 import { buildConditionActiveEffect } from './conditionTemplates.js';
-import { SKILLS_LABELS } from './consts.js';
+import { FEET_SHORT_LABEL, SKILLS_LABELS } from './consts.js';
 import {
   isEffectTriggerSupported,
   readEffectSuccessOutcome,
@@ -47,6 +48,7 @@ import {
 import { listEffectListTriggers } from './effectTriggers.js';
 import { LEGACY_TRIGGER_IDS } from './effectTriggerTypes.js';
 import { describeSaveAbilitiesGenitive } from './saveAbilityChoice.js';
+import { formatRulesFeetInWorld } from './worldDistance.js';
 
 /** Подписи цели ауры в сводке */
 const AURA_TARGET_SCENARIO_LABELS = {
@@ -138,7 +140,6 @@ const SCENARIO_LABELS = {
   immunitiesPrefix: 'иммунитет к состояниям: ',
   actionSaveEffectAnyway: 'Эффект ложится и при успешном спасброске.',
   actionSaveOnlyOnSuccess: ', если цель прошла спасбросок',
-  feetSuffix: ' фт',
   more: 'и ещё',
 } as const;
 
@@ -179,14 +180,17 @@ function formatScenarioSaveDc(
  *
  * @param trigger - срабатывание
  * @param context - место окна
+ * @param measure - система мер мира; нет — футы
  * @returns фраза со строчной буквы либо пустая строка
  */
 export function describeEffectTriggerInPlace(
   trigger: EffectTrigger,
   context: EffectFormContext,
+  measure?: WorldDistanceMeasure,
 ): string {
   return describeEffectTrigger(trigger, {
     formatDc: (save) => formatScenarioSaveDc(save, context),
+    measure,
   });
 }
 
@@ -195,11 +199,13 @@ export function describeEffectTriggerInPlace(
  *
  * @param effect - эффект
  * @param layout - раскладка окна
+ * @param measure - система мер мира; нет — футы
  * @returns начало фразы
  */
 function describeMoment(
   effect: ActiveEffect,
   layout: EffectFormLayout,
+  measure: WorldDistanceMeasure | undefined,
 ): string {
   const mode = effect.activation?.mode;
 
@@ -228,13 +234,16 @@ function describeMoment(
         return CARRIER_MOMENT_LABELS[layout.context];
       }
 
-      const radius = effect.aura.radiusFormula ?? String(effect.aura.radius);
+      // Формулу радиуса движок считает в футах — она и подписывается футами
+      const radius = effect.aura.radiusFormula
+        ? `${effect.aura.radiusFormula} ${FEET_SHORT_LABEL}`
+        : formatRulesFeetInWorld(effect.aura.radius, measure);
 
       const capable = effect.aura.whileCapable
         ? SCENARIO_LABELS.auraWhileCapable
         : '';
 
-      return `${AURA_MOMENT_PREFIXES[layout.trigger]}${radius}${SCENARIO_LABELS.feetSuffix} (${AURA_TARGET_SCENARIO_LABELS[effect.aura.target]})${capable}`;
+      return `${AURA_MOMENT_PREFIXES[layout.trigger]}${radius} (${AURA_TARGET_SCENARIO_LABELS[effect.aura.target]})${capable}`;
     }
     case 'carrier':
     default:
@@ -318,11 +327,13 @@ function isSameChange(left: EffectChange, right: EffectChange): boolean {
  *
  * @param effect - эффект
  * @param condition - эффект состояния, которым эффект считается
+ * @param measure - система мер мира; нет — футы
  * @returns подписи
  */
 function describeModifiers(
   effect: ActiveEffect,
   condition: ActiveEffect | null,
+  measure: WorldDistanceMeasure | undefined,
 ): string[] {
   const ownChanges = effect.changes.filter(
     (change) =>
@@ -338,7 +349,7 @@ function describeModifiers(
   );
 
   const named = [
-    ...ownChanges.map(describeEffectChange),
+    ...ownChanges.map((change) => describeEffectChange(change, measure)),
     ...ownFlags.map(describeEffectFlag),
   ];
 
@@ -389,11 +400,13 @@ function isTriggerShown(
  *
  * @param effect - эффект
  * @param layout - раскладка окна
+ * @param measure - система мер мира; нет — футы
  * @returns части фразы
  */
 function describeLastingPayload(
   effect: ActiveEffect,
   layout: EffectFormLayout,
+  measure: WorldDistanceMeasure | undefined,
 ): string[] {
   const parts: string[] = [];
   const condition = conditionTemplateOf(effect);
@@ -402,7 +415,7 @@ function describeLastingPayload(
     parts.push(`«${describeConditionName(effect.conditionKey)}»`);
   }
 
-  parts.push(...describeModifiers(effect, condition));
+  parts.push(...describeModifiers(effect, condition, measure));
 
   const ownImmunities = (effect.conditionImmunities ?? []).filter(
     (immunity) => !condition?.conditionImmunities?.includes(immunity),
@@ -421,7 +434,7 @@ function describeLastingPayload(
   }
 
   if (effect.light) {
-    parts.push(describeEffectLight(effect.light));
+    parts.push(describeEffectLight(effect.light, measure));
   }
 
   for (const trigger of listEffectListTriggers(effect)) {
@@ -429,7 +442,11 @@ function describeLastingPayload(
       continue;
     }
 
-    const phrase = describeEffectTriggerInPlace(trigger, layout.context);
+    const phrase = describeEffectTriggerInPlace(
+      trigger,
+      layout.context,
+      measure,
+    );
 
     if (phrase) {
       parts.push(phrase);
@@ -495,11 +512,13 @@ function describeSuccess(
  *
  * @param effect - эффект в окне
  * @param context - место окна
+ * @param measure - система мер мира: расстояния в её единице; нет — футы
  * @returns одна-две фразы
  */
 export function describeEffectScenario(
   effect: ActiveEffect,
   context: EffectFormContext,
+  measure?: WorldDistanceMeasure,
 ): string {
   const layout = resolveEffectFormLayout(context, effect);
 
@@ -510,7 +529,7 @@ export function describeEffectScenario(
 
   const condition =
     layout.showLandingCondition && effect.landingCondition
-      ? `${SCENARIO_LABELS.landingConditionPrefix}${describeTriggerCondition(effect.landingCondition)}`
+      ? `${SCENARIO_LABELS.landingConditionPrefix}${describeTriggerCondition(effect.landingCondition, measure)}`
       : '';
 
   const counter = layout.showActivationCounter
@@ -526,8 +545,8 @@ export function describeEffectScenario(
     ? `${SCENARIO_LABELS.rollConditionPrefix}${describeEffectChangeCondition(effect.rollCondition).toLowerCase()}`
     : '';
 
-  const moment = `${variant}${describeMoment(effect, layout)}${counter}${pay}${condition}${rollCondition}`;
-  const lasting = describeLastingPayload(effect, layout);
+  const moment = `${variant}${describeMoment(effect, layout, measure)}${counter}${pay}${condition}${rollCondition}`;
+  const lasting = describeLastingPayload(effect, layout, measure);
 
   const damage =
     layout.showTriggerDamage && effect.damageParts?.length

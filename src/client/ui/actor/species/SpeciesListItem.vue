@@ -3,6 +3,7 @@
 
   import { useContextMenu } from '../../../composables/useContextMenu';
   import { useListRowClass } from '../../../composables/useListRowClass';
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import {
     CREATURE_TYPE_LABELS,
     FEET_UNIT_LABEL,
@@ -41,6 +42,8 @@
      */
     flat?: boolean;
   }>();
+
+  const { formatRulesFeet } = useWorldDistance();
 
   /** Оформление строки: плоская в списке, плашкой на листе персонажа */
   const rowClass = useListRowClass(
@@ -126,8 +129,8 @@
         </span>
 
         <span>
-          {{ SPECIES_DETAIL_LABELS.speed }}: {{ speciesDefinition.speed.walk }}
-          {{ FEET_UNIT_LABEL }}
+          {{ SPECIES_DETAIL_LABELS.speed }}:
+          {{ formatRulesFeet(speciesDefinition.speed.walk, FEET_UNIT_LABEL) }}
         </span>
       </div>
     </div>

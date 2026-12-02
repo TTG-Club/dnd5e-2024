@@ -14,6 +14,7 @@ import type {
   DiceGroupResult,
   MeasurementTemplate,
   Scene,
+  SceneEntity,
 } from '@vtt/shared';
 import type {
   ActiveEffect,
@@ -110,7 +111,6 @@ import { changeEntityCombatState } from './entityCombatWrite';
 import {
   buildSaveDamageDefense,
   formatRolledPartLine,
-  formatSaveCancelledMessage,
   getPartKindLabel,
   getTargetSpellEffects,
   isSaveAbility,
@@ -278,11 +278,8 @@ function spellSummaryChatOptions(
 export function useSpellResolution() {
   const chatStore = useChatStore();
 
-  const {
-    isForeignOwnedTarget,
-    resolveSavingThrowsForTargets,
-    rollSavingThrow,
-  } = useSpellSavingThrows();
+  const { isRemoteRollTarget, resolveSavingThrowsForTargets, rollSavingThrow } =
+    useSpellSavingThrows();
 
   const { resolveSpellDamageWithParts } = useSpellDamageWithParts();
 
@@ -407,6 +404,7 @@ export function useSpellResolution() {
           critical: false,
           ...options.hit,
           amount: hpBefore + tempBefore - hpAfter - tempAfter,
+          taken: Math.max(0, finalDamage),
           types: damageType ? [damageType] : [],
         });
       }
@@ -962,21 +960,25 @@ export function useSpellResolution() {
         )
       : null;
 
-    /** Отказ хоть одной цели — не применяем ничего: пачка целиком или никак */
-    const cancel = (): SpellTargetResult[] => {
-      chatStore.sendMessage(formatSaveCancelledMessage(spell.name), 'text');
-
-      return [];
-    };
-
     const resolvedSaves = new Map<string, SavingThrowResult>();
     const resolvedEffectSaves = new Map<string, EffectSaveResults>();
+
+    /**
+     * Цели без результата спасброска: отказ адресата или своего окна, снятый
+     * запрос, истёкший срок, незнакомый ответ, «некому ответить». Цепочка по
+     * ним прерывается — ни урона, ни эффектов. Остальные цели получают свои
+     * исходы: исход на цель, а не «всё или ничего». Строку о причине в чат
+     * уже написал разбор спасброска (`resolveSavingThrowsForTargets`)
+     */
+    const declinedIds = new Set<string>();
 
     for (const entity of targets) {
       const saveResult = saves?.get(entity.id);
 
       if (saves && askedIds.has(entity.id) && !saveResult) {
-        return cancel();
+        declinedIds.add(entity.id);
+
+        continue;
       }
 
       const effectSaves = await resolveEffectSaves({
@@ -987,7 +989,9 @@ export function useSpellResolution() {
       });
 
       if (!effectSaves) {
-        return cancel();
+        declinedIds.add(entity.id);
+
+        continue;
       }
 
       if (saveResult) {
@@ -1000,6 +1004,10 @@ export function useSpellResolution() {
     const results: SpellTargetResult[] = [];
 
     for (const entity of targets) {
+      if (declinedIds.has(entity.id)) {
+        continue;
+      }
+
       try {
         results.push(
           processTarget(entity, context, {
@@ -1037,11 +1045,13 @@ export function useSpellResolution() {
    *
    * @param context - контекст заклинания (spell, damageTotal, spellSaveDC, actors, socket)
    * @param aoeContext - контекст AoE (template, tokens, gridSize) — если есть шаблон
+   * @param chosenTargets - цели, выбранные окном до каста; главнее выбранной цели
    * @returns массив результатов по каждой цели
    */
   function resolveSpellTargets(
     context: SpellResolutionContext,
     aoeContext?: AoeContext,
+    chosenTargets?: readonly SceneEntity[],
   ): SpellTargetResult[] {
     const { spell, actors } = context;
     const results: SpellTargetResult[] = [];
@@ -1051,16 +1061,87 @@ export function useSpellResolution() {
       spell.saveType !== 'none' || listEffectsWithOwnSave(spell).length > 0;
 
     /**
-     * Разрешать спасбросок снаружи надо, если он вообще есть И либо цель под
-     * чужим владением (бросает её владелец, а не мы), либо у неё выключены
-     * автоспасброски (нужно окно).
+     * Разрешать спасбросок снаружи надо, если он вообще есть И либо за цель
+     * бросает другой (её владелец, а за существо мастера при касте игрока —
+     * мастер), либо у неё выключены автоспасброски (нужно окно).
      *
      * @param entity - цель
      * @returns `true`, если цель уходит в асинхронную пачку
      */
     const needsResolvedSave = (entity: DnDSceneEntity): boolean =>
       hasSavingThrow
-      && (isForeignOwnedTarget(entity) || !resolveAutoSaves(entity));
+      && (isRemoteRollTarget(entity) || !resolveAutoSaves(entity));
+
+    /**
+     * Одна цель: своя авто-цель — сразу с одиночной сводкой, иначе
+     * спасбросок окном или запросом владельцу.
+     *
+     * @param targetEntity - цель
+     */
+    const settleSingleTarget = (targetEntity: DnDSceneEntity): void => {
+      if (needsResolvedSave(targetEntity)) {
+        void processTargetsWithResolvedSaves([targetEntity], context, true);
+
+        return;
+      }
+
+      const result = processTarget(targetEntity, context);
+
+      results.push(result);
+      sendSingleTargetSummary(spell, result, context.casterId);
+    };
+
+    /**
+     * Несколько целей: свои авто-цели — сразу, спасброски окнами и
+     * запросами владельцам — одной пачкой.
+     *
+     * @param groupTargets - цели каста
+     */
+    const settleTargetGroup = (groupTargets: DnDSceneEntity[]): void => {
+      /** Свои цели с авто-спасброском: бросок и применение идут тут же */
+      const localAutoTargets: DnDSceneEntity[] = [];
+
+      /** Цели, чей спасбросок разрешается снаружи: окном или запросом владельцу */
+      const resolvedSaveTargets: DnDSceneEntity[] = [];
+
+      for (const entity of groupTargets) {
+        if (needsResolvedSave(entity)) {
+          resolvedSaveTargets.push(entity);
+        } else {
+          localAutoTargets.push(entity);
+        }
+      }
+
+      // Фаза 1: свои авто-цели — синхронно, их результат уходит в чат сразу
+      for (const entity of localAutoTargets) {
+        try {
+          const result = processTarget(entity, context);
+
+          results.push(result);
+        } catch (error) {
+          console.error(
+            `[SpellResolution] Ошибка обработки цели "${entity.name}":`,
+            error,
+          );
+        }
+      }
+
+      // Фаза 2: спасброски окнами и запросами владельцам — одной пачкой
+      if (resolvedSaveTargets.length > 0) {
+        void processTargetsWithResolvedSaves(
+          resolvedSaveTargets,
+          context,
+          // сводку шлём там, только если своих авто-целей не было
+          localAutoTargets.length === 0,
+        );
+      }
+
+      // Сводка по своим авто-целям. По остальным её отправит пачка —
+      // после того, как все бросят.
+      if (localAutoTargets.length > 0) {
+        sendAoeSummary(spell, results, [], undefined, context.casterId);
+      }
+    };
 
     if (aoeContext) {
       // AoE: кого накрыл шаблон и кого из них задеть — общим правилом
@@ -1076,53 +1157,18 @@ export function useSpellResolution() {
           scene: aoeContext.scene,
           entities: actors,
         },
-        (areaTargets) => {
-          /** Свои цели с авто-спасброском: бросок и применение идут тут же */
-          const localAutoTargets: DnDSceneEntity[] = [];
-
-          /** Цели, чей спасбросок разрешается снаружи: окном или запросом владельцу */
-          const resolvedSaveTargets: DnDSceneEntity[] = [];
-
-          for (const entity of areaTargets) {
-            if (needsResolvedSave(entity)) {
-              resolvedSaveTargets.push(entity);
-            } else {
-              localAutoTargets.push(entity);
-            }
-          }
-
-          // Фаза 1: свои авто-цели — синхронно, их результат уходит в чат
-          // сразу
-          for (const entity of localAutoTargets) {
-            try {
-              const result = processTarget(entity, context);
-
-              results.push(result);
-            } catch (error) {
-              console.error(
-                `[SpellResolution] Ошибка обработки цели "${entity.name}":`,
-                error,
-              );
-            }
-          }
-
-          // Фаза 2: спасброски окнами и запросами владельцам — одной пачкой
-          if (resolvedSaveTargets.length > 0) {
-            void processTargetsWithResolvedSaves(
-              resolvedSaveTargets,
-              context,
-              // сводку шлём там, только если своих авто-целей не было
-              localAutoTargets.length === 0,
-            );
-          }
-
-          // Сводка по своим авто-целям. По остальным её отправит пачка —
-          // после того, как все бросят.
-          if (localAutoTargets.length > 0) {
-            sendAoeSummary(spell, results, [], undefined, context.casterId);
-          }
-        },
+        settleTargetGroup,
       );
+    } else if (chosenTargets) {
+      // Цели выбраны окном до каста («Удержание личности» ячейкой выше):
+      // спасбросок и применение — каждой
+      const validTargets = chosenTargets.filter(isDndSceneEntity);
+
+      if (validTargets.length === 1) {
+        settleSingleTarget(validTargets[0]);
+      } else if (validTargets.length > 1) {
+        settleTargetGroup(validTargets);
+      }
     } else {
       // Single-target: выбранная цель — из сущностей разбора
       const targetEntity = resolveSelectedAttackTarget(actors);
@@ -1137,16 +1183,7 @@ export function useSpellResolution() {
           return results;
         }
 
-        if (needsResolvedSave(targetEntity)) {
-          void processTargetsWithResolvedSaves([targetEntity], context, true);
-        } else {
-          const result = processTarget(targetEntity, context);
-
-          results.push(result);
-
-          // Отправляем результат для single-target в чат
-          sendSingleTargetSummary(spell, result, context.casterId);
-        }
+        settleSingleTarget(targetEntity);
       }
     }
 
@@ -1445,6 +1482,8 @@ export function useSpellResolution() {
    *   цели (per-target гейты по HP, свои защиты по типу)
    * @param options.projectileAttack - серия атак снарядов: бросок попадания
    *   на каждый снаряд, урон только за попавшие (Мистический заряд)
+   * @param options.targetEntities - цели, выбранные окном до каста; разбираются
+   *   вместо выбранной цели
    */
   function resolveSpellDamage(
     rawContext: SpellResolutionContext,
@@ -1466,6 +1505,11 @@ export function useSpellResolution() {
        * (Волшебная стрела).
        */
       projectileAttack?: ProjectileAttackContext;
+      /**
+       * Цели, выбранные окном до каста («Удержание личности» ячейкой выше):
+       * разбираются вместо выбранной цели
+       */
+      targetEntities?: readonly SceneEntity[];
     },
   ): void {
     // Один ключ на все цели этого каста: «нанёс урон» срабатывает один раз
@@ -1654,8 +1698,8 @@ export function useSpellResolution() {
         scene,
       });
     } else {
-      // Single-target: берём цель из targetStore
-      resolveSpellTargets(context);
+      // Цели, выбранные окном, а без них — цель из targetStore
+      resolveSpellTargets(context, undefined, options.targetEntities);
     }
   }
 

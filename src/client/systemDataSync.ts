@@ -2,15 +2,17 @@
  * Синхронизация справочных данных D&D 5e (свойства оружия, типы урона, брони,
  * источники и т.д.) с сервером — ЧАСТЬ СИСТЕМЫ, а не ядра.
  *
- * Раньше ядровой `useSocket` подписывался на `system:*` события и наполнял
- * `systemDataStore`. Теперь система сама берёт активный сокет (SDK-примитив
- * `getActiveSocket` + хук `socket:setup`), подписывается на СВОИ события и
- * запрашивает данные — ядро про `system:*` и `systemDataStore` не знает.
+ * Система сама берёт активный сокет (`getActiveSocket` + хук `socket:setup`),
+ * подписывается на ответ `system:reference` и запрашивает свои справочники по
+ * ключу (`system:request-reference`). Ядро не знает ни ключей справочников, ни
+ * `systemDataStore`.
  *
  * @module systems/dnd5e/systemDataSync
  */
 
 import type { TypedWebSocketClient } from '@vtt/shared';
+
+import type { SystemReference } from './systemReferenceData';
 
 import { ClientHooks } from '@/core/clientHooks';
 import { loadCompendiumManifests } from '@/core/compendiumDataClient';
@@ -19,6 +21,10 @@ import { systemRegistry } from '@vtt/shared';
 import { dnd5eSystemInstance } from '@vtt/shared/system/dnd.js';
 
 import { useSystemDataStore } from './stores/systemDataStore';
+import {
+  readSystemReference,
+  SYSTEM_REFERENCE_KINDS,
+} from './systemReferenceData';
 
 /**
  * Достаёт набор уже подписанных сокетов.
@@ -49,8 +55,73 @@ function readSubscribedSockets(): WeakSet<object> {
 const subscribedSockets = readSubscribedSockets();
 
 /**
- * Подписывает переданный сокет на все справочные `system:*` события D&D и
- * запрашивает данные (`system:request-all`). Идемпотентно на уровне экземпляра
+ * Раскладывает проверенный справочник в стор системы.
+ *
+ * @param reference - справочник после проверки
+ * @param store - хранилище справочных данных системы
+ */
+function applySystemReference(
+  reference: SystemReference,
+  store: ReturnType<typeof useSystemDataStore>,
+): void {
+  switch (reference.kind) {
+    case 'weapon-properties':
+      store.setWeaponProperties(reference.entries);
+
+      break;
+    case 'weapon-base-types':
+      store.setWeaponBaseTypes(reference.entries);
+
+      break;
+    case 'damage-types':
+      store.setDamageTypes(reference.entries);
+
+      break;
+    case 'weapon-categories':
+      store.setWeaponCategories(reference.entries);
+
+      break;
+    case 'ammunition-types':
+      store.setAmmunitionTypes(reference.entries);
+
+      break;
+    case 'sources':
+      store.setSources(reference.entries);
+
+      break;
+    case 'equipment-categories':
+      store.setArmorCategories(reference.entries);
+
+      break;
+    case 'equipment-properties':
+      store.setEquipmentProperties(reference.entries);
+
+      break;
+    case 'armor-base-types':
+      store.setArmorBaseTypes(reference.entries);
+
+      break;
+    case 'tool-properties':
+      store.setToolProperties(reference.entries);
+
+      break;
+  }
+}
+
+/**
+ * Запрашивает у сервера все справочники D&D по их ключам.
+ *
+ * @param socket - активный WebSocket-клиент
+ */
+function requestSystemReferences(socket: TypedWebSocketClient): void {
+  for (const kind of SYSTEM_REFERENCE_KINDS) {
+    socket.emit('system:request-reference', kind);
+  }
+}
+
+/**
+ * Подписывает переданный сокет на ответы со справочниками D&D и запрашивает их
+ * (`system:request-reference` по каждому ключу). Идемпотентно на уровне экземпляра
  * сокета: `socket:setup` эмитится по одному разу на клиент (в т.ч. реконнект).
  *
  * @param socket - активный WebSocket-клиент
@@ -66,23 +137,16 @@ function subscribeSystemData(socket: TypedWebSocketClient): void {
 
   const store = useSystemDataStore();
 
-  // Агрегированный ответ — все справочные данные одним пакетом
-  socket.on('system:all-data', (data) => {
-    store.setWeaponProperties(data.weaponProperties);
-    store.setWeaponBaseTypes(data.weaponBaseTypes);
-    store.setDamageTypes(data.damageTypes);
-    store.setWeaponCategories(data.weaponCategories);
-    store.setAmmunitionTypes(data.ammunitionTypes);
-    store.setSources(data.sources);
-    store.setArmorCategories(data.equipmentCategories);
-    store.setArmorBaseTypes(data.armorBaseTypes);
-    store.setEquipmentProperties(data.equipmentProperties);
-    store.setToolProperties(data.toolProperties);
-  });
+  // Ответ на запрос справочника по ключу. Приложение гарантирует у записей
+  // только ключ и названия: поля D&D проверяются здесь, негодная запись
+  // отбрасывается; чужой ключ (не из справочников D&D) пропускается
+  socket.on('system:reference', (response) => {
+    const reference = readSystemReference(response);
 
-  // Отдельных подписок на `system:weapon-properties`, `system:damage-types` и
-  // остальные восемь здесь нет: сервер шлёт их только в ответ на такой же
-  // одиночный запрос (`system:request-*`), а система запрашивает всё разом.
+    if (reference) {
+      applySystemReference(reference, store);
+    }
+  });
 
   // Источники записей приезжают в манифестах паков: система знает только базовые
   // книги, а в компендиуме встречается что угодно. Перечитываем и при обновлении
@@ -94,12 +158,12 @@ function subscribeSystemData(socket: TypedWebSocketClient): void {
   // Запрашиваем данные при подключении (и сразу, если сокет уже подключён —
   // случай, когда система загрузилась после установления соединения).
   socket.on('connect', () => {
-    socket.emit('system:request-all');
+    requestSystemReferences(socket);
     void loadPackSources(socket, store);
   });
 
   if (socket.connected) {
-    socket.emit('system:request-all');
+    requestSystemReferences(socket);
     void loadPackSources(socket, store);
   }
 }
@@ -147,8 +211,8 @@ function isOwnSystemActive(): boolean {
 /**
  * Обработчик `socket:setup`. Подписка ставится один раз и живёт до конца
  * сессии — система её не снимает, — поэтому гейтим по активной системе: код
- * dnd5e не должен подписываться на сокет мира ЧУЖОЙ системы и слать ему
- * `system:request-all`.
+ * dnd5e не должен подписываться на сокет мира ЧУЖОЙ системы и запрашивать
+ * у него свои справочники.
  *
  * @param socket - создаваемый WebSocket-клиент
  */

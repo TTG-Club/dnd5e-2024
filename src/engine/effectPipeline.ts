@@ -12,13 +12,7 @@
 
 // IncomingAttackContext — нейтральный контрактный тип (system/contracts/combat),
 // D&D его лишь реэкспортит для своих потребителей.
-import type {
-  AbilityType,
-  DefensibleDamageType,
-  IncomingAttackContext,
-  MovementType,
-  SkillType,
-} from '@vtt/shared';
+import type { IncomingAttackContext } from '@vtt/shared';
 
 import type {
   ActiveEffect,
@@ -43,6 +37,12 @@ import type {
 import type { FormulaContext } from './formulaParser.js';
 import type { DnDProficiencyBonusParams } from './proficiencyBonus.js';
 import type { BonusDamageFormula, TargetHpGate } from './spellUtils.js';
+import type {
+  AbilityType,
+  DefensibleDamageType,
+  MovementType,
+  SkillType,
+} from './types.js';
 
 import { isCreatureEntity, isRecord } from '@vtt/shared';
 
@@ -136,6 +136,7 @@ import {
 import { DEFENSIBLE_DAMAGE_TYPES } from './damageConstants.js';
 import { collectStaticDamageDefenses } from './damageUtils.js';
 import { resolveDiceCountExpressions } from './diceCountExpressions.js';
+import { isImmuneToCondition } from './effectAutomation.js';
 import { bindLivePaid } from './effectPaidTokens.js';
 import {
   buildFormulaContext,
@@ -647,7 +648,10 @@ export function collectActiveEffects(
   // Уровень своего класса и выборы листа — в формулы и условия. Здесь, в единственной
   // точке сбора: дальше эффекты расходятся по статам листа, бонус-частям урона
   // и подписям, и подставлять число у каждого потребителя пришлось бы заново
-  return bindOwnerTokens(dropSuppressedConditions(collectedEffects), actor);
+  return bindOwnerTokens(
+    dropImmuneConditions(dropSuppressedConditions(collectedEffects), actor),
+    actor,
+  );
 }
 
 /**
@@ -3359,28 +3363,75 @@ export function getEntityConditionImmunities(
   ambientEffects: readonly ActiveEffect[] = [],
   sourceCreatureType?: CreatureCategory,
 ): readonly string[] {
-  const fromEffects: string[] = [];
-
   // Отключённые эффекты, предметы вне экипировки и эффекты «в цель» отсеяны
   // сбором — второй проверки здесь не нужно
-  for (const effect of [...collectActiveEffects(entity), ...ambientEffects]) {
-    if (
-      !effect.conditionImmunities?.length
-      || !sourceImmunityHolds(effect, sourceCreatureType)
-    ) {
-      continue;
-    }
+  return listConditionImmunities(
+    entity,
+    [...collectActiveEffects(entity), ...ambientEffects],
+    sourceCreatureType,
+  );
+}
 
-    for (const conditionKey of effect.conditionImmunities) {
-      fromEffects.push(conditionKey);
-    }
-  }
+/**
+ * Иммунитеты к состояниям по готовому списку эффектов: статический список
+ * существа и поля `conditionImmunities` эффектов. Отдельно от
+ * `getEntityConditionImmunities`, потому что сбор эффектов сам отсеивает
+ * иммунные состояния и звать сбор отсюда ему нельзя.
+ *
+ * @param entity - актор или существо
+ * @param effects - действующие эффекты сущности
+ * @param sourceCreatureType - тип того, кто накладывает состояние
+ * @returns ключи состояний, к которым сущность иммунна
+ */
+function listConditionImmunities(
+  entity: DnDSceneEntity,
+  effects: readonly ActiveEffect[],
+  sourceCreatureType: CreatureCategory | undefined,
+): string[] {
+  const fromEffects = effects.flatMap((effect) =>
+    effect.conditionImmunities?.length
+    && sourceImmunityHolds(effect, sourceCreatureType)
+      ? effect.conditionImmunities
+      : [],
+  );
 
   if (isCreatureEntity(entity)) {
     return [...entity.system.defenses.conditionImmunities, ...fromEffects];
   }
 
   return fromEffects;
+}
+
+/**
+ * Убирает состояния, к которым у носителя иммунитет. Проверка при наложении
+ * (`applyEffectsToEntity`) ловит не всё: состояние зоны или ауры кладёт на
+ * накрытого ядро, мимо системы, — и «Ослеплён» из зоны гасил зрение даже тем,
+ * кто к нему иммунен. Иммунитет «только от существ этих типов» считается по
+ * тому, кто наложил это состояние.
+ *
+ * @param effects - действующие эффекты носителя
+ * @param entity - носитель
+ * @returns эффекты без иммунных состояний
+ */
+function dropImmuneConditions(
+  effects: readonly ActiveEffect[],
+  entity: DnDSceneEntity,
+): ActiveEffect[] {
+  const commonImmunities = listConditionImmunities(entity, effects, undefined);
+
+  return effects.filter((effect) => {
+    const { conditionKey, sourceCreatureType } = effect;
+
+    if (conditionKey === undefined) {
+      return true;
+    }
+
+    const immunities = sourceCreatureType
+      ? listConditionImmunities(entity, effects, sourceCreatureType)
+      : commonImmunities;
+
+    return !isImmuneToCondition(immunities, conditionKey);
+  });
 }
 
 /**
@@ -4032,10 +4083,12 @@ export function resolveActorStats(
   // Фаза 1: базовые данные
   const baseStats = prepareBaseData(actor);
 
-  // Сбор нативных эффектов + внешние (ambient) от аур без дублей
-  const activeEffects = combineEffectsWithAmbient(
-    collectActiveEffects(actor),
-    ambientEffects,
+  // Сбор нативных эффектов + внешние (ambient) от аур без дублей. Иммунные
+  // состояния отсеиваются ещё раз по общему списку: аура может и принести
+  // состояние, и дать иммунитет («Аура отваги» против Испуга)
+  const activeEffects = dropImmuneConditions(
+    combineEffectsWithAmbient(collectActiveEffects(actor), ambientEffects),
+    actor,
   );
 
   // Контекст формул (из базовых данных — ДО модификации)

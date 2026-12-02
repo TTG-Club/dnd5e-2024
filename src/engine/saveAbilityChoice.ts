@@ -10,10 +10,9 @@
  * @module system/dnd/saveAbilityChoice
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type { ActiveEffect } from './activeEffectTypes.js';
 import type { DnDSceneEntity } from './dndEntities.js';
+import type { AbilityType } from './types.js';
 
 import { ABILITY_GENITIVE_LABELS, ABILITY_LABELS } from './consts.js';
 import { resolveActorStats } from './effectPipeline.js';

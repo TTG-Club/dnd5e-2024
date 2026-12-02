@@ -1,6 +1,7 @@
 <script setup lang="ts">
-  import type { DamagePart, DamagePartTarget } from '@vtt/shared';
   import type {
+    DamagePart,
+    DamagePartTarget,
     DamageTypeChoiceMode,
     StatusTokenSide,
   } from '@vtt/shared/system/dnd.js';

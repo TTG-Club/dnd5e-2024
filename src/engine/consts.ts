@@ -5,23 +5,23 @@
  * При переключении на другую систему — замени этот файл.
  */
 
-import type {
-  AbilityType,
-  ActorMovement,
-  MovementType,
-  SkillType,
-  TokenDispositionSetting,
-  ToolCategory,
-  WeaponProperty,
-} from '@vtt/shared';
+import type { BaseGameItem, TokenDispositionSetting } from '@vtt/shared';
 
 import type { ConditionKey, ConditionRef } from './conditionKeys.js';
 import type {
   DnDActor,
   DnDEquipmentCategory,
   SpellUsesRecovery,
+  ToolCategory,
+  WeaponProperty,
 } from './dndEntities.js';
-import type { CreatureSize } from './types.js';
+import type {
+  AbilityType,
+  ActorMovement,
+  CreatureSize,
+  MovementType,
+  SkillType,
+} from './types.js';
 
 import { DEFAULT_CARRYING_CAPACITY } from './carryingCapacity.js';
 import {
@@ -340,14 +340,24 @@ export const SKILLS_LIST: Array<{
 // ============================================================
 
 /**
- * Единица длины — футы. Расстояния в системе меряются только в них, поэтому
- * подпись одна на всех: карточку вида, строку вида в компендиуме, блок зрения
- * листа существа и подписи, которые собирает сам движок (рост вида, зрение).
+ * Короткая подпись футов без точки: «30 фт». Ею подписывают расстояния тексты,
+ * которые собирает движок (описания эффектов и срабатываний, аура, область)
+ * и подписи полей форм («Радиус, фт»). Из неё же собраны
+ * {@link FEET_UNIT_LABEL} и разбор «фт» в готовой подписи
+ * (`localizeFeetLabel`).
+ */
+export const FEET_SHORT_LABEL = 'фт';
+
+/**
+ * Подпись футов с точкой сокращения: «30 фт.». Ею подписаны карточки и
+ * справочные строки: карточка вида, строка вида в компендиуме, блок зрения
+ * листа существа, скорость листа и подписи, которые движок собирает для них
+ * (рост вида, зрение, итоги черт).
  *
  * Живёт в движке, а не в подписях клиента: клиент импортирует из движка, а
  * наоборот нельзя — слои так не ходят.
  */
-export const FEET_UNIT_LABEL = 'фт.';
+export const FEET_UNIT_LABEL = `${FEET_SHORT_LABEL}.`;
 
 /** Приоритет типов движения (от высшего к низшему) */
 export const MOVEMENT_PRIORITY: MovementType[] = [
@@ -573,6 +583,18 @@ export const ABILITY_SCORE_MIN = 1;
 /** Максимальное значение характеристики */
 export const ABILITY_SCORE_MAX = 30;
 
+/**
+ * Предел характеристики при повышении от предыстории и «Увеличения
+ * характеристик»: выше 20 они её не поднимают (PHB 2024)
+ */
+export const ABILITY_SCORE_INCREASE_LIMIT = 20;
+
+/** Наибольшая прибавка к одной характеристике за одно повышение: +2 */
+export const MAX_ABILITY_INCREASE_PER_SCORE = 2;
+
+/** Характеристика, значение которой не записано: среднее, модификатор 0 */
+export const DEFAULT_ABILITY_SCORE = 10;
+
 /** Таблица опыта для уровней 1-20 */
 export const EXPERIENCE_TABLE = [
   0, // Level 1
@@ -714,9 +736,17 @@ export function getEquipmentCategoryIcon(
 export const DEFAULT_ACTOR_TOKEN_DISPOSITION: TokenDispositionSetting =
   'friendly';
 
+/**
+ * Тип актёра «персонаж» (VTTG 0.9.921+): под ним зарегистрирован лист
+ * персонажа, и по нему ядро этот лист открывает. Других типов актёров у
+ * системы пока нет; актёр без типа считается персонажем.
+ */
+export const CHARACTER_ACTOR_TYPE = 'character';
+
 /** Значения по умолчанию для нового актора D&D 5e */
 export const DEFAULT_ACTOR: Omit<DnDActor, 'id'> = {
   entityType: 'actor',
+  actorType: CHARACTER_ACTOR_TYPE,
   ownerId: undefined,
   name: 'Новый персонаж',
   description: '',
@@ -1119,6 +1149,36 @@ export function currencyShortLabel(
   );
 }
 
+/**
+ * Стоимость предмета строкой: строка — как есть, объект — «число монета»
+ * («15 зм»). Монета без вида — золотые; код монеты читается без учёта
+ * регистра, чужая монета остаётся своим кодом.
+ *
+ * @param cost - стоимость предмета: строка или `{ value, currency }`
+ * @returns подпись стоимости; нет стоимости — пустая строка
+ */
+export function formatItemCost(cost: BaseGameItem['cost']): string {
+  if (!cost) {
+    return '';
+  }
+
+  if (typeof cost === 'string') {
+    return cost;
+  }
+
+  if (!cost.currency) {
+    return `${cost.value} ${currencyShortLabel()}`;
+  }
+
+  const currency = cost.currency.toLowerCase();
+
+  const label = isCurrencyType(currency)
+    ? currencyShortLabel(currency)
+    : cost.currency;
+
+  return `${cost.value} ${label}`;
+}
+
 /** Минимальное количество монет одного вида в кошельке */
 export const CURRENCY_AMOUNT_MIN = 0;
 
@@ -1182,8 +1242,6 @@ export function parseCost(
 // ============================================================
 
 export type { HealthCondition, HpDisplayMode } from '@vtt/shared';
-
-export { getHealthCondition, HEALTH_CONDITIONS } from '@vtt/shared';
 
 // ============================================================
 // Существа — Типы (Creature Categories)

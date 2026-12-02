@@ -6,7 +6,6 @@
 // Корневой вход `@nuxt/ui` типов компонентов не отдаёт — берём из подпути
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue';
 
-import type { SkillType } from '@vtt/shared';
 import type {
   AreaEffectTrigger,
   ConditionRef,
@@ -47,6 +46,7 @@ import type {
   EffectTurnTiming,
   EffectVariantPick,
   SaveOverridePeriod,
+  SkillType,
   TriggerAttackKind,
 } from '@vtt/shared/system/dnd.js';
 
@@ -514,6 +514,22 @@ export function writeDurationType(
     turnAnchor: type === 'turn' ? duration.turnAnchor : undefined,
     turnTiming: type === 'turn' ? duration.turnTiming : undefined,
   };
+}
+
+/**
+ * Меняет число единиц длительности. Отсчёт начинается заново от нового числа,
+ * как при смене типа: прежние остаток раундов и момент окончания по часам
+ * сохранение не пересчитывает, и правка числа ничего бы не меняла.
+ *
+ * @param duration - длительность
+ * @param value - новое число единиц; `undefined` — число не задано
+ * @returns новая длительность
+ */
+export function writeDurationValue(
+  duration: EffectDuration,
+  value: number | undefined,
+): EffectDuration {
+  return writeDurationType({ ...duration, value }, duration.type);
 }
 
 /** Варианты «кого задевает аура» */

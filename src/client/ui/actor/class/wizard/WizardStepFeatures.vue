@@ -14,10 +14,10 @@
    * уровня, ни того, что от игрока чего-то ждут. Поэтому на свёрнутой строке
    * висит пометка со счётом несделанного: развернут её ради него.
    */
-  import type { SkillType } from '@vtt/shared';
   import type {
     DnDActor,
     ResolvedGrantedSpell,
+    SkillType,
     Spell,
     SubclassDefinition,
     TakenFeatAnswers,

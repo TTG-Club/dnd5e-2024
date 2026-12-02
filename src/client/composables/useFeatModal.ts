@@ -1,5 +1,4 @@
-import type { Feature } from '@vtt/shared';
-import type { DnDGameItem } from '@vtt/shared/system/dnd.js';
+import type { DnDGameItem, Feature } from '@vtt/shared/system/dnd.js';
 
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
 import { systemRegistry } from '@vtt/shared';
@@ -65,7 +64,6 @@ export function useFeatModal() {
       effects: activeEffects,
       sourceKey: feat.sourceKey,
       isSRD: feat.isSRD ?? false,
-      recordAutomation: 'automation' in feat ? feat.automation : undefined,
       fields: badges.length > 0 ? [{ badges }] : [],
       alert: alertConfig,
       showCopyButton: options?.showCopyButton,

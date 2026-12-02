@@ -445,7 +445,7 @@ describe('вид фишки по эффектам (сервер)', () => {
     }
   });
 
-  it('старое ядро без смены вида — сверка молчит', () => {
+  it('контекст без смены вида (клиент) — сверка молчит', () => {
     const walker = createCreature();
     const { context, calls } = contextOf(walker, 'fly', false);
 

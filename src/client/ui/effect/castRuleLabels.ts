@@ -2,8 +2,7 @@
  * Подписи раздела «Правило каста» формы эффекта (`EffectCastRuleSection.vue`).
  */
 
-import type { AbilityType } from '@vtt/shared';
-import type { CastRuleComponent } from '@vtt/shared/system/dnd.js';
+import type { AbilityType, CastRuleComponent } from '@vtt/shared/system/dnd.js';
 
 import { CAST_RULE_COMPONENTS } from '@vtt/shared/system/dnd.js';
 

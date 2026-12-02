@@ -45,6 +45,7 @@ import {
 } from '@vtt/shared';
 
 import { hasEntityCondition } from './activeEffectTypes.js';
+import { toSceneFeetLimit } from './attackUtils.js';
 import { PRONE_CONDITION_KEY } from './conditionKeys.js';
 import { normalizeCreatureSize } from './consts.js';
 
@@ -67,8 +68,10 @@ export const PRONE_HEIGHT_RATIO = 0.5;
 
 /**
  * Рост сущности по правилам D&D, футы: сторона пространства по размеру, лёжа
- * — вдвое ниже. Хук `resolveEntityHeight` ядра отдаёт его как есть: система
- * меряет в футах, а сетка сцены ядра у хука не спрашивается.
+ * — вдвое ниже. Хук `resolveEntityHeight` ядра отдаёт его с единицей
+ * (`{ value, units: RULES_DISTANCE_UNIT }`), и ядро VTTG 0.9.941+ само
+ * переводит его в единицу сцены; своя геометрия системы берёт рост в единицах
+ * сцены — {@link resolveDndEntitySceneHeight}.
  *
  * @param entity - сущность сцены
  * @returns рост, футы
@@ -82,11 +85,30 @@ export function resolveDndEntityHeight(entity: DnDSceneEntity): number {
     : height;
 }
 
+/**
+ * Рост сущности по правилам D&D в единицах сцены — тем же пересчётом, каким
+ * ядро переводит ответ хука `resolveEntityHeight` (с клеткой правил —
+ * правилом совпадения клеток): на сцене 1,5 м на клетку средний рост 5 футов
+ * — 1,5 м, а не 5 м. Без округления: рост — не предел дальности,
+ * и своя мера системы обязана совпасть с мерой ядра (факты зрения, отрезок
+ * фишки).
+ *
+ * @param entity - сущность сцены
+ * @param gridSettings - сетка сцены: её единица и масштаб
+ * @returns рост в единицах сцены
+ */
+export function resolveDndEntitySceneHeight(
+  entity: DnDSceneEntity,
+  gridSettings: Pick<GridSettings, 'units' | 'scale'>,
+): number {
+  return toSceneFeetLimit(resolveDndEntityHeight(entity), gridSettings);
+}
+
 /** Сцена в объёме, нужном вертикали: сетка, этажи, постройки и области */
 export interface LevelSceneInput {
   /** Сетка сцены */
   gridSettings: GridSettings;
-  /** Этажи; нет — одноэтажная сцена (или старое ядро) */
+  /** Этажи; нет — одноэтажная сцена */
   floors?: readonly SceneFloor[];
   /** Постройки этажей: контуры пола, проёмы и лестницы */
   structures?: readonly SceneStructure[];
@@ -149,29 +171,33 @@ export function buildLevelSight(scene: LevelSceneInput): PreparedSight3d {
 export interface LevelTokenSubject {
   /** Фишка: угол, масштаб, этаж и высота над полом */
   token: Pick<Token, 'x' | 'y' | 'scale' | 'floorId' | 'aboveFloor'>;
-  /** Рост; нет — по умолчанию ядра (сторона клетки × масштаб) */
+  /** Рост в единицах сцены; нет — по умолчанию ядра (сторона клетки × масштаб) */
   height?: number;
   /** Масштаб с учётом сущности; нет — `token.scale` */
   scale?: number;
 }
 
 /**
- * Участник 3D-меры для фишки сущности: рост по правилам D&D, если сущность
- * известна.
+ * Участник 3D-меры для фишки сущности: рост по правилам D&D в единицах сцены,
+ * если сущность известна.
  *
  * @param token - фишка
+ * @param gridSettings - сетка сцены фишки: единица роста
  * @param entity - её сущность
  * @param scale - масштаб с учётом сущности
  * @returns участник меры
  */
 export function toLevelSubject(
   token: LevelTokenSubject['token'],
+  gridSettings: Pick<GridSettings, 'units' | 'scale'>,
   entity?: DnDSceneEntity,
   scale?: number,
 ): LevelTokenSubject {
   return {
     token,
-    height: entity ? resolveDndEntityHeight(entity) : undefined,
+    height: entity
+      ? resolveDndEntitySceneHeight(entity, gridSettings)
+      : undefined,
     scale,
   };
 }

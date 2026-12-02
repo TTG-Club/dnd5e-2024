@@ -10,8 +10,8 @@
    * Правки копятся в черновике до «Применить»: числа в окне пересчитываются
    * сразу, а лист узнаёт о них только по кнопке.
    */
-  import type { AbilityType } from '@vtt/shared';
   import type {
+    AbilityType,
     DnDActor,
     DnDActorSpellcastingParams,
     DnDCustomBonus,

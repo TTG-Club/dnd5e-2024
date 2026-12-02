@@ -21,6 +21,7 @@ import {
   EFFECT_VARIANT_PROMPT_LABELS,
   EFFECT_VARIANT_PROMPT_MODAL,
 } from '../ui/effect/constants';
+import { formatRulesFeetOnScene } from './sceneDistanceLabel';
 
 /** Что бросают: заклинание, действие существа, оружие, предмет */
 export interface EffectVariantSource {
@@ -59,7 +60,11 @@ function runWithMoveChoices<Source extends EffectVariantSource>(
   source: Source,
   proceed: (chosen: Source) => void,
 ): void {
-  const [request] = listMoveChoices(source.activeEffects ?? []);
+  // Варианты описывают перемещение по карте — расстояния в единицах сцены
+  const [request] = listMoveChoices(
+    source.activeEffects ?? [],
+    formatRulesFeetOnScene,
+  );
 
   if (!request) {
     proceed(source);

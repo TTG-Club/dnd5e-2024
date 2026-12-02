@@ -5,14 +5,112 @@
  * длительности, форм областей и утилиты маппинга.
  */
 
-import type {
-  SpellAreaShape,
-  SpellCastingTimeUnit,
-  SpellDurationUnit,
-  SpellSaveType,
-  SpellSchool,
-  SpellTargetType,
-} from '@vtt/shared';
+import type { DistanceUnit, MeasurementTemplateType } from '@vtt/shared';
+
+// ── Понятия заклинаний D&D ───────────────────────────────────
+// Свои объявления системы. Форма совпадает с прежней формой ядра: область
+// заклинания система отдаёт ядру для шаблона на сцене, и она должна проходить
+// проверку типов ядра.
+
+/** Способ доставки заклинания: дальнобойное, рукопашное, на себя, касанием, в пределах видимости или никак */
+export type SpellDeliveryType =
+  'ranged' | 'melee' | 'self' | 'touch' | 'sight' | 'none';
+
+/** Тип цели заклинания */
+export type SpellTargetType =
+  'creature' | 'object' | 'point' | 'self' | 'area' | 'none';
+
+/** Форма области заклинания (совпадает с формой шаблона ядра на 2D-сцене) */
+export type SpellAreaShape = MeasurementTemplateType;
+
+/** Школа магии D&D 5.5e */
+export type SpellSchool =
+  | 'abjuration'
+  | 'conjuration'
+  | 'divination'
+  | 'enchantment'
+  | 'evocation'
+  | 'illusion'
+  | 'necromancy'
+  | 'transmutation';
+
+/** Время сотворения */
+export type SpellCastingTimeUnit =
+  | 'action'
+  | 'bonus-action'
+  | 'bonus-action-after-hit'
+  | 'reaction'
+  | 'minute'
+  | 'hour';
+
+/** Единица длительности заклинания */
+export type SpellDurationUnit =
+  | 'instantaneous'
+  | 'round'
+  | 'minute'
+  | 'hour'
+  | 'day'
+  | 'special'
+  | 'until-dispelled';
+
+/** Тип спасброска */
+export type SpellSaveType =
+  | 'none'
+  | 'strength'
+  | 'dexterity'
+  | 'constitution'
+  | 'intelligence'
+  | 'wisdom'
+  | 'charisma';
+
+/** Компоненты заклинания */
+export interface SpellComponents {
+  /** Вербальный (V) */
+  verbal: boolean;
+  /** Соматический (S) */
+  somatic: boolean;
+  /** Материальный (M) */
+  material: boolean;
+  /** Описание материального компонента (если material === true) */
+  materialDescription?: string;
+  /** Стоимость материального компонента (в зм, 0 = бесплатный) */
+  materialCost?: number;
+  /** Расходуется ли материальный компонент */
+  materialConsumed?: boolean;
+}
+
+/** Область воздействия заклинания */
+export interface SpellAreaOfEffect {
+  /** Форма области (совпадает с формой шаблона ядра) */
+  shape: SpellAreaShape;
+  /** Размер (радиус для circle/sphere, длина для cone/ray/line) */
+  size: number;
+  /** Ширина (для ray/line) */
+  width?: number;
+  /** Высота (для cylinder) */
+  height?: number;
+  /** Единица измерения */
+  unit: DistanceUnit;
+  /** Можно ли менять размер при размещении шаблона */
+  resizable?: boolean;
+}
+
+/** Масштабирование заклинания при усилении */
+export interface SpellScaling {
+  /** Формула дополнительного урона за круг усиления (напр. "1к6") */
+  additionalDice?: string;
+  /** Дополнительное количество целей/снарядов за круг усиления (напр. 1 для Волшебной стрелы) */
+  additionalTargets?: number;
+  /**
+   * На сколько растёт размер области (`SpellAreaOfEffect.size`, в её единицах —
+   * обычно футы) за каждый круг ячейки выше базового: «Туманное облако» —
+   * радиус +20 фт за круг. Размер шаблона при касте считает система; нет
+   * поля — область от круга не растёт.
+   */
+  additionalAreaSize?: number;
+  /** Описание усиления (текстовое, для описания в UI) */
+  description?: string;
+}
 
 // ── Школы магии ──────────────────────────────────────────────
 

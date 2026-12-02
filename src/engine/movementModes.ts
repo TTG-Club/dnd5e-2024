@@ -15,8 +15,7 @@
  *
  * С VTTG 0.9.754 прыжок идёт с подходом: если с места не допрыгнуть, ядро
  * ведёт фишку ходьбой до клетки отрыва и прыгает оттуда. Разбег — участок с
- * `minApproach` 10 фт, весь путь с прыжком — `totalLimit` (Скорость). Старое
- * ядро эти поля не читает и показывает прыжок от клетки фишки.
+ * `minApproach` 10 фт, весь путь с прыжком — `totalLimit` (Скорость).
  *
  * Препятствия (VTTG 0.9.756+): стену с высотой не выше четверти длины прыжка
  * ядро пропускает, выше — режет («вы врезаетесь в препятствие»); стену во всю
@@ -51,8 +50,11 @@ import type { MovementBand, MovementMode, MovementModes } from '@vtt/shared';
 import type { EffectFlagKey, ResolvedActorStats } from './activeEffectTypes.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 
+import { formatMovementDistanceMark } from '@vtt/shared';
+
 import { isTurnMovementSpent } from './actionRestrictions.js';
 import { hasEntityCondition } from './activeEffectTypes.js';
+import { RULES_DISTANCE_UNIT } from './attackUtils.js';
 import { PRONE_CONDITION_KEY } from './conditionKeys.js';
 import { JUMP_OBSTACLE_RATIO, JUMP_RUN_UP_FEET } from './consts.js';
 import { HOVER_FLAG } from './falling.js';
@@ -90,7 +92,12 @@ export const LEVITATE_VERTICAL_FEET = 20;
  */
 const UNTRAINED_MOVE_COST = 2;
 
-/** Подписи видов и участков — их ядро пишет у курсора */
+/**
+ * Подписи видов и участков — их ядро пишет у курсора на сцене. Расстояния в
+ * них — метками ядра (`formatMovementDistanceMark`, VTTG 0.9.943): ядро
+ * подставит число в единицах сцены, на сцене в метрах — «до 6 м», а не «до
+ * 20 фт»
+ */
 const MOVEMENT_MODE_LABELS = {
   walk: 'Ходьба',
   dash: 'Рывок',
@@ -99,7 +106,7 @@ const MOVEMENT_MODE_LABELS = {
   flyBeyond: 'не долететь за ход',
   levitate: 'Левитация',
   levitateOnly: 'Только вверх и вниз',
-  levitateHint: `Вверх или вниз до ${LEVITATE_VERTICAL_FEET} фт`,
+  levitateHint: `Вверх или вниз до ${formatMovementDistanceMark(LEVITATE_VERTICAL_FEET)}`,
   swim: 'Плавание',
   climb: 'Лазание',
   burrow: 'Копание',
@@ -109,8 +116,9 @@ const MOVEMENT_MODE_LABELS = {
   runningJump: 'Прыжок с разбегом',
   jumpBeyond: 'Не допрыгнуть',
   highJump: (standing: number, running: number): string =>
-    `В высоту: ${standing} фт с места, ${running} фт с разбегом`,
-  highStandingJump: (standing: number): string => `В высоту: ${standing} фт`,
+    `В высоту: ${formatMovementDistanceMark(standing)} с места, ${formatMovementDistanceMark(running)} с разбегом`,
+  highStandingJump: (standing: number): string =>
+    `В высоту: ${formatMovementDistanceMark(standing)}`,
 } as const;
 
 /** Дальность прыжка с учётом Скорости, в футах */
@@ -461,6 +469,12 @@ export function buildVerticalMovementModes(
  * участки: ядро зону не рисует, а режим прыжка не включается. Дальше — виды
  * со сменой высоты ({@link buildVerticalMovementModes}).
  *
+ * Все расстояния — в футах правил: сцену система не видит. Ответ называет
+ * свою единицу (`units`), и ядро VTTG 0.9.940+ переводит их в единицу сцены;
+ * с клеткой правил (`getRulesCellSize`, VTTG 0.9.943) на сцене 1,5 м на
+ * клетку 30 футов хода — ровно 6 клеток, 9 м. Расстояния в подписях — метками
+ * ядра, их оно переводит так же.
+ *
  * @param speed - Скорость, которой сущность перемещается
  * @param jump - дальности прыжка
  * @param state - скорости и состояние сущности; нет — только ходьба и прыжок
@@ -477,6 +491,7 @@ export function buildMovementModes(
 
   return {
     defaultModeId: WALK_MOVEMENT_MODE_ID,
+    units: RULES_DISTANCE_UNIT,
     modes: [
       {
         id: WALK_MOVEMENT_MODE_ID,

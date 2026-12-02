@@ -1,17 +1,14 @@
 <script setup lang="ts">
+  import type { BaseActor, TypedWebSocketClient } from '@vtt/shared';
   import type {
     AbilityType,
-    BaseActor,
-    Feature,
-    TypedWebSocketClient,
-  } from '@vtt/shared';
-  import type {
     BackgroundDefinition,
     ClassCounterDefinition,
     ClassDefinition,
     DnDActor,
     DnDGameItem,
     FeatAwaitingChoices,
+    Feature,
     LongRestOptions,
     ResolvedGrantedSpell,
     RestTriggerOptions,
@@ -40,10 +37,15 @@
 
   import { ClientHooks } from '@/core/clientHooks';
   import { generateEntityId, requireSocket } from '@/core/entityUtils';
+  import {
+    buildItemDropAttributes,
+    ITEM_DROP_ENTITY_ATTRIBUTE,
+  } from '@/core/itemStorageDrag';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useActiveTab } from '@/shared_ui/composables/useActiveTab';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
   import { Z_INDEX } from '@/shared_ui/consts';
+  import { useItemStorageStore } from '@/stores/itemStorageStore';
   import { useWorldStore } from '@/stores/worldStore';
   import { generateId, isEntityOwner, isRecord } from '@vtt/shared';
   import {
@@ -82,6 +84,7 @@
     resolveHitDiceSpendRules,
     spendShortRestHitDice,
     subspeciesFitsPack,
+    withdrawLockedFeatSpells,
   } from '@vtt/shared/system/dnd.js';
 
   import { changeEntityCombatState } from '../../composables/entityCombatWrite';
@@ -146,6 +149,7 @@
     PACK_CHOICE_INITIAL_SELECTION,
     PACK_CHOICE_PICK_COUNT,
     REST_LABELS,
+    SHEET_BACKGROUND_IMAGE_CLASS,
     SHEET_FRAME_CLASSES,
     SHEET_SUMMARY_COMPACT_CLASSES,
     SHEET_SUMMARY_WIDE_CLASSES,
@@ -207,6 +211,16 @@
   interface Props {
     open: boolean;
     actorId?: string;
+    /*
+     * `actorType` и `defaultActor` ядро передаёт листу любого актёра, а лист
+     * их не читает. Объявлены всё равно: необъявленное свойство Vue кладёт
+     * атрибутом на корневой элемент листа и предупреждает в консоли
+     * (`Extraneous non-props attributes`).
+     */
+    /** Тип актёра от ядра: у системы он один, лист его не читает */
+    actorType?: string;
+    /** Заготовка нового актёра от ядра: нового персонажа лист собирает сам */
+    defaultActor?: unknown;
     worldId: string;
     actors: DnDActor[];
     socket: TypedWebSocketClient | null;
@@ -229,6 +243,7 @@
   }>();
 
   const worldStore = useWorldStore();
+  const itemStorageStore = useItemStorageStore();
   const systemDataStore = useSystemDataStore();
   const toast = useToast();
   const { openModal, updateModalProps } = useModalManager();
@@ -828,12 +843,48 @@
 
   function handleActorUpdate(updates: Partial<DnDActor>) {
     if (localActor.value) {
+      const previousClasses = localActor.value.system.classes;
+
       Object.assign(localActor.value, updates);
       isDirty.value = true;
+
+      // Уровень сменили не мастером класса (окно уровня «принудительно» или
+      // понижение): заклинания черт, привязанные к уровню и ячейкам, иначе
+      // не открылись бы и не снялись до следующего повышения мастером
+      const hasClassesChanged =
+        updates.system !== undefined
+        && JSON.stringify(previousClasses)
+          !== JSON.stringify(localActor.value.system.classes);
+
+      if (hasClassesChanged) {
+        withdrawLockedFeatSpellsFromSheet();
+      }
 
       if (!isEditMode.value) {
         handleImmediateSave();
       }
+
+      if (hasClassesChanged) {
+        void unlockFeatSpellsForLevel();
+      }
+    }
+  }
+
+  /**
+   * Снимает с листа заклинания черт, которые на текущих классах уже закрыты:
+   * не хватает уровня персонажа или ячейки нужного круга
+   * ({@link withdrawLockedFeatSpells}). Сохранение — за вызывающим.
+   */
+  function withdrawLockedFeatSpellsFromSheet(): void {
+    if (!localActor.value?.spells) {
+      return;
+    }
+
+    const spells = withdrawLockedFeatSpells(localActor.value);
+
+    if (spells !== localActor.value.spells) {
+      localActor.value.spells = spells;
+      isDirty.value = true;
     }
   }
 
@@ -1690,14 +1741,50 @@
   }
 
   /**
+   * Метка листа для значка предмета, который тащат с карты: по ней ядро
+   * кладёт предмет в инвентарь этого персонажа. В режиме правки метки нет —
+   * открыт черновик, и его «Сохранить» затёрло бы пришедший предмет.
+   */
+  const itemDropAttributes = computed(() =>
+    buildItemDropAttributes(
+      ITEM_DROP_ENTITY_ATTRIBUTE,
+      isEditMode.value ? undefined : localActor.value?.id,
+    ),
+  );
+
+  /**
+   * Над листом держат значок предмета, который тащат с карты. У такого
+   * перетаскивания нет событий `dragover` — цель под курсором сообщает ядро.
+   */
+  const isMapItemDropTarget = computed(() => {
+    const target = itemStorageStore.pointerDropTarget;
+
+    return (
+      target?.kind === 'entity'
+      && target.entityId === localActor.value?.id
+      && !isEditMode.value
+    );
+  });
+
+  /** Подсветка снаряжения: предмет тащат из окна, листа или с карты */
+  const isEquipmentDropActive = computed(
+    () => isEquipmentDragOver.value || isMapItemDropTarget.value,
+  );
+
+  /**
    * Дожидается ответа сервера на передачу и говорит игроку итог.
    *
    * @param transfer - обещание итога передачи
    */
   async function reportItemTransfer(
-    transfer: Promise<ItemTransferResult>,
+    transfer: Promise<ItemTransferResult | null>,
   ): Promise<void> {
     const result = await transfer;
+
+    // Игрок передумал в окне «сколько переложить» — сообщать нечего
+    if (!result) {
+      return;
+    }
 
     if (result.outcome.ok) {
       activeTab.value = 'equipment';
@@ -2148,6 +2235,8 @@
         ),
       };
     }
+
+    withdrawLockedFeatSpellsFromSheet();
 
     isDirty.value = true;
     handleImmediateSave();
@@ -2610,6 +2699,10 @@
       );
     }
 
+    // Заклинания черт, открытые уровнем или ячейками снятого класса: «Огненный
+    // шар» Адепта Воплощения уходит вместе с последней ячейкой третьего круга
+    withdrawLockedFeatSpellsFromSheet();
+
     // Удаляем activeEffects, связанные с этим классом. Эффекты, заявленные
     // записью класса, узнаются по провенансу в id; эффекты повышения
     // характеристик его не имеют — они собираются мастером на месте и несут
@@ -2831,6 +2924,10 @@
 
     isDirty.value = true;
     handleImmediateSave();
+
+    // Черты, выбранные или выданные видом, мастер вида кладёт без заклинаний:
+    // их выдача идёт через компендиум, как у черт на повышении уровня
+    void unlockFeatSpellsForLevel();
   }
 
   /**
@@ -3067,16 +3164,17 @@
       <div
         ref="sheetBody"
         class="relative flex h-full flex-col"
+        v-bind="itemDropAttributes"
         @dragenter.prevent
         @dragover.prevent="handleDragOver"
         @dragleave="handleDragLeave"
         @drop.prevent="handleDrop"
       >
-        <!-- Фоновая картинка с затуханием -->
+        <!-- Фоновая картинка с затуханием (раскладка — в константе) -->
         <img
           src="/assets/modals/actor_bg.webp"
           alt=""
-          class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-8"
+          :class="SHEET_BACKGROUND_IMAGE_CLASS"
         />
 
         <div :class="sheetFrameClass">
@@ -3130,7 +3228,7 @@
                   :is-edit-mode="isEditMode"
                   :socket="socket"
                   :is-spell-drag-over="isSpellDragOver"
-                  :is-equipment-drag-over="isEquipmentDragOver"
+                  :is-equipment-drag-over="isEquipmentDropActive"
                   :is-feature-drag-over="isFeatureDragOver"
                   :has-main-tab="!isWide"
                   :can-edit="canEdit"

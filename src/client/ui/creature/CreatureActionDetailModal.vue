@@ -7,11 +7,9 @@
   import { computed } from 'vue';
 
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
   import {
     AREA_SHAPE_LABELS,
     creatureActionHasSave,
-    DEFAULT_REACH_FEET,
     describeCreatureDamageCondition,
     getActionDescriptionMarkdown,
     listCreatureDamageAlternatives,
@@ -22,11 +20,13 @@
     SAVE_TYPE_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../composables/worldDistance';
   import { FORM_FIELD_LABELS, SPELL_DETAIL_LABELS } from '../actor/constants';
   import DamagePartsSummary from '../actor/DamagePartsSummary.vue';
   import ItemDetailModalShell from '../actor/ItemDetailModalShell.vue';
   import ItemDetailTabs from '../actor/ItemDetailTabs.vue';
   import ItemEffectsView from '../actor/ItemEffectsView.vue';
+  import { resolveRecordAttackDistances } from '../actor/utils/formatAttackDistances';
   import {
     CREATURE_ACTION_DETAIL_LABELS,
     CREATURE_ACTION_MENU_LABELS,
@@ -68,13 +68,34 @@
     'bring-to-front': [];
   }>();
 
-  /** Единица расстояния действия в коротком виде */
-  const distanceUnitLabel = computed(
-    () => DISTANCE_UNIT_SHORT[props.action?.distanceUnit ?? 'ft'],
+  const { measure, formatRecord } = useWorldDistance();
+
+  /**
+   * Размер области подписью в единице мира — в единице самой области (она
+   * может быть крупной, когда дальность в мелкой): «9 м», «1 км»
+   */
+  const areaSizeText = computed(() =>
+    props.action?.areaOfEffect
+      ? formatRecord(
+          props.action.areaOfEffect.size,
+          props.action.areaOfEffect.unit,
+        )
+      : '',
   );
 
-  /** Досягаемость ближнего боя действия (по умолчанию — стандартная) */
-  const reachValue = computed(() => props.action?.reach ?? DEFAULT_REACH_FEET);
+  /**
+   * Досягаемость (по умолчанию — стандартная), дистанция и единица действия
+   * в единице мира
+   */
+  const actionDistances = computed(() =>
+    resolveRecordAttackDistances(props.action ?? {}, measure.value),
+  );
+
+  /** Единица расстояния действия в коротком виде — единица мира */
+  const distanceUnitLabel = computed(() => actionDistances.value.unitLabel);
+
+  /** Досягаемость ближнего боя действия в единице мира */
+  const reachValue = computed(() => actionDistances.value.reach);
 
   /** Части урона/лечения действия (для общего DamagePartsSummary) */
   const damageParts = computed(() => props.action?.damageParts ?? []);
@@ -144,7 +165,7 @@
   const shownRange = computed(() =>
     props.action?.rangeType === 'ranged'
     || props.action?.rangeType === 'meleeOrRanged'
-      ? props.action.range
+      ? actionDistances.value.range
       : undefined,
   );
 
@@ -337,7 +358,7 @@
                     AREA_SHAPE_LABELS[action.areaOfEffect.shape]
                     ?? action.areaOfEffect.shape
                   }}
-                  {{ action.areaOfEffect.size }} {{ distanceUnitLabel }}
+                  {{ areaSizeText }}
                 </span>
               </div>
 

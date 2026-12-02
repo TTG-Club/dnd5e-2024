@@ -36,8 +36,10 @@
     writeTriggerCondition,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import { useSystemDataStore } from '../../../stores/systemDataStore';
   import { SCROLLABLE_DROPDOWN_UI } from '../../actor/constants';
+  import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import {
     ATTACK_KIND_OPTIONS,
     buildConditionItems,
@@ -47,6 +49,7 @@
     EFFECT_TRIGGER_CONDITION_KIND_DEFAULT_VALUES,
     EFFECT_TRIGGER_CONDITION_KIND_LABELS,
     EFFECT_TRIGGER_CONDITION_LABELS,
+    EFFECT_TRIGGER_DISTANCE_CONDITION_KIND,
   } from '../triggerLabels';
 
   const props = defineProps<{
@@ -64,6 +67,8 @@
     /** Текст без условия; нет — «срабатывает всегда» */
     emptyText?: string;
   }>();
+
+  const { localizeLabel } = useWorldDistance();
 
   /** Условие строкой словаря (`self.tag === "x" && …`); пусто — без условия */
   const condition = defineModel<string | undefined>('condition', {
@@ -95,7 +100,9 @@
         : {
             key: `${index}-${part.kind}`,
             part,
-            text: EFFECT_TRIGGER_CONDITION_KIND_LABELS[part.kind],
+            text: localizeLabel(
+              EFFECT_TRIGGER_CONDITION_KIND_LABELS[part.kind],
+            ),
           },
     ),
   );
@@ -342,7 +349,7 @@
 
   const addItems = computed<DropdownMenuItem[]>(() =>
     availableKinds.value.map((kind) => ({
-      label: EFFECT_TRIGGER_CONDITION_KIND_LABELS[kind],
+      label: localizeLabel(EFFECT_TRIGGER_CONDITION_KIND_LABELS[kind]),
       onSelect: () => addPart(kind),
     })),
   );
@@ -402,6 +409,18 @@
         class="w-44"
         :portal="false"
         @update:model-value="updatePartValue(index, $event)"
+      />
+
+      <!-- Расстояние — футы правил, поле в единице мира -->
+      <WorldDistanceInput
+        v-else-if="
+          row.part && row.part.kind === EFFECT_TRIGGER_DISTANCE_CONDITION_KIND
+        "
+        :model-value="Number(row.part.value)"
+        :min="0"
+        size="xs"
+        class="w-28"
+        @update:model-value="updatePartNumber(index, $event)"
       />
 
       <UInputNumber

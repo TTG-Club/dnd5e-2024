@@ -3,9 +3,9 @@
   «Срабатывания».
 -->
 <script setup lang="ts">
-  import type { DamagePart } from '@vtt/shared';
   import type {
     ActiveEffect,
+    DamagePart,
     EffectFormLayout,
   } from '@vtt/shared/system/dnd.js';
 

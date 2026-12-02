@@ -18,7 +18,7 @@
  * @module system/dnd/effectCastRuleTypes
  */
 
-import type { AbilityType } from '@vtt/shared';
+import type { AbilityType } from './types.js';
 
 import { z } from 'zod';
 

@@ -18,7 +18,7 @@
  * Чувства, которых у ядра нет (слепое и истинное зрение, чувство вибраций), в
  * правило не входят — п. 1 § «Чего не хватает для полноценного SDK».
  *
- * Фактов может не быть: старое ядро, сущность без фишки на сцене, фишки на
+ * Фактов может не быть: ядро их не передало, сущность без фишки на сцене, фишки на
  * разных сценах. Тогда ответ — «неизвестно» (`undefined`), и правило, которое
  * его спросило, молчит: ни «вижу», ни «не вижу» не выполняются.
  *
@@ -26,6 +26,7 @@
  */
 
 import type {
+  GridSettings,
   SceneLightLevel,
   SceneSightFacts,
   SystemTriggerContext,
@@ -34,11 +35,12 @@ import type {
 import type { EffectFlagKey } from './activeEffectTypes.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 
-import { brighterLightLevel, TOKEN_VISION_RANGE_DEFAULT } from '@vtt/shared';
+import { brighterLightLevel } from '@vtt/shared';
 
+import { RULES_DISTANCE_UNIT, toSceneFeetLimit } from './attackUtils.js';
 import { resolveActorStats } from './effectPipeline.js';
 import { computeEntityVision } from './entityVision.js';
-import { isTokenVisionEnabled, resolveTokenDarkvision } from './visionUtils.js';
+import { isTokenVisionEnabled } from './visionUtils.js';
 
 /** Флаг «ослеплён»: носитель не видит никого */
 const BLINDED_FLAG: EffectFlagKey = 'vision.blinded';
@@ -57,9 +59,9 @@ const INVISIBLE_FLAG: EffectFlagKey = 'vision.invisible';
 export interface SightAbility {
   /** Зрение есть: не выключено настройкой фишки и существо не ослеплено */
   enabled: boolean;
-  /** Дальность обычного зрения, фт; 0 — без ограничений */
+  /** Дальность обычного зрения в единицах сцены; 0 — без ограничений */
   range: number;
-  /** Дальность тёмного зрения, фт; 0 — тёмного зрения нет */
+  /** Дальность тёмного зрения в единицах сцены; 0 — тёмного зрения нет */
   darkvision: number;
 }
 
@@ -67,24 +69,32 @@ export interface SightAbility {
  * Чем существо смотрит: настройки зрения фишки и поправка правил (тёмное
  * зрение от эффекта, предмета, умения) — то же, что видит сцена.
  *
+ * Дальности правил записаны в футах, а расстояние в фактах ядра — в единицах
+ * сцены: дальности переводятся в единицу сцены тем же пересчётом, каким ядро
+ * переводит ответ хука `resolveEntityVision` для тумана (без округления —
+ * иначе правило и карта разошлись бы на краю зрения). Без сетки — футы.
+ *
  * Считается без кэша по объекту сущности: сервер правит сущность на месте, и
  * кэш отдал бы зрение до правки.
  *
  * @param viewer - смотрящий
- * @returns зрение смотрящего
+ * @param gridSettings - сетка сцены смотрящего: единица и масштаб; нет — футы
+ * @returns зрение смотрящего в единицах сцены
  */
-export function resolveSightAbility(viewer: DnDSceneEntity): SightAbility {
+export function resolveSightAbility(
+  viewer: DnDSceneEntity,
+  gridSettings?: Pick<GridSettings, 'units' | 'scale'>,
+): SightAbility {
   const byRules = computeEntityVision(viewer);
+  const scene = gridSettings ?? RULES_DISTANCE_UNIT;
 
-  const isEnabled = byRules?.enabled ?? isTokenVisionEnabled(viewer.token);
+  const isEnabled = byRules.enabled ?? isTokenVisionEnabled(viewer.token);
 
   return {
     enabled:
       isEnabled && !resolveActorStats(viewer).activeFlags.has(BLINDED_FLAG),
-    // Не задана — та же дальность, с какой сцена рисует туман такой фишке
-    range: viewer.token?.vision?.range ?? TOKEN_VISION_RANGE_DEFAULT,
-    darkvision:
-      byRules?.darkvisionUnits ?? resolveTokenDarkvision(viewer.token),
+    range: toSceneFeetLimit(byRules.rangeUnits, scene),
+    darkvision: toSceneFeetLimit(byRules.darkvisionUnits, scene),
   };
 }
 
@@ -130,6 +140,13 @@ export interface SceneSightSource {
   ) => SceneSightFacts | null;
   /** Фишки сущности на сцене; пусто — сущности на сцене нет */
   listTokenIds: (entity: DnDSceneEntity) => readonly string[];
+  /**
+   * Сетка сцены, на которой стоит сущность: в её единицу переводятся
+   * дальности зрения в футах. Нет — футы правил
+   */
+  resolveGridSettings?: (
+    entity: DnDSceneEntity,
+  ) => Pick<GridSettings, 'units' | 'scale'> | undefined;
 }
 
 /** Видимость и свет сцены для правил: ответы по сущностям, а не по фишкам */
@@ -205,7 +222,10 @@ export function createSceneSight(
         return false;
       }
 
-      const ability = resolveSightAbility(viewer);
+      const ability = resolveSightAbility(
+        viewer,
+        source.resolveGridSettings?.(viewer),
+      );
 
       return facts.some((pairFacts) => canSeeByFacts(pairFacts, ability));
     },
@@ -224,7 +244,8 @@ export function createSceneSight(
  * называет сцена вокруг неё (`getSceneSurroundings`).
  *
  * @param context - возможности ядра
- * @returns источник либо `undefined`: ядро старше 0.9.700 фактов не отдаёт
+ * @returns источник либо `undefined`: поле контекста необязательное, и без
+ *   него фактов нет
  */
 export function createContextSightSource(
   context:
@@ -245,6 +266,7 @@ export function createContextSightSource(
 
       return token ? [token.id] : [];
     },
+    resolveGridSettings: (entity) => getSceneSurroundings(entity)?.gridSettings,
   };
 }
 
@@ -267,7 +289,7 @@ const NO_ATTACK_SIGHT: AttackSight = {
  * видишь, — с помехой; атака по цели, которая не видит тебя, — с
  * преимуществом. Обе сразу гасят друг друга, как любые преимущество и помеха.
  *
- * Неизвестная видимость (нет сцены, нет фишки, старое ядро) броска не меняет.
+ * Неизвестная видимость (нет сцены, нет фишки, нет фактов) броска не меняет.
  *
  * @param sight - видимость сцены; нет — фактов нет
  * @param attacker - атакующий

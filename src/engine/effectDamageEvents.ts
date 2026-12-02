@@ -13,9 +13,10 @@
  * друга без конца.
  */
 
-import type { DistanceUnit, ServerRollRequester } from '@vtt/shared';
+import type { ServerRollRequester } from '@vtt/shared';
 
 import type { ActiveEffect } from './activeEffectTypes.js';
+import type { SceneDistanceScale } from './attackUtils.js';
 import type { DamageHit } from './damageHits.js';
 import type {
   DeferredEffectApply,
@@ -49,6 +50,7 @@ import { isEffectDormant, listLiveEffects } from './activeEffectTypes.js';
 import { countSceneRangeSteps } from './attackUtils.js';
 import { getRelativeDisposition } from './auraMath.js';
 import {
+  appendOutcomeSummary,
   formatEffectNotes,
   ignoreRejectedRollRequest,
   requestTriggerAsk,
@@ -96,6 +98,7 @@ import { resolveEntityCurrentHp } from './hitPoints.js';
 import { listChoiceCandidates } from './triggerChoice.js';
 import {
   isTriggerConditionMet,
+  resolveEventDamageTaken,
   withCombatRound,
   withSceneSight,
 } from './triggerConditions.js';
@@ -331,11 +334,7 @@ function withContinuation(
   }
 
   return {
-    changed: outcome.changed || continued.changed,
-    damageOutcomes: [...outcome.damageOutcomes, ...continued.damageOutcomes],
-    healingOutcomes: [...outcome.healingOutcomes, ...continued.healingOutcomes],
-    saveOutcomes: [...outcome.saveOutcomes, ...continued.saveOutcomes],
-    notes: [...outcome.notes, ...continued.notes],
+    ...appendOutcomeSummary(outcome, continued),
     deferred: [...(outcome.deferred ?? []), ...continued.deferred],
   };
 }
@@ -660,7 +659,7 @@ function runTriggerEventSource(
     ambientEffects: options.ambientEffects ?? [],
     activeTurnActorId: options.activeTurnActorId,
     endCast: options.endCast,
-    eventDamage: eventData.damage?.amount,
+    eventDamage: resolveEventDamageTaken(eventData.damage),
     eventData,
     criticalTargetId: eventData.attack?.criticalTargetId,
     surroundings: options.surroundings,
@@ -813,7 +812,7 @@ function settleTriggerForRecipient(
     ambientEffects,
     activeTurnActorId: options.activeTurnActorId,
     endCast: options.endCast,
-    eventDamage: eventData.damage?.amount,
+    eventDamage: resolveEventDamageTaken(eventData.damage),
     criticalTargetId: eventData.attack?.criticalTargetId,
     surroundings: options.surroundings,
     moveToken: options.moveToken,
@@ -1027,6 +1026,7 @@ function mergeLandingHits(hits: readonly DamageHit[]): DamageHit | undefined {
 
   return {
     amount: landed.reduce((total, hit) => total + hit.amount, 0),
+    taken: landed.reduce((total, hit) => total + (hit.taken ?? hit.amount), 0),
     types: [...new Set(landed.flatMap((hit) => hit.types))],
     critical: landed.some((hit) => hit.critical),
     sourceId: lastHit.sourceId,
@@ -1260,8 +1260,11 @@ export function settleHealingEvents(
 export interface MovementEventData {
   /** Длина пройденного пути, единицы сцены */
   distance: number;
-  /** Единица сцены; нет — футы */
-  sceneUnit?: DistanceUnit;
+  /**
+   * Сетка сцены (единица и масштаб) либо одна единица; нет — футы. По сетке
+   * футы правил сопоставляются клеткам сцены
+   */
+  scene?: SceneDistanceScale;
   /** Фишку переставили правила (толчок, притягивание), а не носитель */
   forced: boolean;
   /** Смещение фишки за перемещение, px: по нему зона идёт за носителем */
@@ -1303,7 +1306,7 @@ export function settleMovementEvents(
         ? 1
         : Math.min(
             // Шаг записан в футах, путь — в единицах сцены
-            countSceneRangeSteps(movement.distance, step, movement.sceneUnit),
+            countSceneRangeSteps(movement.distance, step, movement.scene),
             MAX_TRIGGER_PATH_REPEATS,
           );
 
@@ -1369,8 +1372,8 @@ export function settleConditionLostEvents(
  * идёт на ЕГО эффектах, а поверженный — другая сторона: условия о типе и хитах
  * читают его.
  *
- * Свалившего ищет ядро по id (`getEntity`): старое ядро сущностей не отдаёт —
- * тогда событие молчит, а не бьёт поверженного вместо него.
+ * Свалившего ищет ядро по id (`getEntity`): не передало поиск сущностей —
+ * событие молчит, а не бьёт поверженного вместо него.
  *
  * @param downed - поверженный
  * @param hits - удары снимка: по последнему видно, чей урон добил
@@ -1453,7 +1456,7 @@ const WHOLE_SCENE_ALLIES: EffectTriggerArea = {
  * Союзников называет сцена (отношение фишек), «видит» решает правило поверх
  * фактов ядра (`sceneSight.ts`): стена, темнота без тёмного зрения, слепота
  * свидетеля и невидимость раненого события не дают. Без сцены или без фактов
- * (старое ядро, клиент) событие молчит — догадываться, кто что видел, система
+ * (прогон на клиенте) событие молчит — догадываться, кто что видел, система
  * не вправе.
  *
  * @param hurt - раненый: в него уже записан урон

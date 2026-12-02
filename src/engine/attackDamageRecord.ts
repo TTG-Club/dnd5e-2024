@@ -28,6 +28,8 @@ import type { DnDSceneEntity } from './dndEntities.js';
 
 import { z } from 'zod';
 
+import { CHAT_FOLLOW_UP_PAYLOAD_MAX_LENGTH } from '@vtt/shared';
+
 import { ActiveEffectsArraySchema } from './activeEffectTypes.js';
 import {
   AttackDamagePartRollSchema,
@@ -79,13 +81,6 @@ const MAX_RECORD_DIE = 100;
 
 /** Предел своей подписи части и метки хода в записи */
 const MAX_RECORD_LABEL_LENGTH = 64;
-
-/**
- * Предел строки записи: ядро не принимает дополнение чата с данными длиннее
- * (`CHAT_FOLLOW_UP_PAYLOAD_MAX_LENGTH`). Число продублировано: старое ядро
- * константу не отдаёт
- */
-const MAX_RECORD_PAYLOAD_LENGTH = 16_000;
 
 /**
  * Zod-схема части урона. Бросок по отдельности (`roll`) читается мягко:
@@ -363,7 +358,7 @@ export function serializeAttackDamageRecord(
 ): string {
   const serialized = JSON.stringify(record);
 
-  if (serialized.length <= MAX_RECORD_PAYLOAD_LENGTH) {
+  if (serialized.length <= CHAT_FOLLOW_UP_PAYLOAD_MAX_LENGTH) {
     return serialized;
   }
 
@@ -785,6 +780,7 @@ export function dealRecordedDamage(
     // Урон по хитам без того, что сняли временные: на нуле хитов потеря
     // ноль, а спасброски от смерти считают удар
     dealt: damage - hpChange.tempAbsorbed,
+    taken: Math.max(0, damage),
     types: resolved.damageTypes,
     critical: record.critical,
     sourceId: record.sourceId,

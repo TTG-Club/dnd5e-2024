@@ -1,6 +1,10 @@
 <script setup lang="ts">
-  import type { AbilityType, ProficiencyLevel, SkillType } from '@vtt/shared';
-  import type { SkillEffectInfluence } from '@vtt/shared/system/dnd.js';
+  import type {
+    AbilityType,
+    ProficiencyLevel,
+    SkillEffectInfluence,
+    SkillType,
+  } from '@vtt/shared/system/dnd.js';
 
   import { computed } from 'vue';
 

@@ -23,8 +23,6 @@
  * @module system/dnd/sneakAttack
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type { ActiveEffect } from './activeEffectTypes.js';
 import type { AttackDamageRecord } from './attackDamageRecord.js';
 import type { DnDSceneEntity } from './dndEntities.js';
@@ -35,6 +33,7 @@ import type {
   TriggerUsageChanges,
 } from './effectTriggerUsage.js';
 import type { FormulaContext } from './formulaParser.js';
+import type { AbilityType } from './types.js';
 
 import {
   isSneakAttackKey,

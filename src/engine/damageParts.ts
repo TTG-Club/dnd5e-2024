@@ -6,9 +6,8 @@
  * позволяет пользоваться модулем из `calculations.ts`.
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { Spell } from './dndEntities.js';
+import type { DamagePart } from './types.js';
 
 import {
   hasDamageTypeToken,

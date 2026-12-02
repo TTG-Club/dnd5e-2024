@@ -7,15 +7,16 @@ import type {
   ConditionDefinition,
   CustomArea,
   DiceRollData,
+  DistanceUnit,
   EffectAura,
-  Feature,
+  EntityResource,
+  EntityVitality,
   GridSettings,
   HealthCondition,
   ItemStorageFitInput,
   ItemStorageVerdict,
   MeasurementTemplate,
   MovementModes,
-  MovementRange,
   SceneEntity,
   ScenePoint3d,
   ServerRollRequester,
@@ -24,6 +25,8 @@ import type {
   SystemDeferredTrigger,
   SystemDeferredTriggerResult,
   SystemDistanceSubject,
+  SystemEntityHeight,
+  SystemGridDefaults,
   SystemRelatedTriggerResult,
   SystemRollResult,
   SystemTokenMovement,
@@ -31,6 +34,9 @@ import type {
   SystemUnsupportedContext,
   SystemUnsupportedDecision,
   Token,
+  TurnOrderMode,
+  UnansweredRollRequest,
+  UnansweredRollRequestAnswer,
   VttSystem,
 } from '@vtt/shared';
 
@@ -43,7 +49,12 @@ import type {
   DeferredEffectOutcome,
   EngineDeferredTrigger,
 } from './deferredEffectSaves.js';
-import type { DnDGameItem, DnDSceneEntity, Spell } from './dndEntities.js';
+import type {
+  DnDGameItem,
+  DnDSceneEntity,
+  Feature,
+  Spell,
+} from './dndEntities.js';
 import type {
   DamageEventsResult,
   TriggerEventOptions,
@@ -67,11 +78,18 @@ import type { SystemClientEvent } from './systemClientEvents.js';
 import type {
   EntryEffectOptions,
   SceneMoveOptions,
+  TurnBoundaryPending,
   TurnDamageOutcome,
+  TurnEffectsOptions,
   TurnHealingOutcome,
 } from './turnEffects.js';
 
-import { getHealthCondition, HEALTH_CONDITIONS, isRecord } from '@vtt/shared';
+import {
+  HEALTH_CONDITIONS,
+  isActorEntity,
+  isCreatureEntity,
+  isRecord,
+} from '@vtt/shared';
 
 import { settleActionLimitsOnTurnStart } from './actionLimitTurn.js';
 import {
@@ -92,7 +110,9 @@ import {
 import {
   D20_DICE_BY_MODE,
   resolveInitiativeRollMode,
-  rollD20WithMode,
+  rollD20DataWithMode,
+  RULES_DISTANCE_UNIT,
+  RULES_FEET_PER_CELL,
 } from './attackUtils.js';
 import { shapeAuraCondition } from './auraCondition.js';
 import {
@@ -110,6 +130,7 @@ import {
   listConcentrationEffects,
   withoutCastEffects,
 } from './concentration.js';
+import { DEATH_CONDITION_KEY } from './conditionKeys.js';
 import {
   buildConditionActiveEffect,
   getConditionEntry,
@@ -141,12 +162,17 @@ import {
 } from './damageHits.js';
 import { getSpellDamageParts } from './damageParts.js';
 import {
-  closeDeathSavesAboveZeroHp,
+  clearDeathStateAboveZeroHp,
   formatDeathSaveSummary,
+  isActorDead,
+  isEntityAtZeroHp,
   settleDeathSaveDamage,
   syncDeathSavesWithHp,
 } from './deathSaves.js';
-import { syncCreatureDeathCondition } from './deathState.js';
+import {
+  isCreatureDeadByHitPoints,
+  syncCreatureDeathCondition,
+} from './deathState.js';
 import {
   formatDeferredEffectsSummary,
   requestTriggerAsk,
@@ -180,16 +206,21 @@ import {
 import {
   buildTriggerSources,
   EFFECT_TRIGGER_SOURCE_KINDS,
+  hasSourceTurnTriggers,
   processTurnEffects,
 } from './effectTriggerRunner.js';
 import { isLegacyTrigger, listEffectEventTriggers } from './effectTriggers.js';
-import { isDndSceneEntity } from './entityGuards.js';
+import { isDndActor, isDndSceneEntity } from './entityGuards.js';
 import { resolveEntityLight as resolveEntityLightImpl } from './entityLight.js';
 import { resolveEntityVision as resolveEntityVisionImpl } from './entityVision.js';
 import { applyFallToEntity, resolveDndUnsupported } from './falling.js';
 import { buildFeatGrantsSummary } from './featGrantsSummary.js';
 import { validateFormula } from './formulaParser.js';
 import {
+  clampCurrentHpToLoweredMax,
+  HIT_POINTS_RESOURCE_KEY,
+  HIT_POINTS_RESOURCE_LABEL,
+  removeEffectsWithinMaxHp,
   resolveEntityCurrentHp,
   resolveEntityMaxHp,
   resolveEntityTempHp,
@@ -224,12 +255,12 @@ import {
   releaseOffSceneEffects,
 } from './scenePresence.js';
 import { createContextSightSource, createSceneSight } from './sceneSight.js';
+import { answerSavingThrowOnServer } from './serverSaveAnswer.js';
 import { SPELL_SCHOOL_LABELS } from './spellTypes.js';
 import { damagePartIsHealing } from './spellUtils.js';
 import { parseSystemClientEvent } from './systemClientEvents.js';
 import { SYSTEM_ID } from './systemId.js';
 import {
-  DEFAULT_TEMPLATE_UNITS_PER_CELL,
   isPointInTemplate as isPointInTemplateGeometry,
   isPointInTemplateVolume,
 } from './templateGeometry.js';
@@ -249,37 +280,10 @@ import {
   formatRecurringSaveStatus,
   formatTurnEffectsMessage,
   hasEffectsToSettleByWorldTime,
+  resolveReachableSourceId,
   resolveTurnSummaryLabel,
   settleEffectsByWorldTime,
 } from './turnEffects.js';
-
-/**
- * Type-guard: значение — валидное состояние здоровья (`HealthCondition`).
- *
- * @param value - проверяемый элемент
- * @returns true, если value имеет форму HealthCondition
- */
-function isHealthCondition(value: unknown): value is HealthCondition {
-  return (
-    isRecord(value)
-    && typeof value.key === 'string'
-    && typeof value.minPercent === 'number'
-    && typeof value.maxPercent === 'number'
-    && typeof value.color === 'string'
-  );
-}
-
-/**
- * Type-guard: значение — массив валидных состояний здоровья.
- * Внешние `customConditions` приходят как `unknown[]` (контракт VttSystem)
- * и валидируются здесь перед передачей в типизированный расчёт.
- *
- * @param value - проверяемое значение
- * @returns true, если value — массив HealthCondition
- */
-function isHealthConditionArray(value: unknown): value is HealthCondition[] {
-  return Array.isArray(value) && value.every(isHealthCondition);
-}
 
 /** Подпись момента в сводке сработавших зон */
 const AREA_SUMMARY_LABEL = 'область';
@@ -324,6 +328,45 @@ const HEALING_EVENTS_SUMMARY_LABEL = 'от лечения';
 
 /** Подпись момента в сводке срабатываний «состояние снялось» */
 const CONDITION_LOST_SUMMARY_LABEL = 'при снятии состояния';
+
+/** Сводка в чат: у сущности закончился один эффект по сроку */
+const EFFECT_EXPIRED_SUMMARY_ONE = 'закончился эффект';
+
+/** Сводка в чат: у сущности закончилось несколько эффектов по сроку */
+const EFFECT_EXPIRED_SUMMARY_MANY = 'закончились эффекты';
+
+/**
+ * Строка в чат об эффектах, закончившихся по сроку: одна на сущность за
+ * границу хода, раунда или часов, сколько бы эффектов ни кончилось. Имя —
+ * публичное: скрытое имя цели в чат не попадает.
+ *
+ * @param entity - носитель
+ * @param expired - эффекты, снятые по сроку
+ * @returns строка для чата; `null` — снятых эффектов с названием нет
+ */
+export function formatExpiredEffectsSummary(
+  entity: SceneEntity,
+  expired: readonly ActiveEffect[],
+): string | null {
+  const names = [
+    ...new Set(
+      expired
+        .map((effect) => effect.name.trim())
+        .filter((name) => name.length > 0),
+    ),
+  ];
+
+  if (names.length === 0) {
+    return null;
+  }
+
+  const label =
+    names.length === 1
+      ? EFFECT_EXPIRED_SUMMARY_ONE
+      : EFFECT_EXPIRED_SUMMARY_MANY;
+
+  return `${resolvePublicEntityName(entity)}: ${label} ${names.map((name) => `«${name}»`).join(', ')}`;
+}
 
 /** Подпись момента в сводке срабатываний «носитель свалил цель» */
 const DOWNED_OTHER_SUMMARY_LABEL = 'когда цель свалена';
@@ -409,7 +452,8 @@ function formatEntryDeferredSummary(
  * Поиск сущности ядра в форме D&D: сущность без данных системы — как не
  * найденная, применять к ней правила D&D нечего.
  *
- * @param getEntity - поиск сущности ядра; старое ядро его не даёт
+ * @param getEntity - поиск сущности ядра; поле контекста необязательное и
+ *   может не прийти (например, прогон на клиенте)
  * @returns функция: id → сущность D&D
  */
 function toDndEntityResolver(
@@ -559,6 +603,74 @@ function withScenePresence<Result extends SystemDeferredTriggerResult>(
     ...result,
     chatSummary: result.chatSummary ? `${result.chatSummary}\n${note}` : note,
   };
+}
+
+/**
+ * Сверка фишки с эффектами — только если хук что-то изменил. Для хуков, которые
+ * ядро зовёт у каждой сущности мира (границы хода и раунда): у неизменившейся
+ * сверять нечего, а сама сверка спрашивает ядро о фишке на сцене.
+ *
+ * @param entity - сущность, чьи эффекты могли измениться
+ * @param context - возможности ядра
+ * @param result - исход срабатывания
+ * @returns тот же исход; после сверки — со строкой в чат, если фишка вернулась
+ */
+function withChangedScenePresence<Result extends SystemDeferredTriggerResult>(
+  entity: SceneEntity,
+  context: SystemTriggerContext | undefined,
+  result: Result,
+): Result {
+  return result.changed ? withScenePresence(entity, context, result) : result;
+}
+
+/**
+ * Погиб ли персонаж: хиты на нуле и на нём метка «Мёртв» (три проваленных
+ * спасброска от смерти, урон не меньше максимума, срабатывание «Убить»).
+ * Метка при хитах выше нуля не в счёт: нормализация снимает её при подъёме, а
+ * до записи персонаж всё равно стоит на ногах. Общее правило и для выбывания
+ * из боя, и для слова над фишкой — чтобы они не расходились.
+ *
+ * @param entity - сущность в форме D&D
+ * @returns `true`, если это погибший персонаж
+ */
+function isDeadCharacter(entity: SceneEntity): boolean {
+  return isDndActor(entity) && isEntityAtZeroHp(entity) && isActorDead(entity);
+}
+
+/**
+ * Есть ли у сущности работа на ходу наложившего `turnActorId`
+ * ({@link hasSourceTurnTriggers}). Ауры того, чей ход, берутся с его живой
+ * записи; ядро, которое записи не отдаёт, проверку не проходит — тогда
+ * прогоняется всё, как раньше.
+ *
+ * @param entity - сущность мира
+ * @param turnActorId - чей ход
+ * @param timing - начало или конец хода
+ * @param context - возможности ядра
+ * @returns `false`, если прогонять заведомо нечего
+ */
+function hasSourceTurnWork(
+  entity: SceneEntity,
+  turnActorId: string,
+  timing: EffectSaveTiming,
+  context: SystemTriggerContext | undefined,
+): boolean {
+  if (!isDndSceneEntity(entity)) {
+    return false;
+  }
+
+  if (!context?.getEntity) {
+    return true;
+  }
+
+  const turnActor = context.getEntity(turnActorId);
+
+  const turnActorAuras =
+    turnActor && isDndSceneEntity(turnActor)
+      ? collectAllAuraEffects(turnActor)
+      : [];
+
+  return hasSourceTurnTriggers(entity, timing, turnActorId, turnActorAuras);
 }
 
 /**
@@ -727,7 +839,7 @@ function buildTriggerEventOptions(
 
 /**
  * Поиск соседей по сцене: им пользуются и «всем в радиусе», и отбор кандидатов
- * выбора. Соседей даёт ядро; старое ядро их не знает — в радиусе никого.
+ * выбора. Соседей даёт ядро; не передало их — в радиусе никого.
  *
  * @param context - возможности ядра
  * @returns поиск существ в радиусе от субъекта
@@ -805,8 +917,9 @@ function toSourceProximityResolver(
 
 /**
  * Видимость и свет сцены из контекста ядра: правило D&D поверх его фактов
- * (`sceneSight.ts`). Ядро старше 0.9.700 фактов не отдаёт — тогда условия
- * «вижу / не вижу» и «на свету / в темноте» молчат.
+ * (`sceneSight.ts`). Факты ядро даёт не на всяком пути (`getSightBetween` —
+ * необязательный член контекста); без них условия «вижу / не вижу» и «на
+ * свету / в темноте» молчат.
  *
  * @param context - контекст срабатывания от ядра
  * @returns видимость и свет либо `undefined`
@@ -870,10 +983,70 @@ function toCastEnder(
 }
 
 /**
+ * В бою ли сущность с таким id — по живой записи мира.
+ *
+ * @param context - контекст срабатывания от ядра
+ * @param entityId - id сущности
+ * @returns `true`, если она участник идущего боя
+ */
+function isCombatantId(
+  context: SystemTriggerContext | undefined,
+  entityId: string,
+): boolean {
+  const other = context?.getEntity?.(entityId);
+
+  return other !== undefined && context?.isInCombat?.(other) === true;
+}
+
+/**
+ * Какие эффекты «до хода» сущности ждут границы хода в идущем бою: носитель
+ * или наложивший-якорь — участник. Остальным срок ведут часы. Ядро без ответа
+ * «в бою ли» часы в бою не двигает — тогда боя для них нет.
+ *
+ * @param entity - носитель эффектов
+ * @param context - контекст срабатывания от ядра
+ * @returns проверка эффекта
+ */
+function toTurnBoundaryPending(
+  entity: DnDSceneEntity,
+  context: SystemTriggerContext | undefined,
+): TurnBoundaryPending {
+  return (effect) =>
+    context?.isInCombat?.(entity) === true
+    || resolveReachableSourceId(effect, (entityId) =>
+      isCombatantId(context, entityId),
+    ) !== undefined;
+}
+
+/**
+ * Эффекты кастов, ушедшие с сущности: по сроку заклинание для носителя
+ * кончилось так же, как с концом каста.
+ *
+ * @param effectsBefore - эффекты до снятия
+ * @param effectsAfter - эффекты после снятия
+ * @returns снятые эффекты с кастом
+ */
+function listRemovedCastEffects(
+  effectsBefore: readonly ActiveEffect[],
+  effectsAfter: readonly ActiveEffect[],
+): ActiveEffect[] {
+  const keptIds = new Set(effectsAfter.map((effect) => effect.id));
+
+  return effectsBefore.filter(
+    (effect) => effect.castId !== undefined && !keptIds.has(effect.id),
+  );
+}
+
+/**
  * Снимает истёкшие эффекты и заканчивает касты меток концентрации, которые
  * истекли вместе с ними. Состояние, кончившееся по сроку, запускает
  * срабатывания «когда с носителя снимается состояние» — их исход уходит ядру
- * целиком.
+ * целиком. Упавший максимум хитов («Подмога» кончилась) опускает текущие.
+ *
+ * Эффект каста, истёкший по сроку, запускает «когда заклинание
+ * заканчивается»: метка концентрации и эффект «Ускорения» истекают одним
+ * проходом, и конец каста снять его уже не успевает — без этого вялость
+ * зависела бы от порядка снятия.
  *
  * @param entity - сущность
  * @param context - контекст срабатывания от ядра
@@ -887,7 +1060,7 @@ function expireWithConcentration(
 ): SystemDeferredTriggerResult {
   const before = listConcentrationEffects(entity.activeEffects);
   const effectsBefore = entity.activeEffects ?? [];
-  const changed = expire(entity);
+  const changed = removeEffectsWithinMaxHp(entity, expire);
 
   const remaining = new Set(
     listConcentrationEffects(entity.activeEffects).map((effect) => effect.id),
@@ -905,6 +1078,17 @@ function expireWithConcentration(
     return { changed: false, chatSummary: null };
   }
 
+  // Что именно кончилось — одной строкой в чат: эффект со сроком исчезал с
+  // листа молча, и игроки не знали, что «Благословение» уже не действует
+  const effectsAfterIds = new Set(
+    (entity.activeEffects ?? []).map((effect) => effect.id),
+  );
+
+  const expiredSummary = formatExpiredEffectsSummary(
+    entity,
+    effectsBefore.filter((effect) => !effectsAfterIds.has(effect.id)),
+  );
+
   // «Состояние снялось» — и когда оно кончилось по сроку: «после окончания
   // испуга невосприимчив к Ужасающему облику на 24 часа». Граница срока отдаёт
   // ядру полный исход, как остальные срабатывания: строка в чат, спасбросок по
@@ -915,9 +1099,19 @@ function expireWithConcentration(
     buildTriggerEventOptions(entity, context),
   );
 
-  return mergeTriggerResults(
-    { changed: true, chatSummary: null },
+  const conditionsResult = mergeTriggerResults(
+    { changed: true, chatSummary: expiredSummary },
     toDamageEventsTriggerResult(entity, events, CONDITION_LOST_SUMMARY_LABEL),
+  );
+
+  return mergeTriggerResults(
+    conditionsResult,
+    runCastEndTriggers(
+      entity,
+      listRemovedCastEffects(effectsBefore, entity.activeEffects ?? []),
+      resolveEntityCurrentHp(entity),
+      context,
+    ),
   );
 }
 
@@ -1280,7 +1474,8 @@ function settleTurnEffects(
   const ambientEffects = toAmbientResolver(context)(entity);
   const endCast = toCastEnder(context, entity.id);
 
-  const result = processTurnEffects(entity, timing, {
+  // Те же опции прогоняют и пороги, ждавшие ответа игрока на спасбросок
+  const turnOptions: TurnEffectsOptions = {
     deferRecurringSave: () => askOwner,
     deferRecurringDamageSave: () => askOwner,
     ambientEffects,
@@ -1291,7 +1486,9 @@ function settleTurnEffects(
     sight: toSceneSight(context),
     endCast,
     ...toSceneMoveOptions(entity, context),
-  });
+  };
+
+  const result = processTurnEffects(entity, timing, turnOptions);
 
   // Ответ игрока накладывает и заканчивает каст так же, как бросок сервера
   const answerOptions: EntryEffectOptions = {
@@ -1409,6 +1606,7 @@ function settleTurnEffects(
               timing,
               requestRoll,
               answerOptions,
+              turnOptions,
             );
       },
     };
@@ -1742,10 +1940,18 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.11.0';
+  readonly version = '0.11.57';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
+
+  /**
+   * Стена, закрытая дверь и область «закрывает обзор» режут область шаблона:
+   * цели за ними шаблон не задевает (`listAreaCandidates` — 3D-луч от точки
+   * начала), и ядро так же обрезает подсветку клеток шаблона на карте. Ядро
+   * старше VTTG 0.9.956 поле не читает и подсвечивает фигуру целиком.
+   */
+  readonly templatesBlockedBySight = true;
 
   /**
    * Выполняет валидацию данных актера по правилам системы D&D 5e.
@@ -1804,6 +2010,8 @@ export class Dnd5eVttSystem implements VttSystem {
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   createDefaultActor(): Partial<BaseActor> {
+    // Тип актёра у системы один — персонаж (`DEFAULT_ACTOR.actorType`), поэтому
+    // запрошенный ядром тип здесь не читается: шаблон и лист всё равно одни
     return structuredClone(DEFAULT_ACTOR);
   }
 
@@ -1838,6 +2046,50 @@ export class Dnd5eVttSystem implements VttSystem {
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   getFeatGrantsSummary(feat: unknown): string {
     return isFeatSummarySource(feat) ? buildFeatGrantsSummary(feat) : '';
+  }
+
+  /**
+   * Сетка новой сцены D&D 5e (VTTG 0.9.923+): расстояния в футах, клетка — 5
+   * футов. Единицы на выбор остаются встроенные (футы, метры, мили,
+   * километры), поэтому свой список система не объявляет.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getDefaultGridSettings(): SystemGridDefaults {
+    return { units: RULES_DISTANCE_UNIT, scale: RULES_FEET_PER_CELL };
+  }
+
+  /**
+   * Единица расстояний правил D&D (VTTG 0.9.942+): футы. В них хук зрения
+   * отдаёт дальности, хук света — радиусы, а эффекты записывают радиус ауры;
+   * сцену хуки не видят, и ядро само переводит эти величины в единицу сцены
+   * (на сцене в метрах тёмное зрение 60 фт — 18,3 м, а не 60 м).
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getRulesDistanceUnit(): DistanceUnit {
+    return RULES_DISTANCE_UNIT;
+  }
+
+  /**
+   * Клетка правил D&D (VTTG 0.9.943+): 5 футов. По ней ядро сопоставляет
+   * клетки сцены с клетками правил, если клетка сцены — та же клетка в другой
+   * единице (1,5 м): ход 30 фт — ровно 6 клеток, разбег 10 фт — 2 клетки,
+   * тёмное зрение 60 фт — 12 клеток, а не 6,1 / 2,03 / 12,2. Тем же правилом
+   * система переводит свои пороги (`toSceneRangeLimit`), поэтому ядро и
+   * правила совпадают клетка в клетку.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getRulesCellSize(): number {
+    return RULES_FEET_PER_CELL;
+  }
+
+  /**
+   * Порядок ходов боя D&D 5e (VTTG 0.9.922+): по значению инициативы, от
+   * большего к меньшему. Ядро по этому ответу просит у участников бросок,
+   * показывает значения и даёт мастеру шаг назад по очереди.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getTurnOrder(): { mode: TurnOrderMode } {
+    return { mode: 'numeric' };
   }
 
   /**
@@ -1884,13 +2136,15 @@ export class Dnd5eVttSystem implements VttSystem {
       };
     }
 
-    // Сервер (или если rollFn не передан): Автоматический математический бросок
-    const roll = rollD20WithMode(rollMode);
+    // Сервер (или если rollFn не передан): бросок без роллера — тоже с
+    // костями для чата, чтобы данные броска были всегда
+    const { value: roll, rollData } = rollD20DataWithMode(rollMode);
 
     return {
       roll,
       modifier,
       total: roll + modifier,
+      rollData,
     };
   }
 
@@ -1975,6 +2229,13 @@ export class Dnd5eVttSystem implements VttSystem {
     timing: 'startOfTurn' | 'endOfTurn',
     context?: SystemTriggerContext,
   ): SystemDeferredTriggerResult {
+    // Ядро зовёт хук у каждой сущности мира дважды за смену хода: без этой
+    // проверки каждая спрашивала бы ядро об аурах и окружении фишки, и смена
+    // хода в большом мире на слабом сервере шла секундами
+    if (!hasSourceTurnWork(entity, turnActorId, timing, context)) {
+      return { changed: false, chatSummary: null };
+    }
+
     return withScenePresence(
       entity,
       context,
@@ -2013,7 +2274,7 @@ export class Dnd5eVttSystem implements VttSystem {
       this.outsidersGetTurnBoundaries = true;
     }
 
-    return withScenePresence(
+    return withChangedScenePresence(
       entity,
       context,
       expireWithConcentration(entity, context, (carrier) =>
@@ -2044,19 +2305,10 @@ export class Dnd5eVttSystem implements VttSystem {
     const isOutsider =
       context?.isInCombat !== undefined && !context.isInCombat(entity);
 
-    /**
-     * В бою ли сущность с таким id — по живой записи мира.
-     *
-     * @param entityId - id сущности
-     * @returns `true`, если она участник идущего боя
-     */
-    const isCombatantId = (entityId: string): boolean => {
-      const other = context?.getEntity?.(entityId);
+    const isCombatant = (entityId: string): boolean =>
+      isCombatantId(context, entityId);
 
-      return other !== undefined && context?.isInCombat?.(other) === true;
-    };
-
-    return withScenePresence(
+    return withChangedScenePresence(
       entity,
       context,
       expireWithConcentration(entity, context, (carrier) => {
@@ -2065,7 +2317,7 @@ export class Dnd5eVttSystem implements VttSystem {
         const turnsChanged = isOutsider
           ? expireOutsiderTurnEffects(
               carrier,
-              this.outsidersGetTurnBoundaries ? isCombatantId : undefined,
+              this.outsidersGetTurnBoundaries ? isCombatant : undefined,
             )
           : false;
 
@@ -2088,20 +2340,25 @@ export class Dnd5eVttSystem implements VttSystem {
     worldTime: number,
     context?: SystemTriggerContext,
   ): SystemDeferredTriggerResult {
-    if (
-      !isDndSceneEntity(entity)
-      || !hasEffectsToSettleByWorldTime(entity, worldTime)
-    ) {
+    if (!isDndSceneEntity(entity)) {
       return { changed: false, chatSummary: null };
     }
 
-    return withScenePresence(
-      entity,
-      context,
-      expireWithConcentration(entity, context, (carrier) =>
-        settleEffectsByWorldTime(carrier, worldTime),
-      ),
+    const isTurnPending = toTurnBoundaryPending(entity, context);
+
+    if (!hasEffectsToSettleByWorldTime(entity, worldTime, isTurnPending)) {
+      return { changed: false, chatSummary: null };
+    }
+
+    const expired = expireWithConcentration(entity, context, (carrier) =>
+      settleEffectsByWorldTime(carrier, worldTime, isTurnPending),
     );
+
+    // Конец заклинания мог наложить эффект этим же проходом (вялость
+    // «Ускорения»): срок по часам ставится сразу — часы могут и стоять
+    settleEffectsByWorldTime(entity, worldTime, isTurnPending);
+
+    return withScenePresence(entity, context, expired);
   }
 
   /**
@@ -2127,9 +2384,15 @@ export class Dnd5eVttSystem implements VttSystem {
     }
 
     const removed = effects.filter((effect) => !kept.includes(effect));
-    const hpBefore = resolveEntityCurrentHp(entity);
+
+    const maxHpBefore = resolveEntityMaxHp(entity);
 
     entity.activeEffects = kept;
+    clampCurrentHpToLoweredMax(entity, maxHpBefore);
+
+    // Хиты — после опускания до максимума: срабатывания конца каста считают
+    // свой урон от них
+    const hpBefore = resolveEntityCurrentHp(entity);
 
     const removal: SystemDeferredTriggerResult = {
       changed: true,
@@ -2354,13 +2617,17 @@ export class Dnd5eVttSystem implements VttSystem {
     const options = buildTriggerEventOptions(entity, context);
     const vertical = movement.verticalDistance ?? 0;
 
-    // Путь и высота — в единицах сцены, правила «за 10 футов» — в футах
-    const sceneUnit =
-      context?.getSceneSurroundings?.(entity)?.gridSettings.units;
+    // Путь и высота — в единицах сцены, правила «за 10 футов» — в футах:
+    // сетка сцены (единица и масштаб) переводит одно в другое. Сетку берём у
+    // самого перемещения (VTTG 0.9.943): у сущности бывают фишки на
+    // нескольких сценах, и «сцена вокруг» могла оказаться другой
+    const scene =
+      movement.gridSettings
+      ?? context?.getSceneSurroundings?.(entity)?.gridSettings;
 
     const fall =
       movement.fell && vertical > 0
-        ? applyFallToEntity(entity, vertical, rollDamageFormulaImpl, sceneUnit)
+        ? applyFallToEntity(entity, vertical, rollDamageFormulaImpl, scene)
         : undefined;
 
     // Свой путь — по плану и по высоте; падение своим ходом не считается
@@ -2387,7 +2654,7 @@ export class Dnd5eVttSystem implements VttSystem {
       entity,
       {
         distance: path,
-        sceneUnit,
+        scene,
         forced: movement.forced,
         offset: {
           dx: movement.to.x - movement.from.x,
@@ -2456,6 +2723,22 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
+   * Ответ за мастера на сервере (VTTG 0.9.957): игрок просил мастера бросить
+   * спасбросок существа (`recipient: 'gm'`, `serverFallback`), а мастера нет в
+   * сети или он не ответил за срок. Бросает сервер по своей сущности —
+   * клиент игрока за существо мастера не бросает. С VTTG 0.9.958 ядро даёт
+   * окружение — ауры чужих фишек учитываются в броске.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  answerRollRequestOnServer(
+    entity: SceneEntity,
+    request: UnansweredRollRequest,
+    context?: Pick<SystemTriggerContext, 'resolveAmbientEffects'>,
+  ): UnansweredRollRequestAnswer | undefined {
+    return answerSavingThrowOnServer(entity, request, context);
+  }
+
+  /**
    * Минимальный бросок кубиковой формулы урона D&D (сумма + выпавшие значения).
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
@@ -2467,8 +2750,7 @@ export class Dnd5eVttSystem implements VttSystem {
    * Последнее слово системы о форме условия ауры (VTTG 0.9.601+): ядро кладёт
    * накрытому эффект ауры целиком, а действовать у него должны только числа,
    * флаги и их условия — остальное система берёт из списка аур, и по обоим
-   * спискам оно сработало бы дважды. Старое ядро хук не зовёт и кладёт
-   * урезанную запись, как раньше.
+   * спискам оно сработало бы дважды.
    *
    * @param condition - условие, собранное ядром из эффекта ауры
    * @returns условие для `activeEffects` накрытого
@@ -2513,9 +2795,9 @@ export class Dnd5eVttSystem implements VttSystem {
    * без них гейт считает не то же, что показывает лист, — аура, дающая скорость
    * неходячему, на листе видна, а токен ею не двинется.
    *
-   * Хост передаёт их с VTTG 0.9.637 — и клиент (из своего стора аур), и
-   * сервер. На
-   * хосте старше аргумент не приходит, и гейт считает по одной сущности.
+   * Хост передаёт их и на клиенте (из своего стора аур), и на сервере.
+   * Аргумент в контракте необязательный: не пришёл — гейт считает по одной
+   * сущности.
    *
    * @param entity - сущность токена
    * @param ambientEffects - эффекты аур, накрывающих токен
@@ -2548,41 +2830,10 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
-   * Дальность хода сущности за один ход — старое приложение (до VTTG 0.9.751)
-   * красит по ней маршрут токена; новое берёт {@link getMovementModes}.
-   * Скорость на ход — {@link resolveTurnSpeed}.
-   *
-   * «Рывок» даёт прибавку, равную Скорости, — отсюда удвоение предела.
-   *
-   * Ауры с карты приходят отдельным списком по той же причине, что и у
-   * {@link getTotalMovementSpeed}; хост передаёт их с VTTG 0.9.637.
-   *
-   * @param entity - сущность токена
-   * @param ambientEffects - эффекты аур, накрывающих токен
-   */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  getMovementRange(
-    entity: SceneEntity,
-    ambientEffects: readonly BaseActiveEffect[] = [],
-  ): MovementRange | null {
-    // Сущность без данных системы считать не по чему
-    if (!isDndSceneEntity(entity)) {
-      return null;
-    }
-
-    const base = resolveTurnSpeed(
-      entity,
-      resolveActorStats(entity, collectDndAmbientEffects(ambientEffects)),
-    );
-
-    return base > 0 ? { base, extended: base * 2 } : { base: 0, extended: 0 };
-  }
-
-  /**
    * Виды перемещения сущности (VTTG 0.9.751+): ходьба с «Рывком» по маршруту
-   * и прыжок по прямой. Ядро с этим методом `getMovementRange` уже не зовёт —
-   * тот остаётся для старого приложения, и числа ходьбы у них общие
-   * (`resolveTurnSpeed`).
+   * и прыжок по прямой. Скорость на ход — `resolveTurnSpeed`; «Рывок» даёт
+   * прибавку, равную Скорости. Ауры с карты приходят отдельным списком по той
+   * же причине, что и у {@link getTotalMovementSpeed}.
    *
    * @param entity - сущность токена
    * @param ambientEffects - эффекты аур, накрывающих токен
@@ -2641,6 +2892,8 @@ export class Dnd5eVttSystem implements VttSystem {
    * Зрение сущности по правилам D&D — хук сцены приложения: тёмное зрение от
    * эффектов, предметов и умений поверх настроек токена. Ядро, которое хука
    * ещё не знает, его просто не зовёт — сцена тогда видит только токен.
+   * Дальности — в футах правил (`getRulesDistanceUnit`): ядро переведёт их в
+   * единицу сцены.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   resolveEntityVision(entity: SceneEntity): DndEntityVision | undefined {
@@ -2652,9 +2905,10 @@ export class Dnd5eVttSystem implements VttSystem {
   /**
    * Свет сущности по правилам D&D — самый сильный свет действующих эффектов
    * поверх света фишки. Хук для сцены приложения по образцу
-   * `resolveEntityVision`: ядро зовёт его при расчёте света фишки с VTTG 0.9.580;
-   * на хосте старше сцена видит только
-   * свет фишки.
+   * `resolveEntityVision`: ядро зовёт его при расчёте света фишки. Хук в
+   * контракте необязательный: без него сцена видит только свет фишки.
+   * Радиусы — в футах правил (`getRulesDistanceUnit`): ядро переведёт их в
+   * единицу сцены.
    */
   // eslint-disable-next-line class-methods-use-this -- хук для ядра: вызывается на экземпляре системы
   resolveEntityLight(entity: SceneEntity): DndEntityLight | undefined {
@@ -2667,19 +2921,21 @@ export class Dnd5eVttSystem implements VttSystem {
    * Рост фишки по правилам D&D (VTTG 0.9.780): сторона пространства по
    * размеру, лёжа — вдвое ниже. По нему ядро считает 3D-расстояние, глаз и
    * упор в потолок; на клиенте и сервере ответ один — те же данные сущности.
-   * Футы: хук не знает сетки сцены, а система меряет в футах.
+   * Сетки сцены хук не видит, поэтому рост — в футах правил, и ответ называет
+   * единицу: ядро само переводит его в единицу сцены (на сцене в метрах
+   * 5 футов — 1,52 м, а не 5 м).
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  resolveEntityHeight(entity: SceneEntity): number | undefined {
+  resolveEntityHeight(entity: SceneEntity): SystemEntityHeight | undefined {
     return isDndSceneEntity(entity)
-      ? resolveDndEntityHeight(entity)
+      ? { value: resolveDndEntityHeight(entity), units: RULES_DISTANCE_UNIT }
       : undefined;
   }
 
   /**
    * Объём шаблона по правилам D&D (VTTG 0.9.780): круг — сфера, цилиндр — своей
    * высоты, куб — вверх на сторону, конус — объёмный, линия — брус. Масштаб
-   * клетки передаёт хост (контракт 1.10.0); старый хост его не знает — тогда
+   * клетки передаёт хост; аргумент в контракте необязательный, и без него
    * клетка считается 5 футов, как в D&D.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
@@ -2695,14 +2951,16 @@ export class Dnd5eVttSystem implements VttSystem {
       origin,
       template,
       gridSize,
-      unitsPerCell ?? DEFAULT_TEMPLATE_UNITS_PER_CELL,
+      unitsPerCell ?? RULES_FEET_PER_CELL,
     );
   }
 
   /**
    * Достаёт ли аура по вертикали (VTTG 0.9.780): аура тянется на радиус во все
    * стороны от существа, и зазор между отрезками фишек по высоте не больше
-   * радиуса. План и перекрытия ядро проверило до вызова.
+   * радиуса. План и перекрытия ядро проверило до вызова. Отрезки — в единицах
+   * сцены; радиус, записанный в футах правил, ядро VTTG 0.9.942+ по
+   * `getRulesDistanceUnit` уже перевело в единицы сцены — сравнение прямое.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   auraReachesVertically(
@@ -2756,6 +3014,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
     const hpBefore = resolveEntityCurrentHp(entity);
     const totalBefore = hpBefore + resolveEntityTempHp(entity);
+    const maxHpBefore = resolveEntityMaxHp(entity);
 
     const effectsBefore = [...(entity.activeEffects ?? [])];
 
@@ -2792,7 +3051,16 @@ export class Dnd5eVttSystem implements VttSystem {
       - resolveEntityTempHp(entity);
 
     const rawHits = isRecord(state) ? parseDamageHits(state.damage) : [];
-    const hits = clampDamageHits(rawHits, loss);
+
+    const hits = clampDamageHits(
+      rawHits,
+      loss,
+      resolveEntityCurrentHp(entity) === 0,
+    );
+
+    // Снимок выключил или снял «Подмогу» — хиты не выше нового максимума.
+    // После подсчёта потери: опускание до максимума — не урон
+    clampCurrentHpToLoweredMax(entity, maxHpBefore);
 
     const damageResult = withDamageEvents(
       entity,
@@ -2872,10 +3140,11 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
-   * Возвращает итоговый КД сущности D&D 5e с учётом контекста входящей атаки.
+   * Возвращает итоговый КД сущности D&D 5e с учётом контекста входящей атаки
+   * (защита сущности в контракте ядра).
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  getEntityArmorClass(entity: SceneEntity, attackContext?: unknown): number {
+  getEntityDefense(entity: SceneEntity, attackContext?: unknown): number {
     if (!isDndSceneEntity(entity)) {
       return BASE_UNARMORED_AC;
     }
@@ -3035,8 +3304,10 @@ export class Dnd5eVttSystem implements VttSystem {
    * Здесь же пересчитываются состояния с правилом «вешать автоматически»
    * (`autoConditions.ts`): Ядро прогоняет персонажа через этот метод на каждой
    * записи, и значки сверяются с сущностью, каким бы путём она ни поменялась.
-   * По той же причине здесь закрывается серия спасбросков от смерти у
-   * персонажа с хитами выше нуля: окно хитов и отдых пишут мимо боевого снимка.
+   * По той же причине здесь у персонажа с хитами выше нуля закрывается серия
+   * спасбросков от смерти и снимается метка «Мёртв»: окно хитов, отдых и
+   * кнопки у фишки пишут мимо боевого снимка, а метка, пережившая подъём,
+   * при следующем падении до нуля сразу выводила бы персонажа из боя.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   normalizeActor(actor: BaseActor): void {
@@ -3044,7 +3315,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
     if (isDndSceneEntity(actor)) {
       syncAutoAppliedConditions(actor);
-      closeDeathSavesAboveZeroHp(actor);
+      clearDeathStateAboveZeroHp(actor);
     }
   }
 
@@ -3147,25 +3418,6 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
-   * Определяет состояние здоровья по текущим и максимальным ХП по правилам системы.
-   */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  getHealthCondition(
-    currentHp: number,
-    maxHp: number,
-    isActor?: boolean,
-    customConditions?: unknown[],
-  ):
-    { key: string; nameEn: string; nameRu: string; color: string } | undefined {
-    return getHealthCondition(
-      currentHp,
-      maxHp,
-      isActor,
-      isHealthConditionArray(customConditions) ? customConditions : undefined,
-    );
-  }
-
-  /**
    * Возвращает таблицу состояний здоровья D&D 5e по умолчанию (пороги %ХП).
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
@@ -3174,64 +3426,182 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
-   * Возвращает сводку ХП актёра для HUD выбранного токена (панель над сценой).
-   * Читает `system.hitPoints` защитно из нейтрального блоба — ядро не знает
-   * имён D&D-полей.
+   * Ресурсы сущности для полосок ядра (VTTG 0.9.920+): у D&D 5e это одна
+   * полоса — хиты. Числа те же, что у плитки хитов листа: максимум с учётом
+   * эффектов (`hitPoints.max`), временные хиты отдельно. Максимум считается
+   * тем же `resolveEntityMaxHp`, что у лечения и ограничения текущих хитов
+   * сверху, — иначе после «Помощи» над фишкой было бы «25/20». Текущие хиты —
+   * `resolveEntityCurrentHp`: у существа без явного `current` это полный запас
+   * листа; временные необязательны у обоих видов сущностей и читаются защитно.
    *
-   * Максимум берётся с учётом эффектов (ключ `hitPoints.max`) — тем же
-   * расчётом, что у плитки хитов листа и у ограничения текущих хитов сверху.
-   * Иначе после «Ложной жизни» HUD показывал бы 25/20: текущие хиты выше
-   * собственного максимума.
+   * Хиты помечены здоровьем (`health`): только тогда ядро красит полосу и
+   * пишет слово над фишкой по таблице состояний здоровья мира («Невредим…
+   * Мёртв»). Без отметки полоса была бы цвета темы, а слова не было бы вовсе.
+   *
+   * Погибшему персонажу слово задаём сами (`stateLabel`) — название состояния
+   * «Мёртв». Таблица мира судит по одним хитам и персонажа на нуле называет
+   * «Без сознания», а трекер боя по `getEntityVitality` уже показывает его
+   * выбывшим: без своего слова фишка и трекер расходились бы.
+   *
+   * Сущность не в форме D&D — `undefined`: ядро откатится на свой запасной путь.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  getActorHudSummary(actor: BaseActor): {
-    hp: { current: number; max: number; temp: number };
-  } {
-    const hitPoints = isRecord(actor.system.hitPoints)
-      ? actor.system.hitPoints
-      : undefined;
-
-    const baseMax = typeof hitPoints?.max === 'number' ? hitPoints.max : 0;
-
-    return {
-      hp: {
-        current: typeof hitPoints?.current === 'number' ? hitPoints.current : 0,
-        max: isDndSceneEntity(actor) ? resolveEntityMaxHp(actor) : baseMax,
-        temp: typeof hitPoints?.temp === 'number' ? hitPoints.temp : 0,
-      },
-    };
-  }
-
-  /**
-   * Возвращает хиты сущности для полосы и подписи НАД ТОКЕНОМ на сцене.
-   *
-   * Ядро читало `system.hitPoints` непрозрачным блобом и брало поле `max`, где
-   * записан исходный запас листа. Но записанный максимум — не весь максимум:
-   * эффект с ключом `hitPoints.max` («Помощь») поднимает потолок, и вылеченная
-   * до 25 сущность с `max: 20` рисовалась над токеном как «25/20» — полоса
-   * упиралась в край и спорила с листом.
-   *
-   * Поэтому максимум считается тем же `resolveEntityMaxHp`, что и плитка хитов
-   * листа, лечение и ограничение текущих хитов сверху: разнобой не должен
-   * вернуться с другой стороны. Текущие хиты — `resolveEntityCurrentHp`: у
-   * существа без явного `current` это полный запас ЛИСТА (см. `hitPoints.ts`).
-   *
-   * Сущность не в форме D&D — `undefined`, ядро откатится на чтение блоба само.
-   */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  getEntityHitPoints(
-    entity: SceneEntity,
-  ): { current: number; max: number; temp: number } | undefined {
+  getEntityResources(entity: SceneEntity): EntityResource[] | undefined {
     if (!isDndSceneEntity(entity)) {
       return undefined;
     }
 
-    return {
+    const hitPoints: EntityResource = {
+      key: HIT_POINTS_RESOURCE_KEY,
+      label: HIT_POINTS_RESOURCE_LABEL,
       current: resolveEntityCurrentHp(entity),
       max: resolveEntityMaxHp(entity),
-      // Временные хиты необязательны у обоих видов сущностей — читаем защитно,
-      // как это делает `getActorHudSummary`
       temp: resolveEntityTempHp(entity),
+      primary: true,
+      health: true,
+    };
+
+    const deathLabel = isDeadCharacter(entity)
+      ? getConditionEntry(DEATH_CONDITION_KEY)?.nameRu
+      : undefined;
+
+    return [deathLabel ? { ...hitPoints, stateLabel: deathLabel } : hitPoints];
+  }
+
+  /**
+   * Лежит ли сущность и выбыла ли она из боя (VTTG 0.9.920+).
+   *
+   * Правило D&D 5e: на нуле хитов лежит любой. Из очереди боя выбывает
+   * существо на нуле хитов и персонаж, который погиб — три проваленных
+   * спасброска от смерти или урон не меньше максимума хитов (метка «Мёртв»,
+   * `isActorDead`). Персонаж на нуле без сознания НЕ выбывает: в свой ход он
+   * бросает спасброски от смерти. Сущность без максимума хитов (сундук,
+   * декорация) не лежит никогда.
+   *
+   * «На нуле» у существа — `isCreatureDeadByHitPoints` (`<= 0`), у персонажа —
+   * `isEntityAtZeroHp` (`=== 0`): хиты персонажа нормализация данных держит не
+   * ниже нуля, так что для него обе проверки совпадают.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getEntityVitality(entity: SceneEntity): EntityVitality | undefined {
+    if (!isDndSceneEntity(entity)) {
+      return undefined;
+    }
+
+    if (isCreatureEntity(entity)) {
+      const down = isCreatureDeadByHitPoints(entity);
+
+      return { down, defeated: down };
+    }
+
+    return {
+      down: isEntityAtZeroHp(entity),
+      defeated: isDeadCharacter(entity),
+    };
+  }
+
+  /**
+   * Записывает текущие хиты — кнопки «+» / «−» и поле ввода у фишки на сцене
+   * (VTTG 0.9.920+). Пишется только текущее значение: записанный максимум и
+   * временные хиты остаются как были.
+   *
+   * Возвращает КОПИЮ: сущность приходит из стора клиента, мутировать её нельзя.
+   * Копируются только `system` и `hitPoints` — глубокий клон реактивной
+   * сущности через `structuredClone` падает.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  setEntityResourceValue(
+    entity: SceneEntity,
+    resourceKey: string,
+    current: number,
+  ): SceneEntity | null {
+    if (
+      resourceKey !== HIT_POINTS_RESOURCE_KEY
+      || !isDndSceneEntity(entity)
+      || !Number.isFinite(current)
+    ) {
+      return null;
+    }
+
+    const nextCurrent = Math.max(
+      0,
+      Math.min(resolveEntityMaxHp(entity), Math.trunc(current)),
+    );
+
+    // Ветка по виду сущности обязательна: у персонажа и существа формы хитов
+    // разные, без сужения копия `system` не сходится по типам
+    if (isCreatureEntity(entity)) {
+      return {
+        ...entity,
+        system: {
+          ...entity.system,
+          hitPoints: { ...entity.system.hitPoints, current: nextCurrent },
+        },
+      };
+    }
+
+    if (isActorEntity(entity)) {
+      const changed = {
+        ...entity,
+        system: {
+          ...entity.system,
+          hitPoints: { ...entity.system.hitPoints, current: nextCurrent },
+        },
+      };
+
+      // Подняли с нуля — серия и метка смерти снимаются тут же, в той же
+      // копии: помощник лишь перезаписывает поля копии, исходную сущность не
+      // трогает. Сервер затем ещё раз прогонит персонажа через `normalizeActor`
+      clearDeathStateAboveZeroHp(changed);
+
+      return changed;
+    }
+
+    return null;
+  }
+
+  /**
+   * Случайный запас хитов копии существа — бросок формулы хитов статблока
+   * (VTTG 0.9.920+). `undefined` — формулы нет либо бросок не дал положительного
+   * числа (текстовые хиты вида «половина хитов призывателя»): копия берёт
+   * запас источника.
+   */
+  rollCreatureInstanceResource(creature: BaseCreature): number | undefined {
+    const hitPoints = creature.system.hitPoints;
+
+    if (!isRecord(hitPoints) || typeof hitPoints.formula !== 'string') {
+      return undefined;
+    }
+
+    const rolled = this.rollDamageFormula(hitPoints.formula).total;
+
+    return rolled > 0 ? rolled : undefined;
+  }
+
+  /**
+   * Задаёт копии существа запас хитов — текущим значением и максимумом
+   * (VTTG 0.9.920+). Число пришло от клиента: округляем до целого запаса не
+   * меньше единицы, нечисло отбрасываем.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  applyCreatureInstanceResource(
+    creature: BaseCreature,
+    value: number,
+  ): BaseCreature {
+    const hitPoints = creature.system.hitPoints;
+
+    if (!isRecord(hitPoints) || !Number.isFinite(value)) {
+      return creature;
+    }
+
+    const rolled = Math.max(1, Math.trunc(value));
+
+    return {
+      ...creature,
+      system: {
+        ...creature.system,
+        hitPoints: { ...hitPoints, current: rolled, max: rolled },
+      },
     };
   }
 

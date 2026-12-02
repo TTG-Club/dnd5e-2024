@@ -11,8 +11,6 @@
  * - Смерть на уровне 6
  */
 
-import type { SkillType } from '@vtt/shared';
-
 import type {
   ActiveEffect,
   EffectChange,
@@ -25,6 +23,7 @@ import type { ConditionKey, ConditionRef } from './conditionKeys.js';
 import type { WorldConditionDefinition } from './conditionRegistry.js';
 import type { ConditionEntry } from './consts.js';
 import type { EffectTrigger } from './effectTriggerTypes.js';
+import type { SkillType } from './types.js';
 
 import { generateId } from '@vtt/shared';
 

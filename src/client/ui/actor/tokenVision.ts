@@ -1,10 +1,10 @@
 import type { TokenSettings } from '@vtt/shared';
 
 import {
-  TOKEN_DARKVISION_DEFAULT,
-  TOKEN_VISION_RANGE_DEFAULT,
-} from '@/core/tokenConsts';
-import { isTokenVisionEnabled } from '@vtt/shared/system/dnd.js';
+  isTokenVisionEnabled,
+  TOKEN_DARKVISION_DEFAULT_FEET,
+  TOKEN_VISION_RANGE_DEFAULT_FEET,
+} from '@vtt/shared/system/dnd.js';
 
 import { TOKEN_VISION_ANGLE_DEFAULT } from './constants';
 
@@ -38,8 +38,8 @@ export function readTokenVision(
 
   return {
     enabled: isTokenVisionEnabled(token),
-    range: vision?.range ?? TOKEN_VISION_RANGE_DEFAULT,
-    darkvision: vision?.darkvision ?? TOKEN_DARKVISION_DEFAULT,
+    range: vision?.range ?? TOKEN_VISION_RANGE_DEFAULT_FEET,
+    darkvision: vision?.darkvision ?? TOKEN_DARKVISION_DEFAULT_FEET,
     angle: vision?.angle ?? TOKEN_VISION_ANGLE_DEFAULT,
   };
 }

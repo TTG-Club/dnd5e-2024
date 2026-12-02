@@ -8,11 +8,10 @@
  * от пайплайна эффектов: цикла не возникает.
  */
 
-import type { SkillType } from '@vtt/shared';
-
 import type { ActiveEffect } from './activeEffectTypes.js';
 import type { ConditionRef } from './conditionKeys.js';
 import type { EffectTrigger } from './effectTriggerTypes.js';
+import type { SkillType } from './types.js';
 
 import {
   resolveEffectLandingGates,

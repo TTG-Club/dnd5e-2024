@@ -24,6 +24,7 @@
 
   import { useResolvedStats } from '../../composables/useResolvedStats';
   import { resolveSheetPopOutButton } from '../../composables/useSheetMinimize';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import ActorHeaderSection from './ActorHeaderSection.vue';
   import {
     ACTOR_HEADER_LABELS,
@@ -167,6 +168,7 @@
   // активными эффектами — ключи `sense.*` считает тот же пайплайн, что КД и
   // скорости. Разрешаем статы здесь же, как это делают боковые панели листа
   const { resolvedStats } = useResolvedStats(toRef(() => props.actor));
+  const { measure } = useWorldDistance();
 
   /**
    * Доступные типы зрения актёра: зрение токена, чувства черт и чувства
@@ -615,7 +617,7 @@
                 <span class="font-medium">{{ entry.label }}:</span>
 
                 <span class="ml-auto text-dimmed">
-                  {{ formatVisionRange(entry.range) }}
+                  {{ formatVisionRange(entry.range, measure) }}
                 </span>
 
                 <!-- Звёздочка-сноска: пояснение к таким чувствам под списком -->

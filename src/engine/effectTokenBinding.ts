@@ -16,14 +16,13 @@
  * @module system/dnd/effectTokenBinding
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { ActiveEffect, EffectChange } from './activeEffectTypes.js';
 import type { EffectPay } from './effectPayTypes.js';
 import type {
   EffectTrigger,
   EffectTriggerAction,
 } from './effectTriggerTypes.js';
+import type { DamagePart } from './types.js';
 
 import { resolveDiceCountExpressions } from './diceCountExpressions.js';
 import { priceHasAmount } from './effectPayTypes.js';

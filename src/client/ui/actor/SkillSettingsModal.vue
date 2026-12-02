@@ -15,11 +15,13 @@
    * Правки копятся в черновике до «Применить»: числа в окне пересчитываются
    * сразу, а лист узнаёт о них только по кнопке.
    */
-  import type { AbilityType, ProficiencyLevel, SkillType } from '@vtt/shared';
   import type {
+    AbilityType,
     DnDCustomBonus,
     DnDCustomBonusContext,
     DnDSkillSettings,
+    ProficiencyLevel,
+    SkillType,
   } from '@vtt/shared/system/dnd.js';
 
   import { computed, ref, watch } from 'vue';

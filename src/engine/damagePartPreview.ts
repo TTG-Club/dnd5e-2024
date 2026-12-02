@@ -11,11 +11,10 @@
  * разошлись бы на первой же хитрой формуле.
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { CreatureCategory } from './creatureTypes.js';
 import type { DamageTypeChoice, HealKind } from './formulaTokens.js';
 import type { ResolvedDamagePartInput, TargetHpGate } from './spellUtils.js';
+import type { DamagePart } from './types.js';
 
 import { FORMULA_VARIABLE_LABELS, isCreatureCategory } from './consts.js';
 import {

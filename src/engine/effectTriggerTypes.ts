@@ -12,7 +12,7 @@
  * новое, чего старые поля не выражают, лежит в `ActiveEffect.triggers`.
  */
 
-import type { AbilityType, DamagePart, EffectDuration } from '@vtt/shared';
+import type { EffectDuration } from '@vtt/shared';
 
 import type {
   EffectEscape,
@@ -23,6 +23,7 @@ import type {
 import type { ConditionRef } from './conditionKeys.js';
 import type { CreatureCategory } from './creatureTypes.js';
 import type { EffectPay } from './effectPayTypes.js';
+import type { AbilityType, DamagePart } from './types.js';
 
 /** События, на которые срабатывание реагирует уже сейчас */
 export const EFFECT_TRIGGER_EVENTS = [
@@ -1012,9 +1013,6 @@ export interface EffectTriggerGrantInspirationAction {
   type: 'grantInspiration';
   on?: EffectTriggerActionGate;
 }
-
-/** Шаг пути, который окно предлагает первым, когда автор включает повтор: клетка */
-export const DEFAULT_TRIGGER_PATH_FEET = 5;
 
 /** Наименьший шаг пути события перемещения */
 export const MIN_TRIGGER_PATH_FEET = 1;

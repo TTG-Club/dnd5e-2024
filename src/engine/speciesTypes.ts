@@ -30,7 +30,7 @@ export type SpeciesGrant =
 export interface SkillProficiencyGrant {
   type: 'skillProficiency';
   count: number;
-  from: import('@vtt/shared').SkillType[];
+  from: import('./types.js').SkillType[];
 }
 
 export interface WeaponProficiencyGrant {
@@ -53,7 +53,7 @@ export interface ToolProficiencyGrant {
 
 export interface SavingThrowProficiencyGrant {
   type: 'savingThrowProficiency';
-  abilities: import('@vtt/shared').AbilityType[];
+  abilities: import('./types.js').AbilityType[];
 }
 
 export interface LanguageGrant {
@@ -67,7 +67,7 @@ export interface LanguageGrant {
  * иммунитет или уязвимость (гибко, в отличие от прежнего «только сопротивление»).
  */
 export interface DamageDefenseEntry {
-  damageType: import('@vtt/shared').DefensibleDamageType;
+  damageType: import('./types.js').DefensibleDamageType;
   kind: import('./damageConstants.js').DamageDefenseKind;
 }
 
@@ -153,7 +153,7 @@ export interface GrantedSpellRef {
    * У группы выдачи, а не только у записи целиком: один набор заклинаний записи
    * может считаться от одной характеристики, другой — от другой.
    */
-  spellcastingAbility?: import('@vtt/shared').AbilityType;
+  spellcastingAbility?: import('./types.js').AbilityType;
   /**
    * ЭТИ заклинания не нужно готовить; пусто — отметка берётся у записи. Заклинания
    * домена всегда подготовлены, а выданное тем же умением сверх них подготовку
@@ -273,7 +273,7 @@ export interface SpeciesDefinition {
   automation?: boolean;
 
   creatureType: CreatureType;
-  size: import('@vtt/shared').CreatureSize[];
+  size: import('./types.js').CreatureSize[];
 
   /**
    * Рост в футах по каждому размеру из {@link SpeciesDefinition.size} — так же,
@@ -282,7 +282,7 @@ export interface SpeciesDefinition {
    * вида. Ключи — только те размеры, у которых рост указан.
    */
   heights?: Partial<
-    Record<import('@vtt/shared').CreatureSize, SpeciesHeightRange>
+    Record<import('./types.js').CreatureSize, SpeciesHeightRange>
   >;
 
   speed: {
@@ -336,7 +336,7 @@ export interface ActorSpeciesEntry {
   /** Компендиум, из которого взят вид; см. {@link ActorClassEntry.packId} */
   packId?: string;
   creatureType: CreatureType;
-  size: import('@vtt/shared').CreatureSize;
+  size: import('./types.js').CreatureSize;
   /**
    * Ключ выбранной записи-подвида (новая модель: подвид — самостоятельная
    * запись с {@link SpeciesDefinition.parentKey}). Пусто — подвид не выбран либо

@@ -17,12 +17,10 @@
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
   import { useChatStore } from '@/stores/chatStore';
   import { useWorldStore } from '@/stores/worldStore';
-  import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
   import {
     ACTION_LIMIT_READY_STATE,
     AREA_SHAPE_LABELS,
     creatureActionHasSave,
-    DEFAULT_REACH_FEET,
     describeCreatureDamageCondition,
     findCreatureActionBlock,
     getActionDescriptionMarkdown,
@@ -56,6 +54,7 @@
   import { hasActionSelfEffects } from '../../composables/effectActivationUse';
   import { isEntityOwnTurn } from '../../composables/encounterTurn';
   import { listAmbientEffects } from '../../composables/useResolvedStats';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
     ABILITY_SHORT_LABELS,
@@ -67,6 +66,7 @@
   import {
     formatAttackRange,
     formatMeleeOrRangedDistances,
+    resolveRecordAttackDistances,
   } from '../actor/utils/formatAttackDistances';
   import { formatSignedNumber } from '../actor/utils/formatSignedNumber';
   import {
@@ -222,6 +222,7 @@
   const systemDataStore = useSystemDataStore();
   const chatStore = useChatStore();
   const worldStore = useWorldStore();
+  const { measure, formatRecord } = useWorldDistance();
 
   /**
    * Счётчик легендарных действий за раунд: «3/раунд». Хвост встаёт сразу за
@@ -573,14 +574,13 @@
    *   «Рукопашная или дальнобойная, 5 фт. / 30/120 фт.»
    */
   function getActionSubtitle(action: CreatureAction): string {
-    const unit = DISTANCE_UNIT_SHORT[action.distanceUnit ?? 'ft'];
-
     if (action.areaOfEffect) {
       const shape =
         AREA_SHAPE_LABELS[action.areaOfEffect.shape]
         ?? action.areaOfEffect.shape;
 
-      return `${shape} ${action.areaOfEffect.size} ${unit}`;
+      // Область — в своей единице: она бывает крупной при мелкой дальности
+      return `${shape} ${formatRecord(action.areaOfEffect.size, action.areaOfEffect.unit)}`;
     }
 
     if (!action.rangeType) {
@@ -588,24 +588,19 @@
     }
 
     const kind = CREATURE_RANGE_TYPE_LABELS[action.rangeType];
+    const distances = resolveRecordAttackDistances(action, measure.value);
 
     if (action.rangeType === 'meleeOrRanged') {
-      return `${kind}, ${formatMeleeOrRangedDistances({
-        reach: action.reach ?? DEFAULT_REACH_FEET,
-        range: action.range,
-        unitLabel: unit,
-      })}`;
+      return `${kind}, ${formatMeleeOrRangedDistances(distances)}`;
     }
 
     if (action.rangeType === 'ranged') {
-      if (!action.range) {
-        return kind;
-      }
-
-      return `${kind}, ${formatAttackRange(action.range, unit)}`;
+      return distances.range
+        ? `${kind}, ${formatAttackRange(distances.range, distances.unitLabel)}`
+        : kind;
     }
 
-    return `${kind}${CREATURE_ACTIONS_BLOCK_LABELS.reachPrefix}${action.reach ?? DEFAULT_REACH_FEET} ${unit}`;
+    return `${kind}${CREATURE_ACTIONS_BLOCK_LABELS.reachPrefix}${distances.reach} ${distances.unitLabel}`;
   }
 
   /**

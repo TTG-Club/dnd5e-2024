@@ -9,9 +9,8 @@
  * @module system/dnd/triggerDamageParts
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { EffectTrigger } from './effectTriggerTypes.js';
+import type { DamagePart } from './types.js';
 
 /**
  * Есть ли у срабатываний часть урона или лечения, которая проходит проверку.

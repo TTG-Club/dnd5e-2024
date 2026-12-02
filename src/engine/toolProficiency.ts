@@ -26,7 +26,7 @@
  * @module system/dnd/toolProficiency
  */
 
-import type { ToolCategory } from '@vtt/shared';
+import type { ToolCategory } from './dndEntities.js';
 
 import { TOOLS_LABELS, TOOLS_LIST } from './consts.js';
 

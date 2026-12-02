@@ -8,18 +8,18 @@
 
 import type {
   DiagonalRule,
-  DistanceUnit,
   MeasurementTemplate,
   PreparedSight3d,
   ScenePoint3d,
   SceneVerticalModel,
-  SpellAreaOfEffect,
   Token,
   VerticalRange,
 } from '@vtt/shared';
 
+import type { SceneDistanceScale } from './attackUtils.js';
+import type { SpellAreaOfEffect } from './spellTypes.js';
+
 import {
-  convertDistance,
   getPointVerticalRange,
   getTokenPlanCenter,
   getTokenVerticalRange,
@@ -28,6 +28,8 @@ import {
   isPointInCircle,
   normalizeFloorId,
 } from '@vtt/shared';
+
+import { toSceneRangeLimit } from './attackUtils.js';
 
 /**
  * Половинный угол конуса D&D 5e (радианы).
@@ -314,12 +316,6 @@ export function isPointInTemplate(
 const TEMPLATE_VOLUME_EPSILON_PX = 0.1;
 
 /**
- * Сколько единиц сцены в клетке, когда хук ядра сетки не назвал: клетка D&D —
- * 5 футов.
- */
-export const DEFAULT_TEMPLATE_UNITS_PER_CELL = 5;
-
-/**
  * Попадает ли точка в ОБЪЁМ шаблона по правилам D&D 5e (PHB 2024, «Области
  * воздействия»):
  * - круг (`circle`) — **сфера** с центром в точке начала: огненный шар
@@ -425,13 +421,14 @@ export function isPointInTemplateVolume(
  *
  * @param template - размещённый шаблон
  * @param area - область заклинания; нет — шаблон как есть
- * @param sceneUnit - единицы сцены; нет — высота в единицах записи
+ * @param scene - сетка сцены (единица и масштаб) либо единица; нет — высота в
+ *   единицах записи. Пересчёт — тот же, каким ядро ставит размер шаблона
  * @returns шаблон с высотой цилиндра
  */
 export function withTemplateAreaHeight(
   template: MeasurementTemplate,
   area: SpellAreaOfEffect | undefined,
-  sceneUnit: DistanceUnit | undefined,
+  scene: SceneDistanceScale | undefined,
 ): MeasurementTemplate {
   if (
     template.type !== 'cylinder'
@@ -443,8 +440,8 @@ export function withTemplateAreaHeight(
 
   return {
     ...template,
-    height: sceneUnit
-      ? convertDistance(area.height, area.unit, sceneUnit)
+    height: scene
+      ? toSceneRangeLimit(area.height, area.unit, scene)
       : area.height,
   };
 }

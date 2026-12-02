@@ -1,11 +1,14 @@
 <script setup lang="ts">
-  import type { ChatBadge, DamageApplyResult, DamageType } from '@vtt/shared';
+  import type { ChatBadge } from '@vtt/shared';
   import type {
     AttackHitConsequences,
     AttackRollMode,
     AttackRollModeReasons,
+    DamageApplyResult,
     DamageHitDetails,
+    DamageType,
     DndIncomingAttackContext,
+    ForcedSaveOutcome,
     IncomingAttackContext,
     RollContext,
   } from '@vtt/shared/system/dnd.js';
@@ -30,10 +33,15 @@
   } from './diceRollTypes';
   import type { SneakAttackPanelState } from './sneakAttackPanel';
 
-  import { promiseTimeout } from '@vueuse/core';
-  import { computed, onBeforeUnmount, ref, watch } from 'vue';
+  import { promiseTimeout, useEventListener } from '@vueuse/core';
+  import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
+  import {
+    MODAL_MINIMIZED_ATTR,
+    MODAL_POPPED_OUT_ATTR,
+    MODAL_Z_INDEX_ATTR,
+  } from '@/shared_ui/composables/useModalManager';
   import { Z_INDEX } from '@/shared_ui/consts';
   import { useChatStore } from '@/stores/chatStore';
   import { useDiceRollerStore } from '@/stores/diceRollerStore';
@@ -63,6 +71,7 @@
     pickSneakAttackOptions,
     previewDamageConsequences,
     raiseDiceToMinimum,
+    readDamageApplyResult,
     resolveAttackLanded,
     rollRandomDamageTypeChoices,
     SAVE_TYPE_LABELS,
@@ -87,6 +96,7 @@
     useDamageTypeLabel,
   } from '../../composables/damageTypeChoice';
   import { buildIncomingAttackContext } from '../../composables/incomingAttack';
+  import { resolveRollWindowCloseStep } from '../../composables/saveWindowClose';
   import { resolveAttackerIgnoredResistances } from '../../composables/spellResolutionShared';
   import { isSneakAttackOptionSelectable } from '../../composables/useBonusDamageParts';
   import {
@@ -106,6 +116,7 @@
     SPELL_LEVEL_SUFFIX,
     WILLING_SAVE_TOTAL,
   } from './constants';
+  import { isEscapeInNestedLayer } from './nestedLayerEscape';
   import {
     describeSneakAttackOptionBlock,
     stripCunningStrikePrefix,
@@ -198,6 +209,14 @@
      * («Согласная цель не совершает спасбросок»)
      */
     allowWilling?: boolean;
+    /**
+     * Спасбросок можно засчитать без броска: «Засчитать успех» и «Засчитать
+     * провал». Ждущий получает исход с пометкой `forced`, в чат уходит
+     * честная строка `forcedChatLine`
+     */
+    allowForcedOutcome?: boolean;
+    /** Строка в чат о засчитанном без броска исходе; нет — в чат ничего */
+    forcedChatLine?: (forced: ForcedSaveOutcome) => string;
     /** Тип урона для расчета сопротивлений */
     damageType?: string;
     /** Сложность проверки/спасброска для вывода успеха или провала */
@@ -291,6 +310,12 @@
      * своё, и крестик, как раньше, значит «не бросать».
      */
     onDecline?: () => void;
+    /**
+     * Закрытие окна — отказ от спасброска цели (своё окно без запроса):
+     * крестик, Escape и щелчок мимо не закрывают окно сразу, а спрашивают
+     * подтверждение с этим пояснением. Нет — окно закрывается как обычно
+     */
+    confirmCancelText?: string;
     /** Коллбэк при попадании атаки (вызывается даже если нет формулы урона). */
     onHit?: (attack?: AttackRollSnapshot) => void;
     /**
@@ -368,6 +393,7 @@
     onCheckRoll: undefined,
     onCancel: undefined,
     onDecline: undefined,
+    confirmCancelText: undefined,
     onHit: undefined,
     damageTypeChoice: undefined,
     damageVariants: undefined,
@@ -380,6 +406,8 @@
     targetDc: undefined,
     actorName: undefined,
     allowWilling: false,
+    allowForcedOutcome: false,
+    forcedChatLine: undefined,
   });
 
   const emit = defineEmits<{
@@ -396,8 +424,16 @@
 
   const isOpen = computed({
     get: () => props.open,
-    set: (value) => emit('update:open', value),
+    set: (value) => {
+      handleOpenRequest(value);
+    },
   });
+
+  /** На экране подтверждение отказа вместо окна броска */
+  const isConfirmingCancel = ref(false);
+
+  /** Отказ подтверждён: следующее закрытие уже не спрашивает */
+  let cancelConfirmed = false;
 
   const bonusValue = ref(0);
   const rollType = ref<RollVisibility>('public');
@@ -698,7 +734,7 @@
           }
         : undefined;
 
-    return targetStore.getTargetAc(attackContext);
+    return targetStore.getTargetDefense(attackContext);
   });
 
   /**
@@ -1070,6 +1106,149 @@
   }
 
   /**
+   * Окно просят открыть или закрыть. Закрытие своего окна спасброска —
+   * отказ по цели, поэтому крестик, Escape и щелчок мимо сначала спрашивают
+   * подтверждение; на открытом подтверждении они значат «вернуться к броску».
+   * Явные кнопки (бросок, «Отказаться») закрывают окно сразу.
+   *
+   * @param value - открыть или закрыть
+   */
+  function handleOpenRequest(value: boolean): void {
+    if (!value) {
+      const step = resolveRollWindowCloseStep({
+        confirmRequired: props.confirmCancelText !== undefined,
+        hasRolled: hasRolled.value,
+        closeAccepted: cancelNotified || cancelConfirmed,
+        confirming: isConfirmingCancel.value,
+      });
+
+      if (step === 'askConfirm') {
+        isConfirmingCancel.value = true;
+
+        return;
+      }
+
+      if (step === 'backToRoll') {
+        isConfirmingCancel.value = false;
+
+        return;
+      }
+    }
+
+    emit('update:open', value);
+  }
+
+  /** Подтверждение: отказаться от спасброска — окно закрывается отказом */
+  function confirmCancel(): void {
+    cancelConfirmed = true;
+    isConfirmingCancel.value = false;
+    emit('update:open', false);
+  }
+
+  /** Подтверждение: вернуться к броску — окно остаётся */
+  function returnToRoll(): void {
+    isConfirmingCancel.value = false;
+  }
+
+  /** Содержимое окна: по нему находится сам диалог окна */
+  const bodyRoot = useTemplateRef<HTMLElement>('bodyRoot');
+
+  /**
+   * Верхнее ли это окно приложения — то, что закрыл бы Escape. Правило то же,
+   * что у глобального Escape хоста: свёрнутые и вынесенные окна не в счёт.
+   *
+   * @returns `true`, если Escape закрыл бы это окно
+   */
+  function isTopDialog(): boolean {
+    const ownDialog = bodyRoot.value?.closest(`[${MODAL_Z_INDEX_ATTR}]`);
+
+    if (!ownDialog) {
+      return false;
+    }
+
+    let topDialog: Element | null = null;
+    let topZIndex = -Infinity;
+
+    for (const dialog of document.querySelectorAll(
+      `[${MODAL_Z_INDEX_ATTR}]:not([${MODAL_MINIMIZED_ATTR}]):not([${MODAL_POPPED_OUT_ATTR}])`,
+    )) {
+      const zIndexValue = Number(dialog.getAttribute(MODAL_Z_INDEX_ATTR));
+
+      if (zIndexValue > topZIndex) {
+        topZIndex = zIndexValue;
+        topDialog = dialog;
+      }
+    }
+
+    return topDialog === ownDialog;
+  }
+
+  /** Идёт пересылка Escape вложенному слою — свой перехват её пропускает */
+  let isRedispatchingNestedEscape = false;
+
+  /**
+   * Escape во вложенном списке окна: закрыть надо только список. Слой Reka
+   * слушает Escape на `window`, а глобальный Escape хоста — на `document` и
+   * закрыл бы всё окно мимо подтверждения. Поэтому исходное событие дальше
+   * не идёт, а слою уходит копия прямо на `window` — до `document` хоста она
+   * не доходит.
+   *
+   * @param event - нажатие Escape
+   */
+  function closeNestedLayer(event: KeyboardEvent): void {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    isRedispatchingNestedEscape = true;
+
+    try {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: event.key,
+          code: event.code,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    } finally {
+      isRedispatchingNestedEscape = false;
+    }
+  }
+
+  // Escape у окна менеджера хост закрывает мимо `v-model`, и отказ по цели
+  // прошёл бы без вопроса. Поэтому у окна, закрытие которого — отказ, Escape
+  // перехватывается раньше хоста и идёт тем же путём, что и крестик:
+  // подтверждение, а на нём — «вернуться к броску»
+  useEventListener(
+    window,
+    'keydown',
+    (event: KeyboardEvent) => {
+      if (
+        isRedispatchingNestedEscape
+        || event.key !== 'Escape'
+        || !props.open
+        || props.confirmCancelText === undefined
+        || !isTopDialog()
+      ) {
+        return;
+      }
+
+      // Открыт вложенный список или меню окна (USelect уходит в `body`
+      // поппером): Escape закрывает сам список, а не окно
+      if (isEscapeInNestedLayer(event.target)) {
+        closeNestedLayer(event);
+
+        return;
+      }
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      handleOpenRequest(false);
+    },
+    { capture: true },
+  );
+
+  /**
    * Кнопка «Отказаться» у броска по чужому запросу: вызывающий отказывается
    * от запроса, окно закрывается. Отмена при закрытии уже не нужна — о ней
    * сообщено отказом.
@@ -1085,6 +1264,8 @@
     (opened, wasOpened) => {
       if (opened) {
         hasRolled.value = false;
+        isConfirmingCancel.value = false;
+        cancelConfirmed = false;
         cancelNotified = false;
         rollActionId = generateId(ROLL_ACTION_ID_PREFIX);
         bonusValue.value = 0;
@@ -1434,6 +1615,28 @@
   }
 
   /**
+   * Исход засчитан без броска: «тут точно успех» или «тут точно провал».
+   * Костей нет, в чат — честная строка, ждущему — исход с пометкой.
+   *
+   * @param forced - какой исход засчитан
+   */
+  function forceOutcome(forced: ForcedSaveOutcome): void {
+    if (!claimRoll()) {
+      return;
+    }
+
+    const line = props.forcedChatLine?.(forced);
+
+    if (line && !props.skipChatMessage) {
+      chatStore.sendMessage(line, 'text');
+    }
+
+    props.onCheckRoll?.({ total: 0, natural: 0, modifier: 0, forced });
+
+    isOpen.value = false;
+  }
+
+  /**
    * Согласная цель: спасбросок не бросается и считается проваленным.
    *
    * По правилам согласие цели заменяет бросок целиком, поэтому здесь нет
@@ -1605,11 +1808,13 @@
               )
             : {};
 
-        const result = targetStore.applyToTarget(
-          damage,
-          isHealing,
-          resolvedDamageType.value,
-          details,
+        const result = readDamageApplyResult(
+          targetStore.applyToTarget(
+            damage,
+            isHealing,
+            resolvedDamageType.value,
+            details,
+          ),
         );
 
         if (result && targetStore.targetActorId) {
@@ -1798,11 +2003,13 @@
       && targetStore.targetActorId
       && !props.skipDamageApplication
     ) {
-      const result = targetStore.applyToTarget(
-        rollData.total,
-        props.isHealing,
-        resolvedDamageType.value,
-        buildHitDetails(false),
+      const result = readDamageApplyResult(
+        targetStore.applyToTarget(
+          rollData.total,
+          props.isHealing,
+          resolvedDamageType.value,
+          buildHitDetails(false),
+        ),
       );
 
       if (result && !props.isHealing) {
@@ -2125,398 +2332,473 @@
     :z-index="Z_INDEX.MODAL_ELEVATED"
   >
     <template #body>
-      <div class="space-y-4">
-        <!-- Индикатор автопровала -->
-        <UAlert
-          v-if="autoFail"
-          color="error"
-          variant="soft"
-          icon="tabler:skull"
-          :title="DICE_ROLL_LABELS.autoFail"
-          :description="DICE_ROLL_LABELS.autoFailHint"
-        />
-
-        <!-- Секция каста заклинания -->
+      <div ref="bodyRoot">
+        <!-- Закрытие своего окна спасброска — отказ: сначала подтверждение -->
         <div
-          v-if="hasSpellCast"
-          class="space-y-2"
+          v-if="isConfirmingCancel"
+          class="space-y-4"
         >
-          <span class="text-xs tracking-wider text-muted uppercase">
-            {{ DICE_ROLL_LABELS.spellLevel }}
-          </span>
-
-          <USelect
-            v-model.number="selectedSpellLevel"
-            :items="spellLevelItems"
-            value-key="value"
-            class="w-full"
-            :disabled="spellLevelLocked"
-            @change="usePactSlot = false"
+          <UAlert
+            color="warning"
+            variant="subtle"
+            :icon="DICE_ROLL_LABELS.confirmDeclineIcon"
+            :title="DICE_ROLL_LABELS.confirmDeclineTitle"
+            :description="confirmCancelText"
           />
 
-          <p
-            v-if="spellLevelLocked"
-            class="text-xs text-dimmed"
-          >
-            {{ DICE_ROLL_LABELS.spellLevelLocked }}
-          </p>
-
-          <!-- Галочка есть только там, где ячейку есть кому списать: у
-            существа и у заклинания с зарядами ячеек нет -->
-          <UCheckbox
-            v-if="onSpellSlotConsume"
-            v-model="consumeSpellSlot"
-            :label="DICE_ROLL_LABELS.consumeSlot"
-          />
-
-          <UCheckbox
-            v-if="canUsePactSlot && consumeSpellSlot"
-            v-model="usePactSlot"
-            :label="DICE_ROLL_LABELS.usePactSlot"
-          />
-
-          <div
-            v-if="
-              spellScalingDice
-              && spellLevel !== undefined
-              && selectedSpellLevel > spellLevel
-            "
-            class="rounded border border-primary/20 bg-primary/10 p-2 text-xs text-primary"
-          >
-            <strong>{{ DICE_ROLL_LABELS.scalingPrefix }}</strong> +{{
-              spellScalingDice
-            }}
-            {{ DICE_ROLL_LABELS.scalingSuffix }}
-          </div>
-        </div>
-
-        <!-- Выбор типа урона (для заклинаний с damageType: 'choice') -->
-        <div
-          v-if="isDamageTypeChoice && damageTypeOptions.length > 0"
-          class="space-y-2"
-        >
-          <span class="text-xs tracking-wider text-muted uppercase">
-            {{ DICE_ROLL_LABELS.damageType }}
-          </span>
-
-          <USelect
-            v-model="selectedChoiceDamageType"
-            :items="damageTypeOptions"
-            value-key="value"
-            class="w-full"
-          />
-        </div>
-
-        <!-- Набор урона «или» у действия существа -->
-        <div
-          v-if="damageVariantItems.length > 0"
-          class="space-y-2"
-        >
-          <span class="text-xs tracking-wider text-muted uppercase">
-            {{ DICE_ROLL_LABELS.damageVariant }}
-          </span>
-
-          <USelect
-            :model-value="selectedDamageVariantIndex"
-            :items="damageVariantItems"
-            value-key="value"
-            class="w-full"
-            @update:model-value="selectDamageVariant"
-          />
-        </div>
-
-        <!-- Тип урона на выбор у частей (`@dmg.choice(…)`) -->
-        <div
-          v-for="row in partTypeChoiceRows"
-          :key="row.key"
-          class="space-y-2"
-        >
-          <span class="text-xs tracking-wider text-muted uppercase">
-            {{ DICE_ROLL_LABELS.damageType }}
-          </span>
-
-          <USelect
-            :model-value="row.value"
-            :items="row.items"
-            value-key="value"
-            class="w-full"
-            @update:model-value="selectPartType(row.key, $event)"
-          />
-        </div>
-
-        <!-- Формула (скрыта при skipRoll — самобафф без броска): над ней кто
-             бросает и сложность, чтобы заголовок окна оставался коротким -->
-        <div
-          v-if="!skipRoll"
-          class="rounded-lg bg-elevated/50 p-3 text-center"
-        >
-          <div
-            v-if="hasRollContext"
-            class="mb-2 flex items-center justify-between gap-2 border-b border-default/50 pb-2"
-          >
-            <span
-              v-if="actorName"
-              class="flex min-w-0 items-center gap-1.5 text-sm font-medium text-highlighted"
-            >
-              <UIcon
-                :name="DICE_ROLL_ACTOR_ICON"
-                class="size-4 shrink-0 text-muted"
-              />
-
-              <span class="truncate">{{ actorName }}</span>
-            </span>
-
-            <UBadge
-              v-if="targetDc !== undefined"
+          <div class="flex gap-2">
+            <UButton
               color="primary"
-              variant="soft"
-              size="md"
-              class="ml-auto shrink-0"
-            >
-              {{ DICE_ROLL_LABELS.targetDcPrefix }}{{ targetDc }}
-            </UBadge>
-          </div>
-
-          <span class="text-xs tracking-wider text-muted uppercase">
-            {{ DICE_ROLL_LABELS.formula }}
-          </span>
-
-          <div class="mt-1 font-mono text-lg font-bold text-highlighted">
-            {{ displayFormula }}
-            <span
-              v-if="bonusValue !== 0"
-              class="text-primary"
-            >
-              {{
-                bonusValue >= 0
-                  ? `+ ${bonusValue}`
-                  : `− ${Math.abs(bonusValue)}`
-              }}
-            </span>
-          </div>
-        </div>
-
-        <!-- Бонус одной строкой (скрыт при skipRoll — самобафф без броска) -->
-        <div
-          v-if="!skipRoll"
-          class="flex items-center justify-between gap-3"
-        >
-          <span class="text-sm text-toned">{{
-            DICE_ROLL_LABELS.extraBonus
-          }}</span>
-
-          <UInput
-            :model-value="bonusValue"
-            type="number"
-            size="sm"
-            class="w-24 shrink-0"
-            placeholder="0"
-            @update:model-value="bonusValue = Number($event)"
-          />
-        </div>
-
-        <!-- Режим броска (атаки с целью, серия атак снарядов, стандартные d20
-             проверки); при skipRoll броска нет — секцию скрываем -->
-        <div
-          v-if="showRollModeSection"
-          class="space-y-2"
-        >
-          <span class="text-xs tracking-wider text-muted uppercase">
-            {{ DICE_ROLL_LABELS.rollMode }}
-          </span>
-
-          <div class="grid grid-cols-3 gap-2">
-            <UButton
-              variant="soft"
-              :color="attackRollMode === 'normal' ? 'primary' : 'neutral'"
-              size="md"
+              size="lg"
               block
-              @click.left.exact.prevent="chooseRollMode('normal')"
-            >
-              {{ DICE_ROLL_LABELS.rollModeNormal }}
-            </UButton>
-
-            <UButton
-              variant="soft"
-              :color="attackRollMode === 'advantage' ? 'success' : 'neutral'"
-              size="md"
-              block
-              @click.left.exact.prevent="chooseRollMode('advantage')"
-            >
-              <UIcon
-                name="tabler:arrow-big-up-filled"
-                class="mr-1 h-4 w-4"
-              />
-              {{ DICE_ROLL_LABELS.rollModeAdvantage }}
-            </UButton>
-
-            <UButton
-              variant="soft"
-              :color="attackRollMode === 'disadvantage' ? 'error' : 'neutral'"
-              size="md"
-              block
-              @click.left.exact.prevent="chooseRollMode('disadvantage')"
-            >
-              <UIcon
-                name="tabler:arrow-big-down-filled"
-                class="mr-1 h-4 w-4"
-              />
-              {{ DICE_ROLL_LABELS.rollModeDisadvantage }}
-            </UButton>
-          </div>
-
-          <ul
-            v-if="rollModeReasonLines.length > 0"
-            class="space-y-1 rounded-md bg-elevated px-2.5 py-2"
-          >
-            <li
-              v-for="line in rollModeReasonLines"
-              :key="line.kind"
-              class="flex items-start gap-2 text-sm text-toned"
-            >
-              <UIcon
-                :name="line.icon"
-                class="mt-0.5 h-4 w-4 shrink-0"
-                :class="line.tone"
-              />
-
-              <span>
-                <span
-                  class="font-medium"
-                  :class="line.tone"
-                >
-                  {{ line.heading }}
-                </span>
-                {{ line.text }}
-              </span>
-            </li>
-          </ul>
-
-          <!-- Скрытая атака: плашка состояния и приёмы Хитрого удара -->
-          <SneakAttackRollPanel
-            v-if="showSneakAttackPanel"
-            :state="sneakAttackPanelState"
-            :dice-label="sneakAttackDiceLabel"
-            :source-name="sneakAttackSourceName"
-            :double-save-label="sneakAttackDoubleSaveLabel"
-            :options="sneakAttackOptionRows"
-            :cunning-strike-limit="sneakAttackCunningStrikeLimit"
-            @update:applied="setSneakAttackApplied"
-            @toggle-option="toggleSneakAttackOption"
-          />
-        </div>
-
-        <!-- Разделитель -->
-        <div
-          v-if="!skipRoll"
-          class="border-t border-muted"
-        />
-
-        <!-- Кто увидит (нет броска при skipRoll — секция не нужна) -->
-        <div
-          v-if="!skipRoll"
-          class="space-y-2"
-        >
-          <span class="text-xs tracking-wider text-muted uppercase">
-            {{ DICE_ROLL_LABELS.visibility }}
-          </span>
-
-          <div class="grid grid-cols-3 gap-2">
-            <UButton
-              variant="soft"
-              :color="rollType === 'public' ? 'primary' : 'neutral'"
-              size="md"
-              block
-              @click.left.exact.prevent="rollType = 'public'"
-            >
-              <UIcon
-                name="tabler:users"
-                class="mr-1 h-4 w-4"
-              />
-              {{ DICE_ROLL_LABELS.visibilityAll }}
-            </UButton>
-
-            <UButton
-              variant="soft"
-              :color="rollType === 'gm' ? 'primary' : 'neutral'"
-              size="md"
-              block
-              @click.left.exact.prevent="rollType = 'gm'"
-            >
-              <UIcon
-                name="tabler:shield"
-                class="mr-1 h-4 w-4"
-              />
-              {{ DICE_ROLL_LABELS.visibilityGm }}
-            </UButton>
-
-            <UButton
-              variant="soft"
-              :color="rollType === 'private' ? 'warning' : 'neutral'"
-              size="md"
-              block
-              @click.left.exact.prevent="rollType = 'private'"
-            >
-              <UIcon
-                name="tabler:eye-off"
-                class="mr-1 h-4 w-4"
-              />
-              {{ DICE_ROLL_LABELS.visibilityPrivate }}
-            </UButton>
-          </div>
-        </div>
-
-        <!-- Кнопка броска; у броска по чужому запросу рядом — отказ иконкой -->
-        <div class="flex gap-2">
-          <UButton
-            color="primary"
-            size="lg"
-            block
-            class="flex-1"
-            :disabled="hasRolled"
-            @click.left.exact.prevent="performRoll"
-          >
-            <UIcon
-              name="tabler:dice-filled"
-              class="mr-2 h-5 w-5"
+              class="flex-1"
+              autofocus
+              :label="DICE_ROLL_LABELS.confirmDeclineBack"
+              @click.left.exact.prevent="returnToRoll"
             />
-            {{ rollButtonText }}
-          </UButton>
 
-          <UTooltip
-            v-if="onDecline"
-            :text="DICE_ROLL_LABELS.declineRequest"
-          >
             <UButton
-              color="neutral"
+              color="error"
               variant="soft"
               size="lg"
-              square
-              :icon="DICE_ROLL_LABELS.declineRequestIcon"
-              :aria-label="DICE_ROLL_LABELS.declineRequest"
-              :disabled="hasRolled"
-              @click.left.exact.prevent="declineRequest"
+              block
+              class="flex-1"
+              :label="DICE_ROLL_LABELS.confirmDeclineAccept"
+              @click.left.exact.prevent="confirmCancel"
             />
-          </UTooltip>
+          </div>
         </div>
 
-        <!-- Согласная цель: спасбросок не бросается вовсе -->
-        <UButton
-          v-if="allowWilling"
-          color="neutral"
-          variant="soft"
-          size="md"
-          block
-          :disabled="hasRolled"
-          :title="DICE_ROLL_LABELS.willingHint"
-          @click.left.exact.prevent="acceptWillingly"
+        <div
+          v-else
+          class="space-y-4"
         >
-          <UIcon
-            name="tabler:hand-stop"
-            class="mr-2 h-4 w-4"
+          <!-- Индикатор автопровала -->
+          <UAlert
+            v-if="autoFail"
+            color="error"
+            variant="soft"
+            icon="tabler:skull"
+            :title="DICE_ROLL_LABELS.autoFail"
+            :description="DICE_ROLL_LABELS.autoFailHint"
           />
-          {{ DICE_ROLL_LABELS.willing }}
-        </UButton>
+
+          <!-- Секция каста заклинания -->
+          <div
+            v-if="hasSpellCast"
+            class="space-y-2"
+          >
+            <span class="text-xs tracking-wider text-muted uppercase">
+              {{ DICE_ROLL_LABELS.spellLevel }}
+            </span>
+
+            <USelect
+              v-model.number="selectedSpellLevel"
+              :items="spellLevelItems"
+              value-key="value"
+              class="w-full"
+              :disabled="spellLevelLocked"
+              @change="usePactSlot = false"
+            />
+
+            <p
+              v-if="spellLevelLocked"
+              class="text-xs text-dimmed"
+            >
+              {{ DICE_ROLL_LABELS.spellLevelLocked }}
+            </p>
+
+            <!-- Галочка есть только там, где ячейку есть кому списать: у
+            существа и у заклинания с зарядами ячеек нет -->
+            <UCheckbox
+              v-if="onSpellSlotConsume"
+              v-model="consumeSpellSlot"
+              :label="DICE_ROLL_LABELS.consumeSlot"
+            />
+
+            <UCheckbox
+              v-if="canUsePactSlot && consumeSpellSlot"
+              v-model="usePactSlot"
+              :label="DICE_ROLL_LABELS.usePactSlot"
+            />
+
+            <div
+              v-if="
+                spellScalingDice
+                && spellLevel !== undefined
+                && selectedSpellLevel > spellLevel
+              "
+              class="rounded border border-primary/20 bg-primary/10 p-2 text-xs text-primary"
+            >
+              <strong>{{ DICE_ROLL_LABELS.scalingPrefix }}</strong> +{{
+                spellScalingDice
+              }}
+              {{ DICE_ROLL_LABELS.scalingSuffix }}
+            </div>
+          </div>
+
+          <!-- Выбор типа урона (для заклинаний с damageType: 'choice') -->
+          <div
+            v-if="isDamageTypeChoice && damageTypeOptions.length > 0"
+            class="space-y-2"
+          >
+            <span class="text-xs tracking-wider text-muted uppercase">
+              {{ DICE_ROLL_LABELS.damageType }}
+            </span>
+
+            <USelect
+              v-model="selectedChoiceDamageType"
+              :items="damageTypeOptions"
+              value-key="value"
+              class="w-full"
+            />
+          </div>
+
+          <!-- Набор урона «или» у действия существа -->
+          <div
+            v-if="damageVariantItems.length > 0"
+            class="space-y-2"
+          >
+            <span class="text-xs tracking-wider text-muted uppercase">
+              {{ DICE_ROLL_LABELS.damageVariant }}
+            </span>
+
+            <USelect
+              :model-value="selectedDamageVariantIndex"
+              :items="damageVariantItems"
+              value-key="value"
+              class="w-full"
+              @update:model-value="selectDamageVariant"
+            />
+          </div>
+
+          <!-- Тип урона на выбор у частей (`@dmg.choice(…)`) -->
+          <div
+            v-for="row in partTypeChoiceRows"
+            :key="row.key"
+            class="space-y-2"
+          >
+            <span class="text-xs tracking-wider text-muted uppercase">
+              {{ DICE_ROLL_LABELS.damageType }}
+            </span>
+
+            <USelect
+              :model-value="row.value"
+              :items="row.items"
+              value-key="value"
+              class="w-full"
+              @update:model-value="selectPartType(row.key, $event)"
+            />
+          </div>
+
+          <!-- Формула (скрыта при skipRoll — самобафф без броска): над ней кто
+             бросает и сложность, чтобы заголовок окна оставался коротким -->
+          <div
+            v-if="!skipRoll"
+            class="rounded-lg bg-elevated/50 p-3 text-center"
+          >
+            <div
+              v-if="hasRollContext"
+              class="mb-2 flex items-center justify-between gap-2 border-b border-default/50 pb-2"
+            >
+              <span
+                v-if="actorName"
+                class="flex min-w-0 items-center gap-1.5 text-sm font-medium text-highlighted"
+              >
+                <UIcon
+                  :name="DICE_ROLL_ACTOR_ICON"
+                  class="size-4 shrink-0 text-muted"
+                />
+
+                <span class="truncate">{{ actorName }}</span>
+              </span>
+
+              <UBadge
+                v-if="targetDc !== undefined"
+                color="primary"
+                variant="soft"
+                size="md"
+                class="ml-auto shrink-0"
+              >
+                {{ DICE_ROLL_LABELS.targetDcPrefix }}{{ targetDc }}
+              </UBadge>
+            </div>
+
+            <span class="text-xs tracking-wider text-muted uppercase">
+              {{ DICE_ROLL_LABELS.formula }}
+            </span>
+
+            <div class="mt-1 font-mono text-lg font-bold text-highlighted">
+              {{ displayFormula }}
+              <span
+                v-if="bonusValue !== 0"
+                class="text-primary"
+              >
+                {{
+                  bonusValue >= 0
+                    ? `+ ${bonusValue}`
+                    : `− ${Math.abs(bonusValue)}`
+                }}
+              </span>
+            </div>
+          </div>
+
+          <!-- Бонус одной строкой (скрыт при skipRoll — самобафф без броска) -->
+          <div
+            v-if="!skipRoll"
+            class="flex items-center justify-between gap-3"
+          >
+            <span class="text-sm text-toned">{{
+              DICE_ROLL_LABELS.extraBonus
+            }}</span>
+
+            <UInput
+              :model-value="bonusValue"
+              type="number"
+              size="sm"
+              class="w-24 shrink-0"
+              placeholder="0"
+              @update:model-value="bonusValue = Number($event)"
+            />
+          </div>
+
+          <!-- Режим броска (атаки с целью, серия атак снарядов, стандартные d20
+             проверки); при skipRoll броска нет — секцию скрываем -->
+          <div
+            v-if="showRollModeSection"
+            class="space-y-2"
+          >
+            <span class="text-xs tracking-wider text-muted uppercase">
+              {{ DICE_ROLL_LABELS.rollMode }}
+            </span>
+
+            <div class="grid grid-cols-3 gap-2">
+              <UButton
+                variant="soft"
+                :color="attackRollMode === 'normal' ? 'primary' : 'neutral'"
+                size="md"
+                block
+                @click.left.exact.prevent="chooseRollMode('normal')"
+              >
+                {{ DICE_ROLL_LABELS.rollModeNormal }}
+              </UButton>
+
+              <UButton
+                variant="soft"
+                :color="attackRollMode === 'advantage' ? 'success' : 'neutral'"
+                size="md"
+                block
+                @click.left.exact.prevent="chooseRollMode('advantage')"
+              >
+                <UIcon
+                  name="tabler:arrow-big-up-filled"
+                  class="mr-1 h-4 w-4"
+                />
+                {{ DICE_ROLL_LABELS.rollModeAdvantage }}
+              </UButton>
+
+              <UButton
+                variant="soft"
+                :color="attackRollMode === 'disadvantage' ? 'error' : 'neutral'"
+                size="md"
+                block
+                @click.left.exact.prevent="chooseRollMode('disadvantage')"
+              >
+                <UIcon
+                  name="tabler:arrow-big-down-filled"
+                  class="mr-1 h-4 w-4"
+                />
+                {{ DICE_ROLL_LABELS.rollModeDisadvantage }}
+              </UButton>
+            </div>
+
+            <ul
+              v-if="rollModeReasonLines.length > 0"
+              class="space-y-1 rounded-md bg-elevated px-2.5 py-2"
+            >
+              <li
+                v-for="line in rollModeReasonLines"
+                :key="line.kind"
+                class="flex items-start gap-2 text-sm text-toned"
+              >
+                <UIcon
+                  :name="line.icon"
+                  class="mt-0.5 h-4 w-4 shrink-0"
+                  :class="line.tone"
+                />
+
+                <span>
+                  <span
+                    class="font-medium"
+                    :class="line.tone"
+                  >
+                    {{ line.heading }}
+                  </span>
+                  {{ line.text }}
+                </span>
+              </li>
+            </ul>
+
+            <!-- Скрытая атака: плашка состояния и приёмы Хитрого удара -->
+            <SneakAttackRollPanel
+              v-if="showSneakAttackPanel"
+              :state="sneakAttackPanelState"
+              :dice-label="sneakAttackDiceLabel"
+              :source-name="sneakAttackSourceName"
+              :double-save-label="sneakAttackDoubleSaveLabel"
+              :options="sneakAttackOptionRows"
+              :cunning-strike-limit="sneakAttackCunningStrikeLimit"
+              @update:applied="setSneakAttackApplied"
+              @toggle-option="toggleSneakAttackOption"
+            />
+          </div>
+
+          <!-- Разделитель -->
+          <div
+            v-if="!skipRoll"
+            class="border-t border-muted"
+          />
+
+          <!-- Кто увидит (нет броска при skipRoll — секция не нужна) -->
+          <div
+            v-if="!skipRoll"
+            class="space-y-2"
+          >
+            <span class="text-xs tracking-wider text-muted uppercase">
+              {{ DICE_ROLL_LABELS.visibility }}
+            </span>
+
+            <div class="grid grid-cols-3 gap-2">
+              <UButton
+                variant="soft"
+                :color="rollType === 'public' ? 'primary' : 'neutral'"
+                size="md"
+                block
+                @click.left.exact.prevent="rollType = 'public'"
+              >
+                <UIcon
+                  name="tabler:users"
+                  class="mr-1 h-4 w-4"
+                />
+                {{ DICE_ROLL_LABELS.visibilityAll }}
+              </UButton>
+
+              <UButton
+                variant="soft"
+                :color="rollType === 'gm' ? 'primary' : 'neutral'"
+                size="md"
+                block
+                @click.left.exact.prevent="rollType = 'gm'"
+              >
+                <UIcon
+                  name="tabler:shield"
+                  class="mr-1 h-4 w-4"
+                />
+                {{ DICE_ROLL_LABELS.visibilityGm }}
+              </UButton>
+
+              <UButton
+                variant="soft"
+                :color="rollType === 'private' ? 'warning' : 'neutral'"
+                size="md"
+                block
+                @click.left.exact.prevent="rollType = 'private'"
+              >
+                <UIcon
+                  name="tabler:eye-off"
+                  class="mr-1 h-4 w-4"
+                />
+                {{ DICE_ROLL_LABELS.visibilityPrivate }}
+              </UButton>
+            </div>
+          </div>
+
+          <!-- Кнопка броска; у броска по чужому запросу рядом — отказ иконкой -->
+          <div class="flex gap-2">
+            <UButton
+              color="primary"
+              size="lg"
+              block
+              class="flex-1"
+              :disabled="hasRolled"
+              @click.left.exact.prevent="performRoll"
+            >
+              <UIcon
+                name="tabler:dice-filled"
+                class="mr-2 h-5 w-5"
+              />
+              {{ rollButtonText }}
+            </UButton>
+
+            <UTooltip
+              v-if="onDecline"
+              :text="DICE_ROLL_LABELS.declineRequest"
+            >
+              <UButton
+                color="neutral"
+                variant="soft"
+                size="lg"
+                :icon="DICE_ROLL_LABELS.declineRequestIcon"
+                :label="DICE_ROLL_LABELS.declineShort"
+                :aria-label="DICE_ROLL_LABELS.declineRequest"
+                :disabled="hasRolled"
+                @click.left.exact.prevent="declineRequest"
+              />
+            </UTooltip>
+          </div>
+
+          <!-- Исход без броска: «тут точно успех» или «тут точно провал» -->
+          <div
+            v-if="allowForcedOutcome"
+            class="flex gap-2"
+          >
+            <UButton
+              color="success"
+              variant="soft"
+              size="md"
+              block
+              class="flex-1"
+              :icon="DICE_ROLL_LABELS.forceSuccessIcon"
+              :title="DICE_ROLL_LABELS.forceHint"
+              :disabled="hasRolled"
+              @click.left.exact.prevent="forceOutcome('success')"
+            >
+              {{ DICE_ROLL_LABELS.forceSuccess }}
+            </UButton>
+
+            <UButton
+              color="error"
+              variant="soft"
+              size="md"
+              block
+              class="flex-1"
+              :icon="DICE_ROLL_LABELS.forceFailureIcon"
+              :title="DICE_ROLL_LABELS.forceHint"
+              :disabled="hasRolled"
+              @click.left.exact.prevent="forceOutcome('failure')"
+            >
+              {{ DICE_ROLL_LABELS.forceFailure }}
+            </UButton>
+          </div>
+
+          <!-- Согласная цель: спасбросок не бросается вовсе -->
+          <UButton
+            v-if="allowWilling"
+            color="neutral"
+            variant="soft"
+            size="md"
+            block
+            :disabled="hasRolled"
+            :title="DICE_ROLL_LABELS.willingHint"
+            @click.left.exact.prevent="acceptWillingly"
+          >
+            <UIcon
+              name="tabler:hand-stop"
+              class="mr-2 h-4 w-4"
+            />
+            {{ DICE_ROLL_LABELS.willing }}
+          </UButton>
+        </div>
       </div>
     </template>
   </UDraggableModal>

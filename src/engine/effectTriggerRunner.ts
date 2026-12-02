@@ -65,7 +65,7 @@ import {
   removeOrSwitchOffEffects,
 } from './activeEffectTypes.js';
 import { resolveAreaShift } from './areaShift.js';
-import { combineRollMode } from './attackUtils.js';
+import { combineRollMode, D20_SIDES } from './attackUtils.js';
 import { DEATH_CONDITION_KEY } from './conditionKeys.js';
 import {
   buildConditionActiveEffect,
@@ -116,6 +116,7 @@ import {
   isLegacyTrigger,
   listEffectEventTriggers,
   listEffectListTriggers,
+  listTriggerTags,
   readEffectLandingTrigger,
   resolveGateScale,
   resolveTriggerActionGate,
@@ -155,6 +156,7 @@ import {
 } from './formulaParser.js';
 import { withTempHpGainBonus } from './healingLimits.js';
 import {
+  clampCurrentHpToLoweredMax,
   resolveEntityCurrentHp,
   resolveEntityMaxHp,
   resolveEntityTempHp,
@@ -167,6 +169,8 @@ import { MIN_SPELL_SLOT_LEVEL } from './spellSlotTable.js';
 import {
   countEffectTag,
   isTriggerConditionMet,
+  listConditionCountedTags,
+  resolveEventDamageTaken,
   withCombatRound,
   withSceneSight,
 } from './triggerConditions.js';
@@ -214,6 +218,13 @@ export interface DeferredTurnTrigger extends EffectTriggerSource {
    * по ним режим «если…» так же, как бросок сервера
    */
   eventData: TriggerEventData;
+  /**
+   * Пороги того же события, ждущие этого ответа: их условие читает число
+   * отметок, которые поставит отложенный спасбросок. Проверять их до ответа
+   * значит видеть старое число — «третий провал» сработал бы на четвёртом.
+   * Ответ ставит отметки и прогоняет эти срабатывания ({@link runHeldTurnTriggers}).
+   */
+  heldTriggers?: EffectTriggerSource[];
 }
 
 /**
@@ -368,11 +379,15 @@ export function resolveTriggerSaveDc(
   save: EffectTriggerSave,
   event?: TriggerSaveEvent,
 ): number {
-  return resolveSaveDc(save, event?.entity, event?.eventData.damage?.amount);
+  return resolveSaveDc(
+    save,
+    event?.entity,
+    resolveEventDamageTaken(event?.eventData.damage),
+  );
 }
 
 /** Кость автоматического успеха спасброска — условная */
-const AUTO_SAVE_SUCCESS_ROLL = 20;
+const AUTO_SAVE_SUCCESS_ROLL = D20_SIDES;
 
 /** Кость автоматического провала спасброска — условная */
 const AUTO_SAVE_FAILURE_ROLL = 1;
@@ -907,7 +922,8 @@ export function listCarrierEventSources(
 }
 
 /**
- * Снимает с сущности эффекты по id одной записью.
+ * Снимает с сущности эффекты по id одной записью. Упавший максимум хитов
+ * опускает текущие: «Подмогу» сняло срабатывание.
  *
  * @param entity - сущность (мутируется)
  * @param effectIds - id снимаемых эффектов
@@ -920,10 +936,14 @@ export function removeEffectsById(
     return;
   }
 
+  const maxHpBefore = resolveEntityMaxHp(entity);
+
   entity.activeEffects = removeOrSwitchOffEffects(
     entity.activeEffects ?? [],
     (effect) => effectIds.has(effect.id),
   );
+
+  clampCurrentHpToLoweredMax(entity, maxHpBefore);
 }
 
 /**
@@ -1762,9 +1782,13 @@ function endEntityCastEffects(
 
   const endedIds = new Set(ended.map((effect) => effect.id));
 
+  const maxHpBefore = resolveEntityMaxHp(entity);
+
   entity.activeEffects = (entity.activeEffects ?? []).filter(
     (effect) => !endedIds.has(effect.id),
   );
+
+  clampCurrentHpToLoweredMax(entity, maxHpBefore);
 
   return true;
 }
@@ -1828,7 +1852,7 @@ function dispelEntityCasts(
  * Двигает фишку получателя: толчок, притягивание, перенос.
  *
  * Ставит фишку ядро — система только считает точку. Нет сцены или нет
- * возможности двигать (старое ядро) — действие молчит: двигать фишку сама
+ * возможности двигать (ядро её не передало) — действие молчит: двигать фишку сама
  * система не вправе.
  *
  * @param entity - получатель
@@ -1874,7 +1898,7 @@ function pushRecipient(
   });
 
   if (position) {
-    // Высота толчка — опцией ядра (VTTG 0.9.780); старое ядро её не читает
+    // Высота толчка — опцией ядра
     moveToken(
       target.id,
       { x: position.x, y: position.y },
@@ -1893,7 +1917,7 @@ function pushRecipient(
  * `source.castId`, у эффекта — `castId`.
  *
  * Вершины переносит ядро — система только считает смещение. Нет сцены, каста,
- * зоны или возможности сдвигать (старое ядро) — действие молчит.
+ * зоны или возможности сдвигать (ядро её не передало) — действие молчит.
  *
  * @param entity - получатель: от него и к нему сдвигается зона
  * @param action - действие «Сдвинуть зону»
@@ -2221,6 +2245,107 @@ function listTurnTriggers(
 }
 
 /**
+ * Есть ли у сущности что прогонять на ходу наложившего: срабатывания «ход
+ * наложившего» её эффектов и черт, наложенных этим участником, либо такие же
+ * срабатывания его аур «пока внутри».
+ *
+ * Ядро зовёт ход наложившего у каждой сущности мира на каждой границе хода, а
+ * у почти всех ответ «нечего». Проверка не спрашивает ядро ни об аурах на
+ * сцене, ни об окружении фишки: копия ауры несёт наложившим носителя ауры
+ * (`calculateAmbientAuras`), поэтому на ходу участника срабатывают только его
+ * собственные ауры — их список передаёт вызывающий. Ответ — с запасом: дошла
+ * ли аура до сущности, здесь не проверяется.
+ *
+ * @param entity - сущность, чьи эффекты проверяются
+ * @param timing - начало или конец хода
+ * @param sourceTurnActorId - чей ход идёт
+ * @param sourceAuraEffects - эффекты-ауры того, чей ход
+ * @returns `true`, если `processTurnEffects` на этом ходу найдёт срабатывания
+ */
+export function hasSourceTurnTriggers(
+  entity: DnDSceneEntity,
+  timing: EffectSaveTiming,
+  sourceTurnActorId: string,
+  sourceAuraEffects: readonly ActiveEffect[],
+): boolean {
+  const event = turnTriggerEventOf(timing);
+  const turnOptions = { sourceTurnActorId };
+
+  const hasTriggers = (effect: ActiveEffect): boolean =>
+    listTurnTriggers(effect, event, turnOptions).length > 0;
+
+  return (
+    (entity.activeEffects ?? []).some(hasTriggers)
+    || listTraitEffects(entity).some(hasTriggers)
+    || sourceAuraEffects.some(
+      (effect) =>
+        isStayAuraEffect(effect)
+        && hasTriggers({ ...effect, sourceActorId: sourceTurnActorId }),
+    )
+  );
+}
+
+/**
+ * Аура «пока внутри»: тикает на ходу того, кто в ней стоит. Ауры входа и
+ * выхода разовые — на границе хода они не срабатывают.
+ *
+ * @param effect - эффект ауры
+ * @returns `true`, если аура действует, пока цель внутри
+ */
+function isStayAuraEffect(effect: ActiveEffect): boolean {
+  return (effect.areaTrigger ?? 'stay') === 'stay';
+}
+
+/** Отложенные счётчики с удержанными порогами */
+interface HeldCountThresholds {
+  /** Отложенные счётчики; пороги их отметок лежат в `heldTriggers` */
+  counters: DeferredTurnTrigger[];
+  /** Удержанные срабатывания: на этой границе хода сейчас не выполняются */
+  held: Set<EffectTrigger>;
+}
+
+/**
+ * Удерживает пороги `self.tagCount[...]`, чьи отметки поставит отложенный
+ * спасбросок счётчика: их проверит ответ, когда отметка уже ляжет. Порог
+ * достаётся первому счётчику, ставящему его отметку, — так он выполнится
+ * один раз.
+ *
+ * @param sources - срабатывания границы хода
+ * @param counters - отложенные счётчики
+ * @param skips - срабатывание уже ждёт человека или уже выполнено и не
+ *   удерживается
+ * @returns счётчики с удержанными порогами и множество удержанных
+ */
+function holdCountThresholds(
+  sources: readonly EffectTriggerSource[],
+  counters: readonly DeferredTurnTrigger[],
+  skips: (trigger: EffectTrigger) => boolean,
+): HeldCountThresholds {
+  const held = new Set<EffectTrigger>();
+
+  const withHeld = counters.map((counter): DeferredTurnTrigger => {
+    const counterTags = new Set(listTriggerTags([counter.trigger]));
+
+    const waiting = sources.filter(
+      (source) =>
+        !held.has(source.trigger)
+        && !skips(source.trigger)
+        && listConditionCountedTags(source.trigger.condition).some((tag) =>
+          counterTags.has(tag),
+        ),
+    );
+
+    for (const source of waiting) {
+      held.add(source.trigger);
+    }
+
+    return waiting.length > 0 ? { ...counter, heldTriggers: waiting } : counter;
+  });
+
+  return { counters: withHeld, held };
+}
+
+/**
  * Прогоняет срабатывания сущности на границе хода (начало/конец): сперва урон и
  * лечение (со спасброском против урона, если он задан), затем снятие и
  * наложение (повторный спасбросок снимает эффект, «Зловоние» накладывает
@@ -2279,15 +2404,30 @@ export function processTurnEffects(
     ),
     // Аура «пока внутри» срабатывает на ходу того, кто в ней стоит
     ...buildTriggerSources(
-      ambientEffects.filter(
-        (effect) => (effect.areaTrigger ?? 'stay') === 'stay',
-      ),
+      ambientEffects.filter(isStayAuraEffect),
       EFFECT_TRIGGER_SOURCE_KINDS.aura,
       turnTriggersOf,
     ),
   ];
 
-  const result: TurnEffectsResult = {
+  const result = createTurnEffectsResult();
+
+  result.changed = stepped;
+
+  if (sources.length === 0) {
+    return result;
+  }
+
+  return runTurnTriggerSources(entity, sources, options, result);
+}
+
+/**
+ * Пустой итог границы хода.
+ *
+ * @returns итог без изменений
+ */
+function createTurnEffectsResult(): TurnEffectsResult {
+  return {
     changed: false,
     damageTotal: 0,
     saveOutcomes: [],
@@ -2299,13 +2439,63 @@ export function processTurnEffects(
     deferredTriggers: [],
     notes: [],
   };
+}
 
-  result.changed = stepped;
+/**
+ * Прогоняет удержанные пороги границы хода, когда пришёл ответ на спасбросок,
+ * поставивший их отметки (`DeferredTurnTrigger.heldTriggers`). Путь тот же,
+ * что у срабатываний самой границы: условие и лимит, урон, снятие, конец
+ * каста. Свой спасбросок порога бросает сервер — ответ уже пришёл, и второй
+ * вопрос на той же границе хода игрок не ждёт.
+ *
+ * Мутирует `entity.activeEffects`, `entity.system.hitPoints` и счётчики лимитов.
+ *
+ * @param entity - живая сущность
+ * @param sources - удержанные срабатывания, найденные на живой сущности заново
+ * @param options - ауры, чей ход, конец каста и данные сцены той же границы
+ * @returns урон, исходы бросков и были ли изменения
+ */
+export function runHeldTurnTriggers(
+  entity: DnDSceneEntity,
+  sources: readonly EffectTriggerSource[],
+  options: TurnEffectsOptions,
+): TurnEffectsResult {
+  const result = createTurnEffectsResult();
 
   if (sources.length === 0) {
     return result;
   }
 
+  // Удержанное уже ждало ответа — второй раз его не откладывают
+  return runTurnTriggerSources(
+    entity,
+    sources,
+    {
+      ...options,
+      deferRecurringSave: undefined,
+      deferRecurringDamageSave: undefined,
+    },
+    result,
+  );
+}
+
+/**
+ * Этапы границы хода над готовым списком срабатываний: согласие и выбор,
+ * отметки-счётчики, урон и лечение, снятие и наложение.
+ *
+ * @param entity - субъект срабатываний
+ * @param sources - срабатывания с источником
+ * @param options - какие спасброски отложить, ауры, чей ход
+ * @param result - итог, в который пишутся исходы
+ * @returns тот же итог
+ */
+function runTurnTriggerSources(
+  entity: DnDSceneEntity,
+  sources: readonly EffectTriggerSource[],
+  options: TurnEffectsOptions,
+  result: TurnEffectsResult,
+): TurnEffectsResult {
+  const ambientEffects = options.ambientEffects ?? [];
   const stats = resolveActorStats(entity, [...ambientEffects]);
 
   let savingThrowContext = buildEffectSavingThrowContext(
@@ -2428,6 +2618,7 @@ export function processTurnEffects(
   // обязан видеть отметку этого события: иначе «на третьем провале» урон ждал
   // бы четвёртого — этап урона идёт раньше наложений
   const countedTriggers = new Set<EffectTrigger>();
+  const deferredCounters: DeferredTurnTrigger[] = [];
 
   for (const source of sources) {
     const { effect, trigger, instance } = source;
@@ -2458,7 +2649,7 @@ export function processTurnEffects(
           result.deferredSaveEffects.push(effect);
         }
 
-        result.deferredTriggers.push({
+        deferredCounters.push({
           ...source,
           stage: 'effects',
           eventData: countedEvent.eventData,
@@ -2504,6 +2695,19 @@ export function processTurnEffects(
     countedTriggers.add(trigger);
   }
 
+  // Счётчик, уже выполненный на этапе 0, не удерживается: ответ выполнил бы
+  // его второй раз — вторая отметка и второй расход лимита
+  const heldTriggers = holdCountThresholds(
+    sources,
+    deferredCounters,
+    (trigger) =>
+      humanAskedTriggers.has(trigger)
+      || deferredSources.has(trigger)
+      || countedTriggers.has(trigger),
+  );
+
+  result.deferredTriggers.push(...heldTriggers.counters);
+
   let healedTotal = 0;
   let tempHpGranted = 0;
 
@@ -2526,6 +2730,7 @@ export function processTurnEffects(
       isEffectDormant(effect)
       || !sourceHasDamage(source)
       || humanAskedTriggers.has(trigger)
+      || heldTriggers.held.has(trigger)
       || (instance && effect.aura && !effect.aura.applyToSelf)
       || !allowTrigger(source)
     ) {
@@ -2623,6 +2828,7 @@ export function processTurnEffects(
       || humanAskedTriggers.has(trigger)
       || countedTriggers.has(trigger)
       || deferredSources.has(trigger)
+      || heldTriggers.held.has(trigger)
       || (instance && removedIds.has(effect.id))
       || !allowTrigger(source)
     ) {

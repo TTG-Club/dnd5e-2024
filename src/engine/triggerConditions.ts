@@ -10,8 +10,6 @@
  * молчит, а не бьёт всегда.
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type { ActiveEffect } from './activeEffectTypes.js';
 import type { AttackFlagCategory } from './attackUtils.js';
 import type { DnDSceneEntity } from './dndEntities.js';
@@ -22,6 +20,7 @@ import type {
 } from './effectTriggerTypes.js';
 import type { SceneOffset } from './forcedMovement.js';
 import type { SceneSight } from './sceneSight.js';
+import type { AbilityType } from './types.js';
 
 import {
   ATTACK_ABILITY_CONDITION_PREFIX,
@@ -98,6 +97,24 @@ export interface TriggerDamageData {
   types: readonly string[];
   /** Критическое попадание */
   critical: boolean;
+  /**
+   * Весь урон удара после защит — до временных хитов и нуля хитов. Его читает
+   * `@damage`: «Стойкость нежити» считает Сл от удара целиком, а не от хитов,
+   * которые у цели оставались. Нет поля — равен `amount`
+   */
+  taken?: number;
+}
+
+/**
+ * Урон события для `@damage`: весь удар, а не только потерянные хиты.
+ *
+ * @param damage - урон события
+ * @returns урон удара либо `undefined`, если у события урона нет
+ */
+export function resolveEventDamageTaken(
+  damage: TriggerDamageData | undefined,
+): number | undefined {
+  return damage ? (damage.taken ?? damage.amount) : undefined;
 }
 
 /** Чем бьют: вид атаки, от которого зависят части условия */
@@ -1378,4 +1395,32 @@ export function isTriggerConditionMet(
   return conditionHolds(trigger.condition, (part) =>
     isConditionPartMet(entity, part, eventData),
   );
+}
+
+/**
+ * Ключи отметок, чьё число читает условие (`self.tagCount["ключ"] >= N`).
+ * Такое условие нельзя проверять, пока отметку этого же события ещё не
+ * поставили: ответ на спасбросок отложен, и порог видел бы старое число.
+ *
+ * @param condition - условие срабатывания
+ * @returns ключи отметок без повторов
+ */
+export function listConditionCountedTags(
+  condition: string | undefined,
+): string[] {
+  if (condition === undefined) {
+    return [];
+  }
+
+  const tags = splitConditionGroups(condition)
+    .flat()
+    .flatMap((text) => {
+      const part = parseTriggerConditionPart(text);
+
+      return part?.kind === 'selfTagCountAtLeast' && part.value !== undefined
+        ? [part.value]
+        : [];
+    });
+
+  return [...new Set(tags)];
 }

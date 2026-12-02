@@ -11,8 +11,8 @@
 
 import type { ComputedRef, MaybeRefOrGetter } from 'vue';
 
-import type { AbilityType } from '@vtt/shared';
 import type {
+  AbilityType,
   DnDProficiencyBonusBreakdown,
   DnDProficiencySettings,
 } from '@vtt/shared/system/dnd.js';

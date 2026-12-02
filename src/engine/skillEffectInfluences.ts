@@ -11,10 +11,9 @@
  * @module system/dnd/skillEffectInfluences
  */
 
-import type { AbilityType, SkillType } from '@vtt/shared';
-
 import type { ActiveEffect, EffectChange } from './activeEffectTypes.js';
 import type { AbilityCheckRollFlag } from './attackUtils.js';
+import type { AbilityType, SkillType } from './types.js';
 
 import {
   describeChangeValue,

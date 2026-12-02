@@ -85,6 +85,7 @@ const HOST_MODULE_IDS: string[] = [
   '@/stores/projectileStore',
   '@/stores/spellTemplateStore',
   '@/stores/targetStore',
+  '@/stores/worldMeasureStore',
   '@/stores/worldStore',
   '@/stores/worldTimeStore',
   '@/system-runtime/activeSocket',

@@ -19,11 +19,15 @@
     MAX_EFFECT_LIGHT_FEET,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import FieldHint from '../../actor/FieldHint.vue';
+  import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import { DEFAULT_EFFECT_LIGHT, EFFECT_LIGHT_LABELS } from '../constants';
   import { EFFECT_LIGHT_ANIMATION_OPTIONS } from '../effectFormOptions';
 
   const effect = defineModel<ActiveEffect>('effect', { required: true });
+
+  const { localizeLabel } = useWorldDistance();
 
   /**
    * Правит свет эффекта.
@@ -97,10 +101,10 @@
       class="flex flex-wrap items-end gap-2"
     >
       <UFormField
-        :label="EFFECT_LIGHT_LABELS.bright"
+        :label="localizeLabel(EFFECT_LIGHT_LABELS.bright)"
         class="w-28"
       >
-        <UInputNumber
+        <WorldDistanceInput
           v-model="bright"
           :min="0"
           :max="MAX_EFFECT_LIGHT_FEET"
@@ -113,13 +117,13 @@
       <UFormField class="w-32">
         <template #label>
           <span class="flex items-center gap-1">
-            {{ EFFECT_LIGHT_LABELS.dim }}
+            {{ localizeLabel(EFFECT_LIGHT_LABELS.dim) }}
 
             <FieldHint :text="EFFECT_LIGHT_LABELS.dimHint" />
           </span>
         </template>
 
-        <UInputNumber
+        <WorldDistanceInput
           v-model="dim"
           :min="0"
           :max="MAX_EFFECT_LIGHT_FEET"

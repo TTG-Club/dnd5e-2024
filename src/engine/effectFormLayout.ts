@@ -13,8 +13,6 @@
  * (`positionalEffects`), тики хода (`turnEffects`).
  */
 
-import type { AbilityType, SkillType } from '@vtt/shared';
-
 import type {
   ActiveEffect,
   AreaEffectTrigger,
@@ -40,6 +38,7 @@ import type {
   EffectTriggerTurnOwner,
   NestedEffectTrigger,
 } from './effectTriggerTypes.js';
+import type { AbilityType, SkillType } from './types.js';
 
 import {
   DEFAULT_ACTIVATION_AMOUNT,
@@ -121,7 +120,7 @@ export const EFFECT_FORM_CONTEXTS = [
  * - `creatureTrait` — черта существа (на самом существе);
  * - `zone` — зона на сцене;
  * - `condition` — запись состояния мира;
- * - `generic` — место неизвестно (старое ядро): видно всё, как раньше.
+ * - `generic` — место неизвестно (окно открыто без места): видно всё.
  */
 export type EffectFormContext = (typeof EFFECT_FORM_CONTEXTS)[number];
 
@@ -177,14 +176,6 @@ export interface EffectFormLayoutOptions {
    * Не задано — считается, что есть (окно без этого знания доставку не прячет).
    */
   zoneAvailable?: boolean;
-}
-
-/** Прежние пропы окна — у ядра, которое ещё не передаёт место */
-export interface LegacyEffectFormProps {
-  /** Окно зоны */
-  showAreaTrigger?: boolean;
-  /** Окно записи состояния */
-  hideConditionPreset?: boolean;
 }
 
 /** Раскладка окна эффекта для текущего места и настройки */
@@ -577,25 +568,14 @@ export function isEffectFormContext(
 }
 
 /**
- * Место окна: явное из пропа, иначе — по прежним пропам старого ядра.
+ * Место окна из пропа `context`. Ядро передаёт его всегда (окно зоны —
+ * `zone`); неизвестное или пустое значение — общее окно.
  *
  * @param context - проп `context`
- * @param legacy - прежние пропы окна
  * @returns место окна
  */
-export function resolveEffectFormContext(
-  context: unknown,
-  legacy: LegacyEffectFormProps,
-): EffectFormContext {
-  if (isEffectFormContext(context)) {
-    return context;
-  }
-
-  if (legacy.showAreaTrigger) {
-    return 'zone';
-  }
-
-  return legacy.hideConditionPreset ? 'condition' : 'generic';
+export function resolveEffectFormContext(context: unknown): EffectFormContext {
+  return isEffectFormContext(context) ? context : 'generic';
 }
 
 /**

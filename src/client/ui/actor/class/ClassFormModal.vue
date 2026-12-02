@@ -1,21 +1,21 @@
 <script setup lang="ts">
   import type { PackKindEntries } from '@/core/compendiumDataClient';
   import type {
-    AbilityType,
-    ArmorCategory,
     CompendiumEntry,
-    SkillType,
     SourceDefinition,
     TypedWebSocketClient,
   } from '@vtt/shared';
   import type {
     AbilityDelimiter,
+    AbilityType,
     ActiveEffect,
+    ArmorCategory,
     ClassDefinition,
     ClassFeature,
     DnDGameItem,
     GrantedSpellRef,
     HitDie,
+    SkillType,
     Spell,
   } from '@vtt/shared/system/dnd.js';
 

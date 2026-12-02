@@ -11,17 +11,78 @@
  * сопротивления и уязвимости.
  */
 
-// DamageApplyResult / DamageDefenseOutcome — нейтральные контрактные типы (живут в
-// system/contracts/combat), D&D их лишь реэкспортит для своих потребителей.
-import type {
-  DamageApplyResult,
-  DamageDefenseOutcome,
-  DefensibleDamageType,
-} from '@vtt/shared';
+// DamageDefenseOutcome — нейтральный контрактный тип ядра (как ответили защиты
+// цели), D&D его лишь реэкспортит для своих потребителей
+import type { DamageDefenseOutcome } from '@vtt/shared';
+
+import type { DefensibleDamageType } from './types.js';
+
+import { z } from 'zod';
 
 import { DEFENSIBLE_DAMAGE_TYPES } from './damageConstants.js';
 
-export type { DamageApplyResult, DamageDefenseOutcome };
+export type { DamageDefenseOutcome };
+
+/**
+ * Результат применения урона/лечения к сущности (для формирования меток).
+ * Возвращается методом системы `applyDamageToEntity`. Ядро сводку не читает
+ * и отдаёт её из `targetStore.applyToTarget` как `unknown` — прочитать её
+ * обратно помогает {@link readDamageApplyResult}.
+ */
+export interface DamageApplyResult {
+  /** Имя сущности-цели */
+  actorName: string;
+  /** ХП до применения */
+  hpBefore: number;
+  /** ХП после применения */
+  hpAfter: number;
+  /** Урон, поглощённый временными ХП */
+  tempAbsorbed?: number;
+  /** Сработавшая защита от урона (для пометки в метке) */
+  defenseOutcome?: DamageDefenseOutcome;
+}
+
+/**
+ * Все исходы защит от урона — по одному на каждый вариант
+ * `DamageDefenseOutcome`. Запись проверяется по типу в обе стороны: новый
+ * вариант без строки здесь или лишняя строка — ошибка типов, поэтому схема
+ * ниже не может разойтись с типом.
+ */
+const DAMAGE_DEFENSE_OUTCOMES = {
+  immunity: 'immunity',
+  resistance: 'resistance',
+  vulnerability: 'vulnerability',
+  normal: 'normal',
+} as const satisfies { [Outcome in DamageDefenseOutcome]: Outcome };
+
+/**
+ * Сводка применения урона, как её вернул `applyDamageToEntity`. Схема
+ * проверяется по {@link DamageApplyResult}: поле с другим типом — ошибка
+ * типов.
+ */
+const damageApplyResultSchema = z.object({
+  actorName: z.string(),
+  hpBefore: z.number(),
+  hpAfter: z.number(),
+  tempAbsorbed: z.number().optional(),
+  defenseOutcome: z.nativeEnum(DAMAGE_DEFENSE_OUTCOMES).optional(),
+}) satisfies z.ZodType<DamageApplyResult>;
+
+/**
+ * Читает сводку применения урона, которую ядро вернуло как `unknown`
+ * (`targetStore.applyToTarget`): это ответ `applyDamageToEntity` этой же
+ * системы.
+ *
+ * @param value - ответ ядра как есть
+ * @returns сводка либо `null`, если урон не применён (цели нет)
+ */
+export function readDamageApplyResult(
+  value: unknown,
+): DamageApplyResult | null {
+  const parsed = damageApplyResultSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : null;
+}
 
 /**
  * Хиты цели до и после изменения — для строки «HP: 47 → 42» в подробностях

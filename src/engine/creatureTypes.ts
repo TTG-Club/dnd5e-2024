@@ -6,29 +6,31 @@
  * защиты и спасброски хранятся структурно (ключи/массивы).
  */
 
-import type {
-  AbilityType,
-  DamagePart,
-  DistanceUnit,
-  MovementType,
-  ProficiencyLevel,
-  SkillType,
-  SpellAreaOfEffect,
-  SpellSaveType,
-} from '@vtt/shared';
+import type { DistanceUnit } from '@vtt/shared';
 
 import type { CreatureDamageAlternative } from './creatureDamageAlternatives.js';
 import type { EffectTriggerUsageLedger } from './effectTriggerUsage.js';
-import type { SaveDamageEffect } from './spellTypes.js';
+import type {
+  SaveDamageEffect,
+  SpellAreaOfEffect,
+  SpellSaveType,
+} from './spellTypes.js';
 import type { StartingEquipmentItem } from './startingEquipment.js';
 import type {
+  AbilityType,
+  ActorArmorClass,
+  ActorMovement,
   CreatureSize,
+  DamagePart,
   DnDAbilityScores,
   DnDCurrency,
   DnDCustomBonus,
   DnDProficiencySettings,
   DnDSavingThrowSettings,
   DnDSkillSettings,
+  MovementType,
+  ProficiencyLevel,
+  SkillType,
 } from './types.js';
 
 // ── Категория существа ─────────────────────────────────────────────────────
@@ -380,7 +382,7 @@ export interface CreatureSystem {
   // ── Боевые параметры ────────────────────────────────────────────────────
 
   /** Класс доспеха (теперь структурированный объект) */
-  armorClass: import('@vtt/shared').ActorArmorClass;
+  armorClass: ActorArmorClass;
 
   /**
    * Свои бонусы к классу доспеха. Формат тот же, что у листа персонажа, —
@@ -391,7 +393,7 @@ export interface CreatureSystem {
   /** Хиты */
   hitPoints: CreatureHitPoints;
   /** Структурированное передвижение (аналог ActorMovement) */
-  movement: import('@vtt/shared').ActorMovement;
+  movement: ActorMovement;
 
   /** Свои бонусы к каждому виду передвижения */
   movementBonuses?: Partial<Record<MovementType, DnDCustomBonus[]>>;
@@ -401,10 +403,17 @@ export interface CreatureSystem {
   /** Бонус к инициативе (опционально, по умолчанию используется модификатор Ловкости) */
   initiativeBonus?: number;
   /** Какая характеристика используется для инициативы (обычно dexterity) */
-  initiativeAbility?: import('@vtt/shared').AbilityType;
+  initiativeAbility?: AbilityType;
 
   /** Свои бонусы к инициативе — с пометкой источника, в отличие от `initiativeBonus` */
   initiativeBonuses?: DnDCustomBonus[];
+
+  /**
+   * Добавка к инициативе уже сверена с итогом статблока пака
+   * (`normalizeCreatureInitiative`). Сверка одноразовая: после неё любые
+   * правки мастера (характеристика, добавка) больше не «чинятся»
+   */
+  initiativeBonusChecked?: boolean;
 
   // ── Характеристики ──────────────────────────────────────────────────────
 

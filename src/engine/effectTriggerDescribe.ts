@@ -27,6 +27,7 @@ import type {
   TriggerAttackKind,
   TriggerConditionKind,
 } from './triggerConditions.js';
+import type { WorldDistanceMeasure } from './worldDistance.js';
 
 import {
   CONDITION_OR_JOINER,
@@ -46,6 +47,7 @@ import {
   ABILITY_LABELS,
   CREATURE_CATEGORIES,
   CREATURE_SIZE_LABELS,
+  FEET_SHORT_LABEL,
   isAbilityType,
   isCreatureCategory,
   isCreatureSize,
@@ -83,6 +85,7 @@ import {
   readTriggerConditionParts,
   splitCreatureTypeList,
 } from './triggerConditions.js';
+import { formatRulesFeetInWorld } from './worldDistance.js';
 
 /** Что даёт успех спасброска против урона каждый ход */
 const RECURRING_DAMAGE_SUCCESS_LABELS = {
@@ -122,10 +125,14 @@ const TRIGGER_EVENT_LABELS: Record<EffectTriggerEvent, string> = {
  * Шаг пути в фразе события перемещения.
  *
  * @param feet - шаг в футах
+ * @param measure - система мер мира; нет — футы
  * @returns «за каждые 5 фт пути»
  */
-function describePathStep(feet: number): string {
-  return `за каждые ${feet} фт пути`;
+function describePathStep(
+  feet: number,
+  measure: WorldDistanceMeasure | undefined,
+): string {
+  return `за каждые ${formatRulesFeetInWorld(feet, measure)} пути`;
 }
 
 /** Бросок атаки — по роли субъекта */
@@ -175,7 +182,6 @@ const TRIGGER_LABELS = {
   restoreCounterPrefix: 'возвращается ресурс ',
   dispelPrefix: 'рассеиваются заклинания до круга ',
   grantInspiration: 'получатель получает вдохновение',
-  moveSuffix: ' фт',
   endRecipientCast: 'каст получателя заканчивается',
   notifyPrefix: 'сообщение ',
   nextStage: 'эффект переходит на следующую ступень',
@@ -186,10 +192,10 @@ const TRIGGER_LABELS = {
   recipientSource: ', на наложившего',
   endsOnExitSuffix: ' до выхода из зоны',
   recipientAreaPrefix: ', на ',
-  recipientAreaSuffix: ' фт вокруг',
+  recipientAreaSuffix: ' вокруг',
   recipientChoicePrefix: ', на ',
   recipientChoiceTargetPrefix: ' из ',
-  recipientChoiceSuffix: ' фт вокруг по выбору',
+  recipientChoiceSuffix: ' вокруг по выбору',
   recipientChoiceChooser: ' наложившего',
   recipientChoiceOptional: ' (можно отказаться)',
   recipientChoiceConditionPrefix: ', только ',
@@ -248,9 +254,13 @@ const AREA_TARGET_PHRASES: Record<EffectTriggerAreaTarget, string> = {
  * Кому достаются действия — часть фразы.
  *
  * @param trigger - срабатывание
+ * @param measure - система мер мира; нет — футы
  * @returns часть фразы; субъект — пусто
  */
-function describeTriggerRecipient(trigger: EffectTrigger): string {
+function describeTriggerRecipient(
+  trigger: EffectTrigger,
+  measure: WorldDistanceMeasure | undefined,
+): string {
   if (trigger.recipient === 'other') {
     return TRIGGER_LABELS.recipientOther;
   }
@@ -260,7 +270,7 @@ function describeTriggerRecipient(trigger: EffectTrigger): string {
   }
 
   if (trigger.recipient === CHOICE_TRIGGER_RECIPIENT && trigger.choice) {
-    return describeTriggerChoice(trigger.choice);
+    return describeTriggerChoice(trigger.choice, measure);
   }
 
   if (trigger.recipient !== AREA_TRIGGER_RECIPIENT || !trigger.area) {
@@ -270,7 +280,7 @@ function describeTriggerRecipient(trigger: EffectTrigger): string {
   const target =
     AREA_TARGET_PHRASES[trigger.area.target ?? DEFAULT_TRIGGER_AREA_TARGET];
 
-  return `${TRIGGER_LABELS.recipientAreaPrefix}${target} в ${trigger.area.radius}${TRIGGER_LABELS.recipientAreaSuffix}`;
+  return `${TRIGGER_LABELS.recipientAreaPrefix}${target} в ${formatRulesFeetInWorld(trigger.area.radius, measure)}${TRIGGER_LABELS.recipientAreaSuffix}`;
 }
 
 /**
@@ -278,9 +288,13 @@ function describeTriggerRecipient(trigger: EffectTrigger): string {
  * выбору наложившего».
  *
  * @param choice - блок «по выбору»
+ * @param measure - система мер мира; нет — футы
  * @returns часть фразы
  */
-function describeTriggerChoice(choice: EffectTriggerChoice): string {
+function describeTriggerChoice(
+  choice: EffectTriggerChoice,
+  measure: WorldDistanceMeasure | undefined,
+): string {
   const {
     recipientChoicePrefix,
     recipientChoiceTargetPrefix,
@@ -301,7 +315,7 @@ function describeTriggerChoice(choice: EffectTriggerChoice): string {
       : '';
 
   const condition = choice.condition
-    ? `${recipientChoiceConditionPrefix}${describeTriggerCondition(choice.condition)}`
+    ? `${recipientChoiceConditionPrefix}${describeTriggerCondition(choice.condition, measure)}`
     : '';
 
   return [
@@ -310,7 +324,7 @@ function describeTriggerChoice(choice: EffectTriggerChoice): string {
     recipientChoiceTargetPrefix,
     target,
     ' в ',
-    choice.radius,
+    formatRulesFeetInWorld(choice.radius, measure),
     recipientChoiceSuffix,
     chooser,
     condition,
@@ -336,6 +350,28 @@ const REST_UNTIL_LABELS: Record<EffectTriggerRestType, string> = {
 export interface EffectTriggerDescribeOptions {
   /** Подпись Сл (0 — Сл источника по месту окна, формула — словами) */
   formatDc: (save: SaveDcSource) => string;
+  /** Система мер мира: расстояния в её единице; нет — футы */
+  measure?: WorldDistanceMeasure;
+}
+
+/**
+ * Предел «наложивший в пределах» подписью в единице мира. Значение условия —
+ * строка: пустое или не число (испорченная запись) выводится как записано, с
+ * подписью футов, а не «NaN фт».
+ *
+ * @param value - значение условия, футы правил
+ * @param measure - система мер мира; нет — футы
+ * @returns расстояние с подписью единицы
+ */
+function describeSourceWithinDistance(
+  value: string,
+  measure: WorldDistanceMeasure | undefined,
+): string {
+  const feet = Number(value);
+
+  return value.trim() !== '' && Number.isFinite(feet)
+    ? formatRulesFeetInWorld(feet, measure)
+    : `${value} ${FEET_SHORT_LABEL}`;
 }
 
 /**
@@ -344,7 +380,11 @@ export interface EffectTriggerDescribeOptions {
  */
 const TRIGGER_CONDITION_PHRASES: Record<
   TriggerConditionKind,
-  (value: string, amount: number) => string
+  (
+    value: string,
+    amount: number,
+    measure: WorldDistanceMeasure | undefined,
+  ) => string
 > = {
   damageType: (value) => `урон ${getShortDamageTypeLabel(value)}`,
   damageTypeNot: (value) => `урон не ${getShortDamageTypeLabel(value)}`,
@@ -399,7 +439,8 @@ const TRIGGER_CONDITION_PHRASES: Record<
   otherBloodied: () => 'у другой стороны не больше половины хитов',
   otherHpAtMost: (value) => `у другой стороны не больше ${value} хитов`,
   damageAtLeast: (value) => `урон не меньше ${value}`,
-  sourceWithin: (value) => `наложивший в пределах ${value} фт`,
+  sourceWithin: (value, _amount, measure) =>
+    `наложивший в пределах ${describeSourceWithinDistance(value, measure)}`,
   attackKind: (value) => `атака ${describeAttackKind(value)}`,
   attackAbility: (value) =>
     `атака считается характеристикой «${describeAbilityName(value)}»`,
@@ -499,9 +540,13 @@ function describeCreatureTypeNot(value: string): string {
  * — как у модификаторов (незнакомая часть остаётся кодом).
  *
  * @param condition - условие срабатывания
+ * @param measure - система мер мира; нет — футы
  * @returns подпись
  */
-export function describeTriggerCondition(condition: string): string {
+export function describeTriggerCondition(
+  condition: string,
+  measure?: WorldDistanceMeasure,
+): string {
   return splitConditionGroups(condition)
     .map((group) =>
       readTriggerConditionParts(joinConditionGroups([group]))
@@ -511,6 +556,7 @@ export function describeTriggerCondition(condition: string): string {
             : TRIGGER_CONDITION_PHRASES[part.kind](
                 part.value ?? '',
                 part.amount ?? DEFAULT_TAG_COUNT_THRESHOLD,
+                measure,
               ),
         )
         .join(TRIGGER_LABELS.conditionJoiner),
@@ -641,11 +687,11 @@ function describeAction(
       // Перенос вплотную расстояния не читает
       return action.kind === 'bring'
         ? MOVE_KIND_PHRASES.bring
-        : `${MOVE_KIND_PHRASES[action.kind]}${action.upTo ? TRIGGER_LABELS.moveUpToPrefix : ''}${action.distance}${TRIGGER_LABELS.moveSuffix}`;
+        : `${MOVE_KIND_PHRASES[action.kind]}${action.upTo ? TRIGGER_LABELS.moveUpToPrefix : ''}${formatRulesFeetInWorld(action.distance, options.measure)}`;
     case 'moveArea':
       return action.kind === 'follow'
         ? AREA_SHIFT_PHRASES.follow
-        : `${AREA_SHIFT_PHRASES[action.kind]}${action.distance ?? DEFAULT_TRIGGER_MOVE_DISTANCE}${TRIGGER_LABELS.moveSuffix}`;
+        : `${AREA_SHIFT_PHRASES[action.kind]}${formatRulesFeetInWorld(action.distance ?? DEFAULT_TRIGGER_MOVE_DISTANCE, options.measure)}`;
     case 'notify':
       return `${TRIGGER_LABELS.notifyPrefix}«${action.text}»`;
     case 'nextStage':
@@ -701,9 +747,13 @@ function describeOutcomeActions(
  * Когда срабатывает.
  *
  * @param trigger - срабатывание
+ * @param measure - система мер мира; нет — футы
  * @returns подпись момента
  */
-function describeMoment(trigger: EffectTrigger): string {
+function describeMoment(
+  trigger: EffectTrigger,
+  measure: WorldDistanceMeasure | undefined,
+): string {
   if (trigger.event === 'attackRoll' && trigger.role) {
     return ATTACK_ROLE_EVENT_LABELS[trigger.role];
   }
@@ -713,7 +763,7 @@ function describeMoment(trigger: EffectTrigger): string {
   }
 
   if (triggerEventHasPathFeet(trigger.event) && trigger.everyFeet) {
-    return describePathStep(trigger.everyFeet);
+    return describePathStep(trigger.everyFeet, measure);
   }
 
   const label = TRIGGER_EVENT_LABELS[trigger.event];
@@ -818,15 +868,22 @@ function describeLimit(trigger: EffectTrigger): string {
 }
 
 /**
+ * Настройки сводки по умолчанию: Сл — общей подписью, расстояния — в футах.
+ */
+const DEFAULT_DESCRIBE_OPTIONS: EffectTriggerDescribeOptions = {
+  formatDc: formatEffectSaveDc,
+};
+
+/**
  * Фраза срабатывания для сводки — продолжение перечисления со строчной буквы.
  *
  * @param trigger - срабатывание
- * @param options - настройки
+ * @param options - настройки; нет — Сл общей подписью, расстояния в футах
  * @returns фраза либо пустая строка, если описывать нечего
  */
 export function describeEffectTrigger(
   trigger: EffectTrigger,
-  options: EffectTriggerDescribeOptions,
+  options: EffectTriggerDescribeOptions = DEFAULT_DESCRIBE_OPTIONS,
 ): string {
   const legacy = describeLegacyShape(trigger, options);
 
@@ -835,12 +892,12 @@ export function describeEffectTrigger(
   }
 
   const condition = trigger.condition
-    ? `${TRIGGER_LABELS.conditionPrefix}${describeTriggerCondition(trigger.condition)}`
+    ? `${TRIGGER_LABELS.conditionPrefix}${describeTriggerCondition(trigger.condition, options.measure)}`
     : '';
 
-  const recipient = describeTriggerRecipient(trigger);
+  const recipient = describeTriggerRecipient(trigger, options.measure);
 
-  const moment = `${describeMoment(trigger)}${condition}${recipient}`;
+  const moment = `${describeMoment(trigger, options.measure)}${condition}${recipient}`;
   const limit = `${describeTriggerPay(trigger)}${describeLimit(trigger)}`;
 
   if (!trigger.save) {
@@ -866,11 +923,17 @@ export function describeEffectTrigger(
  * условие и спасбросок: в окне вопроса важно только, что случится.
  *
  * @param trigger - срабатывание
+ * @param measure - система мер мира; нет — футы
  * @returns перечисление действий; пустая строка, если описывать нечего
  */
-export function describeTriggerActions(trigger: EffectTrigger): string {
+export function describeTriggerActions(
+  trigger: EffectTrigger,
+  measure?: WorldDistanceMeasure,
+): string {
   return trigger.actions
-    .map((action) => describeAction(action, { formatDc: formatEffectSaveDc }))
+    .map((action) =>
+      describeAction(action, { formatDc: formatEffectSaveDc, measure }),
+    )
     .filter((text) => text.length > 0)
     .join(TRIGGER_LABELS.actionJoiner);
 }

@@ -5,7 +5,7 @@
  *
  * Логика системо-зависима, поэтому живёт в системе D&D и вызывается Ядром
  * (нейтральный `targetStore`) через контракт `VttSystem`:
- * `applyDamageToEntity` / `applyEffectsToEntity` / `getEntityArmorClass` /
+ * `applyDamageToEntity` / `applyEffectsToEntity` / `getEntityDefense` (КД) /
  * `getEntityActiveFlags`. Стор отвечает лишь за выбор цели и WS-отправку.
  *
  * Здесь же живёт БОЕВОЕ СОСТОЯНИЕ — `pickCombatState` / `applyCombatState`:
@@ -14,8 +14,6 @@
  *
  * @module system/dnd/damageApplication
  */
-
-import type { DamagePart, DefensibleDamageType } from '@vtt/shared';
 
 import type { ActiveEffect, EffectOrigin } from './activeEffectTypes.js';
 import type { EffectChanges } from './combatEffectChanges.js';
@@ -31,6 +29,7 @@ import type {
   EffectTriggerUsageLedger,
   TriggerUsageChanges,
 } from './effectTriggerUsage.js';
+import type { DamagePart, DefensibleDamageType } from './types.js';
 
 import { generateId, isRecord } from '@vtt/shared';
 
@@ -273,6 +272,7 @@ export function applyTargetDamage(
       // Урон по хитам без того, что сняли временные: на нуле хитов потеря
       // ноль, а спасброски от смерти считают удар
       dealt: finalAmount - (tempBefore - hpChange.tempAfter),
+      taken: Math.max(0, finalAmount),
       types: damageType ? [damageType] : [],
       critical,
       sourceId,

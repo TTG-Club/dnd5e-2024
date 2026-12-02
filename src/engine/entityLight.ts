@@ -10,11 +10,12 @@
  *
  * Отдаёт итог сцене хук системы `resolveEntityLight` — по образцу
  * `resolveEntityVision` (`entityVision.ts`): настройки света фишки система не
- * переписывает (их ставит ведущий), а дополняет их поверх. Свет фишки,
- * который светит не слабее эффекта, остаётся её: тогда ответ пустой.
+ * переписывает (их ставит ведущий), а дополняет их поверх. Какой из двух
+ * сильнее, решает ядро: радиусы эффекта — в футах правил, ядро переводит их в
+ * единицу сцены и сравнивает со светом фишки (он в единицах сцены).
  *
- * Ядро зовёт хук при расчёте света фишки с VTTG 0.9.580; на хосте старше
- * сцена берёт свет только из настроек фишки.
+ * Ядро зовёт хук при расчёте света фишки. Хук в контракте необязательный:
+ * без него сцена берёт свет только из настроек фишки.
  *
  * Считается редко: ответ кэшируется по объекту сущности, а стор приложения
  * заменяет сущность новым объектом только при изменении — свет меняется
@@ -122,24 +123,12 @@ export function toEntityLight(light: EffectLight): DndEntityLight {
 const lightCache = new WeakMap<DnDSceneEntity, DndEntityLight | undefined>();
 
 /**
- * Дальний край света, который фишка излучает сама, по настройкам ведущего.
- *
- * @param entity - сущность
- * @returns радиус тусклого света фишки; 0 — фишка не светит
- */
-function readTokenLightRadius(entity: DnDSceneEntity): number {
-  const light = entity.token?.light;
-
-  return light?.enabled ? Math.max(light.dimRadius, light.brightRadius) : 0;
-}
-
-/**
  * Считает свет сущности без кэша. Нужен там, где сущность правят на месте
  * (сервер): кэш по объекту отдал бы свет до правки — эффект сняли, а фишка
  * для правил «на свету / в темноте» всё ещё светит.
  *
  * @param entity - сущность
- * @returns свет от эффектов либо `undefined`, если он не сильнее своего
+ * @returns свет от эффектов либо `undefined`, если эффекты не светят
  */
 export function computeEntityLight(
   entity: DnDSceneEntity,
@@ -150,11 +139,10 @@ export function computeEntityLight(
     ),
   );
 
-  if (!strongest || outerRadiusOf(strongest) <= readTokenLightRadius(entity)) {
-    return undefined;
-  }
-
-  return toEntityLight(strongest);
+  // Со светом фишки система не сравнивает: её радиусы — в футах правил, а
+  // свет фишки задан в единицах сцены, которую хук не видит. Сильнейший из
+  // двух выбирает ядро, уже в единицах сцены (`mergeEntityLightEmitter`)
+  return strongest ? toEntityLight(strongest) : undefined;
 }
 
 /**

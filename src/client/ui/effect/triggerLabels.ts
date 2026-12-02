@@ -2,11 +2,11 @@
  * Подписи списка «Срабатывания» окна эффекта.
  */
 
-import type { DamageType } from '@vtt/shared';
 import type {
   ConditionRef,
   CreatureCategory,
   CreatureSize,
+  DamageType,
   EffectCastOwner,
   EffectNotifyTarget,
   EffectRestoreKind,
@@ -109,9 +109,23 @@ export const EFFECT_TRIGGER_ROW_LABELS = {
   autoOutcomeEmpty: 'Без условия — спасбросок бросается как обычно.',
   moveKind: 'Как двигать',
   moveDistance: 'Футов',
-  moveUpTo: 'До стольких футов — выбирает применивший',
-  moveUpToHint:
-    '«Переместить на расстояние до 10 футов»: применившего спросят, на сколько, с шагом в клетку и вариантом «не двигать». Где спросить некого — на все футы.',
+  moveUpTo: 'Не дальше этого — выбирает применивший',
+  /**
+   * Подсказка переключателя «Не дальше этого».
+   *
+   * @param upTo - пример предела подписью в единице мира: «10 футов» либо
+   *   «3 м»
+   * @param whole - «всё расстояние» в единице мира: «все футы»
+   * @returns текст подсказки
+   */
+  moveUpToHint: (upTo: string, whole: string): string =>
+    `«Переместить на расстояние до ${upTo}»: применившего спросят, на сколько, с шагом в клетку и вариантом «не двигать». Где спросить некого — на ${whole}.`,
+  /** Пример предела в подсказке «Не дальше этого»: подпись футов словом */
+  moveUpToHintFeetWord: 'футов',
+  /** «Всё расстояние» подсказки в мире футов */
+  moveUpToHintWholeFeet: 'все футы',
+  /** «Всё расстояние» подсказки в мире другой единицы */
+  moveUpToHintWholeWorld: 'всё расстояние',
   moveFrom: 'От кого',
   moveHint: 'Ядро ставит фишку; препятствия не учитываются',
   areaShiftKind: 'Куда',
@@ -592,3 +606,10 @@ export const EFFECT_TRIGGER_MOVE_ORIGIN_LABELS: Record<
   source: 'От наложившего',
   subject: 'От носителя',
 };
+
+/**
+ * Часть условия, значение которой — расстояние в футах правил («наложивший
+ * в пределах»): поле показывает его в единице мира
+ */
+export const EFFECT_TRIGGER_DISTANCE_CONDITION_KIND: TriggerConditionKind =
+  'sourceWithin';

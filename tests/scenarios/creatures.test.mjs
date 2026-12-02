@@ -27,6 +27,9 @@ import {
  * (`docs/EFFECT_SCENARIOS.md`, раздел «Существа»).
  */
 
+/** Бросок к20 на восьмёрку: проходит Сл 6, но не Сл 13 */
+const ROLL_OF_EIGHT = 0.35;
+
 /** Хиты тролля по статблоку (Бестиарий 2024) */
 const TROLL_MAX_HP = 94;
 
@@ -757,12 +760,13 @@ describe('каталог: существа', () => {
      * @param {string} damageType - тип урона
      * @param {object} details - крит
      * @param {number} random - бросок спасброска
+     * @param {number} hitPoints - хиты зомби перед ударом
      * @returns {object} зомби после удара
      */
-    const strikeZombie = (damageType, details, random) => {
+    const strikeZombie = (damageType, details, random, hitPoints = 6) => {
       const zombie = withHp(
         createCreature,
-        6,
+        hitPoints,
         { id: 'creature_zombie', name: 'Зомби' },
         22,
       );
@@ -780,6 +784,14 @@ describe('каталог: существа', () => {
     assert.equal(strikeZombie('slashing', {}, MIN_ROLL), 0, 'провал Сл 13');
     assert.equal(strikeZombie('radiant', {}, MAX_ROLL), 0);
     assert.equal(strikeZombie('slashing', { critical: true }, MAX_ROLL), 0);
+
+    // Сл считается от удара целиком (5 + 8 = 13), а не от оставшегося хита
+    // (5 + 1 = 6): восьмёрка на кости проходит Сл 6, но не Сл 13
+    assert.equal(
+      strikeZombie('slashing', {}, ROLL_OF_EIGHT, 1),
+      0,
+      'у зомби с 1 хитом Сл та же — 13',
+    );
   });
 
   it('[C13] Огненное дыхание: спасбросок Ловкости, успех — половина урона', () => {

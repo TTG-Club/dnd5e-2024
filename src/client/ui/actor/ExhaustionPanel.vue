@@ -17,9 +17,10 @@
     getExhaustionEffects,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../composables/worldDistance';
   import {
+    buildExhaustionRules,
     EXHAUSTION_BLOCK_LABELS,
-    EXHAUSTION_RULES,
     FEET_UNIT_LABEL,
   } from './constants';
   import { getSheetBlockClass } from './utils/sheetBlockClass';
@@ -32,6 +33,8 @@
   }
 
   const props = defineProps<Props>();
+
+  const { formatRulesFeet } = useWorldDistance();
 
   const emit = defineEmits<{
     /** Выбрана новая степень истощения */
@@ -58,11 +61,16 @@
 
     return [
       `−${effects.d20Penalty} ${EXHAUSTION_BLOCK_LABELS.d20Effect}`,
-      `${EXHAUSTION_BLOCK_LABELS.speedEffect} −${effects.speedPenalty} ${FEET_UNIT_LABEL}`,
+      `${EXHAUSTION_BLOCK_LABELS.speedEffect} −${formatRulesFeet(effects.speedPenalty, FEET_UNIT_LABEL)}`,
     ].join(', ');
   }
 
   const currentLevel = computed(() => getExhaustionEffects(props.level).level);
+
+  /** Пункты правил: снижение скорости — в единице мира */
+  const exhaustionRules = computed(() =>
+    buildExhaustionRules((feet) => formatRulesFeet(feet, FEET_UNIT_LABEL)),
+  );
 
   /**
    * Оформление деления: набранные закрашены, смертельное — красным, остальные
@@ -153,7 +161,7 @@
 
             <ul class="flex flex-col gap-1.5">
               <li
-                v-for="rule in EXHAUSTION_RULES"
+                v-for="rule in exhaustionRules"
                 :key="rule"
                 class="flex gap-1.5 text-xs leading-relaxed text-toned"
               >

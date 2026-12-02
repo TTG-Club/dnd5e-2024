@@ -343,7 +343,9 @@ describe('каталог: ключи и флаги', () => {
       10,
     );
 
-    // Фишка светит факелом 40 фт — свечи от эффекта не видно
+    // Фишка светит факелом 40 — система со своим светом её не сравнивает:
+    // свет фишки задан в единицах сцены, а хук сцену не видит. Сильнейший
+    // выбирает ядро (`mergeEntityLightEmitter`) — там факел фишки победит
     const torchBearer = createActor({
       activeEffects: [candle],
       token: {
@@ -352,7 +354,7 @@ describe('каталог: ключи и флаги', () => {
       },
     });
 
-    assert.equal(engine.resolveEntityLight(torchBearer), undefined);
+    assert.equal(engine.resolveEntityLight(torchBearer).dimRadius, 10);
 
     const dark = createActor({
       activeEffects: [{ ...crown, disabled: true }],

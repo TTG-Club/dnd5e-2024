@@ -19,10 +19,9 @@
  * без них.
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type { CreatureRecharge } from './creatureTypes.js';
 import type { DnDCreature, Spell, SpellUsesRecovery } from './dndEntities.js';
+import type { AbilityType } from './types.js';
 
 import { generateId, isRecord } from '@vtt/shared';
 

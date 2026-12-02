@@ -14,14 +14,19 @@
     listSelectableConditions,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import {
     FEAT_DAMAGE_CHOICE_COUNT,
     FEAT_GRANTS_LABELS,
     MODIFIER_ROW_LABELS,
+    MODIFIER_VALUE_MAX,
+    MODIFIER_VALUE_MIN,
   } from '../constants';
   import FieldHint from '../FieldHint.vue';
+  import WorldDistanceInput from '../WorldDistanceInput.vue';
   import {
     isDamageDefenseChoiceRow,
+    isDistanceModifierKind,
     isFixedDamageDefenseRow,
     modifierHasValue,
     modifierSupportsEqualsWalk,
@@ -36,6 +41,8 @@
    * сама кнопка — в шапке раздела: пустому блоку хватает строки заголовка.
    */
   const rows = defineModel<EditableModifierRow[]>({ required: true });
+
+  const { fieldLabel } = useWorldDistance();
 
   const damageTypeOptions = DEFENSIBLE_DAMAGE_TYPES.map((damageType) => ({
     value: damageType,
@@ -64,9 +71,33 @@
     rows.value = rows.value.filter((_, rowIndex) => rowIndex !== index);
   }
 
-  /** Подпись строки — она же подпись вида модификатора. */
+  /**
+   * Показывает ли строка числовое поле: у вида есть число, и оно не «равно
+   * ходьбе».
+   *
+   * @param row - строка модификатора
+   * @returns `true`, если поле числа нужно
+   */
+  function hasValueField(row: EditableModifierRow): boolean {
+    return modifierHasValue(row.kind) && !row.equalsWalk;
+  }
+
+  /**
+   * Число строки — расстояние (скорость, чувство): футы правил, поле в
+   * единице мира.
+   *
+   * @param row - строка модификатора
+   * @returns `true` для поля расстояния
+   */
+  function hasDistanceValueField(row: EditableModifierRow): boolean {
+    return hasValueField(row) && isDistanceModifierKind(row.kind);
+  }
+
+  /** Подпись строки — она же подпись вида модификатора. Расстояние — с единицей мира. */
   function rowLabel(row: EditableModifierRow): string {
-    return MODIFIER_ROW_LABELS[row.kind];
+    const label = MODIFIER_ROW_LABELS[row.kind];
+
+    return isDistanceModifierKind(row.kind) ? fieldLabel(label) : label;
   }
 </script>
 
@@ -82,11 +113,21 @@
           {{ rowLabel(row) }}
         </span>
 
-        <UInputNumber
-          v-if="modifierHasValue(row.kind) && !row.equalsWalk"
+        <!-- Скорости и чувства — футы правил, поле в единице мира -->
+        <WorldDistanceInput
+          v-if="hasDistanceValueField(row)"
           v-model="row.value"
-          :min="-99"
-          :max="999"
+          :min="MODIFIER_VALUE_MIN"
+          :max="MODIFIER_VALUE_MAX"
+          class="w-28"
+          :aria-label="FEAT_GRANTS_LABELS.modifierValue"
+        />
+
+        <UInputNumber
+          v-else-if="hasValueField(row)"
+          v-model="row.value"
+          :min="MODIFIER_VALUE_MIN"
+          :max="MODIFIER_VALUE_MAX"
           size="sm"
           class="w-28"
           :aria-label="FEAT_GRANTS_LABELS.modifierValue"

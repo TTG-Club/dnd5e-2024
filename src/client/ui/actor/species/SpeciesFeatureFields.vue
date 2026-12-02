@@ -8,13 +8,17 @@
 
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import {
     FEAT_GRANTS_LABELS,
     FORM_FIELD_LABELS,
     GRANT_FIELD_LABELS,
     MODAL_BUTTON_LABELS,
+    SPECIES_DARKVISION_MAX_FEET,
+    SPECIES_DARKVISION_STEP_FEET,
     SPECIES_FEATURE_LABELS,
     SPECIES_FORM_LABELS,
+    SPECIES_SPEED_MAX_FEET,
     SPELL_CHOICE_LABELS,
     SPELL_LIST_LABELS,
   } from '../constants';
@@ -27,6 +31,7 @@
   import ModifierRowsEditor from '../feat/ModifierRowsEditor.vue';
   import SpellChoiceRowsEditor from '../feat/SpellChoiceRowsEditor.vue';
   import GrantedSpellsEditor from '../GrantedSpellsEditor.vue';
+  import WorldDistanceInput from '../WorldDistanceInput.vue';
 
   const props = defineProps<{
     /** Заклинания компендиума по пакам — пробрасываются в редактор заклинаний. */
@@ -44,6 +49,8 @@
    * подвида (без вариантов).
    */
   const feature = defineModel<T>({ required: true });
+
+  const { localizeLabel } = useWorldDistance();
 
   const emit = defineEmits<{
     /** Открыть детальный просмотр заклинания (id + предпочтённый пак). */
@@ -103,56 +110,64 @@
     <!-- Механика особенности скрыта у информационных — она всё равно не
          применяется, чтобы не вводить в заблуждение -->
     <template v-if="!feature.isInformationalOnly">
-      <UFormField :label="SPECIES_FEATURE_LABELS.speedTitle">
+      <UFormField :label="localizeLabel(SPECIES_FEATURE_LABELS.speedTitle)">
+        <!-- Подпись над каждым полем, а не подсказкой внутри: подсказка видна
+          только в пустом поле, а у скорости всегда стоит число (хотя бы 0) -->
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <UInputNumber
-            v-model="feature.movement.walk"
-            :min="0"
-            :max="200"
-            :ui="{ base: 'w-full' }"
-            :placeholder="SPECIES_FORM_LABELS.speedWalk"
-          />
+          <UFormField :label="SPECIES_FORM_LABELS.speedWalk">
+            <WorldDistanceInput
+              v-model="feature.movement.walk"
+              :min="0"
+              :max="SPECIES_SPEED_MAX_FEET"
+              size="md"
+            />
+          </UFormField>
 
-          <UInputNumber
-            v-model="feature.movement.fly"
-            :min="0"
-            :max="200"
-            :ui="{ base: 'w-full' }"
-            :placeholder="SPECIES_FORM_LABELS.speedFly"
-          />
+          <UFormField :label="SPECIES_FORM_LABELS.speedFly">
+            <WorldDistanceInput
+              v-model="feature.movement.fly"
+              :min="0"
+              :max="SPECIES_SPEED_MAX_FEET"
+              size="md"
+            />
+          </UFormField>
 
-          <UInputNumber
-            v-model="feature.movement.swim"
-            :min="0"
-            :max="200"
-            :ui="{ base: 'w-full' }"
-            :placeholder="SPECIES_FORM_LABELS.speedSwim"
-          />
+          <UFormField :label="SPECIES_FORM_LABELS.speedSwim">
+            <WorldDistanceInput
+              v-model="feature.movement.swim"
+              :min="0"
+              :max="SPECIES_SPEED_MAX_FEET"
+              size="md"
+            />
+          </UFormField>
 
-          <UInputNumber
-            v-model="feature.movement.climb"
-            :min="0"
-            :max="200"
-            :ui="{ base: 'w-full' }"
-            :placeholder="SPECIES_FORM_LABELS.speedClimb"
-          />
+          <UFormField :label="SPECIES_FORM_LABELS.speedClimb">
+            <WorldDistanceInput
+              v-model="feature.movement.climb"
+              :min="0"
+              :max="SPECIES_SPEED_MAX_FEET"
+              size="md"
+            />
+          </UFormField>
 
-          <UInputNumber
-            v-model="feature.movement.burrow"
-            :min="0"
-            :max="200"
-            :ui="{ base: 'w-full' }"
-            :placeholder="SPECIES_FORM_LABELS.speedBurrow"
-          />
+          <UFormField :label="SPECIES_FORM_LABELS.speedBurrow">
+            <WorldDistanceInput
+              v-model="feature.movement.burrow"
+              :min="0"
+              :max="SPECIES_SPEED_MAX_FEET"
+              size="md"
+            />
+          </UFormField>
         </div>
       </UFormField>
 
-      <UFormField :label="GRANT_FIELD_LABELS.darkvision">
-        <UInputNumber
+      <UFormField :label="localizeLabel(GRANT_FIELD_LABELS.darkvision)">
+        <WorldDistanceInput
           v-model="feature.darkvision"
           :min="0"
-          :max="300"
-          :step="30"
+          :max="SPECIES_DARKVISION_MAX_FEET"
+          :step="SPECIES_DARKVISION_STEP_FEET"
+          size="md"
         />
       </UFormField>
 

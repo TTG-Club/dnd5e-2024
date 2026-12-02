@@ -44,7 +44,7 @@ export function checkCreatureActionRangeOnScene(
   const rangeResult = checkCreatureActionRange(
     action,
     measurement.distance,
-    measurement.units,
+    measurement.scene,
   );
 
   return {

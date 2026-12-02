@@ -60,8 +60,6 @@
  * @module system/dnd/actionRestrictions
  */
 
-import type { SpellCastingTimeUnit, SpellSchool } from '@vtt/shared';
-
 import type {
   ActiveEffect,
   EffectFlagKey,
@@ -71,6 +69,7 @@ import type { CreatureAction } from './creatureTypes.js';
 import type { DnDCreature, DnDSceneEntity, Spell } from './dndEntities.js';
 import type { EffectActionCost } from './effectTriggerTypes.js';
 import type { EffectTriggerUsageLedger } from './effectTriggerUsage.js';
+import type { SpellCastingTimeUnit, SpellSchool } from './spellTypes.js';
 
 import { EFFECT_FLAG_LABELS } from './activeEffectTypes.js';
 import { listConcentrationCastIds } from './concentration.js';

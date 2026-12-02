@@ -14,12 +14,8 @@
   import { requireSocket } from '@/core/entityUtils';
   import {
     DEFAULT_TOKEN_FRAME_URL,
-    TOKEN_DARKVISION_MIN,
-    TOKEN_DARKVISION_STEP,
     TOKEN_SCALE_DEFAULT,
     TOKEN_SIZE_OPTIONS,
-    TOKEN_VISION_RANGE_MIN,
-    TOKEN_VISION_RANGE_STEP,
   } from '@/core/tokenConsts';
   import AssetBrowser from '@/shared_ui/components/AssetBrowser.vue';
   import LightEmitterEditor from '@/shared_ui/components/LightEmitterEditor.vue';
@@ -36,13 +32,18 @@
   import {
     CREATURE_CATEGORIES,
     DEFAULT_ACTOR_CREATURE_TYPE,
+    FEET_UNIT_LABEL,
     isCreatureCategory,
     isDndActor,
     isTokenVisionEnabled,
     readSneakAttackAutoAdd,
     resolveCreatureTokenScale,
     resolveTokenDarkvision,
+    TOKEN_DARKVISION_MIN_FEET,
+    TOKEN_DARKVISION_STEP_FEET,
     TOKEN_SCALE_TO_CREATURE_SIZE,
+    TOKEN_VISION_RANGE_MIN_FEET,
+    TOKEN_VISION_RANGE_STEP_FEET,
   } from '@vtt/shared/system/dnd.js';
 
   import { saveEntityFields } from '../../composables/useEntityDraftWrite';
@@ -52,6 +53,7 @@
     TOKEN_TINT_DEFAULT,
     useTokenPreview,
   } from '../../composables/useTokenPreview';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import { ENTITY_OWNERSHIP_CONFLICT_TOAST } from '../entity-ownership/constants';
   import EntityOwnersSelect from '../entity-ownership/EntityOwnersSelect.vue';
   import ActorDeleteConfirmModal from './ActorDeleteConfirmModal.vue';
@@ -73,6 +75,7 @@
   } from './constants';
   import TokenHpDisplayField from './TokenHpDisplayField.vue';
   import { readTokenVision } from './tokenVision';
+  import WorldDistanceInput from './WorldDistanceInput.vue';
 
   interface Props {
     open: boolean;
@@ -101,6 +104,7 @@
 
   const worldStore = useWorldStore();
   const toast = useToast();
+  const { fieldLabel, formatRulesFeet, measure } = useWorldDistance();
 
   /** Путь к папке актера в проводнике файлов (data/actors/<id>) */
   const actorFolderPath = computed(() => {
@@ -162,7 +166,9 @@
   const visionSettings = ref<TokenVisionSettings>(readTokenVision(undefined));
 
   // Настройки света токена (тот же механизм, что у источников света)
-  const lightSettings = ref<LightEmitter>(createDefaultLightEmitter());
+  const lightSettings = ref<LightEmitter>(
+    createDefaultLightEmitter(measure.value.cell),
+  );
 
   // Computed
   const isOpen = computed({
@@ -247,7 +253,7 @@
         ? TOKEN_SETTINGS_LABELS.darkvisionSceneEnables
         : '';
 
-    return `${TOKEN_SETTINGS_LABELS.darkvisionScenePrefix}${resolved}${TOKEN_SETTINGS_LABELS.darkvisionSceneSuffix}${enables}`;
+    return `${TOKEN_SETTINGS_LABELS.darkvisionScenePrefix}${formatRulesFeet(resolved, FEET_UNIT_LABEL)}${enables}`;
   });
 
   watch(
@@ -475,7 +481,8 @@
     const lightChanged =
       JSON.stringify(lightSettings.value)
       !== JSON.stringify(
-        actor.value.token?.light ?? createDefaultLightEmitter(),
+        actor.value.token?.light
+          ?? createDefaultLightEmitter(measure.value.cell),
       );
 
     const creatureTypeChanged =
@@ -587,7 +594,7 @@
 
       lightSettings.value = actor.value.token?.light
         ? { ...actor.value.token.light }
-        : createDefaultLightEmitter();
+        : createDefaultLightEmitter(measure.value.cell);
     }
   }
 
@@ -630,6 +637,10 @@
           angle: visionSettings.value.angle,
         },
         light: { ...lightSettings.value },
+        // Свет правится в единице мира (VTTG 0.9.945): единица — рядом с
+        // числами, иначе персонажа, которого ещё нет в мире, приложение
+        // прочтёт в футах. Зрение — футы правил и от неё не зависит
+        distanceUnit: measure.value.small,
       };
 
       // Синхронизация размера персонажа с масштабом токена. Произвольный
@@ -1298,14 +1309,14 @@
                 <div class="grid grid-cols-2 gap-3">
                   <div class="space-y-2">
                     <label class="block text-sm font-medium text-toned">
-                      {{ TOKEN_SETTINGS_LABELS.vision }}
+                      {{ fieldLabel(TOKEN_SETTINGS_LABELS.vision) }}
                     </label>
 
-                    <UInput
-                      v-model.number="visionSettings.range"
-                      type="number"
-                      :min="TOKEN_VISION_RANGE_MIN"
-                      :step="TOKEN_VISION_RANGE_STEP"
+                    <WorldDistanceInput
+                      v-model="visionSettings.range"
+                      :min="TOKEN_VISION_RANGE_MIN_FEET"
+                      :step="TOKEN_VISION_RANGE_STEP_FEET"
+                      size="md"
                       :disabled="!(isAdmin || isOwner)"
                     />
 
@@ -1316,14 +1327,14 @@
 
                   <div class="space-y-2">
                     <label class="block text-sm font-medium text-toned">
-                      {{ TOKEN_SETTINGS_LABELS.darkvision }}
+                      {{ fieldLabel(TOKEN_SETTINGS_LABELS.darkvision) }}
                     </label>
 
-                    <UInput
-                      v-model.number="visionSettings.darkvision"
-                      type="number"
-                      :min="TOKEN_DARKVISION_MIN"
-                      :step="TOKEN_DARKVISION_STEP"
+                    <WorldDistanceInput
+                      v-model="visionSettings.darkvision"
+                      :min="TOKEN_DARKVISION_MIN_FEET"
+                      :step="TOKEN_DARKVISION_STEP_FEET"
+                      size="md"
                       :disabled="!(isAdmin || isOwner)"
                     />
 

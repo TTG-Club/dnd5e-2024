@@ -10,12 +10,12 @@
  * @module ui/actor/species/speciesRollback
  */
 
-import type { Feature } from '@vtt/shared';
 import type {
   ActiveEffect,
   ActorSpeciesEntry,
   DnDActor,
   DnDProficiencies,
+  Feature,
   SpeciesDefinition,
   Spell,
 } from '@vtt/shared/system/dnd.js';

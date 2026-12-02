@@ -1,26 +1,23 @@
 <script setup lang="ts">
-  import type {
-    DamagePart,
-    DistanceUnit,
-    SpellAreaShape,
-    SpellSaveType,
-  } from '@vtt/shared';
+  import type { DistanceUnit } from '@vtt/shared';
   import type {
     ActiveEffect,
     CreatureAction,
     CreatureActionRangeType,
     CreatureDamageAlternative,
     CreatureRecharge,
+    DamagePart,
     EffectFormContext,
     SaveDamageEffect,
+    SpellAreaShape,
+    SpellSaveType,
   } from '@vtt/shared/system/dnd.js';
 
-  import { computed, reactive, watch } from 'vue';
+  import { computed, reactive, toRefs, watch } from 'vue';
 
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
-  import { DISTANCE_UNIT_OPTIONS } from '@vtt/shared';
   import {
     AREA_SHAPE_OPTIONS,
     areaShapeUsesHeight,
@@ -34,10 +31,16 @@
     MAX_SAVE_OVERRIDE_USES,
     MIN_COOLDOWN_TURNS,
     normalizeCooldownTurns,
+    resolveRecordReach,
+    RULES_DISTANCE_UNIT,
     SAVE_EFFECT_OPTIONS,
     SAVE_TYPE_OPTIONS,
   } from '@vtt/shared/system/dnd.js';
 
+  import {
+    useRecordDistanceGroup,
+    useWorldDistance,
+  } from '../../composables/worldDistance';
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
     AREA_FIELD_LABELS,
@@ -47,6 +50,7 @@
     RANGE_FIELD_LABELS,
   } from '../actor/constants';
   import DamagePartsEditor from '../actor/DamagePartsEditor.vue';
+  import WorldUnitSelect from '../actor/WorldUnitSelect.vue';
   import {
     CREATURE_ACTION_FORM_LABELS,
     CREATURE_ACTION_LIMIT_LABELS,
@@ -158,18 +162,54 @@
     areaSize: 15,
     areaWidth: 5,
     areaHeight: 0,
-    areaUnit: 'ft',
+    areaUnit: RULES_DISTANCE_UNIT,
     areaResizable: false,
     reach: 5,
     rangeNormal: 0,
     rangeLong: 0,
-    distanceUnit: 'ft',
+    distanceUnit: RULES_DISTANCE_UNIT,
     rangeType: 'melee',
     activeEffects: [],
     recharge: 'none',
     saveSuccessPerDay: null,
     cooldownTurns: null,
   });
+
+  const { recordCellSize } = useWorldDistance();
+
+  // Поля расстояний в единице мира: форма держит единицу правил (футы либо
+  // мили), показывает и принимает числа в выбранной единице мира
+  const formRefs = toRefs(form);
+
+  /** Размеры области: одна единица области */
+  const areaDistances = useRecordDistanceGroup(formRefs.areaUnit, [
+    formRefs.areaSize,
+    formRefs.areaWidth,
+    formRefs.areaHeight,
+  ]);
+
+  /** Досягаемость и дальность: одна единица действия */
+  const actionDistances = useRecordDistanceGroup(formRefs.distanceUnit, [
+    formRefs.reach,
+    formRefs.rangeNormal,
+    formRefs.rangeLong,
+  ]);
+
+  const areaSizeInWorld = areaDistances.field(formRefs.areaSize);
+  const areaWidthInWorld = areaDistances.field(formRefs.areaWidth);
+  const areaHeightInWorld = areaDistances.field(formRefs.areaHeight);
+  const reachInWorld = actionDistances.field(formRefs.reach);
+  const rangeNormalInWorld = actionDistances.field(formRefs.rangeNormal);
+  const rangeLongInWorld = actionDistances.field(formRefs.rangeLong);
+
+  /** Единица области из пары мира: смена не меняет показанные числа */
+  const areaUnitInWorld = areaDistances.unitField;
+
+  /** Единица дальности и досягаемости из пары мира */
+  const distanceUnitInWorld = actionDistances.unitField;
+
+  /** Минимум и шаг досягаемости: клетка правил в выбранной единице */
+  const reachStep = computed(() => recordCellSize(form.distanceUnit));
 
   /** «Раз в N ходов» — только без перезарядки: вместе они не сочетаются */
   const isCooldownShown = computed(() => form.recharge === 'none');
@@ -302,16 +342,23 @@
 
         form.useArea = !!action.areaOfEffect;
         form.areaShape = action.areaOfEffect?.shape ?? 'cone';
-        form.areaSize = action.areaOfEffect?.size ?? 15;
-        form.areaWidth = action.areaOfEffect?.width ?? 5;
-        form.areaHeight = action.areaOfEffect?.height ?? 0;
-        form.areaUnit = action.areaOfEffect?.unit ?? 'ft';
+
+        // Форма держит расстояния в единице правил — футах либо милях: запись
+        // в метрах приводится к футам, в километрах — к милям
+        areaDistances.load(action.areaOfEffect?.unit, [
+          [formRefs.areaSize, action.areaOfEffect?.size ?? 15],
+          [formRefs.areaWidth, action.areaOfEffect?.width ?? 5],
+          [formRefs.areaHeight, action.areaOfEffect?.height ?? 0],
+        ]);
+
         form.areaResizable = action.areaOfEffect?.resizable ?? false;
 
-        form.reach = action.reach ?? 5;
-        form.rangeNormal = action.range?.normal ?? 0;
-        form.rangeLong = action.range?.long ?? 0;
-        form.distanceUnit = action.distanceUnit ?? 'ft';
+        actionDistances.load(action.distanceUnit, [
+          [formRefs.reach, resolveRecordReach(action)],
+          [formRefs.rangeNormal, action.range?.normal ?? 0],
+          [formRefs.rangeLong, action.range?.long ?? 0],
+        ]);
+
         form.rangeType = action.rangeType ?? 'melee';
 
         form.activeEffects = action.activeEffects
@@ -337,12 +384,12 @@
         form.areaSize = 15;
         form.areaWidth = 5;
         form.areaHeight = 0;
-        form.areaUnit = 'ft';
+        form.areaUnit = RULES_DISTANCE_UNIT;
         form.areaResizable = false;
         form.reach = 5;
         form.rangeNormal = 0;
         form.rangeLong = 0;
-        form.distanceUnit = 'ft';
+        form.distanceUnit = RULES_DISTANCE_UNIT;
         form.rangeType = 'melee';
         form.activeEffects = [];
         form.recharge = 'none';
@@ -811,7 +858,7 @@
 
                   <UFormField :label="areaSizeLabel">
                     <UInput
-                      v-model.number="form.areaSize"
+                      v-model.number="areaSizeInWorld"
                       type="number"
                       :min="0"
                       class="w-full"
@@ -819,11 +866,9 @@
                   </UFormField>
 
                   <UFormField :label="FORM_FIELD_LABELS.unitShort">
-                    <USelect
-                      v-model="form.areaUnit"
-                      :items="DISTANCE_UNIT_OPTIONS"
-                      value-key="value"
-                      class="w-full"
+                    <WorldUnitSelect
+                      v-model="areaUnitInWorld"
+                      size="md"
                       :portal="false"
                     />
                   </UFormField>
@@ -833,7 +878,7 @@
                     :label="AREA_FIELD_LABELS.width"
                   >
                     <UInput
-                      v-model.number="form.areaWidth"
+                      v-model.number="areaWidthInWorld"
                       type="number"
                       :min="0"
                       class="w-full"
@@ -845,7 +890,7 @@
                     :label="AREA_FIELD_LABELS.height"
                   >
                     <UInput
-                      v-model.number="form.areaHeight"
+                      v-model.number="areaHeightInWorld"
                       type="number"
                       :min="0"
                       class="w-full"
@@ -872,10 +917,8 @@
                     {{ FORM_FIELD_LABELS.range }}
                   </span>
 
-                  <USelect
-                    v-model="form.distanceUnit"
-                    :items="DISTANCE_UNIT_OPTIONS"
-                    value-key="value"
+                  <WorldUnitSelect
+                    v-model="distanceUnitInWorld"
                     size="xs"
                     class="w-36"
                     :portal="false"
@@ -886,10 +929,10 @@
                   <!-- Досягаемость -->
                   <UFormField :label="RANGE_FIELD_LABELS.reach">
                     <UInput
-                      v-model.number="form.reach"
+                      v-model.number="reachInWorld"
                       type="number"
-                      :min="5"
-                      :step="5"
+                      :min="reachStep"
+                      :step="reachStep"
                       :disabled="!isReachEnabled"
                       class="w-full"
                     />
@@ -898,7 +941,7 @@
                   <!-- Нормальная -->
                   <UFormField :label="RANGE_FIELD_LABELS.normal">
                     <UInput
-                      v-model.number="form.rangeNormal"
+                      v-model.number="rangeNormalInWorld"
                       type="number"
                       :min="0"
                       :disabled="!isRangeEnabled"
@@ -909,7 +952,7 @@
                   <!-- Максимальная -->
                   <UFormField :label="RANGE_FIELD_LABELS.long">
                     <UInput
-                      v-model.number="form.rangeLong"
+                      v-model.number="rangeLongInWorld"
                       type="number"
                       :min="0"
                       :disabled="!isRangeEnabled"

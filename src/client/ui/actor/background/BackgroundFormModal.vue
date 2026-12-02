@@ -1,14 +1,11 @@
 <script setup lang="ts">
+  import type { SourceDefinition, TypedWebSocketClient } from '@vtt/shared';
   import type {
     AbilityType,
-    SkillType,
-    SourceDefinition,
-    TypedWebSocketClient,
-  } from '@vtt/shared';
-  import type {
     ActiveEffect,
     BackgroundDefinition,
     DnDGameItem,
+    SkillType,
     Spell,
   } from '@vtt/shared/system/dnd.js';
 

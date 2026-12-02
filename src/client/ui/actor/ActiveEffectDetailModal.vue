@@ -21,6 +21,8 @@
     EFFECT_ORIGIN_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../composables/worldDistance';
+  import { formatTagStacksName } from '../effect/utils/tagStacksLabel';
   import {
     ACTIVE_EFFECT_DEFAULTS,
     ACTIVE_EFFECT_DETAIL_LABELS,
@@ -39,6 +41,8 @@
     zIndex?: number;
   }>();
 
+  const { measure } = useWorldDistance();
+
   const emit = defineEmits<{
     'update:open': [value: boolean];
     'bring-to-front': [];
@@ -52,7 +56,11 @@
    */
   const detailSections = computed(() =>
     props.effect
-      ? buildActiveEffectDetails(props.effect, worldTimeStore.worldTime)
+      ? buildActiveEffectDetails(
+          props.effect,
+          worldTimeStore.worldTime,
+          measure.value,
+        )
       : [],
   );
 
@@ -66,7 +74,14 @@
       return '';
     }
 
-    return props.effect.description === describeActiveEffect(props.effect)
+    // Описание могли собрать и в мире футов, и в мире метров — оба совпадения
+    // значат «собрано кнопкой», а не написано автором
+    const generated = [
+      describeActiveEffect(props.effect),
+      describeActiveEffect(props.effect, measure.value),
+    ];
+
+    return generated.includes(props.effect.description)
       ? ''
       : props.effect.description;
   });
@@ -74,6 +89,13 @@
   /** Откуда эффект взялся — подпись значка в шапке */
   const originLabel = computed(() =>
     props.effect ? EFFECT_ORIGIN_LABELS[props.effect.origin] : '',
+  );
+
+  /** Заголовок: имя эффекта, у отметки-счётчика — с числом ступеней */
+  const title = computed(() =>
+    props.effect
+      ? formatTagStacksName(props.effect)
+      : ACTIVE_EFFECT_DETAIL_LABELS.fallbackTitle,
   );
 
   /** Цвет значка эффекта: у отключённого он гаснет */
@@ -87,7 +109,7 @@
 <template>
   <UDraggableModal
     :open="open"
-    :title="effect?.name ?? ACTIVE_EFFECT_DETAIL_LABELS.fallbackTitle"
+    :title="title"
     :subtitle="ownerName || undefined"
     :initial-width="480"
     :min-width="320"

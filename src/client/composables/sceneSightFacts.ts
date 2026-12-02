@@ -31,5 +31,7 @@ export function resolveClientSceneSight(): SceneSight | undefined {
       scene.tokens
         .filter((token) => token.actorId === entity.id)
         .map((token) => token.id),
+    // Дальности зрения в футах правил сравниваются с расстоянием сцены
+    resolveGridSettings: () => scene.gridSettings,
   });
 }

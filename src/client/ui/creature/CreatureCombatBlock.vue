@@ -1,28 +1,33 @@
 <script setup lang="ts">
-  import type { AbilityType, ActorMovement, MovementType } from '@vtt/shared';
   import type {
+    AbilityType,
     ActiveEffect,
+    ActorMovement,
     CreatureSystem,
     DnDCustomBonus,
     DnDCustomBonusContext,
     DnDProficiencySettings,
+    MovementType,
   } from '@vtt/shared/system/dnd.js';
 
   import { computed, ref } from 'vue';
 
   import FieldsetLabel from '@/shared_ui/components/FieldsetLabel.vue';
-  import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
   import {
     BASE_UNARMORED_AC,
+    buildCreatureInitiativeSummary,
     calculateAbilityModifier,
+    DEFAULT_ABILITY_SCORE,
     getCustomBonusesValue,
     getDisplayMovement,
     getMovementList,
     resolveInitiativeRollMode,
     rollDamageFormula,
+    RULES_DISTANCE_UNIT,
   } from '@vtt/shared/system/dnd.js';
 
   import { useProficiencyBonus } from '../../composables/useProficiencyBonus';
+  import { useWorldSpeed } from '../../composables/worldDistance';
   import ArmorClassModal from '../actor/ArmorClassModal.vue';
   import {
     ARMOR_CLASS_SETTINGS_LABELS,
@@ -115,7 +120,9 @@
   );
 
   const dexModifier = computed(() =>
-    calculateAbilityModifier(props.system.abilities?.dexterity ?? 10),
+    calculateAbilityModifier(
+      props.system.abilities?.dexterity ?? DEFAULT_ABILITY_SCORE,
+    ),
   );
 
   /** Класс доспеха плитки: итог листа, а без него — записанное значение */
@@ -182,7 +189,7 @@
     climb: 0,
     burrow: 0,
     hover: false,
-    units: 'ft',
+    units: RULES_DISTANCE_UNIT,
   };
 
   const creatureMovement = computed<ActorMovement>(
@@ -218,9 +225,12 @@
 
   const movementList = computed(() => getMovementList(displayedMovement.value));
 
-  /** Сокращение единиц измерения — оно одно у плитки и у подсказки */
-  const movementUnitLabel = computed(
-    () => DISTANCE_UNIT_SHORT[creatureMovement.value.units ?? 'ft'],
+  /**
+   * Скорость существа и сокращение единицы — оно одно у плитки и у
+   * подсказки. Единица мира: запись в футах, мир может мерить метрами.
+   */
+  const { unitLabel: movementUnitLabel, toWorldSpeed } = useWorldSpeed(
+    () => creatureMovement.value.units,
   );
 
   const isMovementOpen = ref(false);
@@ -315,7 +325,7 @@
    * @param payload.bonuses - свои бонусы к классу доспеха
    */
   function onArmorClassApply(payload: {
-    armorClass: import('@vtt/shared').ActorArmorClass;
+    armorClass: import('@vtt/shared/system/dnd.js').ActorArmorClass;
     bonuses: DnDCustomBonus[];
   }) {
     emit('update:system', {
@@ -329,7 +339,7 @@
     const ability = props.system.initiativeAbility ?? 'dexterity';
 
     const abilityModifier = calculateAbilityModifier(
-      props.system.abilities?.[ability] ?? 10,
+      props.system.abilities?.[ability] ?? DEFAULT_ABILITY_SCORE,
     );
 
     return (
@@ -394,10 +404,18 @@
     initiativeAbility: AbilityType;
     bonuses: DnDCustomBonus[];
   }) {
+    // Итог статблока идёт вслед за настройкой сразу, не дожидаясь
+    // нормализации: так он согласован с характеристикой и добавкой и в
+    // данных, и в окне
     emit('update:system', {
       initiativeBonus: data.initiativeBonus,
       initiativeAbility: data.initiativeAbility,
       initiativeBonuses: data.bonuses,
+      initiative: buildCreatureInitiativeSummary(
+        props.system.abilities?.[data.initiativeAbility]
+          ?? DEFAULT_ABILITY_SCORE,
+        data.initiativeBonus,
+      ),
     });
   }
 </script>
@@ -538,7 +556,7 @@
           <div class="flex h-full items-center justify-center p-2 pt-0">
             <div class="flex items-baseline gap-1">
               <span class="text-xl font-bold text-highlighted tabular-nums">
-                {{ displayMovement.value }}
+                {{ toWorldSpeed(displayMovement.value) }}
               </span>
 
               <span class="text-[10px] font-medium text-dimmed">
@@ -555,7 +573,7 @@
                 class="flex items-center gap-2"
               >
                 <span class="tabular-nums opacity-70">
-                  {{ item.value }} {{ movementUnitLabel }}
+                  {{ toWorldSpeed(item.value) }} {{ movementUnitLabel }}
                 </span>
 
                 <span>

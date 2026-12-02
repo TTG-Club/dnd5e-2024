@@ -1,9 +1,10 @@
 <script setup lang="ts">
-  import type { Feature, TypedWebSocketClient } from '@vtt/shared';
+  import type { TypedWebSocketClient } from '@vtt/shared';
   import type {
     BackgroundDefinition,
     ClassSpellListRequest,
     DnDActor,
+    Feature,
     GrantedSpellSource,
     RefCandidate,
   } from '@vtt/shared/system/dnd.js';

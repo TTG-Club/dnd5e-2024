@@ -1,12 +1,14 @@
 import type {
-  AbilityType,
   RollRequestOptions,
   RollRequestOutcome,
   SceneEntity,
 } from '@vtt/shared';
 import type {
+  AbilityType,
   ConditionRef,
   CreatureCategory,
+  ForcedSaveOutcome,
+  RollAddressee,
   SaveSourceTraits,
   SavingThrowCircumstances,
   SavingThrowRequestPayload,
@@ -14,23 +16,23 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { CheckRollResult } from '../ui/actor/diceRollTypes';
+import type { SaveRequestMissReason } from './saveRequestMiss';
+import type { SaveWindowOrigin } from './saveWindowClose';
 import type { ActorSaveInfo } from './spellResolutionShared';
 
 import { getRollRequestService } from '@/core/api/rollRequestService';
 import { useChatStore } from '@/stores/chatStore';
 import { useDiceRollerStore } from '@/stores/diceRollerStore';
 import { useWorldStore } from '@/stores/worldStore';
-import {
-  getEntityOwnerIds,
-  isEntityOwner,
-  isNeutralRollAnswer,
-} from '@vtt/shared';
+import { getEntityOwnerIds, isNeutralRollAnswer } from '@vtt/shared';
 import {
   buildAttackFormula,
+  buildForcedSavingThrowResult,
   formatSavingThrowRequestTitle,
   getNaturalD20Roll,
   hasSaveSource,
   isDndSceneEntity,
+  isSavingThrowDeclinedAnswer,
   listSavingThrowBonusKeys,
   NO_SOURCE_ADJUSTMENTS,
   parseNaturalD20Roll,
@@ -38,6 +40,7 @@ import {
   resolveActorStats,
   resolveAutoSaves,
   resolvePublicEntityName,
+  resolveRollAddressee,
   resolveSaveSourceAdjustments,
   resolveSavingThrowModifier,
   resolveSavingThrowRollMode,
@@ -47,10 +50,19 @@ import {
 
 import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
 import { openDiceRollWindow } from './diceRollWindow';
+import { isGameMasterUser } from './gmApprovalRequest';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
 import { offerSaveOverride } from './saveOverrideOffer';
 import {
+  formatSaveMissLine,
+  resolveSaveRequestOutcomeStep,
+} from './saveRequestMiss';
+import { resolveSaveWindowCloseMeaning } from './saveWindowClose';
+import {
   determineRollMode,
+  formatForcedSaveLine,
+  formatSaveDeclineConfirmText,
+  formatSaveDeclinedLine,
   formatSavingThrowRollLabel,
   formatSavingThrowTitle,
 } from './spellResolutionShared';
@@ -124,6 +136,12 @@ export interface SavingThrowModalOptions {
   modalKey?: string;
   /** Бросок ЗА адресата: ГМ или инициатор взял чужой запрос на себя */
   takeover?: boolean;
+  /**
+   * Можно ли засчитать исход без броска («Засчитать успех/провал»). Нет —
+   * можно (свой бросок, законный адресат, мастер). Инициатору-игроку, взявшему
+   * чужой запрос на себя, — нельзя (`mayDecideSaveWithoutRoll`)
+   */
+  allowForcedOutcome?: boolean;
   /** Бросок сделан */
   onResult: (result: SavingThrowResult) => void;
   /**
@@ -132,10 +150,15 @@ export interface SavingThrowModalOptions {
    */
   onCancel: () => void;
   /**
-   * Отказ от чужого запроса — кнопка-иконка рядом с кнопкой броска. Только у
-   * броска по запросу
+   * Отказ от спасброска цели — кнопка «Отказаться» рядом с кнопкой броска
    */
   onDecline?: () => void;
+  /**
+   * Откуда окно: своё без запроса (закрыть — отказ, с подтверждением) или по
+   * чужому запросу (закрыть — спрятать, запрос ждёт на карточке). Нет —
+   * по запросу
+   */
+  origin?: SaveWindowOrigin;
 }
 
 /**
@@ -300,11 +323,17 @@ function resolveTargetSaveInfo(target: SavingThrowTarget): ActorSaveInfo {
  * Собирает запрос броска для ядра: адрес, подпись, нагрузка и формула
  * нейтрального броска на случай, если у адресата не окажется окна системы.
  *
+ * Запрос мастеру (существо без владельцев, нажал игрок) идёт с
+ * `serverFallback`: мастера нет в сети или он не ответил — бросает сервер, а
+ * не клиент игрока.
+ *
  * @param target - цель спасброска
+ * @param addressee - кто бросает: владельцы цели или мастер
  * @returns параметры запроса для `rollRequests`
  */
 function buildRollRequestOptions(
   target: SavingThrowTarget,
+  addressee: Exclude<RollAddressee, 'self'>,
 ): RollRequestOptions {
   const payload: SavingThrowRequestPayload = {
     kind: SAVING_THROW_REQUEST_KIND,
@@ -331,6 +360,7 @@ function buildRollRequestOptions(
   return {
     entityId: target.entity.id,
     sourceEntityId: target.sourceEntityId,
+    ...(addressee === 'gm' ? { recipient: 'gm', serverFallback: true } : {}),
     title: formatSavingThrowRequestTitle(
       target.ability,
       target.dc,
@@ -383,9 +413,10 @@ function readSavingThrowAnswer(
 /**
  * Композабл для обработки спасбросков от заклинаний.
  *
- * Спасбросок цели под ЧУЖИМ владением уходит запросом её владельцу
- * (`api.rollRequests`): по правилам бросает владелец, а не тот, кто нажал.
- * Свои цели и цели без владельца по-прежнему бросают здесь же.
+ * Кто бросает, решает общее правило `resolveRollAddressee`: свою цель —
+ * нажавший у себя; цель под чужим владением — её владелец по запросу
+ * (`api.rollRequests`); существо без владельцев — мастер: у себя, если нажал
+ * он, иначе по запросу мастеру.
  */
 export function useSpellSavingThrows() {
   const diceRollerStore = useDiceRollerStore();
@@ -409,6 +440,11 @@ export function useSpellSavingThrows() {
 
     const title = formatSavingThrowTitle(target.ability);
 
+    const rollLabel = formatSavingThrowRollLabel(
+      target.ability,
+      resolvePublicEntityName(target.entity),
+    );
+
     return openDiceRollWindow(
       {
         title: options.takeover
@@ -416,11 +452,17 @@ export function useSpellSavingThrows() {
           : title,
         // Подпись уходит в чат, который читают все: скрытое имя существа в
         // неё не попадает. Окно видит только бросающий — в нём имя настоящее
-        rollLabel: formatSavingThrowRollLabel(
-          target.ability,
-          resolvePublicEntityName(target.entity),
-        ),
+        rollLabel,
         rollButtonText: SAVING_THROW_ROLL_LABELS.button,
+        // Исход без броска — и мастеру, и игроку-владельцу: доверие за столом.
+        // Инициатору-игроку, взявшему чужой запрос, — нет: только бросок
+        allowForcedOutcome: options.allowForcedOutcome ?? true,
+        forcedChatLine: (forced: ForcedSaveOutcome) =>
+          formatForcedSaveLine(
+            rollLabel,
+            forced,
+            worldStore.currentUser?.username,
+          ),
         actorName: target.entity.name,
         modifier: info.modifier,
         initialRollMode: determineRollMode(
@@ -432,6 +474,12 @@ export function useSpellSavingThrows() {
         targetDc: target.dc,
         evaluateBonusRollFormulas: info.evaluateBonusRollFormulas,
         onCheckRoll: (result: CheckRollResult) => {
+          if (result.forced) {
+            options.onResult(buildForcedSavingThrowResult(result.forced));
+
+            return;
+          }
+
           const outcome = buildSavingThrowResult(
             result.total,
             result.natural,
@@ -447,6 +495,15 @@ export function useSpellSavingThrows() {
         },
         onCancel: options.onCancel,
         ...(options.onDecline ? { onDecline: options.onDecline } : {}),
+        // Закрыть своё окно — отказ по цели: сначала подтверждение
+        ...(resolveSaveWindowCloseMeaning(options.origin ?? 'request')
+        === 'declineAfterConfirm'
+          ? {
+              confirmCancelText: formatSaveDeclineConfirmText(
+                target.entity.name,
+              ),
+            }
+          : {}),
       },
       options.modalKey === undefined ? {} : { modalKey: options.modalKey },
     );
@@ -506,13 +563,32 @@ export function useSpellSavingThrows() {
     target: SavingThrowTarget,
   ): Promise<SavingThrowResult | null> {
     return new Promise((resolve) => {
+      /** Отказ от спасброска этой цели: строка в чат, цепочка по ней — нет */
+      const decline = (): void => {
+        postSaveDeclined(target.entity);
+        resolve(null);
+      };
+
       openSavingThrowModal(target, {
+        origin: 'own',
         onResult: resolve,
-        onCancel: () => {
-          resolve(null);
-        },
+        onCancel: decline,
+        onDecline: decline,
       });
     });
+  }
+
+  /**
+   * Пишет в чат строку об отказе от спасброска цели — одну на цель. Имя —
+   * публичное: скрытое имя существа в чат не уходит.
+   *
+   * @param entity - цель, от спасброска которой отказались
+   */
+  function postSaveDeclined(entity: SceneEntity): void {
+    chatStore.sendMessage(
+      formatSaveDeclinedLine(resolvePublicEntityName(entity)),
+      'text',
+    );
   }
 
   /**
@@ -529,75 +605,123 @@ export function useSpellSavingThrows() {
       : await requestManualSavingThrow(target);
 
     // Провал можно превратить в успех («Легендарное сопротивление») — до того,
-    // как по итогу лягут урон и эффекты
+    // как по итогу лягут урон и эффекты. Засчитанный без броска исход —
+    // решение человека, ресурс на него не предлагается (`needsSaveOverrideOffer`)
     return result ? offerSaveOverride(target, result) : null;
   }
 
   /**
-   * Под чужим ли владением цель: такая бросает сама, у своего владельца.
+   * Кто бросает за цель: нажавший у себя, владельцы цели или мастер.
    *
-   * Сущность без владельца и своя собственная бросают здесь же — просить
-   * некого. В сети ли владелец, не проверяем: ядро само ответит
-   * `noRecipient`, и мы откатимся на свой бросок.
+   * В сети ли адресат, не проверяем: ядро само ответит `noRecipient` — у
+   * владельцев мы тогда бросим сами, а за мастера ответит сервер.
+   *
+   * @param entity - сущность-цель
+   * @returns кто бросает
+   */
+  function resolveTargetAddressee(entity: SceneEntity): RollAddressee {
+    // Владельцы-мастера — то же существо мастера: запрос мастеру с ответом
+    // сервера, а не «владельцам», за которых без мастера бросил бы игрок
+    return resolveRollAddressee(
+      getEntityOwnerIds(entity),
+      worldStore.connectionState.loggedAsUserId ?? null,
+      worldStore.isGM,
+      isGameMasterUser,
+    );
+  }
+
+  /**
+   * Бросает ли за цель кто-то другой — владелец или мастер по запросу.
    *
    * @param entity - сущность-цель
    * @returns true, если спасбросок надо просить у другого пользователя
    */
-  function isForeignOwnedTarget(entity: SceneEntity): boolean {
-    return (
-      getEntityOwnerIds(entity).length > 0
-      && !isEntityOwner(entity, worldStore.connectionState.loggedAsUserId)
+  function isRemoteRollTarget(entity: SceneEntity): boolean {
+    return resolveTargetAddressee(entity) !== 'self';
+  }
+
+  /**
+   * Пишет в чат строку о цели без результата спасброска по запросу — одну на
+   * цель, с публичным именем. Цепочка по цели прерывается (ни урона, ни
+   * эффектов), и чат говорит почему.
+   *
+   * @param entity - цель
+   * @param reason - почему результата нет
+   */
+  function postSaveMissed(
+    entity: SceneEntity,
+    reason: SaveRequestMissReason,
+  ): void {
+    chatStore.sendMessage(
+      formatSaveMissLine(resolvePublicEntityName(entity), reason),
+      'text',
     );
   }
 
   /**
    * Приводит исход запроса к результату спасброска.
    *
-   * Каждый из шести исходов разобран явно: ответ и бросок «за адресата» дают
-   * результат, отказ и таймаут сворачивают действие (`null`), а отсутствие
-   * адресата и отказ сервера откатывают на СВОЙ бросок — ровно то поведение,
-   * что было до появления канала.
+   * Исходы разобраны явно (`resolveSaveRequestOutcomeStep`): ответ даёт
+   * результат; явный отказ адресата, снятый запрос, истёкший срок,
+   * незнакомый ответ, «некому ответить» за мастера и отказ сервера за
+   * мастера — результата нет (`null`), цель выпадает из урона и эффектов, и
+   * в чат уходит строка о причине (у явного отказа — своя). Отсутствие
+   * адресата и отказ сервера у владельцев откатывают на СВОЙ бросок — ровно
+   * то поведение, что было до появления канала. За мастера свой бросок
+   * запрещён: без мастера отвечает сервер (`takenOver`).
    *
    * @param target - цель спасброска
    * @param outcome - исход запроса от ядра
-   * @returns результат спасброска или `null`, если действие свёрнуто
+   * @param addressee - кому ушёл запрос
+   * @returns результат спасброска или `null`, если результата по цели нет
    */
   function resolveRequestOutcome(
     target: SavingThrowTarget,
     outcome: RollRequestOutcome,
+    addressee: Exclude<RollAddressee, 'self'>,
   ): Promise<SavingThrowResult | null> {
-    switch (outcome.status) {
-      case 'answered':
-      case 'takenOver': {
-        const result = readSavingThrowAnswer(target, outcome.result);
-
-        if (!result) {
-          // Ответ чужой формы — бросать второй раз нельзя (адресат уже
-          // написал свой бросок в чат), поэтому сворачиваем действие.
-          console.warn(
-            `${SAVING_THROW_LOG_PREFIX} Незнакомая форма ответа на спасбросок «${target.entity.name}»`,
-            outcome.result,
-          );
-        }
-
-        return Promise.resolve(result);
-      }
-      case 'declined':
-      case 'timeout':
-        return Promise.resolve(null);
-      case 'rejected':
-        console.warn(
-          `${SAVING_THROW_LOG_PREFIX} Запрос спасброска не принят: ${outcome.reason}`,
-        );
-
-        break;
-      case 'noRecipient':
-        break;
+    if (outcome.status === 'rejected') {
+      console.warn(
+        `${SAVING_THROW_LOG_PREFIX} Запрос спасброска не принят: ${outcome.reason}`,
+      );
     }
 
-    // Адресата нет в сети либо сервер запрос не принял — бросаем сами, ровно
-    // как до появления канала.
-    return resolveSavingThrowLocally(target);
+    const next = resolveSaveRequestOutcomeStep(outcome, addressee);
+
+    if (next.step === 'rollLocally') {
+      // Владельца нет в сети либо сервер запрос не принял — бросаем сами,
+      // ровно как до появления канала
+      return resolveSavingThrowLocally(target);
+    }
+
+    if (next.step === 'miss') {
+      postSaveMissed(target.entity, next.reason);
+
+      return Promise.resolve(null);
+    }
+
+    // Адресат отказался от спасброска этой цели: с ней ничего не
+    // происходит, строка об отказе — своя; остальные цели — своим чередом
+    if (isSavingThrowDeclinedAnswer(next.answer)) {
+      postSaveDeclined(target.entity);
+
+      return Promise.resolve(null);
+    }
+
+    const result = readSavingThrowAnswer(target, next.answer);
+
+    if (!result) {
+      // Ответ чужой формы — бросать второй раз нельзя (адресат уже написал
+      // свой бросок в чат): цель выпадает, чат говорит почему
+      console.warn(
+        `${SAVING_THROW_LOG_PREFIX} Незнакомая форма ответа на спасбросок «${target.entity.name}»`,
+        next.answer,
+      );
+
+      postSaveMissed(target.entity, 'unreadable');
+    }
+
+    return Promise.resolve(result);
   }
 
   /**
@@ -609,15 +733,17 @@ export function useSpellSavingThrows() {
   async function resolveSavingThrowForTarget(
     target: SavingThrowTarget,
   ): Promise<SavingThrowResult | null> {
-    if (!isForeignOwnedTarget(target.entity)) {
+    const addressee = resolveTargetAddressee(target.entity);
+
+    if (addressee === 'self') {
       return resolveSavingThrowLocally(target);
     }
 
     const outcome = await getRollRequestService().request(
-      buildRollRequestOptions(target),
+      buildRollRequestOptions(target, addressee),
     );
 
-    return resolveRequestOutcome(target, outcome);
+    return resolveRequestOutcome(target, outcome, addressee);
   }
 
   /**
@@ -636,7 +762,11 @@ export function useSpellSavingThrows() {
   ): Promise<Map<string, SavingThrowResult | null>> {
     const results = new Map<string, SavingThrowResult | null>();
 
-    const foreignTargets: SavingThrowTarget[] = [];
+    const foreignTargets: Array<{
+      target: SavingThrowTarget;
+      addressee: Exclude<RollAddressee, 'self'>;
+    }> = [];
+
     const autoTargets: SavingThrowTarget[] = [];
     const manualTargets: SavingThrowTarget[] = [];
 
@@ -651,8 +781,10 @@ export function useSpellSavingThrows() {
     }
 
     for (const target of uniqueTargets.values()) {
-      if (isForeignOwnedTarget(target.entity)) {
-        foreignTargets.push(target);
+      const addressee = resolveTargetAddressee(target.entity);
+
+      if (addressee !== 'self') {
+        foreignTargets.push({ target, addressee });
       } else if (resolveAutoSaves(target.entity)) {
         autoTargets.push(target);
       } else {
@@ -665,7 +797,9 @@ export function useSpellSavingThrows() {
     const foreignOutcomes =
       foreignTargets.length > 0
         ? getRollRequestService().requestMany(
-            foreignTargets.map(buildRollRequestOptions),
+            foreignTargets.map((entry) =>
+              buildRollRequestOptions(entry.target, entry.addressee),
+            ),
           )
         : null;
 
@@ -677,11 +811,11 @@ export function useSpellSavingThrows() {
       const outcomes = await foreignOutcomes;
 
       for (const [index, outcome] of outcomes.entries()) {
-        const target = foreignTargets[index];
+        const { target, addressee } = foreignTargets[index];
 
         results.set(
           target.entity.id,
-          await resolveRequestOutcome(target, outcome),
+          await resolveRequestOutcome(target, outcome, addressee),
         );
       }
     }
@@ -690,7 +824,8 @@ export function useSpellSavingThrows() {
   }
 
   return {
-    isForeignOwnedTarget,
+    isRemoteRollTarget,
+    postSaveDeclined,
     openSavingThrowModal,
     rollSavingThrow,
     resolveSavingThrowForTarget,

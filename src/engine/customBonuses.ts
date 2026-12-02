@@ -8,9 +8,7 @@
  * @module system/dnd/customBonuses
  */
 
-import type { AbilityType, MovementType } from '@vtt/shared';
-
-import type { DnDCustomBonus } from './types.js';
+import type { AbilityType, DnDCustomBonus, MovementType } from './types.js';
 
 import { isRecord } from '@vtt/shared';
 

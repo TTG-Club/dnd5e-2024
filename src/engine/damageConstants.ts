@@ -10,7 +10,7 @@ import type {
   DamagePartTarget,
   DamageType,
   DefensibleDamageType,
-} from '@vtt/shared';
+} from './types.js';
 
 /**
  * Все типы урона, к которым применимы защиты (сопротивление, иммунитет,

@@ -11,7 +11,6 @@
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
-  import { DISTANCE_UNIT_OPTIONS } from '@vtt/shared';
   import {
     ABILITY_OPTIONS,
     describeWeaponAttack,
@@ -31,6 +30,7 @@
     DAMAGE_ABILITY_NONE,
     useWeaponForm,
   } from '../../composables/useWeaponForm';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import ActiveEffectFormModal from '../effect/ActiveEffectFormModal.vue';
   import {
     EQUIPMENT_FORM_LABELS,
@@ -41,6 +41,7 @@
     MODAL_BUTTON_LABELS,
     RANGE_FIELD_LABELS,
     WEAPON_FORM_LABELS,
+    WEAPON_REACH_PROPERTY_FEET,
     WINDOW_TAB_CONTENT_CLASS,
   } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
@@ -53,6 +54,7 @@
   import SourceField from './SourceField.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
   import { formatWeaponModifierParts } from './utils/formatWeaponModifierParts';
+  import WorldUnitSelect from './WorldUnitSelect.vue';
 
   const props = defineProps<{
     /** Открыто ли модальное окно */
@@ -75,6 +77,13 @@
     /** Смещение позиции для каскадного расположения */
     positionOffset?: number;
   }>();
+
+  const { recordCellSize, formatRulesFeet } = useWorldDistance();
+
+  /** Подсказка секции «Дистанция»: досягаемость свойства в единице мира */
+  const rangeHint = computed(() =>
+    WEAPON_FORM_LABELS.rangeHint(formatRulesFeet(WEAPON_REACH_PROPERTY_FEET)),
+  );
 
   const emit = defineEmits<{
     'close': [];
@@ -108,9 +117,10 @@
     weight,
     costValue,
     costCurrency,
-    reach,
-    rangeNormal,
-    rangeLong,
+    reachInWorld,
+    rangeNormalInWorld,
+    rangeLongInWorld,
+    distanceUnitInWorld,
     attackAbility,
     proficiencyMode,
     attackBonus,
@@ -134,7 +144,6 @@
     saveEffectOptions,
     toggleProperty,
     buildWeapon,
-    distanceUnit,
     sourceKey,
     source,
     isSRD,
@@ -151,6 +160,9 @@
     () => props.item,
     () => props.open,
   );
+
+  /** Минимум и шаг досягаемости: клетка правил в выбранной единице */
+  const reachStep = computed(() => recordCellSize(distanceUnitInWorld.value));
 
   const { resolvedStats } = useResolvedStats(toRef(() => props.actor));
 
@@ -564,13 +576,11 @@
             <FormSection
               :title="FORM_FIELD_LABELS.range"
               icon="tabler:ruler-measure"
-              :hint="WEAPON_FORM_LABELS.rangeHint"
+              :hint="rangeHint"
             >
               <template #actions>
-                <USelect
-                  v-model="distanceUnit"
-                  :items="DISTANCE_UNIT_OPTIONS"
-                  value-key="value"
+                <WorldUnitSelect
+                  v-model="distanceUnitInWorld"
                   size="xs"
                   class="w-36"
                 />
@@ -580,10 +590,10 @@
                 <!-- Досягаемость -->
                 <UFormField :label="RANGE_FIELD_LABELS.reach">
                   <UInput
-                    v-model.number="reach"
+                    v-model.number="reachInWorld"
                     type="number"
-                    :min="5"
-                    :step="5"
+                    :min="reachStep"
+                    :step="reachStep"
                     class="w-full"
                   />
                 </UFormField>
@@ -591,7 +601,7 @@
                 <!-- Нормальная -->
                 <UFormField :label="RANGE_FIELD_LABELS.normal">
                   <UInput
-                    v-model.number="rangeNormal"
+                    v-model.number="rangeNormalInWorld"
                     type="number"
                     :min="0"
                     :disabled="
@@ -605,7 +615,7 @@
                 <!-- Максимальная -->
                 <UFormField :label="RANGE_FIELD_LABELS.long">
                   <UInput
-                    v-model.number="rangeLong"
+                    v-model.number="rangeLongInWorld"
                     type="number"
                     :min="0"
                     :disabled="

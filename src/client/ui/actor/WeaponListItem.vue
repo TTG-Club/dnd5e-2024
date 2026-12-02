@@ -3,8 +3,10 @@
 
   import { computed } from 'vue';
 
-  import { formatItemCost } from '@vtt/shared';
-  import { describeWeaponDamageDisplay } from '@vtt/shared/system/dnd.js';
+  import {
+    describeWeaponDamageDisplay,
+    formatItemCost,
+  } from '@vtt/shared/system/dnd.js';
 
   import {
     formatDamageBonusLines,

@@ -4,9 +4,10 @@
   провале. Один блок на сам эффект и на состояние, которое кладёт срабатывание.
 -->
 <script setup lang="ts">
-  import type { DamagePart, DamageType, SkillType } from '@vtt/shared';
   import type {
     ConditionRef,
+    DamagePart,
+    DamageType,
     EffectEscape,
     EffectEscapeActor,
     EffectEscapeCheck,
@@ -14,6 +15,7 @@
     EffectEscapeRole,
     EffectEscapeRollMode,
     EffectEscapeSkillOption,
+    SkillType,
   } from '@vtt/shared/system/dnd.js';
 
   import { computed } from 'vue';

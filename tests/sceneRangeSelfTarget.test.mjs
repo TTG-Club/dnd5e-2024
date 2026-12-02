@@ -16,7 +16,11 @@ import { loadHandler } from './helpers/sourceHandler.mjs';
  */
 
 const engine = await loadEngineBundle(`
-  export { checkSpellRange } from './src/engine/attackUtils.ts';
+  export {
+    checkSpellRange,
+    roundSceneDistanceLabel,
+    snapSceneDistanceToRulesFoot,
+  } from './src/engine/attackUtils.ts';
   export {
     buildLevelModel,
     measureLevelDistance,
@@ -45,7 +49,7 @@ const RANGE_CHECK_PATH = 'src/client/composables/useSceneRangeCheck.ts';
 const CELL = 100;
 
 /** Сетка сцены: клетка — 5 футов */
-const GRID = { cellSize: CELL, distance: 5, units: 'ft' };
+const GRID = { cellSize: CELL, scale: 5, units: 'ft' };
 
 /** Применение «на цель» с дальностью касания */
 const TOUCH_USE = {
@@ -88,6 +92,8 @@ async function loadRangeCheck(tokens) {
     }),
     createSceneLevelMeasure,
     toReachDistance: engine.toReachDistance,
+    snapSceneDistanceToRulesFoot: engine.snapSceneDistanceToRulesFoot,
+    roundSceneDistanceLabel: engine.roundSceneDistanceLabel,
     DISTANCE_UNIT_SHORT: { ft: 'фт' },
     checkSpellRange: engine.checkSpellRange,
     Math,

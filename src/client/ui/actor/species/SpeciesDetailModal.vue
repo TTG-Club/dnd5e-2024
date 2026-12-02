@@ -20,6 +20,7 @@
 
   import { useSpeciesCatalog } from '../../../composables/useSpeciesCatalog';
   import { copySpeciesToWorkshop } from '../../../composables/workshopCopy';
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import {
     COPY_TO_ITEMS_LABEL,
     CREATURE_SIZE_LABELS,
@@ -31,9 +32,9 @@
     SPECIES_DETAIL_LABELS,
     SPECIES_FORM_LABELS,
   } from '../constants';
-  import EffectsBySubscriptionBadge from '../EffectsBySubscriptionBadge.vue';
   import ItemEffectsView from '../ItemEffectsView.vue';
   import SourceBadge from '../SourceBadge.vue';
+  import { formatSpeciesSpeeds } from '../utils/formatSpeciesSpeeds';
 
   const props = defineProps<{
     open: boolean;
@@ -50,6 +51,8 @@
     /** Пак записи; пусто — не известен, подвиды берутся из первого пака с ней */
     packId?: string;
   }>();
+
+  const { measure, formatRulesFeet } = useWorldDistance();
 
   const emit = defineEmits<{
     'update:open': [value: boolean];
@@ -88,48 +91,17 @@
         formatSpeciesSizeWithHeight(
           CREATURE_SIZE_LABELS[sizeValue] || sizeValue,
           heights?.[sizeValue],
+          measure.value,
         ),
       )
       .join(SPECIES_DETAIL_LABELS.sizeSeparator);
   });
 
-  const speedDisplay = computed(() => {
-    if (!props.speciesDefinition) {
-      return '';
-    }
-
-    const spd = props.speciesDefinition.speed;
-
-    const parts = [
-      `${SPECIES_DETAIL_LABELS.speedWalk} ${spd.walk} ${SPECIES_DETAIL_LABELS.speedUnit}`,
-    ];
-
-    if (spd.fly) {
-      parts.push(
-        `${SPECIES_DETAIL_LABELS.speedFly} ${spd.fly} ${SPECIES_DETAIL_LABELS.speedUnit}`,
-      );
-    }
-
-    if (spd.swim) {
-      parts.push(
-        `${SPECIES_DETAIL_LABELS.speedSwim} ${spd.swim} ${SPECIES_DETAIL_LABELS.speedUnit}`,
-      );
-    }
-
-    if (spd.climb) {
-      parts.push(
-        `${SPECIES_DETAIL_LABELS.speedClimb} ${spd.climb} ${SPECIES_DETAIL_LABELS.speedUnit}`,
-      );
-    }
-
-    if (spd.burrow) {
-      parts.push(
-        `${SPECIES_DETAIL_LABELS.speedBurrow} ${spd.burrow} ${SPECIES_DETAIL_LABELS.speedUnit}`,
-      );
-    }
-
-    return parts.join(', ');
-  });
+  const speedDisplay = computed(() =>
+    props.speciesDefinition
+      ? formatSpeciesSpeeds(props.speciesDefinition.speed, measure.value)
+      : '',
+  );
 
   // Информационные гранты (доп. способности)
   const infoGrants = computed(() => {
@@ -143,7 +115,7 @@
       if (grant.type === 'darkvision') {
         grants.push({
           title: SPECIES_DETAIL_LABELS.darkvision,
-          desc: `${grant.range} ${SPECIES_DETAIL_LABELS.speedUnit}`,
+          desc: formatRulesFeet(grant.range, SPECIES_DETAIL_LABELS.speedUnit),
         });
       } else if (grant.type === 'damageDefense') {
         const typesByKind = new Map<DamageDefenseKind, string[]>();
@@ -378,8 +350,6 @@
         variant="subtle"
         size="sm"
       />
-
-      <EffectsBySubscriptionBadge :automation="speciesDefinition?.automation" />
 
       <UTooltip
         v-if="showCopyButton"

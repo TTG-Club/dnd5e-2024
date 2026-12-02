@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import type { AbilityType } from '@vtt/shared';
+  import type { AbilityType } from '@vtt/shared/system/dnd.js';
 
   import type { EditableFeatGrants } from './featEditorTypes';
 

@@ -140,7 +140,15 @@ describe('каталог: ограничения действий и колдо�
     );
 
     assert.equal(system.getTotalMovementSpeed(acted), 0);
-    assert.deepEqual(system.getMovementRange(acted), { base: 0, extended: 0 });
+
+    // Полоса хода у ядра пуста: ни шага, ни «Рывка»
+    const actedModes = system.getMovementModes(acted).modes;
+
+    const actedWalk = actedModes.find(
+      (mode) => mode.id === engine.WALK_MOVEMENT_MODE_ID,
+    );
+
+    assert.deepEqual(actedWalk.bands, []);
 
     // Переместился в свой ход — сервер пишет трату, действие недоступно
     const walker = createActor({ activeEffects: [whip] });

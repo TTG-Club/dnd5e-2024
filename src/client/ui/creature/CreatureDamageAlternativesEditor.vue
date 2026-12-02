@@ -8,8 +8,10 @@
   в формуле появляется состояние, список способов сменяется надписью.
 -->
 <script setup lang="ts">
-  import type { DamagePart } from '@vtt/shared';
-  import type { CreatureDamageAlternative } from '@vtt/shared/system/dnd.js';
+  import type {
+    CreatureDamageAlternative,
+    DamagePart,
+  } from '@vtt/shared/system/dnd.js';
 
   import { computed } from 'vue';
 

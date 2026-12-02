@@ -8,14 +8,7 @@
  * оно работает с `BaseActor.system: Record<string, unknown>`.
  */
 
-import type {
-  AbilityType,
-  ActorArmorClass,
-  ActorMovement,
-  MovementType,
-  ProficiencyLevel,
-  SkillType,
-} from '@vtt/shared';
+import type { DistanceUnit } from '@vtt/shared';
 
 import type {
   ActorClassEntry,
@@ -25,6 +18,9 @@ import type {
 } from './classTypes.js';
 import type { DeathSavesState } from './deathSaves.js';
 import type { EffectTriggerUsageLedger } from './effectTriggerUsage.js';
+import type { AbilityType, SkillType } from './rulesConcepts.js';
+
+export type { AbilityType, SkillType } from './rulesConcepts.js';
 
 /**
  * Текущее состояние счётчика классового ресурса на акторе
@@ -556,6 +552,108 @@ export interface DnDActorSystem {
  */
 export type CreatureSize =
   'tiny' | 'small' | 'medium' | 'large' | 'huge' | 'gargantuan';
+
+// ── Понятия правил D&D: владение, урон, передвижение, КД ───────────────────
+// Объявления самой системы: в ядре приложения понятий D&D нет, оно знает
+// только нейтральные формы сущностей. Ключи характеристик и навыков лежат в
+// `rulesConcepts.ts` и отсюда реэкспортируются.
+
+/** Уровень владения навыком (D&D 5e) */
+export type ProficiencyLevel = 'none' | 'half' | 'proficient' | 'expertise';
+
+/** Тип урона D&D 5e; `choice` — стихию выбирает игрок при броске */
+export type DamageType =
+  | 'slashing'
+  | 'piercing'
+  | 'bludgeoning'
+  | 'fire'
+  | 'cold'
+  | 'lightning'
+  | 'thunder'
+  | 'poison'
+  | 'acid'
+  | 'necrotic'
+  | 'radiant'
+  | 'force'
+  | 'psychic'
+  | 'choice';
+
+/**
+ * Типы урона, к которым применимы защиты (сопротивление, иммунитет,
+ * уязвимость). Исключает служебный `choice` (выбор стихии игроком).
+ */
+export type DefensibleDamageType = Exclude<DamageType, 'choice'>;
+
+/**
+ * Цель применения части урона/лечения.
+ *
+ * Варианты:
+ * - `selected` — текущая выбранная цель (по умолчанию; обычно для урона)
+ * - `self` — заклинатель/владелец (для лечения себя)
+ * - `choose` — отдельная цель, указывается до броска
+ */
+export type DamagePartTarget = 'selected' | 'self' | 'choose';
+
+/**
+ * Одна часть урона/лечения. Общий тип для заклинаний, оружия и действий
+ * существ — единая система урона.
+ *
+ * Носитель может содержать несколько частей (напр. урон огнём + урон холодом
+ * + лечение). Тип урона (`@dmg`), лечение (`@heal`/`@heal.temp`) и условные
+ * кости по состоянию цели (`@target.full`/`@target.notFull`) пишутся прямо в
+ * формуле через токены (см. `formulaParser`/`splitFormulaByDamageType`).
+ */
+export interface DamagePart {
+  /**
+   * Формула урона/лечения (напр. "8к6+@mod.spell", "2к6@target.full",
+   * "2к4@heal+@mod.spell" — лечение, "2к4@heal.temp" — временные ХП).
+   * Вид части (урон/лечение/временные ХП) задаётся только токенами
+   * `@heal`/`@heal.temp` в формуле.
+   */
+  formula: string;
+  /** Тип урона (для лечения не используется) */
+  type?: DamageType;
+  /** Цель части (по умолчанию `selected`) */
+  target?: DamagePartTarget;
+  /**
+   * Применять часть только если по носителю был фактически нанесён урон (>0).
+   * Покрывает «лечусь, только если задел врага» для атак и спасбросков.
+   * По умолчанию `false` — часть применяется независимо.
+   */
+  requiresDamage?: boolean;
+  /**
+   * Альтернативная формула части при удержании оружия двумя руками (versatile).
+   * Только для оружия со свойством `versatile`; заклинания/существа поле
+   * игнорируют. Если задана и оружие удерживается двумя руками — заменяет
+   * `formula`.
+   */
+  versatileFormula?: string;
+}
+
+/** Типы движения персонажа (порядок = приоритет отображения, сверху — выше) */
+export type MovementType = 'burrow' | 'climb' | 'fly' | 'swim' | 'walk';
+
+/** Передвижение персонажа — несколько типов с приоритетом */
+export interface ActorMovement {
+  walk: number;
+  swim: number;
+  fly: number;
+  climb: number;
+  burrow: number;
+  hover: boolean;
+  units: DistanceUnit;
+}
+
+/** Тип расчёта КД */
+export type ArmorCalculation = 'default' | 'natural' | 'flat' | 'custom';
+
+/** Класс доспеха персонажа с формулой расчёта */
+export interface ActorArmorClass {
+  value: number;
+  calculation: ArmorCalculation;
+  formula: string;
+  flat: number | null;
+}
 
 /** Значения характеристик D&D 5e */
 export interface DnDAbilityScores {

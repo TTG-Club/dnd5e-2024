@@ -1,20 +1,19 @@
 /**
  * Типы данных черты (feat) — всё, что черта выдаёт сверх имени и описания.
  *
- * Черта хранится как `GameItem` с `type: 'feat'`; её механические «дары»
+ * Черта хранится как `DnDGameItem` с `type: 'feat'`; её механические «дары»
  * (владения, языки, защиты, повышение характеристик, предусловия, выдаваемые
- * заклинания) лежат во вложенном блобе `GameItem.featData` — по аналогии с тем,
- * как вид хранит {@link SpeciesDefinition} в `GameItem.speciesData`. Активные
- * эффекты черты живут на верхнем уровне `GameItem.activeEffects` (общая для всех
+ * заклинания) лежат во вложенном блобе `DnDGameItem.featData` — по аналогии с тем,
+ * как вид хранит {@link SpeciesDefinition} в `DnDGameItem.speciesData`. Активные
+ * эффекты черты живут на верхнем уровне `DnDGameItem.activeEffects` (общая для всех
  * предметов колонка), поэтому в {@link FeatData} их нет.
  */
-
-import type { AbilityType, SkillType } from '@vtt/shared';
 
 import type { CounterDefinitionExtras, CounterRecovery } from './classTypes.js';
 import type { ConditionKey } from './conditionKeys.js';
 import type { DamageDefenseKind } from './damageConstants.js';
 import type { DamageDefenseEntry, GrantedSpellRef } from './speciesTypes.js';
+import type { AbilityType, SkillType } from './types.js';
 
 /**
  * Повышение характеристик, выдаваемое чертой.
@@ -458,7 +457,7 @@ export interface AppliedFeatMeta {
 
 /**
  * Полные «грант»-данные черты. Переносятся на актора при применении черты
- * (перетаскивании на лист); хранятся в `GameItem.featData`.
+ * (перетаскивании на лист); хранятся в `DnDGameItem.featData`.
  */
 export interface FeatData {
   /** Дискриминант блоба (для единообразия со SpeciesDefinition). */

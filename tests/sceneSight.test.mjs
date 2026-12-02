@@ -22,6 +22,9 @@ import {
 /** Дальность тёмного зрения в сценариях, фт */
 const DARKVISION_FEET = 60;
 
+/** Сетка сцены в метрах: клетка 1,5 м */
+const METER_GRID = { ...GRID, scale: 1.5, units: 'm' };
+
 /**
  * Зрение смотрящего по умолчанию: включено, без предела дальности, тёмного
  * зрения нет.
@@ -172,6 +175,54 @@ describe('зрение существа', () => {
     assert.equal(engine.resolveSightAbility(blinded).enabled, false);
   });
 
+  it('ослепление зоны не гасит зрение иммунному к Ослеплению', () => {
+    // Так кладёт состояние зоны ядро: прямо в эффекты, мимо проверки системы
+    const zoneBlindness = () =>
+      createEffect('aura_cond_zone', {
+        conditionKey: 'blinded',
+        flags: ['vision.blinded'],
+      });
+
+    const immuneCreature = creatureWith('creature_ooze', {}, [zoneBlindness()]);
+
+    immuneCreature.system.defenses.conditionImmunities = ['blinded'];
+
+    const ringBearer = creatureWith('creature_ring', {}, [
+      zoneBlindness(),
+      createEffect('Кольцо', { conditionImmunities: ['blinded'] }),
+    ]);
+
+    const ordinary = creatureWith('creature_orc', {}, [zoneBlindness()]);
+
+    assert.equal(engine.resolveSightAbility(immuneCreature).enabled, true);
+    assert.equal(engine.resolveSightAbility(ringBearer).enabled, true);
+    assert.equal(engine.resolveSightAbility(ordinary).enabled, false);
+  });
+
+  it('сцена в метрах: дальности в футах правил переведены в метры', () => {
+    const scout = creatureWith('creature_scout', {
+      range: 120,
+      darkvision: DARKVISION_FEET,
+    });
+
+    // Клетка 1,5 м — клетка правил: 120/60 фт — ровно 24/12 клеток
+    assert.deepEqual(engine.resolveSightAbility(scout, METER_GRID), {
+      enabled: true,
+      range: 36,
+      darkvision: 18,
+    });
+
+    // 2 м на клетку — точный пересчёт
+    assert.deepEqual(
+      engine.resolveSightAbility(scout, { ...METER_GRID, scale: 2 }),
+      { enabled: true, range: 36.576, darkvision: 18.288 },
+    );
+
+    // Сетка в футах и сетка без единицы — футы, как раньше
+    assert.equal(engine.resolveSightAbility(scout, GRID).darkvision, 60);
+    assert.equal(engine.resolveSightAbility(scout, {}).darkvision, 60);
+  });
+
   it('правка сущности на месте видна сразу: кэша по объекту нет', () => {
     const hero = creatureWith('creature_hero');
 
@@ -301,6 +352,46 @@ describe('факты из контекста срабатывания ядра',
     source.getSightBetween('token_actor_hero', 'token_creature_wolf');
 
     assert.deepEqual(asked, [['token_actor_hero', 'token_creature_wolf']]);
+  });
+
+  it('сцена в метрах: тёмное зрение 60 фт видит в темноте на 18 м, но не на 20', () => {
+    const scout = creatureWith('creature_scout', {
+      darkvision: DARKVISION_FEET,
+    });
+
+    const wolf = createCreature({ id: 'creature_wolf' });
+
+    /**
+     * Видит ли разведчик волка в темноте на расстоянии сцены.
+     *
+     * @param {number} distance - расстояние, единицы сцены
+     * @param {object} gridSettings - сетка сцены
+     * @returns {boolean | undefined} видит ли
+     */
+    const seesAt = (distance, gridSettings) =>
+      engine
+        .createSceneSight(
+          engine.createContextSightSource({
+            getSceneSurroundings: (entity) => ({
+              ...surroundingsOf(entity),
+              gridSettings,
+            }),
+            getSightBetween: () =>
+              sightFacts({
+                distance,
+                seenLight: 'dark',
+                targetLight: 'dark',
+              }),
+          }),
+        )
+        .canSee(scout, wolf);
+
+    assert.equal(seesAt(18, METER_GRID), true);
+    // Без пересчёта 60 «футов» читались бы как 60 метров
+    assert.equal(seesAt(20, METER_GRID), false);
+    // Та же дальность на сцене в футах
+    assert.equal(seesAt(60, GRID), true);
+    assert.equal(seesAt(65, GRID), false);
   });
 
   it('сущности нет на сцене — фишек нет', () => {

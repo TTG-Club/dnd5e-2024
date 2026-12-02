@@ -75,26 +75,14 @@ function layoutOf(context, overrides = {}) {
 }
 
 describe('место окна эффекта', () => {
-  it('явное место важнее прежних пропов', () => {
-    assert.equal(
-      engine.resolveEffectFormContext('weapon', { showAreaTrigger: true }),
-      'weapon',
-    );
+  it('известное место берётся из пропа', () => {
+    assert.equal(engine.resolveEffectFormContext('weapon'), 'weapon');
+    assert.equal(engine.resolveEffectFormContext('zone'), 'zone');
   });
 
-  it('старое ядро: окно зоны, окно состояния, остальное — как раньше', () => {
-    assert.equal(
-      engine.resolveEffectFormContext(undefined, { showAreaTrigger: true }),
-      'zone',
-    );
-
-    assert.equal(
-      engine.resolveEffectFormContext(undefined, { hideConditionPreset: true }),
-      'condition',
-    );
-
-    assert.equal(engine.resolveEffectFormContext(undefined, {}), 'generic');
-    assert.equal(engine.resolveEffectFormContext('unknown', {}), 'generic');
+  it('нет места или оно неизвестно — общее окно', () => {
+    assert.equal(engine.resolveEffectFormContext(undefined), 'generic');
+    assert.equal(engine.resolveEffectFormContext('unknown'), 'generic');
   });
 });
 
@@ -836,6 +824,24 @@ describe('применение и включение', () => {
     assert.equal(layout.showDuration, true);
     assert.ok(layout.triggerEvents.includes('activate'));
     assert.equal(layout.minSaveDc, 1, 'у своего эффекта Сл источника нет');
+  });
+
+  it('переключатель предмета и оружия предлагает «При включении» — оно выполняется', () => {
+    const flameTongue = createEffect({ activation: { mode: 'toggle' } });
+
+    for (const context of ['item', 'weapon']) {
+      const layout = engine.resolveEffectFormLayout(context, flameTongue);
+
+      assert.ok(layout.triggerEvents.includes('activate'), context);
+    }
+
+    const constant = engine.resolveEffectFormLayout('item', createEffect());
+
+    assert.equal(
+      constant.triggerEvents.includes('activate'),
+      false,
+      'постоянный эффект предмета не включают',
+    );
   });
 
   it('применяемое умение на цели бросает против Сл применившего', () => {

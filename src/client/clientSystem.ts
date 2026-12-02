@@ -6,6 +6,7 @@ import { defineAsyncComponent } from 'vue';
 
 import { useHealthConditionsStore } from '@/stores/healthConditionsStore';
 import {
+  D20_SIDES,
   dnd5eSystemInstance,
   setHpDisplayDefaultResolver,
 } from '@vtt/shared/system/dnd.js';
@@ -40,8 +41,9 @@ const DND5E_MODAL_MODULES: Record<
 /**
  * Содержательные ПОД-МОДУЛИ системы (персонаж, предметы, существа) — Foundry-стиль
  * «модули внутри системы». Каждый — `modules/<domain>/register.ts` с экспортом
- * `register()`. Glob выполняется ВНУТРИ чанка системы (`core → systems` не
- * образуется) и остаётся в ленивом `system-dnd5e` чанке.
+ * `register()`. Glob раскрывается при сборке системы, и под-модули попадают в
+ * её единый бандл `client.js` (IIFE без отдельных чанков), который приложение
+ * загружает при входе в мир на этой системе.
  */
 const DND5E_CONTENT_MODULES = import.meta.glob('./modules/*/register.ts', {
   eager: true,
@@ -125,6 +127,8 @@ export function registerClientSystem(api: ClientSystemAPI) {
     creatureDeleteConfirmModal: CreatureDeleteConfirmModal,
     activeEffectFormModal: ActiveEffectFormModal,
     quickSpellsModal: QuickSpellsModal,
+    quickSpellsLabel: 'Заклинания',
+    defenseLabel: 'Класс доспеха',
     quickEquipmentModal: QuickEquipmentModal,
     quickActionsModal: QuickCreatureActionsModal,
     selectedEntityActions: SelectedEntityEscapeBar,
@@ -134,6 +138,10 @@ export function registerClientSystem(api: ClientSystemAPI) {
     // Отдых всей группы из меню игровых часов ведущего (VTTG 0.9.743)
     groupRests: DND_GROUP_RESTS,
   });
+
+  // Кубики D&D 5e (VTTG 0.9.926+): панель кубиков остаётся обычной (к4…к100),
+  // крит — только на двадцатиграннике: выпавшие 20 и 1 красят итог в чате
+  api.dice({ criticalSides: [D20_SIDES] });
 
   // Система «владеет» своими модалками (лист, просмотрщики, кубики) — регистрируем
   // их в реестре модалок, чтобы ModalContainer резолвил их через реестр.

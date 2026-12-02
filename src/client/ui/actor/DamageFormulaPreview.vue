@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import type { DamagePart } from '@vtt/shared';
+  import type { DamagePart } from '@vtt/shared/system/dnd.js';
 
   import type { DamagePreviewRow } from './utils/buildDamagePreviewRows';
 

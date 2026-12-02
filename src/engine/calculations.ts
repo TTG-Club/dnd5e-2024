@@ -5,20 +5,7 @@
  * При переключении на другую систему — замени этот файл.
  */
 
-import type {
-  AbilityType,
-  ActorArmorClass,
-  ActorMovement,
-  ArmorCalculation,
-  BaseActor,
-  BaseCreature,
-  DamagePart,
-  DistanceUnit,
-  MovementType,
-  ProficiencyLevel,
-  SkillType,
-  WeaponRangeType,
-} from '@vtt/shared';
+import type { BaseActor, BaseCreature, DistanceUnit } from '@vtt/shared';
 
 import type { ResolvedActorStats } from './activeEffectTypes.js';
 import type { DnDCustomBonusContext } from './customBonuses.js';
@@ -28,14 +15,23 @@ import type {
   DnDGameItem,
   DnDSceneEntity,
   Spell,
+  WeaponRangeType,
 } from './dndEntities.js';
 import type { ActorSpeciesEntry } from './speciesTypes.js';
 import type {
+  AbilityType,
+  ActorArmorClass,
+  ActorMovement,
+  ArmorCalculation,
+  DamagePart,
   DnDActorSystem,
   DnDCurrency,
   DnDCustomBonus,
   DnDHitPoints,
   DnDProficiencies,
+  MovementType,
+  ProficiencyLevel,
+  SkillType,
 } from './types.js';
 
 import { isCreatureEntity, isRecord } from '@vtt/shared';
@@ -48,6 +44,7 @@ import { getTotalLevel } from './classTypes.js';
 import {
   ABILITY_KEYS,
   ABILITY_LABELS,
+  CHARACTER_ACTOR_TYPE,
   CREATURE_SIZE_TO_TOKEN_SCALE,
   CURRENCY_AMOUNT_MAX,
   CURRENCY_AMOUNT_MIN,
@@ -66,6 +63,7 @@ import {
 } from './consts.js';
 import { stampCounterIds } from './counterIds.js';
 import { stampCreatureActionIds } from './creatureActionIds.js';
+import { normalizeCreatureInitiative } from './creatureInitiative.js';
 import {
   ensureCreatureSpellsInBlocks,
   normalizeCreatureSpellcastingBlocks,
@@ -1455,6 +1453,12 @@ export function normalizeActor(actor: BaseActor): void {
   // Дискриминатор типа сущности
   actor.entityType = 'actor';
 
+  // Актёр, созданный до появления типов, — персонаж: другого листа у системы
+  // не было. Тип пишем явно, чтобы ядро не подставляло его по умолчанию
+  if (!actor.actorType) {
+    actor.actorType = CHARACTER_ACTOR_TYPE;
+  }
+
   if (!Array.isArray(actor.activeEffects)) {
     actor.activeEffects = [];
   }
@@ -1736,6 +1740,12 @@ export function normalizeCreature(creature: BaseCreature): void {
   if (isRecord(system.abilities)) {
     repairAbilityNumbers(system.abilities);
   }
+
+  // Добавка к инициативе — сверх Ловкости; у части существ компендиума в ней
+  // записан итог статблока, и Ловкость считалась дважды. Сверяется ОДИН раз
+  // (флаг `initiativeBonusChecked`), после характеристик: по ним считается
+  // модификатор. Итог статблока затем следует за характеристикой и добавкой
+  normalizeCreatureInitiative(system);
 
   if (!Array.isArray(system.savingThrows)) {
     system.savingThrows = [];

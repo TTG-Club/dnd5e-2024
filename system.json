@@ -1,7 +1,7 @@
 {
   "id": "dnd5e-2024",
   "name": "D&D 5e (2024)",
-  "version": "0.11.0",
+  "version": "0.11.57",
   "description": "Система D&D 5e (редакция 2024), собираемая и поставляемая ВНЕ приложения VTTG — доставка систем по ссылке на манифест",
   "authors": [
     {
@@ -10,8 +10,8 @@
     }
   ],
   "compatibility": {
-    "minimum": "0.9.840",
-    "verified": "0.9.840"
+    "minimum": "0.9.967",
+    "verified": "0.9.969"
   },
   "url": "https://github.com/ttg-club/vttg-system-dnd5e-test",
   "manifest": "https://raw.githubusercontent.com/ttg-club/vttg-system-dnd5e-test/main/system.json",
@@ -20,7 +20,6 @@
   "readme": "https://github.com/ttg-club/vttg-system-dnd5e-test/blob/main/README.md",
   "bugs": "https://github.com/ttg-club/vttg-system-dnd5e-test/issues",
   "changelog": "https://github.com/ttg-club/vttg-system-dnd5e-test/blob/main/CHANGELOG.md",
-  "defaultDistanceUnit": "ft",
   "dataPath": "./data",
   "compendiumSystemId": "dnd5e",
   "client": {

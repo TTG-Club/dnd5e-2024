@@ -1,5 +1,6 @@
-import type { AbilityType, SceneEntity } from '@vtt/shared';
+import type { SceneEntity } from '@vtt/shared';
 import type {
+  AbilityType,
   ActiveEffect,
   AdjacentAllyState,
   CarrierContext,

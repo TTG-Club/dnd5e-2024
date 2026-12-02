@@ -1,4 +1,4 @@
-import type { DistanceUnit, Token } from '@vtt/shared';
+import type { DistanceUnit, SceneDistanceGrid, Token } from '@vtt/shared';
 import type { Spell } from '@vtt/shared/system/dnd.js';
 
 import { useTargetStore } from '@/stores/targetStore';
@@ -7,6 +7,9 @@ import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
 import {
   checkSpellRange,
   getSpellMaxRange,
+  roundSceneDistanceLabel,
+  RULES_DISTANCE_UNIT,
+  snapSceneDistanceToRulesFoot,
   toReachDistance,
 } from '@vtt/shared/system/dnd.js';
 
@@ -17,12 +20,18 @@ import { createSceneLevelMeasure } from './sceneLevelMeasure';
 /** Результат измерения дистанции между токенами на сцене */
 export interface SceneTokenDistance {
   /**
-   * Округлённое расстояние между краями токенов в 3D (в единицах сцены);
-   * сквозь стену или перекрытие без проёма — бесконечность
+   * Расстояние между краями токенов в 3D (в единицах сцены), приведённое к
+   * целому числу футов правил; сквозь стену или перекрытие без проёма —
+   * бесконечность
    */
   distance: number;
   /** Единица измерения сцены */
   units: DistanceUnit;
+  /**
+   * Сетка сцены (единица и масштаб): по ней пределы правил переводятся в
+   * единицы сцены правилом совпадения клеток
+   */
+  scene: SceneDistanceGrid;
   /** Короткая метка единицы измерения (для сообщений) */
   unitLabel: string;
 }
@@ -103,14 +112,19 @@ export function measureTokenDistanceOnScene(
     return null;
   }
 
-  const units = scene.gridSettings.units ?? 'ft';
+  const units = scene.gridSettings.units ?? RULES_DISTANCE_UNIT;
+  const sceneGrid = { units, scale: scene.gridSettings.scale };
 
   // На сетке расстояние и так кратно клетке. Без сетки оно непрерывное, и
-  // округление до целой единицы — допуск в полфута: фишка, поставленная «почти
-  // вплотную» (5,4 фт), досягаема так же, как стоящая вплотную.
+  // приведение к целому футу правил — допуск в полфута: фишка, поставленная
+  // «почти вплотную» (5,4 фт), досягаема так же, как стоящая вплотную. На
+  // сцене 1,5 м на клетку соседняя фишка — ровно 1,5 м, те же 5 футов
   return {
-    distance: isSelfTarget ? 0 : Math.round(Math.min(...distances)),
+    distance: isSelfTarget
+      ? 0
+      : snapSceneDistanceToRulesFoot(Math.min(...distances), sceneGrid),
     units,
+    scene: sceneGrid,
     unitLabel: DISTANCE_UNIT_SHORT[units] ?? units,
   };
 }
@@ -137,7 +151,7 @@ export function checkSpellRangeOnScene(
   const rangeResult = checkSpellRange(
     spell,
     measurement.distance,
-    measurement.units,
+    measurement.scene,
   );
 
   return {
@@ -164,7 +178,10 @@ export function getSpellMaxRangeOnScene(spell: Spell): number | null {
     return null;
   }
 
-  return getSpellMaxRange(spell, scene.gridSettings.units ?? 'ft');
+  return getSpellMaxRange(spell, {
+    units: scene.gridSettings.units ?? RULES_DISTANCE_UNIT,
+    scale: scene.gridSettings.scale,
+  });
 }
 
 /**
@@ -198,7 +215,7 @@ export function isSpellTargetBlockedByRange(
   const maxRangeSuffix =
     rangeCheck.maxRange === null
       ? ''
-      : `${OUT_OF_RANGE_LABELS.spellRangePrefix}${rangeCheck.maxRange} ${rangeCheck.unitLabel}`;
+      : `${OUT_OF_RANGE_LABELS.spellRangePrefix}${roundSceneDistanceLabel(rangeCheck.maxRange)} ${rangeCheck.unitLabel}`;
 
   refuseAction(
     spell.name,
@@ -221,7 +238,7 @@ export function formatSceneDistance(
   unitLabel: string,
 ): string {
   return Number.isFinite(distance)
-    ? `${distance} ${unitLabel}`
+    ? `${roundSceneDistanceLabel(distance)} ${unitLabel}`
     : OUT_OF_RANGE_LABELS.behindBarrier;
 }
 

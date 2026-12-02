@@ -23,6 +23,7 @@
   import {
     DEFAULT_ACTIVATION_AMOUNT,
     DEFAULT_EFFECT_VARIANT_PICK,
+    DEFAULT_REACH_FEET,
     isToggleActivatedEffect,
     MAX_EFFECT_USE_AREA_SIZE,
     MIN_ACTIVATION_RANGE,
@@ -31,7 +32,9 @@
     writeEffectTrigger,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import FieldHint from '../../actor/FieldHint.vue';
+  import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import {
     DEFAULT_USE_AREA_SIZE,
     EFFECT_ACTIVATION_CHOICE_HINTS,
@@ -67,6 +70,13 @@
     /** Раскладка окна */
     layout: EffectFormLayout;
   }>();
+
+  const { localizeLabel, formatRulesFeet } = useWorldDistance();
+
+  /** Подсказка дальности применения: досягаемость касания в единице мира */
+  const activationRangeHint = computed(() =>
+    EFFECT_ACTIVATION_RANGE_LABELS.hint(formatRulesFeet(DEFAULT_REACH_FEET)),
+  );
 
   const effect = defineModel<ActiveEffect>('effect', { required: true });
 
@@ -213,6 +223,11 @@
     set: (range: number | null) =>
       updateActivation({ range: range === null ? undefined : range }),
   });
+
+  /** Пустая дальность — касание */
+  function clearActivationRange(): void {
+    activationRange.value = null;
+  }
 
   const pay = computed({
     get: () => effect.value.pay,
@@ -481,18 +496,19 @@
       >
         <template #label>
           <span class="flex items-center gap-1">
-            {{ EFFECT_ACTIVATION_RANGE_LABELS.range }}
+            {{ localizeLabel(EFFECT_ACTIVATION_RANGE_LABELS.range) }}
 
-            <FieldHint :text="EFFECT_ACTIVATION_RANGE_LABELS.hint" />
+            <FieldHint :text="activationRangeHint" />
           </span>
         </template>
 
-        <UInputNumber
+        <WorldDistanceInput
           v-model="activationRange"
           :min="MIN_ACTIVATION_RANGE"
           :placeholder="EFFECT_ACTIVATION_RANGE_LABELS.placeholder"
           size="sm"
           class="w-full"
+          @clear="clearActivationRange"
         />
       </UFormField>
 
@@ -518,10 +534,10 @@
 
         <UFormField
           v-if="effect.activation.area"
-          :label="EFFECT_ACTIVATION_EXTRA_LABELS.areaSize"
+          :label="localizeLabel(EFFECT_ACTIVATION_EXTRA_LABELS.areaSize)"
           class="w-28"
         >
-          <UInputNumber
+          <WorldDistanceInput
             v-model="activationAreaSize"
             :min="1"
             :max="MAX_EFFECT_USE_AREA_SIZE"
@@ -532,10 +548,10 @@
 
         <UFormField
           v-if="activationAreaHasWidth"
-          :label="EFFECT_ACTIVATION_EXTRA_LABELS.areaWidth"
+          :label="localizeLabel(EFFECT_ACTIVATION_EXTRA_LABELS.areaWidth)"
           class="w-28"
         >
-          <UInputNumber
+          <WorldDistanceInput
             v-model="activationAreaWidth"
             :min="1"
             :max="MAX_EFFECT_USE_AREA_SIZE"
@@ -608,10 +624,10 @@
     class="flex flex-wrap items-end gap-3 rounded-md border border-magic-border/50 bg-magic-subtle/20 px-3 py-2"
   >
     <UFormField
-      :label="EFFECT_AURA_LABELS.radius"
+      :label="localizeLabel(EFFECT_AURA_LABELS.radius)"
       class="w-32"
     >
-      <UInputNumber
+      <WorldDistanceInput
         v-model="auraRadius"
         :min="0"
         :step="EFFECT_AURA_RADIUS_STEP"

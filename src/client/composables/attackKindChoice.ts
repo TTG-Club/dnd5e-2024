@@ -6,12 +6,12 @@
  * движок (`attackKind.ts`); здесь — то, что требует сцены, плашки и чата.
  */
 
-import type { DistanceUnit } from '@vtt/shared';
 import type {
   AttackKind,
   CreatureAction,
   DnDGameItem,
   EffectVariantChoices,
+  SceneDistanceScale,
 } from '@vtt/shared/system/dnd.js';
 
 import type { SceneTokenDistance } from './useSceneRangeCheck';
@@ -54,7 +54,7 @@ interface AttackKindSetup<Source> {
   /** Какими видами цель достаётся с этого расстояния (в единицах сцены) */
   listReachable: (
     distance: number,
-    sceneUnit: DistanceUnit,
+    scene: SceneDistanceScale,
   ) => readonly AttackKind[];
   /** Источник, атакующий выбранным видом */
   apply: (kind: AttackKind) => Source;
@@ -124,7 +124,7 @@ function runWithAttackKind<Source extends { name: string }>(
   const measurement = measureDistanceToTarget(attackerId);
 
   const reachable = measurement
-    ? setup.listReachable(measurement.distance, measurement.units)
+    ? setup.listReachable(measurement.distance, measurement.scene)
     : setup.kinds;
 
   // Цель не достаётся ни одним видом: спрашивать не о чем — дальнобойная
@@ -207,8 +207,8 @@ export function runWeaponAttackChoices(
     weapon,
     {
       kinds: listWeaponAttackKinds(weapon),
-      listReachable: (distance, sceneUnit) =>
-        listReachableWeaponAttackKinds(weapon, distance, sceneUnit),
+      listReachable: (distance, scene) =>
+        listReachableWeaponAttackKinds(weapon, distance, scene),
       apply: (kind) => withWeaponAttackKind(weapon, kind),
       promptLabels: WEAPON_ATTACK_KIND_LABELS,
       chatLabels: WEAPON_ATTACK_KIND_CHAT_LABELS,
@@ -237,8 +237,8 @@ export function runCreatureActionChoices(
     action,
     {
       kinds: listCreatureActionAttackKinds(action),
-      listReachable: (distance, sceneUnit) =>
-        listReachableCreatureActionAttackKinds(action, distance, sceneUnit),
+      listReachable: (distance, scene) =>
+        listReachableCreatureActionAttackKinds(action, distance, scene),
       apply: (kind) => withCreatureActionAttackKind(action, kind),
       promptLabels: CREATURE_ATTACK_KIND_LABELS,
       chatLabels: CREATURE_ATTACK_KIND_CHAT_LABELS,

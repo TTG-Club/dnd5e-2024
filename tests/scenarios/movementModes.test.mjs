@@ -71,12 +71,31 @@ describe('виды перемещения D&D 2024', () => {
         [60, 'Рывок'],
       ],
     );
+  });
 
-    // Старое приложение получает те же числа
-    assert.deepEqual(system.getMovementRange(hero(10)), {
-      base: 30,
-      extended: 60,
-    });
+  it('ответ называет единицу правил — ядро переведёт футы в единицу сцены', () => {
+    assert.equal(
+      system.getMovementModes(hero(10)).units,
+      engine.RULES_DISTANCE_UNIT,
+    );
+
+    assert.equal(engine.RULES_DISTANCE_UNIT, 'ft');
+
+    // Полёт и другие виды со сменой высоты идут тем же ответом — та же единица
+    const flyer = hero(10);
+
+    flyer.system = {
+      ...flyer.system,
+      movement: { ...flyer.system.movement, fly: 60 },
+    };
+
+    const flying = system.getMovementModes(flyer);
+
+    assert.equal(flying.units, engine.RULES_DISTANCE_UNIT);
+
+    assert.ok(
+      flying.modes.some((mode) => mode.id === engine.FLY_MOVEMENT_MODE_ID),
+    );
   });
 
   it('прыжок с Силой 15: с места 7 фт, с разбегом 15 фт, по прямой', () => {
@@ -96,8 +115,13 @@ describe('виды перемещения D&D 2024', () => {
     );
 
     assert.equal(jump.beyondLabel, 'Не допрыгнуть');
+
     // Высота: 3 + мод. Силы (+2) = 5 фт, с места — 2 фт
-    assert.equal(jump.hint, 'В высоту: 2 фт с места, 5 фт с разбегом');
+    // Расстояния подписи — метками ядра: оно подставит их в единицах сцены
+    assert.equal(
+      jump.hint,
+      'В высоту: {distance:2} с места, {distance:5} с разбегом',
+    );
 
     // Не допрыгнуть с места — ядро ведёт ходьбой; разбег — 10 фт подхода,
     // весь путь с прыжком — не больше Скорости

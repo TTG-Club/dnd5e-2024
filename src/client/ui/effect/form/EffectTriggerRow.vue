@@ -8,8 +8,8 @@
   import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue';
   import type { WritableComputedRef } from 'vue';
 
-  import type { AbilityType } from '@vtt/shared';
   import type {
+    AbilityType,
     EffectFormLayout,
     EffectPay,
     EffectTrigger,
@@ -49,7 +49,6 @@
     DEFAULT_TRIGGER_CHOICE_COUNT,
     DEFAULT_TRIGGER_CHOICE_RADIUS,
     DEFAULT_TRIGGER_CHOOSER,
-    DEFAULT_TRIGGER_PATH_FEET,
     DEFAULT_TRIGGER_RECIPIENT,
     DEFAULT_TRIGGER_REST_TYPE,
     DEFAULT_TRIGGER_TURN_OWNER,
@@ -66,6 +65,7 @@
     MIN_TRIGGER_LIMIT_MAX,
     normalizeAltAbilities,
     resolveTriggerActionGate,
+    RULES_FEET_PER_CELL,
     triggerEventAcceptsDamageDc,
     triggerEventHasConditionKey,
     triggerEventHasPathFeet,
@@ -74,8 +74,10 @@
     useAreaHasWidth,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import { SCROLLABLE_DROPDOWN_UI } from '../../actor/constants';
   import FieldHint from '../../actor/FieldHint.vue';
+  import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import {
     DEFAULT_USE_AREA_SIZE,
     EFFECT_ACTIVATION_EXTRA_LABELS,
@@ -126,6 +128,8 @@
     /** Отметки, которые ставят срабатывания эффекта */
     knownTags: readonly string[];
   }>();
+
+  const { localizeLabel } = useWorldDistance();
 
   const emit = defineEmits<{
     remove: [];
@@ -490,6 +494,11 @@
       update({ everyFeet: feet === null || feet <= 0 ? undefined : feet }),
   });
 
+  /** Пустой шаг пути — «раз за путь» */
+  function clearEveryFeet(): void {
+    everyFeet.value = null;
+  }
+
   // Обычный спасбросок в данных не пишется
   const saveMode = computed({
     get: (): EffectTriggerSaveModeChoice =>
@@ -851,19 +860,21 @@
 
       <UFormField
         v-if="showsPathFeet"
-        :label="EFFECT_TRIGGER_ROW_LABELS.everyFeet"
+        :label="localizeLabel(EFFECT_TRIGGER_ROW_LABELS.everyFeet)"
         class="w-32"
       >
-        <!-- Минимум 0, а не 1: поле защёлкивает число к шагу от минимума, и с
-          единицей 10 футов не ввести (1, 6, 11…). Ноль — «раз за путь» -->
-        <UInputNumber
+        <!-- Шаг — клетка по правилам. Минимум 0, а не 1: поле защёлкивает
+          число к шагу от минимума, и с единицей 10 футов не ввести (1, 6, 11…).
+          Ноль — «раз за путь» -->
+        <WorldDistanceInput
           v-model="everyFeet"
           :min="0"
           :max="MAX_TRIGGER_PATH_FEET"
-          :step="DEFAULT_TRIGGER_PATH_FEET"
+          :step="RULES_FEET_PER_CELL"
           :placeholder="EFFECT_TRIGGER_ROW_LABELS.everyFeetOnce"
           size="sm"
           class="w-full"
+          @clear="clearEveryFeet"
         />
       </UFormField>
 
@@ -905,10 +916,10 @@
 
           <UFormField
             v-if="trigger.area?.template"
-            :label="EFFECT_ACTIVATION_EXTRA_LABELS.areaSize"
+            :label="localizeLabel(EFFECT_ACTIVATION_EXTRA_LABELS.areaSize)"
             class="w-28"
           >
-            <UInputNumber
+            <WorldDistanceInput
               v-model="areaTemplateSize"
               :min="1"
               :max="MAX_EFFECT_USE_AREA_SIZE"
@@ -919,10 +930,10 @@
 
           <UFormField
             v-if="templateHasWidth"
-            :label="EFFECT_ACTIVATION_EXTRA_LABELS.areaWidth"
+            :label="localizeLabel(EFFECT_ACTIVATION_EXTRA_LABELS.areaWidth)"
             class="w-28"
           >
-            <UInputNumber
+            <WorldDistanceInput
               v-model="areaTemplateWidth"
               :min="1"
               :max="MAX_EFFECT_USE_AREA_SIZE"
@@ -934,10 +945,10 @@
 
         <UFormField
           v-if="!trigger.area?.template"
-          :label="EFFECT_TRIGGER_AREA_LABELS.radius"
+          :label="localizeLabel(EFFECT_TRIGGER_AREA_LABELS.radius)"
           class="w-28"
         >
-          <UInputNumber
+          <WorldDistanceInput
             v-model="areaRadius"
             :min="0"
             :step="EFFECT_AURA_RADIUS_STEP"
@@ -963,10 +974,10 @@
 
       <template v-if="isChoiceRecipient">
         <UFormField
-          :label="EFFECT_TRIGGER_CHOICE_LABELS.radius"
+          :label="localizeLabel(EFFECT_TRIGGER_CHOICE_LABELS.radius)"
           class="w-28"
         >
-          <UInputNumber
+          <WorldDistanceInput
             v-model="choiceRadius"
             :min="0"
             :step="EFFECT_AURA_RADIUS_STEP"

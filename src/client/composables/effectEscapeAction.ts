@@ -39,12 +39,14 @@ import {
   escapeAsksDc,
   escapeNeedsOwnTurn,
   formatEffectEscapeLabel,
+  isWithinSceneLimit,
   listEffectEscapeRemovals,
   listEscapeChecks,
   listEscapeSkillChoices,
   mergeAppliedEffects,
   resolveEscapeRollMode,
   resolvePublicEntityName,
+  snapSceneDistanceToRulesFoot,
   toReachDistance,
   toSceneFeetLimit,
 } from '@vtt/shared/system/dnd.js';
@@ -64,6 +66,7 @@ import { changeEntityCombatState } from './entityCombatWrite';
 import { controlsEntityAsUser } from './gmApprovalRequest';
 import { refuseWhilePaused } from './pauseLock';
 import { chooseOne } from './questionChoice';
+import { formatRulesFeetOnScene } from './sceneDistanceLabel';
 import { createSceneLevelMeasure } from './sceneLevelMeasure';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { openSkillCheckModal } from './skillCheckRoll';
@@ -145,16 +148,23 @@ export function listEntitiesNear(
   const measure = createSceneLevelMeasure(scene);
   const origins = tokens.filter((token) => token.actorId === entityId);
 
-  // Мера сцены — в её единицах, предел записан в футах
-  const limit = toSceneFeetLimit(feet, scene.gridSettings.units);
+  // Мера сцены — в её единицах, предел записан в футах; расстояние — тем же
+  // допуском в полфута, что у досягаемости удара
+  const limit = toSceneFeetLimit(feet, scene.gridSettings);
 
   const nearIds = new Set(
     tokens
       .filter(
         (token) =>
           token.actorId !== entityId
-          && origins.some(
-            (origin) => toReachDistance(measure(origin, token)) <= limit,
+          && origins.some((origin) =>
+            isWithinSceneLimit(
+              snapSceneDistanceToRulesFoot(
+                toReachDistance(measure(origin, token)),
+                scene.gridSettings,
+              ),
+              limit,
+            ),
           ),
       )
       .map((token) => token.actorId),
@@ -514,7 +524,9 @@ export function runEffectEscape(carrierId: string, effectId: string): boolean {
       describeEscapeUnavailable(effect)
       ?? (escapeAllowsRole(effect.escape, 'self')
         ? EFFECT_ESCAPE_PROMPT_LABELS.noActor
-        : EFFECT_ESCAPE_PROMPT_LABELS.noHelper);
+        : EFFECT_ESCAPE_PROMPT_LABELS.noHelper(
+            formatRulesFeetOnScene(DEFAULT_REACH_FEET),
+          ));
 
     warnEscapeUnavailable(reason);
 

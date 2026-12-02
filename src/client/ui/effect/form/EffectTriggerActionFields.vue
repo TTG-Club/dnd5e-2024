@@ -4,9 +4,10 @@
   заменяется целиком при каждой правке.
 -->
 <script setup lang="ts">
-  import type { AbilityType, DamagePart } from '@vtt/shared';
   import type {
+    AbilityType,
     ConditionRef,
+    DamagePart,
     EffectCastOwner,
     EffectEscape,
     EffectFlagKey,
@@ -56,8 +57,10 @@
     PATH_AREA_SHIFT_KINDS,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import { useSystemDataStore } from '../../../stores/systemDataStore';
   import DamagePartsEditor from '../../actor/DamagePartsEditor.vue';
+  import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import { EFFECT_SOURCE_DC_LABELS } from '../constants';
   import {
     ANY_CONDITION_KEY,
@@ -103,6 +106,26 @@
   const action = defineModel<EffectTriggerAction>('action', {
     required: true,
   });
+
+  const { unitCountLabel, formatRulesFeet, isFeetWorld } = useWorldDistance();
+
+  /** Подсказка «Не дальше этого»: пример предела в единице мира */
+  const moveUpToHint = computed(() =>
+    EFFECT_TRIGGER_ROW_LABELS.moveUpToHint(
+      formatRulesFeet(
+        DEFAULT_TRIGGER_MOVE_DISTANCE,
+        EFFECT_TRIGGER_ROW_LABELS.moveUpToHintFeetWord,
+      ),
+      isFeetWorld.value
+        ? EFFECT_TRIGGER_ROW_LABELS.moveUpToHintWholeFeet
+        : EFFECT_TRIGGER_ROW_LABELS.moveUpToHintWholeWorld,
+    ),
+  );
+
+  /** Подпись расстояния перемещения — в единице мира: «Футов» либо «Метров» */
+  const moveDistanceLabel = computed(() =>
+    unitCountLabel(EFFECT_TRIGGER_ROW_LABELS.moveDistance),
+  );
 
   const systemDataStore = useSystemDataStore();
 
@@ -1262,10 +1285,10 @@
 
     <UFormField
       v-if="areaShiftNeedsDistance"
-      :label="EFFECT_TRIGGER_ROW_LABELS.moveDistance"
+      :label="moveDistanceLabel"
       class="w-28"
     >
-      <UInputNumber
+      <WorldDistanceInput
         :model-value="action.distance ?? DEFAULT_TRIGGER_MOVE_DISTANCE"
         :min="0"
         size="sm"
@@ -1295,10 +1318,10 @@
 
     <UFormField
       v-if="action.kind !== 'bring'"
-      :label="EFFECT_TRIGGER_ROW_LABELS.moveDistance"
+      :label="moveDistanceLabel"
       class="w-28"
     >
-      <UInputNumber
+      <WorldDistanceInput
         :model-value="action.distance"
         :min="0"
         size="sm"
@@ -1309,7 +1332,7 @@
 
     <UTooltip
       v-if="action.kind !== 'bring'"
-      :text="EFFECT_TRIGGER_ROW_LABELS.moveUpToHint"
+      :text="moveUpToHint"
     >
       <USwitch
         v-model="moveUpTo"

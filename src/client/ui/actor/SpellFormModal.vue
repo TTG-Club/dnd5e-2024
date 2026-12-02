@@ -11,7 +11,6 @@
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
-  import { DISTANCE_UNIT_OPTIONS } from '@vtt/shared';
   import {
     ABILITY_OPTIONS,
     areaShapeUsesHeight,
@@ -39,6 +38,7 @@
   import FormSection from './FormSection.vue';
   import SourceField from './SourceField.vue';
   import { extractSpellFromGameItem } from './utils/extractSpellFromGameItem';
+  import WorldUnitSelect from './WorldUnitSelect.vue';
 
   defineOptions({ inheritAttrs: false });
 
@@ -115,18 +115,18 @@
     materialDescription,
     materialCost,
     materialConsumed,
-    range,
-    rangeUnit,
+    rangeInWorld,
+    rangeUnitInWorld,
     rangeSpecial,
     durationValue,
     durationUnit,
     concentration,
     ritual,
     areaShape,
-    areaSize,
-    areaWidth,
-    areaHeight,
-    areaUnit,
+    areaSizeInWorld,
+    areaWidthInWorld,
+    areaHeightInWorld,
+    areaUnitInWorld,
     areaResizable,
     targetType,
     targetCount,
@@ -148,7 +148,7 @@
     hasScaling,
     scalingAdditionalDice,
     scalingAdditionalTargets,
-    scalingAdditionalAreaSize,
+    scalingAdditionalAreaSizeInWorld,
     scalingDescription,
     cantripScalingTiers,
     addCantripTier,
@@ -807,18 +807,16 @@
                 <div class="grid grid-cols-[1fr_90px] gap-2">
                   <UFormField :label="FORM_FIELD_LABELS.range">
                     <UInput
-                      v-model.number="range"
+                      v-model.number="rangeInWorld"
                       type="number"
                       class="w-full"
                     />
                   </UFormField>
 
                   <UFormField :label="FORM_FIELD_LABELS.unitShort">
-                    <USelect
-                      v-model="rangeUnit"
-                      :items="DISTANCE_UNIT_OPTIONS"
-                      value-key="value"
-                      class="w-full"
+                    <WorldUnitSelect
+                      v-model="rangeUnitInWorld"
+                      size="md"
                     />
                   </UFormField>
                 </div>
@@ -907,7 +905,7 @@
                 >
                   <UFormField :label="areaSizeLabel">
                     <UInput
-                      v-model.number="areaSize"
+                      v-model.number="areaSizeInWorld"
                       type="number"
                       class="w-full"
                     />
@@ -918,7 +916,7 @@
                     :label="AREA_FIELD_LABELS.width"
                   >
                     <UInput
-                      v-model.number="areaWidth"
+                      v-model.number="areaWidthInWorld"
                       type="number"
                       class="w-full"
                     />
@@ -929,18 +927,16 @@
                     :label="AREA_FIELD_LABELS.height"
                   >
                     <UInput
-                      v-model.number="areaHeight"
+                      v-model.number="areaHeightInWorld"
                       type="number"
                       class="w-full"
                     />
                   </UFormField>
 
                   <UFormField :label="FORM_FIELD_LABELS.unitShort">
-                    <USelect
-                      v-model="areaUnit"
-                      :items="DISTANCE_UNIT_OPTIONS"
-                      value-key="value"
-                      class="w-full"
+                    <WorldUnitSelect
+                      v-model="areaUnitInWorld"
+                      size="md"
                     />
                   </UFormField>
                 </div>
@@ -954,7 +950,7 @@
                   class="col-span-3"
                 >
                   <UInput
-                    v-model.number="scalingAdditionalAreaSize"
+                    v-model.number="scalingAdditionalAreaSizeInWorld"
                     type="number"
                     :min="0"
                     class="w-40"

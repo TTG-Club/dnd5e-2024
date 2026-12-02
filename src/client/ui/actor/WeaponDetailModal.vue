@@ -6,7 +6,6 @@
   import { computed, toRef } from 'vue';
 
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
   import {
     describeWeaponAttack,
     describeWeaponDamage,
@@ -18,6 +17,7 @@
   } from '@vtt/shared/system/dnd.js';
 
   import { useResolvedStats } from '../../composables/useResolvedStats';
+  import { useWorldDistance } from '../../composables/worldDistance';
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
     COPY_TO_ITEMS_LABEL,
@@ -31,6 +31,10 @@
   import ItemDetailTabs from './ItemDetailTabs.vue';
   import ItemEffectsView from './ItemEffectsView.vue';
   import ItemPropertyBadges from './ItemPropertyBadges.vue';
+  import {
+    formatAttackRange,
+    resolveRecordAttackDistances,
+  } from './utils/formatAttackDistances';
   import { formatSignedNumber } from './utils/formatSignedNumber';
   import { formatWeaponModifierParts } from './utils/formatWeaponModifierParts';
 
@@ -70,6 +74,20 @@
   );
 
   const { resolvedStats } = useResolvedStats(toRef(() => props.actor));
+
+  const { measure } = useWorldDistance();
+
+  /** Дистанция оружия в единице мира: «20/60 фт» либо «6/18 м» */
+  const rangeLabel = computed(() => {
+    const distances = resolveRecordAttackDistances(
+      props.item ?? {},
+      measure.value,
+    );
+
+    return distances.range
+      ? formatAttackRange(distances.range, distances.unitLabel)
+      : '';
+  });
 
   /**
    * Части урона оружия (read-only сводка через общий DamagePartsSummary). У
@@ -205,7 +223,6 @@
     :source-key="item?.sourceKey"
     :source="item?.source"
     :is-srd="item?.isSRD"
-    :automation="item?.automation"
     card-type="equipment"
     :chat-payload="chatPayload"
     :z-index="zIndex"
@@ -287,11 +304,7 @@
                     WEAPON_DETAIL_LABELS.range
                   }}</span>
 
-                  <p class="text-highlighted">
-                    {{ item.range.normal }}
-                    <span v-if="item.range.long">/{{ item.range.long }}</span>
-                    {{ DISTANCE_UNIT_SHORT[item.distanceUnit ?? 'ft'] }}
-                  </p>
+                  <p class="text-highlighted">{{ rangeLabel }}</p>
                 </div>
 
                 <!-- {{ WEAPON_DETAIL_LABELS.category }} -->

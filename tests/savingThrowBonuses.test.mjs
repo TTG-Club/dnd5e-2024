@@ -17,10 +17,11 @@ import { reactive } from 'vue';
 export const fixture = reactive({
   rolls: [], formulas: [], messages: [], prompts: [], requests: [], entities: [],
   outcome: { status: 'noRecipient' }, ambient: [], modalCalls: [],
-  currentUser: null,
+  currentUser: null, isGM: false, modalOpen: false,
 });
 export const worldStore = {
   connectionState: { loggedAsUserId: 'player' },
+  get isGM() { return fixture.isGM; },
   get currentUser() { return fixture.currentUser; },
   get currentWorld() {
     return { actors: fixture.entities, creatures: [], users: [{ id: 'player', role: 'player' }] };
@@ -40,6 +41,7 @@ export const modalManager = { openModal(component, props) {
   fixture.prompts.push({ component, props }); return 'save-modal';
 }, closeModal(modalId) { fixture.modalCalls.push(['close', modalId]); },
 bringToFront(modalId) { fixture.modalCalls.push(['front', modalId]); },
+getModal() { return fixture.modalOpen ? { props: { open: true } } : undefined; },
 setModalMinimized(modalId, minimized) {
   fixture.modalCalls.push(['minimized', modalId, minimized]);
 } };
@@ -201,6 +203,8 @@ beforeEach(() => {
 
   runtime.fixture.outcome = { status: 'noRecipient' };
   runtime.fixture.currentUser = null;
+  runtime.fixture.isGM = false;
+  runtime.fixture.modalOpen = false;
 });
 
 /** Создаёт эффект с полями реального контракта системы. */
@@ -550,16 +554,27 @@ it('the recipient uses its own active Bless for a requested saving throw', () =>
   assert.match(runtime.fixture.formulas[0], /1d4/);
 });
 
-it('closing a manual saving throw resolves cancellation without a fabricated result', async () => {
+it('closing a manual saving throw declines this target: no result, one chat line', async () => {
   const entity = createEntity('actor', { autoSaves: false });
 
   const pending = runtime
     .useSpellSavingThrows()
     .resolveSavingThrowForTarget({ entity, ability: 'constitution', dc: 16 });
 
+  // Своё окно: закрытие — отказ, поэтому окно сначала спрашивает подтверждение
+  assert.match(
+    runtime.fixture.prompts[0].props.confirmCancelText,
+    /не получит от этого действия ни урона, ни эффектов/u,
+  );
+
   runtime.fixture.prompts[0].props.onCancel();
   assert.equal(await pending, null);
-  assert.equal(runtime.fixture.messages.length, 0);
+  assert.equal(runtime.fixture.messages.length, 1);
+
+  assert.equal(
+    runtime.fixture.messages[0][0],
+    'actor: спасбросок отклонён — эффект не применён',
+  );
 });
 
 it('server recurring saves add Bless without changing the selected natural d20', () => {
@@ -974,10 +989,11 @@ it('«провал в успех» без ресурса — отказ сраз
 it('повторный вызов слота по открытому окну спасброска поднимает его, второго окна нет', () => {
   const entity = createEntity('actor', { autoSaves: false });
 
+  // Бросок «за адресата»: окно без карточки центра запросов
   const request = {
     entityId: entity.id,
     requestId: 'open-save-window',
-    takeover: false,
+    takeover: true,
     payload: {
       kind: runtime.SAVING_THROW_REQUEST_KIND,
       ability: 'constitution',
@@ -1129,12 +1145,15 @@ it('отказ от добровольного выбора целей — «б�
 });
 
 it('окно броска по запросу: крестик прячет окно без отказа, слот открывает новое', () => {
+  // Запрос на себя взял мастер: ему доступен и отказ за цель
+  runtime.fixture.isGM = true;
+
   const entity = createEntity('actor', { autoSaves: false });
 
   const request = {
     entityId: entity.id,
     requestId: 'hidden-save-window',
-    takeover: false,
+    takeover: true,
     payload: {
       kind: runtime.SAVING_THROW_REQUEST_KIND,
       ability: 'constitution',
@@ -1165,14 +1184,160 @@ it('окно броска по запросу: крестик прячет ок�
     false,
   );
 
-  // Отказ — кнопкой окна, ровно один раз
+  // Отказ — кнопкой окна, ровно один раз: ответом «отказываюсь» по цели
   const { onDecline } = runtime.fixture.prompts[1].props;
 
   onDecline();
   onDecline();
 
-  assert.equal(second.log.declines, 1);
-  assert.equal(first.log.declines, 0);
+  assert.deepEqual(second.log.answers, [{ declined: true }]);
+  assert.equal(first.log.answers.length, 0);
+  assert.equal(second.log.declines, 0);
+});
+
+it('игрок взял чужой запрос на себя: в окне только бросок — ни «Засчитать», ни «Отказаться»', () => {
+  runtime.fixture.isGM = false;
+
+  const entity = createEntity('actor', { autoSaves: false });
+
+  const request = {
+    entityId: entity.id,
+    requestId: 'player-takeover-save',
+    takeover: true,
+    payload: {
+      kind: runtime.SAVING_THROW_REQUEST_KIND,
+      ability: 'dexterity',
+      dc: 15,
+      againstMagic: true,
+    },
+  };
+
+  runtime.promptRequestedRoll(request, createReply().reply);
+
+  const { props } = runtime.fixture.prompts.at(-1);
+
+  assert.equal(props.allowForcedOutcome, false);
+  assert.equal(props.onDecline, undefined);
+});
+
+it('«Бросить за всех» — только за цели одного действия', () => {
+  const fireballPayload = {
+    kind: runtime.SAVING_THROW_REQUEST_KIND,
+    ability: 'dexterity',
+    dc: 15,
+    againstMagic: true,
+    sourceName: 'Огненный шар',
+  };
+
+  const first = createEntity('creature', { autoSaves: false });
+  const second = createEntity('creature', { autoSaves: false });
+  const third = createEntity('creature', { autoSaves: false });
+
+  /**
+   * Отправляет запрос спасброска карточкой.
+   *
+   * @param {object} entity - цель
+   * @param {string} requestId - запрос
+   * @param {string} requesterUserId - инициатор
+   * @returns {object} журнал ответа
+   */
+  function ask(entity, requestId, requesterUserId) {
+    const { log, reply } = createReply();
+
+    runtime.promptRequestedRoll(
+      {
+        entityId: entity.id,
+        requestId,
+        requesterUserId,
+        takeover: false,
+        payload: fireballPayload,
+      },
+      reply,
+    );
+
+    return log;
+  }
+
+  const fromCaster = [
+    ask(first, 'batch-a-1', 'caster-batch'),
+    ask(second, 'batch-a-2', 'caster-batch'),
+  ];
+
+  // Тот же огненный шар, но от другого инициатора — своё действие
+  const fromOther = ask(third, 'batch-b-1', 'other-batch');
+
+  const rollAllOf = (log) =>
+    log.cards.at(-1).actions.find((action) => action.id === 'rollAll');
+
+  assert.match(rollAllOf(fromCaster[0]).label, /2$/);
+  assert.equal(rollAllOf(fromOther), undefined);
+
+  runtime.fixture.rolls.push(rolled(14), rolled(16));
+  fromCaster[0].cards.at(-1).onAction('rollAll', []);
+
+  assert.equal(fromCaster[0].answers.length, 1);
+  assert.equal(fromCaster[1].answers.length, 1);
+  assert.equal(fromOther.answers.length, 0);
+
+  // Запрос другого инициатора снят: очередь окон следующих проверок пуста
+  fromOther.cancelHandlers.at(-1)();
+});
+
+it('снятие запроса по карточке регистрируется один раз, сколько бы окно ни открывали', () => {
+  const entity = createEntity('creature', { autoSaves: false });
+  const { log, reply } = createReply();
+
+  runtime.promptRequestedRoll(
+    {
+      entityId: entity.id,
+      requestId: 'card-cancel-once',
+      requesterUserId: 'caster-once',
+      takeover: false,
+      payload: {
+        kind: runtime.SAVING_THROW_REQUEST_KIND,
+        ability: 'wisdom',
+        dc: 12,
+        againstMagic: true,
+      },
+    },
+    reply,
+  );
+
+  const card = log.cards.at(-1);
+
+  card.onAction('roll', []);
+  card.onAction('roll', []);
+
+  assert.equal(log.cancelHandlers.length, 1);
+
+  // Запрос снят: очередь окон следующих проверок пуста
+  log.cancelHandlers[0]();
+});
+
+it('законный адресат по окну броска может засчитать исход и отказаться', () => {
+  runtime.fixture.isGM = true;
+
+  const entity = createEntity('actor', { autoSaves: false });
+
+  runtime.promptRequestedRoll(
+    {
+      entityId: entity.id,
+      requestId: 'gm-takeover-save',
+      takeover: true,
+      payload: {
+        kind: runtime.SAVING_THROW_REQUEST_KIND,
+        ability: 'dexterity',
+        dc: 15,
+        againstMagic: true,
+      },
+    },
+    createReply().reply,
+  );
+
+  const { props } = runtime.fixture.prompts.at(-1);
+
+  assert.equal(props.allowForcedOutcome, true);
+  assert.equal(typeof props.onDecline, 'function');
 });
 
 it('подпись просящего: имя игрока и, в скобках, персонаж', () => {
@@ -1195,4 +1360,440 @@ it('отдых группы: короткие подписи для меню ч�
       ['long', 'Продолжительный отдых', 'Продолжительный'],
     ],
   );
+});
+
+// ── Кто бросает за существо мастера ─────────────────────────────────────────
+
+/**
+ * Существо мастера без владельцев.
+ *
+ * @param {object} overrides - поля сущности
+ * @returns {object} существо
+ */
+function createGmCreature(overrides = {}) {
+  return createEntity('creature', {
+    ownerId: undefined,
+    ownerIds: [],
+    ...overrides,
+  });
+}
+
+it('игрок по существу мастера: запрос мастеру с ответом сервера, сам не бросает', async () => {
+  const wolf = createGmCreature();
+
+  runtime.fixture.outcome = {
+    status: 'answered',
+    result: { roll: 9, modifier: 3, total: 12, passed: false },
+    respondedByUserId: 'gm',
+  };
+
+  const result = await runtime
+    .useSpellSavingThrows()
+    .resolveSavingThrowForTarget({
+      entity: wolf,
+      ability: 'constitution',
+      dc: 15,
+      sourceEntityId: 'caster',
+    });
+
+  assert.equal(runtime.fixture.requests.length, 1);
+  assert.equal(runtime.fixture.requests[0].recipient, 'gm');
+  assert.equal(runtime.fixture.requests[0].serverFallback, true);
+  assert.deepEqual(result, { roll: 9, modifier: 3, total: 12, passed: false });
+  assert.equal(runtime.fixture.formulas.length, 0, 'клиент игрока не бросал');
+  assert.equal(runtime.fixture.prompts.length, 0, 'окна у игрока нет');
+});
+
+it('игрок по существу мастера с ручными спасбросками: окна у игрока нет', async () => {
+  const wolf = createGmCreature({ autoSaves: false });
+
+  runtime.fixture.outcome = {
+    status: 'answered',
+    result: { roll: 15, modifier: 3, total: 18, passed: true },
+    respondedByUserId: 'gm',
+  };
+
+  const results = await runtime
+    .useSpellSavingThrows()
+    .resolveSavingThrowsForTargets([
+      {
+        entity: wolf,
+        ability: 'constitution',
+        dc: 15,
+        sourceEntityId: 'caster',
+      },
+    ]);
+
+  assert.equal(runtime.fixture.requests[0].recipient, 'gm');
+  assert.equal(runtime.fixture.prompts.length, 0);
+
+  assert.deepEqual(results.get(wolf.id), {
+    roll: 15,
+    modifier: 3,
+    total: 18,
+    passed: true,
+  });
+});
+
+it('мастера нет и сервер не ответил: игрок не бросает за существо, действие сворачивается', async () => {
+  const wolf = createGmCreature();
+  const warn = console.warn;
+
+  console.warn = () => {};
+
+  try {
+    for (const outcome of [
+      { status: 'noRecipient' },
+      { status: 'timeout' },
+      { status: 'rejected', reason: 'нет права' },
+    ]) {
+      runtime.fixture.outcome = outcome;
+
+      const result = await runtime
+        .useSpellSavingThrows()
+        .resolveSavingThrowForTarget({
+          entity: wolf,
+          ability: 'constitution',
+          dc: 15,
+          sourceEntityId: 'caster',
+        });
+
+      assert.equal(result, null, outcome.status);
+    }
+  } finally {
+    console.warn = warn;
+  }
+
+  assert.equal(runtime.fixture.formulas.length, 0);
+});
+
+it('ответ сервера за мастера (takenOver) засчитывается как бросок', async () => {
+  const wolf = createGmCreature();
+
+  runtime.fixture.outcome = {
+    status: 'takenOver',
+    result: { roll: 4, modifier: 3, total: 7, passed: false },
+    respondedByUserId: '__server__',
+  };
+
+  const result = await runtime
+    .useSpellSavingThrows()
+    .resolveSavingThrowForTarget({
+      entity: wolf,
+      ability: 'constitution',
+      dc: 15,
+      sourceEntityId: 'caster',
+    });
+
+  assert.deepEqual(result, { roll: 4, modifier: 3, total: 7, passed: false });
+});
+
+it('мастер по своему существу: бросает сам, без запроса', async () => {
+  runtime.fixture.isGM = true;
+
+  const wolf = createGmCreature({ activeEffects: [] });
+
+  runtime.fixture.rolls.push(rolled(12, [7], [], []));
+
+  const result = await runtime
+    .useSpellSavingThrows()
+    .resolveSavingThrowForTarget({
+      entity: wolf,
+      ability: 'constitution',
+      dc: 15,
+    });
+
+  assert.equal(runtime.fixture.requests.length, 0);
+  assert.equal(result?.roll, 7);
+});
+
+it('цель с владельцем-игроком: запрос владельцу, без адресата «мастер»', async () => {
+  const hero = createEntity('actor', { ownerId: 'other-player' });
+
+  runtime.fixture.outcome = {
+    status: 'answered',
+    result: { roll: 11, modifier: 5, total: 16, passed: true },
+    respondedByUserId: 'other-player',
+  };
+
+  await runtime.useSpellSavingThrows().resolveSavingThrowForTarget({
+    entity: hero,
+    ability: 'constitution',
+    dc: 15,
+    sourceEntityId: 'caster',
+  });
+
+  assert.equal(runtime.fixture.requests[0].recipient, undefined);
+  assert.equal(runtime.fixture.requests[0].serverFallback, undefined);
+});
+
+// ── Решение по каждой цели: бросить, засчитать, отказаться ─────────────────
+
+/**
+ * Запрос спасброска по цели.
+ *
+ * @param {object} entity - цель
+ * @param {string} requestId - идентификатор запроса
+ * @returns {object} запрос от ядра
+ */
+function saveRequestFor(entity, requestId) {
+  return {
+    entityId: entity.id,
+    requestId,
+    takeover: false,
+    title: 'Огненный шар — Спасбросок Ловкость (DC 15)',
+    payload: {
+      kind: runtime.SAVING_THROW_REQUEST_KIND,
+      ability: 'constitution',
+      dc: 15,
+      againstMagic: true,
+    },
+  };
+}
+
+it('три цели одного адресата: окно броска сразу и по одному, на карточке — «Бросить», «Отказаться» и «бросить за всех»', () => {
+  // Менеджер окон отвечает, что учтённое окно открыто — как в приложении
+  runtime.fixture.modalOpen = true;
+
+  const heroes = ['a', 'b', 'c'].map((suffix) =>
+    createEntity('actor', {
+      id: `hero-${suffix}`,
+      name: `Герой ${suffix}`,
+      autoSaves: false,
+    }),
+  );
+
+  const replies = heroes.map((hero, index) => {
+    const reply = createReply();
+
+    assert.equal(
+      runtime.promptRequestedRoll(
+        saveRequestFor(hero, `rq-${index}`),
+        reply.reply,
+      ),
+      true,
+    );
+
+    return reply;
+  });
+
+  const { prompts } = runtime.fixture;
+
+  // Окно первой цели открылось само; остальные ждут своей очереди карточками
+  assert.equal(prompts.length, 1);
+
+  const lastCard = (reply) => reply.log.cards.at(-1);
+
+  assert.deepEqual(
+    lastCard(replies[0]).actions.map((action) => action.id),
+    ['roll', 'decline', 'rollAll'],
+  );
+
+  assert.equal(lastCard(replies[0]).text, 'Герой a');
+  assert.match(lastCard(replies[2]).actions.at(-1).label, /3$/u);
+
+  // Засчитать исход без броска можно в самом окне
+  assert.equal(prompts[0].props.allowForcedOutcome, true);
+
+  // Окно по запросу: закрытие — возврат к карточке, без подтверждения
+  assert.equal(prompts[0].props.confirmCancelText, undefined);
+
+  runtime.fixture.rolls.push(rolled(20, [15], [], [2]));
+
+  prompts[0].props.onCheckRoll({
+    total: 20,
+    natural: 15,
+    modifier: 5,
+  });
+
+  // Ответили — открылось окно следующей цели
+  assert.equal(prompts.length, 2);
+
+  // Крестик: окно спрятано, запрос ждёт на карточке, следующее окно не лезет
+  prompts[1].props.onCancel();
+
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(replies[1].log.answers, []);
+
+  // «Бросить» на карточке открывает окно заново; провал засчитан в окне
+  lastCard(replies[1]).onAction('roll', []);
+  assert.equal(prompts.length, 3);
+
+  prompts[2].props.onCheckRoll({ forced: 'failure' });
+
+  // Третья цель — её окно открылось следом; отказ — кнопкой карточки
+  assert.equal(prompts.length, 4);
+  lastCard(replies[2]).onAction('decline', []);
+
+  assert.deepEqual(replies[0].log.answers, [
+    { roll: 15, modifier: 5, total: 20, passed: true },
+  ]);
+
+  assert.deepEqual(replies[1].log.answers, [
+    { roll: 0, modifier: 0, total: 0, passed: false, forced: 'failure' },
+  ]);
+
+  assert.deepEqual(replies[2].log.answers, [{ declined: true }]);
+
+  // Окно отказавшейся цели закрыто вместе с ответом
+  assert.deepEqual(runtime.fixture.modalCalls.at(-1), ['close', 'save-modal']);
+
+  // Ответы приняты ровно по разу: повторный щелчок ничего не шлёт
+  lastCard(replies[1]).onAction('decline', []);
+  assert.equal(replies[1].log.answers.length, 1);
+});
+
+it('«бросить за всех» бросает оставшиеся цели, уже решённые не трогает', () => {
+  const heroes = ['x', 'y'].map((suffix) =>
+    createEntity('actor', {
+      id: `hero-${suffix}`,
+      autoSaves: false,
+      activeEffects: [],
+    }),
+  );
+
+  const replies = heroes.map((hero, index) => {
+    const reply = createReply();
+
+    runtime.promptRequestedRoll(
+      saveRequestFor(hero, `all-${index}`),
+      reply.reply,
+    );
+
+    return reply;
+  });
+
+  replies[0].log.cards.at(-1).onAction('decline', []);
+
+  // Решённая карточка ушла: у оставшейся «за всех» больше нет
+  assert.deepEqual(
+    replies[1].log.cards.at(-1).actions.map((action) => action.id),
+    ['roll', 'decline'],
+  );
+
+  runtime.fixture.rolls.push(rolled(9, [7], [], []));
+  replies[1].log.cards.at(-2).onAction('rollAll', []);
+
+  assert.equal(replies[0].log.answers.length, 1);
+  assert.equal(replies[1].log.answers.length, 1);
+  assert.equal(replies[1].log.answers[0].roll, 7);
+});
+
+it('снятый ядром запрос уходит из очереди, остальные карточки остаются', () => {
+  const heroes = ['p', 'q'].map((suffix) =>
+    createEntity('actor', { id: `hero-${suffix}`, autoSaves: false }),
+  );
+
+  const replies = heroes.map((hero, index) => {
+    const reply = createReply();
+
+    runtime.promptRequestedRoll(
+      saveRequestFor(hero, `cancel-${index}`),
+      reply.reply,
+    );
+
+    return reply;
+  });
+
+  for (const handler of replies[0].log.cancelHandlers) {
+    handler();
+  }
+
+  replies[0].log.cards.at(-1).onAction('decline', []);
+  assert.equal(replies[0].log.answers.length, 0, 'снятый запрос не отвечает');
+
+  replies[1].log.cards.at(-1).onAction('decline', []);
+  assert.deepEqual(replies[1].log.answers, [{ declined: true }]);
+});
+
+it('инициатор: три цели — бросок, засчитанный провал, отказ; отказ одной строкой', async () => {
+  const targets = ['r', 's', 't'].map((suffix) =>
+    createEntity('actor', {
+      id: `hero-${suffix}`,
+      name: `Герой ${suffix}`,
+      ownerId: 'other-player',
+    }),
+  );
+
+  const outcomes = [
+    {
+      status: 'answered',
+      result: { roll: 12, modifier: 5, total: 17, passed: true },
+      respondedByUserId: 'other-player',
+    },
+    {
+      status: 'answered',
+      result: {
+        roll: 0,
+        modifier: 0,
+        total: 0,
+        passed: false,
+        forced: 'failure',
+      },
+      respondedByUserId: 'other-player',
+    },
+    {
+      status: 'answered',
+      result: { declined: true },
+      respondedByUserId: 'other-player',
+    },
+  ];
+
+  const service = runtime.requestService;
+  const original = service.requestMany;
+
+  service.requestMany = (options) => {
+    runtime.fixture.requests.push(...options);
+
+    return Promise.resolve(outcomes);
+  };
+
+  try {
+    const results = await runtime
+      .useSpellSavingThrows()
+      .resolveSavingThrowsForTargets(
+        targets.map((entity) => ({
+          entity,
+          ability: 'constitution',
+          dc: 15,
+          sourceEntityId: 'caster',
+        })),
+      );
+
+    assert.deepEqual(results.get('hero-r'), outcomes[0].result);
+    assert.deepEqual(results.get('hero-s'), outcomes[1].result);
+    assert.equal(results.get('hero-t'), null);
+  } finally {
+    service.requestMany = original;
+  }
+
+  assert.deepEqual(
+    runtime.fixture.messages.map(([text]) => text),
+    ['Герой t: спасбросок отклонён — эффект не применён'],
+  );
+});
+
+it('своё окно: «засчитать успех» отдаёт успех без костей и честную строку', async () => {
+  const entity = createEntity('actor', { autoSaves: false });
+
+  const pending = runtime
+    .useSpellSavingThrows()
+    .resolveSavingThrowForTarget({ entity, ability: 'constitution', dc: 30 });
+
+  const { props } = runtime.fixture.prompts[0];
+
+  assert.equal(props.allowForcedOutcome, true);
+  assert.match(props.forcedChatLine('success'), /успех засчитан без броска/u);
+
+  props.onCheckRoll({ total: 0, natural: 0, modifier: 0, forced: 'success' });
+
+  assert.deepEqual(await pending, {
+    roll: 0,
+    modifier: 0,
+    total: 0,
+    passed: true,
+    forced: 'success',
+  });
+
+  assert.equal(runtime.fixture.formulas.length, 0, 'костей не бросали');
 });

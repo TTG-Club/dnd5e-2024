@@ -17,6 +17,8 @@
     DEFAULT_EFFECT_MOVE_COST_FEET,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
+  import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import {
     EFFECT_ACTION_COST_FIELD_LABELS,
     EFFECT_MOVE_COST_FEET_STEP,
@@ -62,6 +64,13 @@
   });
 
   const showsFeet = computed(() => actionCostTakesFeet(model.value.cost));
+
+  const { unitCountLabel } = useWorldDistance();
+
+  /** Подпись числа хода — в единице мира: «Футов» либо «Метров» */
+  const moveCostLabel = computed(() =>
+    unitCountLabel(EFFECT_ACTION_COST_FIELD_LABELS.moveCost),
+  );
 </script>
 
 <template>
@@ -82,10 +91,10 @@
 
   <UFormField
     v-if="showsFeet"
-    :label="EFFECT_ACTION_COST_FIELD_LABELS.moveCost"
+    :label="moveCostLabel"
     class="w-28"
   >
-    <UInputNumber
+    <WorldDistanceInput
       v-model="moveCostFeet"
       :min="0"
       :step="EFFECT_MOVE_COST_FEET_STEP"

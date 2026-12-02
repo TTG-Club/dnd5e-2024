@@ -22,10 +22,9 @@
  * спасброски, защиты цели) о вариантах не знает.
  */
 
-import type { DamagePart } from '@vtt/shared';
-
 import type { CreatureAction } from './creatureTypes.js';
 import type { StatusToken } from './formulaTokens.js';
+import type { DamagePart } from './types.js';
 
 import { z } from 'zod';
 

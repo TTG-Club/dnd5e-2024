@@ -11,17 +11,12 @@
  */
 
 import type {
-  AbilityType,
-  DamagePart,
-  DefensibleDamageType,
-} from '@vtt/shared';
-
-import type {
   EffectChange,
   ResolvedActorStats,
   WeaponOverrideEntry,
 } from './activeEffectTypes.js';
 import type { DnDGameItem } from './dndEntities.js';
+import type { AbilityType, DamagePart, DefensibleDamageType } from './types.js';
 
 import {
   isOptionValueKey,

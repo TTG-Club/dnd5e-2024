@@ -26,7 +26,6 @@
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
   import { useChatStore } from '@/stores/chatStore';
   import { useHotbarStore } from '@/stores/hotbarStore';
-  import { DISTANCE_UNIT_SHORT, formatItemCost } from '@vtt/shared';
   import {
     calculateWeaponAttackModifier,
     calculateWeaponDamageModifier,
@@ -35,12 +34,12 @@
     createInventoryItem,
     CURRENCY_OPTIONS,
     DEFAULT_CREATURE_SIZE,
-    DEFAULT_REACH_FEET,
     describeDamagePart,
     describeWeaponAttack,
     describeWeaponDamage,
     describeWeaponDamageDisplay,
     findLoadedAmmunition,
+    formatItemCost,
     getWeaponDamageParts,
     hasItemUseEffects,
     isDnDGameItem,
@@ -82,6 +81,7 @@
     createWeaponAttackPort,
     startWeaponAttack,
   } from '../../../composables/weaponAttackRoll';
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import {
     DND_MACRO_TYPES,
     ITEM_USE_MACRO_ICON,
@@ -122,7 +122,10 @@
   import EquipmentPurchaseModal from '../EquipmentPurchaseModal.vue';
   import SheetStatTile from '../SheetStatTile.vue';
   import { extractSpellFromGameItem } from '../utils/extractSpellFromGameItem';
-  import { formatMeleeOrRangedDistances } from '../utils/formatAttackDistances';
+  import {
+    formatMeleeOrRangedDistances,
+    resolveRecordAttackDistances,
+  } from '../utils/formatAttackDistances';
   import { formatSignedNumber } from '../utils/formatSignedNumber';
   import { formatWeaponModifierParts } from '../utils/formatWeaponModifierParts';
   import { getItemIcon } from '../utils/itemIcon';
@@ -240,6 +243,7 @@
   }
 
   const { getWeaponIcon } = useWeaponIcon();
+  const { measure } = useWorldDistance();
 
   const systemDataStore = useSystemDataStore();
   const hotbarStore = useHotbarStore();
@@ -1200,11 +1204,9 @@
   function getItemSubtitle(item: DnDGameItem): string {
     // Метательное рукопашное: им и бьют, и бросают — видны обе дальности
     if (item.type === 'weapon' && isThrowableMeleeWeapon(item)) {
-      const distances = formatMeleeOrRangedDistances({
-        reach: item.reach ?? DEFAULT_REACH_FEET,
-        range: item.range,
-        unitLabel: DISTANCE_UNIT_SHORT[item.distanceUnit ?? 'ft'],
-      });
+      const distances = formatMeleeOrRangedDistances(
+        resolveRecordAttackDistances(item, measure.value),
+      );
 
       return [
         getWeaponCategoryLabel(item.baseType),

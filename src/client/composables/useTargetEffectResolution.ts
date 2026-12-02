@@ -1,7 +1,9 @@
-import type { AbilityType, DamagePart, SceneEntity } from '@vtt/shared';
+import type { SceneEntity } from '@vtt/shared';
 import type {
+  AbilityType,
   ActiveEffect,
   DamageDefenseOutcome,
+  DamagePart,
   DnDSceneEntity,
   EffectLandingContext,
   SavingThrowResult,

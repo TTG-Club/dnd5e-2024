@@ -5,8 +5,8 @@
 
   import CardErrorFallback from '@/shared_ui/components/CardErrorFallback.vue';
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import { formatItemCost } from '@vtt/shared';
   import {
+    formatItemCost,
     isDnDGameItem,
     RARITY_COLORS,
     RARITY_OPTIONS,

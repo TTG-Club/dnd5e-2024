@@ -9,8 +9,8 @@
 
 import type { Ref } from 'vue';
 
-import type { AbilityType, ProficiencyLevel, SkillType } from '@vtt/shared';
 import type {
+  AbilityType,
   ActiveEffect,
   ActorClassEntry,
   ActorCounterState,
@@ -30,7 +30,9 @@ import type {
   FormulaContext,
   GrantedSpellSource,
   HitPointMethod,
+  ProficiencyLevel,
   ResolvedGrantedSpell,
+  SkillType,
   SpellGrantKind,
   TakenFeat,
   TakenFeatAnswers,

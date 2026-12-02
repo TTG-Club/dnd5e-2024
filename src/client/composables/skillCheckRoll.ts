@@ -9,11 +9,11 @@
  * Телосложение — и флаги читаются по нему), «Наставление» катается и здесь.
  */
 
-import type { SkillType } from '@vtt/shared';
 import type {
   AbilityCheckSubject,
   AttackRollMode,
   DnDSceneEntity,
+  SkillType,
 } from '@vtt/shared/system/dnd.js';
 
 import type {

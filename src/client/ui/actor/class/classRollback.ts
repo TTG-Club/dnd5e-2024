@@ -11,8 +11,11 @@
  * @module ui/actor/class/classRollback
  */
 
-import type { AbilityType, SkillType } from '@vtt/shared';
-import type { DnDProficiencies } from '@vtt/shared/system/dnd.js';
+import type {
+  AbilityType,
+  DnDProficiencies,
+  SkillType,
+} from '@vtt/shared/system/dnd.js';
 
 import { isSkillType } from '@vtt/shared/system/dnd.js';
 

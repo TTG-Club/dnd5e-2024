@@ -7,13 +7,13 @@
     CompendiumSeparator,
     CompendiumTreeNode,
     CompendiumView,
-    Feature,
     TypedWebSocketClient,
   } from '@vtt/shared';
   import type {
     ClassDefinition,
     CompendiumEntry,
     DnDGameItem,
+    Feature,
     GrantedSpellSource,
     SpeciesDefinition,
     Spell,
@@ -38,6 +38,7 @@
   } from '@/core/compendiumDataClient';
   import { startCompendiumEntryDrag } from '@/core/entityDragState';
   import { getEntityCard } from '@/core/registries';
+  import { FilterListToolbar, FilterPanel } from '@/shared_ui/components';
   import EntityCard from '@/shared_ui/components/EntityCard.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useCompendiumView } from '@/shared_ui/composables/useCompendiumView';
@@ -59,6 +60,7 @@
   import { useEntityDetailModals } from '../../composables/useEntityDetailModals';
   import { useExpandedRows } from '../../composables/useExpandedRows';
   import { useProgressiveList } from '../../composables/useProgressiveList';
+  import { useSourceLabels } from '../../composables/useSourceLabel';
   import {
     buildEquipmentItems,
     loadEquipmentIndex,
@@ -72,9 +74,6 @@
     ALL_PACKS_ID,
     COMPENDIUM_CLASS_KIND,
     COMPENDIUM_LABELS,
-    COMPENDIUM_PACK_BUTTON_CLASS,
-    COMPENDIUM_PACK_BUTTON_IDLE_CLASS,
-    COMPENDIUM_PACK_BUTTON_SELECTED_CLASS,
     COMPENDIUM_SPELL_KIND,
     GRANTED_SPELL_FEATURE_PREFIX,
     HEADER_ROUND_BUTTON_CLASS,
@@ -85,7 +84,14 @@
   } from '../actor/constants';
   import ListRowExpandButton from '../actor/ListRowExpandButton.vue';
   import PickerSkeletonRows from '../actor/PickerSkeletonRows.vue';
-  import { COMPENDIUM_AUTHORING_LABELS } from './constants';
+  import {
+    FILTER_PANEL_STORAGE_KEYS,
+    filterPanelStorageKey,
+  } from '../actor/utils/pickerFilters';
+  import {
+    COMPENDIUM_AUTHORING_LABELS,
+    COMPENDIUM_SOURCE_FILTER_ID,
+  } from './constants';
 
   /** Запись существа в компендиуме */
   interface CompendiumCreatureEntry {
@@ -616,6 +622,30 @@
    */
   const dataKind = computed(() => props.dataKind ?? '');
 
+  const { getSourceLabel } = useSourceLabels();
+
+  /**
+   * Подпись книги в фильтре по источнику — её сокращение («PHB»), то же, что
+   * стоит пометкой в строке списка. Расшифровку ключа знает словарь источников
+   * на клиенте, а не движок правил, поэтому формат даёт окно.
+   *
+   * @param value - ключ источника из записи
+   * @returns сокращение книги либо сам ключ
+   */
+  function sourceFilterLabel(value: unknown): string {
+    const sourceKey = String(value);
+
+    return getSourceLabel(sourceKey) ?? sourceKey;
+  }
+
+  /** Свои форматы значений фильтров окна — по идентификатору фильтра */
+  const viewFormatters = {
+    [COMPENDIUM_SOURCE_FILTER_ID]: {
+      label: sourceFilterLabel,
+      sortKey: sourceFilterLabel,
+    },
+  };
+
   // Обобщённый движок отображения: макет, боковые фильтры и группировка
   // управляются декларативной конфигурацией `view` из манифеста узла.
   // Специфика системы (круги, ПО, типы существ, классы, признак лечения)
@@ -623,19 +653,16 @@
   const {
     layout: viewLayout,
     showFilters: showFilterSidebar,
-    filterSections,
     hasActiveFilters,
     filteredEntries,
-    isEnumActive,
-    toggleEnum,
-    isToggleActive,
-    toggleBool,
     resetFilters,
     setEnumSelection,
+    filterController,
   } = useCompendiumView({
     view: () => refreshedView.value ?? props.view ?? kindView.value,
     items,
     searchQuery,
+    formatters: viewFormatters,
   });
 
   /** Узел определений видов (`dataKind: 'species'`) */
@@ -754,33 +781,28 @@
   } = useProgressiveList(visibleEntries);
 
   /**
-   * Оформление строки фильтра — то же, что у компендиумов и видов дара в окнах
-   * выбора: отмеченная подсвечена, прочие теплеют только под курсором. Разметка
-   * одна на все три окна: строка фильтра везде означает одно и то же, и разный
-   * вид сбивал бы — по этим окнам ходят подряд.
-   *
-   * @param isActive - отмечено ли значение
+   * Ключ, под которым панель фильтров помнит свою раскладку: ширину, скрытие
+   * и раскрытые блоки. По типу записей — у заклинаний и существ фильтры
+   * разные, и раскладка у каждого своя.
    */
-  function filterRowClass(isActive: boolean): string {
-    const stateClass = isActive
-      ? COMPENDIUM_PACK_BUTTON_SELECTED_CLASS
-      : COMPENDIUM_PACK_BUTTON_IDLE_CLASS;
-
-    return `${COMPENDIUM_PACK_BUTTON_CLASS} ${stateClass}`;
-  }
+  const filterStorageKey = computed(() =>
+    filterPanelStorageKey(FILTER_PANEL_STORAGE_KEYS.compendium, [
+      dataKind.value,
+    ]),
+  );
 
   /**
-   * Цвет значка переключателя. Картой, а не строкой на лету: Tailwind собирает
-   * классы статическим просмотром исходников, и `text-${color}` в сборку не
-   * попадёт — значок остался бы бесцветным.
+   * Управление фильтрами для строки над списком. Без колонки фильтров строка
+   * остаётся одним полем поиска — как в окне без фильтров.
    */
-  const TOGGLE_ICON_CLASS: Record<string, string> = {
-    success: 'text-success',
-    warning: 'text-warning',
-    error: 'text-error',
-    info: 'text-info',
-    primary: 'text-primary',
-  };
+  const toolbarController = computed(() =>
+    showFilterSidebar.value ? filterController : undefined,
+  );
+
+  /** Список сужен поиском или фильтрами — пустой он по этой причине */
+  const isListNarrowed = computed(
+    () => searchQuery.value.trim().length > 0 || hasActiveFilters.value,
+  );
 
   /** Нужен ли широкий макет с сайдбаром фильтров */
   const isWideLayout = computed(() => viewLayout.value === 'filtered');
@@ -1511,14 +1533,35 @@
    * Все паки (бандл + скачиваемые + модули) живут на сервере — копирование
    * единообразно через серверный resolver.
    *
+   * Вместе с `id` уходит собственный тип записи: `id` уникален только внутри
+   * раздела (заклинание и доспех «Щит» оба `shield-phb`), и без типа сервер
+   * при совпадении отказывает, а не угадывает.
+   *
    * @param itemId - ID предмета
+   * @param entryType - собственное поле `type` записи; нет — сервер ищет по одному `id`
    */
-  function copyToItems(itemId: string): void {
+  function copyToItems(itemId: string, entryType: string | undefined): void {
     if (!props.socket) {
       return;
     }
 
-    props.socket.emit('items:copy-from-compendium', itemId);
+    props.socket.emit('items:copy-from-compendium', itemId, entryType);
+  }
+
+  /**
+   * Собственное поле `type` записи — ровно то, с чем сервер сверяет тип при
+   * копировании. `dataKind` узла сюда не подставляется: это вид раздела, а не
+   * поле записи, и с ним сервер записи бы не нашёл.
+   *
+   * @param entry - запись компендиума
+   * @returns тип записи или undefined, если поля нет или оно пустое
+   */
+  function ownEntryType(entry: object): string | undefined {
+    return 'type' in entry
+      && typeof entry.type === 'string'
+      && entry.type.length > 0
+      ? entry.type
+      : undefined;
   }
 
   /** Проверяет, является ли запись заклинанием */
@@ -1558,6 +1601,19 @@
     id?: string;
   }): string {
     return backgroundDef.id ?? backgroundDef.key;
+  }
+
+  /**
+   * Копирует предысторию в предметы мира: её `id` (или `key`) вместе с
+   * собственным типом записи.
+   *
+   * @param backgroundDef - определение предыстории из компендиума
+   */
+  function copyBackgroundToItems(backgroundDef: {
+    key: string;
+    id?: string;
+  }): void {
+    copyToItems(backgroundCopyId(backgroundDef), ownEntryType(backgroundDef));
   }
 
   /** Проверяет, является ли запись определением класса */
@@ -1603,7 +1659,7 @@
 
     card?.openDetail?.(item, {
       showCopyButton: true,
-      onCopy: () => copyToItems(item.id),
+      onCopy: () => copyToItems(item.id, ownEntryType(item)),
     });
   }
 
@@ -1709,7 +1765,7 @@
   }): void {
     getEntityCard('background')?.openDetail?.(backgroundDef, {
       showCopyButton: true,
-      onCopy: () => copyToItems(backgroundCopyId(backgroundDef)),
+      onCopy: () => copyBackgroundToItems(backgroundDef),
     });
   }
 
@@ -1926,10 +1982,7 @@
    * @returns вид записи; пустая строка — вида нет
    */
   function entryKind(entry: CompendiumDataItem): string {
-    const ownType =
-      'type' in entry && typeof entry.type === 'string' ? entry.type : '';
-
-    return ownType || dataKind.value;
+    return ownEntryType(entry) ?? dataKind.value;
   }
 
   /**
@@ -1966,7 +2019,7 @@
         kind: entryKind(entry),
         title: entryTitle(entry),
         image: null,
-        copyToWorld: () => copyToItems(backgroundCopyId(entry)),
+        copyToWorld: () => copyBackgroundToItems(entry),
       };
     }
 
@@ -1984,7 +2037,7 @@
         kind: entryKind(entry),
         title: entry.name,
         image: null,
-        copyToWorld: () => copyToItems(entry.id),
+        copyToWorld: () => copyToItems(entry.id, ownEntryType(entry)),
       };
     }
 
@@ -1993,7 +2046,7 @@
         kind: entryKind(entry),
         title: entry.name,
         image: null,
-        copyToWorld: () => copyToItems(entry.id),
+        copyToWorld: () => copyToItems(entry.id, ownEntryType(entry)),
         // Предмет ещё и кладётся копией в мешок, сундук, на землю или в лист
         gameItem: entry,
       };
@@ -2083,7 +2136,7 @@
   function openFeatDetail(feature: Feature): void {
     getEntityCard('feat')?.openDetail?.(feature, {
       showCopyButton: true,
-      onCopy: () => copyToItems(feature.id),
+      onCopy: () => copyToItems(feature.id, ownEntryType(feature)),
     });
   }
 
@@ -2195,20 +2248,12 @@
         class="flex min-h-0 flex-1"
         :class="showFilterSidebar ? 'flex-row' : 'flex-col'"
       >
-        <!-- Боковая панель фильтров (декларативно из view.filters) -->
-        <div
+        <!-- Колонка фильтров: общая панель приложения, блоки — из view.filters -->
+        <FilterPanel
           v-if="showFilterSidebar"
-          class="flex w-52 shrink-0 flex-col gap-3 overflow-y-auto border-r border-accented/30 p-3"
+          :controller="filterController"
+          :storage-key="filterStorageKey"
         >
-          <!-- Поиск -->
-          <UInput
-            v-model="searchQuery"
-            icon="tabler:search"
-            :placeholder="COMPENDIUM_LABELS.searchPlaceholder"
-            size="md"
-            :ui="{ root: 'w-full' }"
-          />
-
           <!-- Компендиум: откуда брать записи. Сначала выбирают, ОТКУДА, потом
             сужают фильтрами, КАКИЕ именно, — как в окнах выбора -->
           <div
@@ -2227,129 +2272,18 @@
               @update:model-value="selectPack"
             />
           </div>
-
-          <!-- Секции фильтров -->
-          <div
-            v-for="section in filterSections"
-            :key="section.id"
-            class="flex flex-col gap-1.5"
-          >
-            <span
-              class="text-xs font-semibold tracking-wider text-muted uppercase"
-            >
-              {{ section.label }}
-            </span>
-
-            <!-- Короткие значения (круги, ПО) остаются бейджами в ряд: рядом
-              они читаются шкалой, а строками заняли бы всю колонку -->
-            <div
-              v-if="section.type === 'enum' && section.style === 'badges'"
-              class="flex flex-wrap gap-1"
-            >
-              <UBadge
-                v-for="option in section.options"
-                :key="option.value"
-                :color="
-                  isEnumActive(section.id, option.value) ? 'primary' : 'neutral'
-                "
-                :variant="
-                  isEnumActive(section.id, option.value) ? 'solid' : 'subtle'
-                "
-                size="sm"
-                class="cursor-pointer transition-all select-none"
-                @click.left.exact.prevent="toggleEnum(section.id, option.value)"
-              >
-                {{ option.short }}
-              </UBadge>
-            </div>
-
-            <!-- Названия (классы, категории) — строками во всю колонку, как в
-              окнах выбора: в узкой плашке они не помещались -->
-            <div
-              v-else-if="section.type === 'enum'"
-              class="flex flex-col gap-1"
-            >
-              <button
-                v-for="option in section.options"
-                :key="option.value"
-                type="button"
-                :class="filterRowClass(isEnumActive(section.id, option.value))"
-                @click.left.exact.prevent="toggleEnum(section.id, option.value)"
-              >
-                <span class="truncate">{{ option.label }}</span>
-
-                <UIcon
-                  v-if="isEnumActive(section.id, option.value)"
-                  name="tabler:check"
-                  class="h-4 w-4 shrink-0 text-primary"
-                />
-              </button>
-            </div>
-
-            <!-- toggles: булевы переключатели — теми же строками -->
-            <div
-              v-else
-              class="flex flex-col gap-1"
-            >
-              <button
-                v-for="toggle in section.toggles"
-                :key="toggle.key"
-                type="button"
-                :class="filterRowClass(isToggleActive(section.id, toggle.key))"
-                @click.left.exact.prevent="toggleBool(section.id, toggle.key)"
-              >
-                <span class="flex min-w-0 items-center gap-1.5">
-                  <UIcon
-                    v-if="toggle.icon"
-                    :name="toggle.icon"
-                    class="size-3.5 shrink-0"
-                    :class="TOGGLE_ICON_CLASS[toggle.color] ?? 'text-muted'"
-                  />
-
-                  <span class="truncate">{{ toggle.label }}</span>
-                </span>
-
-                <UIcon
-                  v-if="isToggleActive(section.id, toggle.key)"
-                  name="tabler:check"
-                  class="h-4 w-4 shrink-0 text-primary"
-                />
-              </button>
-            </div>
-          </div>
-
-          <!-- Сброс фильтров -->
-          <UBadge
-            v-if="hasActiveFilters"
-            color="error"
-            variant="subtle"
-            size="sm"
-            class="cursor-pointer transition-all select-none"
-            @click.left.exact.prevent="resetFilters"
-          >
-            <UIcon
-              name="tabler:x"
-              class="mr-0.5 size-3.5"
-            />
-            {{ COMPENDIUM_LABELS.resetAll }}
-          </UBadge>
-        </div>
+        </FilterPanel>
 
         <!-- Основная часть контента -->
         <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-          <!-- Поиск (когда нет сайдбара с фильтрами) -->
-          <div
-            v-if="!showFilterSidebar"
-            class="shrink-0 px-4 pt-3 pb-2"
-          >
-            <UInput
-              v-model="searchQuery"
-              icon="tabler:search"
-              :placeholder="COMPENDIUM_LABELS.searchPlaceholder"
-              size="md"
-              :ui="{ root: 'w-full' }"
-            />
-          </div>
+          <!-- Поиск по названию — над списком; рядом число найденного и
+            плашки действующих фильтров -->
+          <FilterListToolbar
+            v-model:search="searchQuery"
+            class="px-4 pt-3 pb-2"
+            :controller="toolbarController"
+            :placeholder="COMPENDIUM_LABELS.searchPlaceholder"
+          />
 
           <!-- Свой компендиум, открытый для правки: новая запись раздела -->
           <div
@@ -2469,7 +2403,7 @@
                         :show-edit="canAuthor"
                         :show-delete="canAuthor"
                         @click="openBackgroundDetail(entry)"
-                        @copy="copyToItems(backgroundCopyId(entry))"
+                        @copy="copyBackgroundToItems(entry)"
                         @edit="editEntry(entry)"
                         @delete="askDeleteEntry(entry)"
                       />
@@ -2508,7 +2442,7 @@
                       :show-edit="canAuthor"
                       :show-delete="canAuthor"
                       @click="openFeatDetail(entry)"
-                      @copy="copyToItems(entry.id)"
+                      @copy="copyToItems(entry.id, ownEntryType(entry))"
                       @edit="editEntry(entry)"
                       @delete="askDeleteEntry(entry)"
                     />
@@ -2525,7 +2459,7 @@
                       :show-edit="canAuthor"
                       :show-delete="canAuthor"
                       @click="openDetail(entry)"
-                      @copy="copyToItems(entry.id)"
+                      @copy="copyToItems(entry.id, ownEntryType(entry))"
                       @edit="editEntry(entry)"
                       @delete="askDeleteEntry(entry)"
                     />
@@ -2716,7 +2650,7 @@
 
             <!-- Нет результатов поиска -->
             <div
-              v-else-if="searchQuery.trim() && items.length > 0"
+              v-else-if="isListNarrowed && items.length > 0"
               class="py-8 text-center text-sm text-dimmed"
             >
               {{ COMPENDIUM_LABELS.nothingFound }}

@@ -1,7 +1,7 @@
 # D&D 5e System — Архитектура расчётов
 
 Движок правил D&D 5e: типы, расчёты, боевой пайплайн, справочные данные.
-Живёт в `packages/shared/src/system/dnd/`, точка входа — `index.ts`.
+Живёт в `src/engine/` этого репозитория, точка входа — `index.ts`.
 
 ## Границы: ядро не знает D&D
 
@@ -11,15 +11,11 @@ D&D-кластер **приватен для системы dnd5e**. Ядро (�
 
 ### Импорт только через субпуть
 
-Кластер **не** реэкспортируется из корневого barrel `@vtt/shared`. Он доступен
-отдельным экспортом в `packages/shared/package.json`:
-
-```jsonc
-"./system/dnd.js": {
-  "types": "./src/system/dnd/index.ts",
-  "default": "./dist/src/system/dnd/index.js"
-}
-```
+В ядре движка нет: `@vtt/shared` подпути `./system/dnd.js` не экспортирует.
+Спецификатор `@vtt/shared/system/dnd.js` — алиас этой репы на
+`src/engine/index.ts`: `vite.config.ts` (`resolve.alias`),
+`scripts/lib/serverBuildOptions.mjs` (`alias`) и `tsconfig.json` (`paths`); в
+бандл движок инлайнится.
 
 Код системы импортит его так:
 
@@ -31,16 +27,16 @@ import { calculateWeaponAttackModifier, dnd5eSystemInstance } from '@vtt/shared/
 
 | Слой | Где | Что знает |
 |------|-----|-----------|
-| Нейтральные типы | `types/index.ts`, `types/base.ts` | `BaseActor`, `BaseCreature`, `BaseGameItem`, `SceneEntity`, `CompendiumEntry`. Поле `system: Record<string, unknown>` — «чёрный ящик» |
+| Нейтральные типы (ядро, `@vtt/shared`) | `types/index.ts`, `types/base.ts` | `BaseActor`, `BaseCreature`, `BaseGameItem`, `SceneEntity`, `CompendiumEntry`. Поле `system: Record<string, unknown>` — «чёрный ящик» |
 | Нейтральные контракты | `system/contracts/**` | `BaseActiveEffect`, `EffectOrigin`, `EffectDuration`, `EffectAura` — кросс-катные VTT-концепты (зрение, ауры, состояния) |
 | Контракт системы | `system/vttSystem.ts` | Интерфейс `VttSystem` — единственная дверь, через которую ядро зовёт правила |
-| D&D-форма | `system/dnd/dndEntities.ts` | `DnDActor`, `DnDCreature`, `DnDGameItem`, `Spell` — сужения нейтральных баз |
-| D&D-правила | остальной `system/dnd/**` | расчёты, эффекты, урон, отдых, справочники |
+| D&D-форма | `src/engine/dndEntities.ts` | `DnDActor`, `DnDCreature`, `DnDGameItem` — сужения нейтральных баз; `Spell` — собственная форма |
+| D&D-правила | остальной `src/engine/**` | расчёты, эффекты, урон, отдых, справочники |
 
-**`shared/types` развязан от `system/dnd`.** Из `types/index.ts` есть ровно один
-импорт в сторону системы — нейтральный контракт
-`system/contracts/activeEffect.js` (`BaseActiveEffect`). Ссылок на `system/dnd`
-нет: `base.ts` — примитивный leaf, тянуть в него `system/dnd` нельзя (цикл).
+**Типы ядра не знают движка.** Из `types/index.ts` ядра есть ровно один
+импорт в сторону систем — нейтральный контракт
+`system/contracts/activeEffect.js` (`BaseActiveEffect`); D&D-типов в
+`@vtt/shared` нет.
 
 ### Носитель инвентаря — свойство записи, а не сорт сущности
 
@@ -77,40 +73,19 @@ graph LR
   BA[BaseActor] --> DA[DnDActor]
   BC[BaseCreature] --> DC[DnDCreature]
   BG[BaseGameItem] --> DG[DnDGameItem]
-  BAE[BaseActiveEffect<br/>system/contracts] --> AE[ActiveEffect<br/>system/dnd]
+  BAE[BaseActiveEffect<br/>system/contracts] --> AE[ActiveEffect<br/>src/engine/activeEffectTypes.ts]
 ```
 
-Там же — deprecated-алиасы обратной совместимости:
-`Actor = DnDActor`, `Creature = DnDCreature`, `GameItem = DnDGameItem`.
-В новом коде: `DnD*` — для D&D-специфичного, `Base*` — для generic/core.
+Алиасов `Actor` / `Creature` / `GameItem` нет: `DnD*` — для D&D-специфичного
+кода, `Base*` — для нейтрального.
 
 ### Страж: `no-system-dnd-value-outside-systems`
 
-Правило dependency-cruiser (`.dependency-cruiser.cjs`) — **severity: error**:
-
-| Правило | Конфиг | Кому запрещено импортить `system/dnd` как ЗНАЧЕНИЕ |
-|---------|--------|---------------------------------------------------|
-| `no-system-dnd-value-outside-systems` | `.dependency-cruiser.cjs` | всему `packages/(server\|shared)/src/`, кроме `server/src/systems/**` и `shared/src/system/dnd/**` |
-| `no-client-system-dnd-value-outside-systems` | `.dependency-cruiser.client.cjs` | всему `packages/client/src/`, кроме `client/src/systems/**` |
-| `no-core-to-dnd` | `.dependency-cruiser.cjs` | `packages/(server\|client)/src/core/` — включая type-only |
-| `no-module-to-dnd` | `.dependency-cruiser.cjs` | `packages/(client\|server)/src/modules/` — включая type-only |
-
-Ключевые детали:
-
-- **type-only импорты разрешены в §0.5-правилах** (`no-system-dnd-value-outside-systems`
-  и `no-client-system-dnd-value-outside-systems` — у обоих
-  `dependencyTypesNot: ['type-only', 'type-import']`): они стираются при сборке и
-  не тянут движок в рантайм-бандл. У `no-core-to-dnd` и `no-module-to-dnd` этого
-  исключения **нет** — они запрещают зависимость целиком, включая type-only.
-- **Оба §0.5-правила** матчат **и голый спецификатор** `@vtt/shared/system/dnd`,
-  **и резолв в исходники** `^packages/shared/src/system/dnd/` — без второго
-  паттерна кросс-пакетные рёбра проходили бы мимо и правило было бы мёртвым.
-  У `no-core-to-dnd` и `no-module-to-dnd` `to.path` задан только голым
-  спецификатором `@vtt/shared/system/dnd`.
-- Остальной код обязан ходить через контракт `VttSystem`
-  (`systemRegistry.getSystem()` / `getActiveSystem()`).
-
-Проверка: `pnpm arch:check` (клиент + сервер).
+Это правила dependency-cruiser монорепы VTTG (`.dependency-cruiser.cjs`,
+`.dependency-cruiser.client.cjs`, проверка `pnpm arch:check` там): они не дают
+вернуть D&D-движок в ядро. В этой репе такой проверки нет — граница держится
+тем, что движок не импортирует `vue`, `@/…` и `src/client`, а ядро ходит к
+правилам только через контракт `VttSystem`.
 
 ### Реализация контракта
 
@@ -131,7 +106,7 @@ graph TD
   B --> F[movement, armorClass, hitPoints]
   B --> G[initiativeBonus, initiativeAbility]
   B --> K[species, background, size, currency, classCounters]
-  A --> H[equipment: GameItem]
+  A --> H[equipment: DnDGameItem]
   A --> J[spells, features, activeEffects, notes]
   A --> L[BaseActor: id, entityType, name, avatar, token, ownerIds]
 ```
@@ -169,7 +144,7 @@ graph TD
 
 > **Уровня `system.level` НЕТ.** Суммарный уровень вычисляется:
 > `getTotalLevel(actor.system.classes)` (`classTypes.ts`) — сумма `entry.level`
-> по всем классам, минимум 1.
+> по всем классам; без классов — 1.
 
 ### Поля на корне (DnDActor)
 
@@ -180,7 +155,9 @@ graph TD
 
 **У `DnDCreature` корневые коллекции свои и все необязательные:** `spells?`,
 `equipment?`, `activeEffects?`. Нейтральные базы (`BaseActor`/`BaseCreature`) о
-корневых коллекциях не знают вовсе — их описывает наследник конкретной системы,
+корневых коллекциях не знают, кроме нейтрального
+`activeEffects?: BaseActiveEffect[]` (D&D-наследники сужают его до
+`ActiveEffect[]`), — их описывает наследник конкретной системы,
 а хост хранит запись целиком (`JSON.stringify`) и ничего не вырезает.
 
 > **Хиты на корне отсутствуют.** `currentHitPoints`/`maxHitPoints`/`tempHitPoints`
@@ -203,6 +180,7 @@ calculateWeaponAttackModifier(actor, weapon, resolvedStats?)
 └─ sum(describeWeaponAttack(actor, weapon, resolvedStats))
    ├─ характеристика: модификатор по ключу
    │  └─ ключ = resolveWeaponAttackAbility(actor, weapon, resolvedStats)
+   │     ├─ замена от эффекта (resolveWeaponOverride) → она ← сильнее finesse и своей
    │     ├─ "finesse" → та из Силы/Ловкости, что больше   ← фехтовальное
    │     └─ иначе weapon.attackAbility ?? getDefaultWeaponAbility(rangeType)
    │        ← без явной характеристики: ranged → Ловкость, melee → Сила
@@ -210,19 +188,23 @@ calculateWeaponAttackModifier(actor, weapon, resolvedStats?)
    │              ← строка остаётся с нулём и пометкой «нет владения»
    ├─ weapon.attackBonus                                  ← свой бонус оружия
    ├─ weapon.magicBonus (при isMagical)                    ← магический бонус
+   ├─ getWeaponAmmunitionParts(weapon)                     ← боеприпас
    ├─ resolvedStats.attackBonuses[melee|ranged]            ← Active Effects
    └─ weapon.attackCustomBonuses[]                         ← свои бонусы оружия
 
 calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
 └─ sum(describeWeaponDamage(actor, weapon, resolvedStats))
    ├─ характеристика: resolveWeaponDamageAbility(...)
+   │  ├─ замена от эффекта (resolveWeaponOverride) → она
    │  ├─ weapon.damageAbility === "none" → слагаемого нет
    │  ├─ weapon.damageAbility → она
    │  └─ поля нет → характеристика атаки
    ├─ weapon.damageBonus
    ├─ weapon.magicBonus (при isMagical)   ← входит в прибавку урона,
    │                                        отдельно её не добавляют
+   ├─ getWeaponAmmunitionParts(weapon)    ← боеприпас
    ├─ resolvedStats.damageBonuses[melee|ranged]
+   │  (+ abilityDamageBonuses: урон «при атаке характеристикой»)
    └─ weapon.damageCustomBonuses[]
 ```
 
@@ -278,9 +260,9 @@ calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
 
 ## Единицы измерения расстояния
 
-Конфигурация единиц вынесена в `packages/shared/src/utils/unitConverter.ts`.
+Конфигурация единиц — в ядре, `packages/shared/src/utils/unitConverter.ts`.
 
-> Модуль **нейтральный** — лежит вне `system/dnd` и доступен из корневого barrel
+> Модуль **нейтральный** — лежит вне движка и доступен из корневого barrel
 > `@vtt/shared`. Им пользуются ядро и любая игровая система, не только D&D.
 
 ### Поддерживаемые единицы (`DistanceUnit`)
@@ -306,8 +288,8 @@ calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
 
 | Поле | Где объявлено | Слой |
 |------|---------------|------|
-| `Scene.gridSettings.units` | `types/base.ts` | нейтральное (default `ft`) |
-| `ActorMovement.units` | `types/base.ts` | нейтральное |
-| `DnDGameItem.distanceUnit` | `system/dnd/dndEntities.ts` | D&D-форма — reach/range оружия (default `ft`) |
-| `CreatureAction.distanceUnit` | `system/dnd/creatureTypes.ts` | D&D-форма — досягаемость действия существа |
-| `SystemManifest.defaultDistanceUnit` | `types/module.ts` | манифест системы (`'ft' \| 'm'`) — единица по умолчанию для системы |
+| `Scene.gridSettings.units` | `types/base.ts` ядра | нейтральное (обязательное; новой сцене заполняет `fillNewSceneGrid` по `getDefaultGridSettings` системы) |
+| `ActorMovement.units` | `src/engine/types.ts` | D&D-форма |
+| `DnDGameItem.distanceUnit` | `src/engine/dndEntities.ts` | D&D-форма — reach/range оружия (default `ft`) |
+| `CreatureAction.distanceUnit` | `src/engine/creatureTypes.ts` | D&D-форма — досягаемость действия существа |
+| `RULES_DISTANCE_UNIT` | `attackUtils.ts` | единица правил системы (`ft`) — запасная, когда у сцены, оружия или действия своей нет; сетку новой сцены система отдаёт через `getDefaultGridSettings` |

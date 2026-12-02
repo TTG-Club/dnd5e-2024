@@ -66,6 +66,7 @@ describe('удары в боевом снимке', () => {
       {
         amount: 7,
         dealt: 7,
+        taken: 7,
         types: ['fire'],
         critical: true,
         sourceId: ATTACKER_ID,
@@ -91,11 +92,27 @@ describe('удары в боевом снимке', () => {
     ]);
 
     assert.deepEqual(
-      engine.clampDamageHits(hits, 32).map((hit) => hit.amount),
+      engine.clampDamageHits(hits, 32, false).map((hit) => hit.amount),
       [30, 2],
     );
 
-    assert.deepEqual(engine.clampDamageHits(hits, 0), []);
+    assert.deepEqual(engine.clampDamageHits(hits, 0, false), []);
+  });
+
+  it('весь урон удара остаётся только у удара, опустившего хиты до нуля', () => {
+    const hits = engine.parseDamageHits([
+      { amount: 8, taken: 8, types: ['slashing'], critical: false },
+    ]);
+
+    // Хиты выше нуля: потеря и есть весь урон, число из снимка не нужно
+    assert.deepEqual(engine.clampDamageHits(hits, 8, false), [
+      { amount: 8, types: ['slashing'], critical: false },
+    ]);
+
+    // Хиты упали до нуля: потеря 1, удар — по-прежнему 8
+    assert.deepEqual(engine.clampDamageHits(hits, 1, true), [
+      { amount: 1, taken: 8, types: ['slashing'], critical: false },
+    ]);
   });
 });
 

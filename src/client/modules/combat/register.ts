@@ -64,12 +64,6 @@ const ATTACK_DAMAGE_MODE_ACTIONS = [
  * @param api - API ядра для системы
  */
 export function register(api: ClientSystemAPI): void {
-  // Ядро старше действий над дополнениями: кнопок нет, урон в карточке
-  // остаётся обычной строкой
-  if (!('chatFollowUpActions' in api)) {
-    return;
-  }
-
   api.chatFollowUpActions({
     kind: ATTACK_DAMAGE_FOLLOW_UP_KIND,
     layout: ATTACK_DAMAGE_ACTIONS_LAYOUT,

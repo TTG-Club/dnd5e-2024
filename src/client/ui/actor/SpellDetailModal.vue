@@ -4,19 +4,20 @@
   import { computed } from 'vue';
 
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
   import {
     CASTING_TIME_LABELS,
     CLASS_KEY_LABELS,
     DURATION_UNIT_LABELS,
     getSpellDamageParts,
     getSpellProjectiles,
+    RULES_DISTANCE_UNIT,
     SAVE_EFFECT_OPTIONS,
     SAVE_TYPE_LABELS,
     SPELL_SCHOOL_LABELS,
     TARGET_TYPE_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../composables/worldDistance';
   import {
     FORM_FIELD_LABELS,
     SPELL_DETAIL_LABELS,
@@ -43,9 +44,17 @@
     'bring-to-front': [];
   }>();
 
+  const { formatRecord, recordValue, recordUnitShort } = useWorldDistance();
+
   /** JSON-payload заклинания для кнопки «Поделиться в чат» */
   const chatPayload = computed(() =>
     props.spell ? JSON.stringify(props.spell) : '',
+  );
+
+  /** Дистанция «на себя»: ноль в футах правил */
+  const isSelfRange = computed(
+    () =>
+      props.spell?.range === 0 && props.spell.rangeUnit === RULES_DISTANCE_UNIT,
   );
 
   /** Части урона/лечения заклинания (для общего DamagePartsSummary) */
@@ -158,7 +167,6 @@
     :source-key="spell?.sourceKey"
     :source="spell?.source"
     :is-srd="spell?.isSRD"
-    :automation="spell?.automation"
     card-type="spell"
     :chat-payload="chatPayload"
     :z-index="zIndex"
@@ -232,17 +240,12 @@
                       {{ SPELL_DETAIL_LABELS.rangeTouch }}
                     </template>
 
-                    <template
-                      v-else-if="spell.range === 0 && spell.rangeUnit === 'ft'"
-                    >
+                    <template v-else-if="isSelfRange">
                       {{ SPELL_DETAIL_LABELS.rangeSelf }}
                     </template>
 
                     <template v-else>
-                      {{ spell.range }}
-                      {{
-                        DISTANCE_UNIT_SHORT[spell.rangeUnit] ?? spell.rangeUnit
-                      }}
+                      {{ formatRecord(spell.range, spell.rangeUnit) }}
                     </template>
                   </p>
                 </div>
@@ -298,8 +301,12 @@
                   <p class="text-highlighted">
                     <template v-if="spell.areaOfEffect">
                       {{ SPELL_DETAIL_LABELS.areaPrefix
-                      }}{{ spell.areaOfEffect.size
-                      }}{{ DISTANCE_UNIT_SHORT[spell.areaOfEffect.unit]
+                      }}{{
+                        recordValue(
+                          spell.areaOfEffect.size,
+                          spell.areaOfEffect.unit,
+                        )
+                      }}{{ recordUnitShort(spell.areaOfEffect.unit)
                       }}{{ SPELL_DETAIL_LABELS.areaSuffix
                       }}<span
                         v-if="spell.areaOfEffect.resizable"

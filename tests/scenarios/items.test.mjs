@@ -1461,3 +1461,81 @@ describe('каталог: условие наложения и варианты'
     );
   });
 });
+
+describe('переключатель предмета: срабатывания «При включении»', () => {
+  /**
+   * Надетый предмет с выключенным переключателем, который при включении
+   * даёт носителю 5 временных хитов.
+   *
+   * @param {object} overrides - поля предмета (надет ли)
+   * @returns {object} предмет
+   */
+  function wardedAmulet(overrides = {}) {
+    const ward = engine.withActivationDefaults(
+      createEffect('Защитное слово', {
+        activation: { mode: 'toggle' },
+        triggers: [
+          {
+            id: 'trigger_ward',
+            event: 'activate',
+            actions: [{ type: 'tempHp', amount: '5' }],
+          },
+        ],
+      }),
+    );
+
+    return wornItem('amulet', [{ ...ward, disabled: true }], overrides);
+  }
+
+  /**
+   * Включает эффект предмета, как пункт меню предмета.
+   *
+   * @param {object} hero - владелец
+   * @param {object} report - сводка для чата
+   * @returns {object} владелец после включения
+   */
+  function switchOn(hero, report) {
+    const [amulet] = hero.equipment;
+    const [ward] = amulet.activeEffects;
+
+    const toggled = {
+      ...hero,
+      equipment: engine.switchItemToggle(
+        hero.equipment,
+        amulet.id,
+        ward.id,
+        true,
+      ),
+    };
+
+    return engine.activateItemEffectOnEntity(
+      toggled,
+      amulet.id,
+      ward.id,
+      undefined,
+      { report },
+    );
+  }
+
+  it('включение будит срабатывание предмета тем же путём, что и на листе', () => {
+    const hero = withHp(createActor, 20, { equipment: [wardedAmulet()] });
+    const report = { notes: [], results: [] };
+    const switched = switchOn(hero, report);
+
+    assert.equal(engine.resolveEntityTempHp(switched), 5);
+    assert.equal(engine.resolveEntityTempHp(hero), 0, 'исходная не меняется');
+    assert.equal(switched.equipment[0].activeEffects[0].disabled, false);
+    assert.ok(report.results.length > 0, 'сводка для чата собрана');
+  });
+
+  it('не надетый предмет не действует — срабатывать нечему', () => {
+    const hero = withHp(createActor, 20, {
+      equipment: [wardedAmulet({ equipped: false })],
+    });
+
+    assert.equal(
+      engine.resolveEntityTempHp(switchOn(hero, { notes: [], results: [] })),
+      0,
+    );
+  });
+});

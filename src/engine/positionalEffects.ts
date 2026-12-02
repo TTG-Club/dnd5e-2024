@@ -86,7 +86,7 @@ import {
   triggerAsksPermission,
 } from './effectTriggerTypes.js';
 import { buildTriggerUsageScope } from './effectTriggerUsage.js';
-import { buildLevelModel, resolveDndEntityHeight } from './sceneLevels.js';
+import { buildLevelModel, resolveDndEntitySceneHeight } from './sceneLevels.js';
 import { listChoiceCandidates } from './triggerChoice.js';
 import {
   passesLandingCondition,
@@ -1014,7 +1014,9 @@ export function applyAuraTriggerEffects(
     resolveHeight: (token) => {
       const entity = entityByTokenId.get(token.id);
 
-      return entity ? resolveDndEntityHeight(entity) : undefined;
+      return entity
+        ? resolveDndEntitySceneHeight(entity, gridSettings)
+        : undefined;
     },
   };
 

@@ -15,12 +15,12 @@
  * @module ui/actor/background/backgroundRollback
  */
 
-import type { Feature } from '@vtt/shared';
 import type {
   ActiveEffect,
   ActorBackgroundEntry,
   DnDActor,
   DnDProficiencies,
+  Feature,
   Spell,
 } from '@vtt/shared/system/dnd.js';
 

@@ -1,16 +1,17 @@
 import type {
-  AbilityType,
-  DamagePartTarget,
   MeasurementTemplate,
   SceneEntity,
   Token,
   TypedWebSocketClient,
 } from '@vtt/shared';
 import type {
+  AbilityType,
   ActiveEffect,
   CreatureCategory,
   DamageDefenseOutcome,
+  DamagePartTarget,
   DamageTypeChoice,
+  ForcedSaveOutcome,
   HpChangeDetail,
   LevelSceneInput,
   ProjectileOutcome,
@@ -30,6 +31,7 @@ import {
   CREATURE_TYPE_LABELS,
   DAMAGE_STATUS_PHRASE_PREFIXES,
   damageReachesTarget,
+  FORCED_SAVE_SUMMARY_LABELS,
   isDndSceneEntity,
   isMagicRoll,
   isSaveAbility,
@@ -313,17 +315,45 @@ export interface ActorSaveInfo {
 }
 
 /**
- * Собирает строку в чат о свёрнутом действии: окно спасброска закрыли, не
- * бросив.
+ * Строка в чат об исходе, засчитанном без броска: «Спасбросок Ловкость —
+ * Арт — успех засчитан без броска — Мастер».
  *
- * Общая для обоих путей разрешения (многочастного и одночастного): отмена
- * должна выглядеть в чате одинаково, кто бы её ни поймал.
- *
- * @param actionName - название заклинания или действия существа
- * @returns готовая строка сообщения
+ * @param rollLabel - подпись броска (с публичным именем цели)
+ * @param forced - какой исход засчитан
+ * @param forcedBy - кто засчитал; нет — без имени
+ * @returns строка для чата
  */
-export function formatSaveCancelledMessage(actionName: string): string {
-  return `${actionName}${SAVING_THROW_ROLL_LABELS.cancelledSuffix}`;
+export function formatForcedSaveLine(
+  rollLabel: string,
+  forced: ForcedSaveOutcome,
+  forcedBy?: string,
+): string {
+  const separator = SAVING_THROW_ROLL_LABELS.forcedSeparator;
+  const line = `${rollLabel}${separator}${FORCED_SAVE_SUMMARY_LABELS[forced]}`;
+
+  return forcedBy ? `${line}${separator}${forcedBy}` : line;
+}
+
+/**
+ * Пояснение подтверждения отказа при закрытии своего окна спасброска: что
+ * именно не случится с целью.
+ *
+ * @param entityName - имя цели (окно видит только бросающий)
+ * @returns пояснение
+ */
+export function formatSaveDeclineConfirmText(entityName: string): string {
+  return `${entityName}${SAVING_THROW_ROLL_LABELS.declineConfirmSuffix}`;
+}
+
+/**
+ * Строка в чат об отказе от спасброска цели: «Неизвестный: спасбросок
+ * отклонён — эффект не применён». Одна на цель.
+ *
+ * @param publicName - имя цели для всех (`resolvePublicEntityName`)
+ * @returns строка для чата
+ */
+export function formatSaveDeclinedLine(publicName: string): string {
+  return `${publicName}${SAVING_THROW_ROLL_LABELS.declinedSuffix}`;
 }
 
 /**

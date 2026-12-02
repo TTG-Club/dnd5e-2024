@@ -9,9 +9,11 @@
  * @module system/dnd/savingThrows
  */
 
-import type { AbilityType } from '@vtt/shared';
-
-import type { DnDSavingThrowSetting, DnDSavingThrowSettings } from './types.js';
+import type {
+  AbilityType,
+  DnDSavingThrowSetting,
+  DnDSavingThrowSettings,
+} from './types.js';
 
 import { isRecord } from '@vtt/shared';
 

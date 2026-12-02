@@ -13,10 +13,11 @@
  * @module system/dnd/savingThrowRequest
  */
 
-import type { AbilityType, RollRequestOutcome, SceneEntity } from '@vtt/shared';
+import type { RollRequestOutcome, SceneEntity } from '@vtt/shared';
 
 import type { ConditionRef } from './conditionKeys.js';
 import type { CreatureCategory } from './creatureTypes.js';
+import type { AbilityType } from './types.js';
 
 import { z } from 'zod';
 
@@ -196,6 +197,32 @@ export type SavingThrowRequestPayload = z.infer<
   typeof savingThrowRequestPayloadSchema
 >;
 
+/** Разделитель частей ключа действия у запросов спасброска */
+const SAVE_REQUEST_BATCH_KEY_SEPARATOR = '|';
+
+/**
+ * Ключ ОДНОГО действия, к которому относится запрос спасброска: кто просит,
+ * чем бьют, какой спасбросок и какая сложность. Запросы одной области (по
+ * запросу на цель) дают один ключ; запросы разных инициаторов и разных
+ * действий — разные. По нему адресат бросает «за всех» только в пределах
+ * действия.
+ *
+ * @param requesterUserId - кто просит
+ * @param payload - нагрузка запроса
+ * @returns ключ действия
+ */
+export function buildSaveRequestBatchKey(
+  requesterUserId: string,
+  payload: Pick<SavingThrowRequestPayload, 'ability' | 'dc' | 'sourceName'>,
+): string {
+  return [
+    requesterUserId,
+    payload.sourceName ?? '',
+    payload.ability,
+    String(payload.dc),
+  ].join(SAVE_REQUEST_BATCH_KEY_SEPARATOR);
+}
+
 /**
  * Разбирает нагрузку запроса броска.
  *
@@ -210,22 +237,116 @@ export function parseSavingThrowRequestPayload(
   return parsed.success ? parsed.data : null;
 }
 
+/** Исходы, которые можно засчитать без броска */
+export const FORCED_SAVE_OUTCOMES = ['success', 'failure'] as const;
+
+/** Какой исход засчитан без броска */
+export type ForcedSaveOutcome = (typeof FORCED_SAVE_OUTCOMES)[number];
+
+/**
+ * Как строки чата и сводки называют исход, засчитанный без броска. Один
+ * источник для сервера (сводка эффекта хода) и клиента (строка окна и
+ * карточки).
+ */
+export const FORCED_SAVE_SUMMARY_LABELS: Record<ForcedSaveOutcome, string> = {
+  success: 'успех засчитан без броска',
+  failure: 'провал засчитан без броска',
+};
+
 /**
  * Результат спасброска — и своего, и приехавшего ответом на запрос.
+ * Засчитанный без броска исход обязан совпадать с `passed`: ответ
+ * `{ passed: true, forced: 'failure' }` противоречив и не принимается.
  */
-export const savingThrowResultSchema = z.object({
-  /** Натуральное значение кости, без модификатора */
-  roll: z.number(),
-  /** Модификатор спасброска цели */
-  modifier: z.number(),
-  /** Итог: кость плюс модификатор */
-  total: z.number(),
-  /** Пройден ли спасбросок */
-  passed: z.boolean(),
-});
+export const savingThrowResultSchema = z
+  .object({
+    /** Натуральное значение кости, без модификатора */
+    roll: z.number(),
+    /** Модификатор спасброска цели */
+    modifier: z.number(),
+    /** Итог: кость плюс модификатор */
+    total: z.number(),
+    /** Пройден ли спасбросок */
+    passed: z.boolean(),
+    /**
+     * Исход засчитан без броска: «тут точно успех» или «тут точно провал».
+     * Числа выше тогда условные (нули) — по ним исход не считают
+     */
+    forced: z.enum(FORCED_SAVE_OUTCOMES).optional(),
+  })
+  .refine(
+    (result) =>
+      result.forced === undefined
+      || result.passed === (result.forced === 'success'),
+  );
 
 /** Результат броска спасброска */
 export type SavingThrowResult = z.infer<typeof savingThrowResultSchema>;
+
+/**
+ * Может ли тот, кто отвечает на запрос спасброска, решить его без броска —
+ * засчитать успех или провал либо отказаться за цель. Да — законный адресат
+ * запроса (владелец цели; мастер, если запрос адресован ему) и мастер. Нет —
+ * инициатор-игрок, взявший чужой запрос на себя: он может только бросить,
+ * иначе игрок засчитал бы чужому персонажу провал без броска.
+ *
+ * @param takeover - бросок «за адресата» (запрос взяли на себя)
+ * @param isGameMaster - отвечает мастер
+ * @returns true, если можно засчитать исход и отказаться
+ */
+export function mayDecideSaveWithoutRoll(
+  takeover: boolean,
+  isGameMaster: boolean,
+): boolean {
+  return !takeover || isGameMaster;
+}
+
+/**
+ * Спасбросок, засчитанный без броска: успех или провал, костей нет.
+ *
+ * @param forced - какой исход засчитан
+ * @returns результат спасброска с пометкой `forced`
+ */
+export function buildForcedSavingThrowResult(
+  forced: ForcedSaveOutcome,
+): SavingThrowResult {
+  return {
+    roll: 0,
+    modifier: 0,
+    total: 0,
+    passed: forced === 'success',
+    forced,
+  };
+}
+
+/**
+ * Ответ адресата «отказываюсь»: цепочка для этой цели прерывается, с ней
+ * ничего не происходит. Едет обычным ответом на запрос — так отказ один на
+ * цель, а не на всё действие.
+ */
+export const savingThrowDeclinedAnswerSchema = z.object({
+  declined: z.literal(true),
+});
+
+/** Ответ «отказываюсь» */
+export type SavingThrowDeclinedAnswer = z.infer<
+  typeof savingThrowDeclinedAnswerSchema
+>;
+
+/** Ответ «отказываюсь» — единственное значение */
+export const SAVING_THROW_DECLINED_ANSWER: SavingThrowDeclinedAnswer = {
+  declined: true,
+};
+
+/**
+ * Отказался ли адресат от спасброска этой цели.
+ *
+ * @param value - непрозрачный `result` из исхода запроса
+ * @returns `true`, если это ответ «отказываюсь»
+ */
+export function isSavingThrowDeclinedAnswer(value: unknown): boolean {
+  return savingThrowDeclinedAnswerSchema.safeParse(value).success;
+}
 
 /**
  * Разбирает ответ на запрос спасброска.

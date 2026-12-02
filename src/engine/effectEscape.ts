@@ -15,8 +15,6 @@
  * @module system/dnd/effectEscape
  */
 
-import type { SkillType } from '@vtt/shared';
-
 import type {
   ActiveEffect,
   EffectEscape,
@@ -29,6 +27,8 @@ import type {
 import type { AttackRollMode } from './attackUtils.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 import type { EffectActionCost } from './effectTriggerTypes.js';
+import type { SkillType } from './types.js';
+import type { WorldDistanceMeasure } from './worldDistance.js';
 
 import {
   formatActionCostBlock,
@@ -47,6 +47,7 @@ import {
   actionCostTakesFeet,
   DEFAULT_EFFECT_MOVE_COST_FEET,
 } from './effectTriggerTypes.js';
+import { formatRulesFeetInWorld } from './worldDistance.js';
 
 /** Подпись кнопки «вырваться», пока автор не назвал свою */
 export const DEFAULT_ESCAPE_LABEL = 'Вырваться';
@@ -473,11 +474,13 @@ export function describeEscapeChecks(
  *
  * @param cost - цена; нет — без затрат
  * @param moveCostFeet - сколько футов стоит цена `move`
+ * @param measure - система мер мира: футы хода в её единице; нет — футы
  * @returns подпись цены
  */
 export function formatEffectActionCost(
   cost: EffectActionCost | undefined,
   moveCostFeet?: number,
+  measure?: WorldDistanceMeasure,
 ): string {
   if (!cost) {
     return EFFECT_ACTION_COST_LABELS.free;
@@ -489,7 +492,7 @@ export function formatEffectActionCost(
 
   const feet = moveCostFeet ?? DEFAULT_EFFECT_MOVE_COST_FEET;
 
-  return `${EFFECT_ACTION_COST_LABELS.move} ${feet} фт`;
+  return `${EFFECT_ACTION_COST_LABELS.move} ${formatRulesFeetInWorld(feet, measure)}`;
 }
 
 /**

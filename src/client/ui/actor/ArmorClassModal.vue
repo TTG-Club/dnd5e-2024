@@ -1,7 +1,7 @@
 <script setup lang="ts">
-  import type { ActorArmorClass } from '@vtt/shared';
   import type {
     ActiveEffect,
+    ActorArmorClass,
     DnDCustomBonus,
     DnDCustomBonusContext,
   } from '@vtt/shared/system/dnd.js';

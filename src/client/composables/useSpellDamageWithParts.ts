@@ -75,7 +75,6 @@ import {
 import { changeEntityCombatState } from './entityCombatWrite';
 import {
   buildSaveDamageDefense,
-  formatSaveCancelledMessage,
   formatTargetGateSuffix,
   getPartKindLabel,
   isSaveAbility,
@@ -195,6 +194,7 @@ export function useSpellDamageWithParts() {
       recordDamageHit(updatedEntity, {
         ...hit,
         amount: hpBefore + tempBefore - hpAfter - tempAfter,
+        taken: Math.max(0, totalDamage),
       });
 
       const appliedEffects: string[] = [];
@@ -354,15 +354,6 @@ export function useSpellDamageWithParts() {
     const { spell, spellSaveDC, actors } = context;
     const { scene, cachedTemplate } = options;
 
-    /**
-     * Сворачивает действие: спасбросок цели закрыли, не бросив. Ничего не
-     * применяется (все спасброски берутся ДО первой записи HP), но в чат уходит
-     * явная строка — молчаливое исчезновение действия и было тем багом.
-     */
-    function sendCancelledMessage(): void {
-      chatStore.sendMessage(formatSaveCancelledMessage(spell.name), 'text');
-    }
-
     // 1. Целевые сущности: заранее выбранные цели, AoE-шаблон или одиночная
     // цель (`resolveSelectedAttackTarget`)
     const targetEntities: SceneEntity[] = [];
@@ -491,6 +482,12 @@ export function useSpellDamageWithParts() {
     // пока ничего ещё не применено.
     const landingSaves = new Map<string, SavingThrowResult>();
 
+    /**
+     * Цели без результата спасброска (отказ, срок, незнакомый ответ, некому
+     * ответить) — исход на цель, не на всех
+     */
+    const declinedIds = new Set<string>();
+
     if (isSaveAbility(spell.saveType)) {
       const saveAbility = spell.saveType;
       const againstCondition = getSpellSaveCondition(spell);
@@ -509,14 +506,29 @@ export function useSpellDamageWithParts() {
       );
 
       for (const [entityId, save] of resolved) {
+        // Результата по этой цели нет: цепочка по ней прерывается, строку о
+        // причине в чат уже написал разбор спасброска; остальные — своим
+        // чередом
         if (save === null) {
-          sendCancelledMessage();
+          declinedIds.add(entityId);
 
-          return;
+          continue;
         }
 
         landingSaves.set(entityId, save);
       }
+    }
+
+    // Отказавшиеся цели выбывают из разбора целиком: ни частей урона, ни
+    // эффектов, ни выбора «choose»
+    for (let index = targetEntities.length - 1; index >= 0; index--) {
+      if (declinedIds.has(targetEntities[index].id)) {
+        targetEntities.splice(index, 1);
+      }
+    }
+
+    if (chooseEntity && declinedIds.has(chooseEntity.id)) {
+      chooseEntity = null;
     }
 
     interface EntityAccumulator {
@@ -845,10 +857,11 @@ export function useSpellDamageWithParts() {
         accumulator.save,
       );
 
+      // Отказ от спасброска эффекта этой цели — цель выбывает целиком
       if (targetResult === null) {
-        sendCancelledMessage();
+        accumulators.delete(accumulator.entity.id);
 
-        return;
+        continue;
       }
 
       targetEffectResults.set(accumulator.entity.id, targetResult);
@@ -1354,7 +1367,7 @@ export function useSpellDamageWithParts() {
     // Итог атаки дописывается в карточку её броска; без неё — отдельно
     if (
       attackMessageId
-      && chatStore.appendToMessage?.(
+      && chatStore.appendToMessage(
         attackMessageId,
         summary,
         'text',

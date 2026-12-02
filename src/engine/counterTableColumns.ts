@@ -26,11 +26,9 @@ import type {
 import type { FeatChoice } from './featTypes.js';
 
 import { calculateProficiencyBonus } from './calculations.js';
+import { MAX_LEVEL } from './consts.js';
 import { CLASS_LEVEL_TOKEN_LOWERCASE } from './counterResource.js';
 import { COUNTER_FORMULA_TOKENS } from './formulaParser.js';
-
-/** Наибольший уровень персонажа: дальше таблица прогрессии не идёт. */
-const MAX_LEVEL = 20;
 
 /**
  * Формула максимума: источник с необязательными множителем и смещением.

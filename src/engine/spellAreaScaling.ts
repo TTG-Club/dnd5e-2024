@@ -12,9 +12,8 @@
  * @module system/dnd/spellAreaScaling
  */
 
-import type { SpellAreaOfEffect } from '@vtt/shared';
-
 import type { Spell } from './dndEntities.js';
+import type { SpellAreaOfEffect } from './spellTypes.js';
 
 /** Что читает рост области */
 export type SpellAreaScalingSource = Pick<
@@ -79,14 +78,17 @@ export const AREA_CAST_LEVEL_LABELS = {
  * @param spell - заклинание
  * @param castLevel - круг ячейки
  * @param unitLabel - подпись единицы области
+ * @param convertSize - пересчёт размера в единицу показа (единицу мира);
+ *   нет — размер как записан
  * @returns размер области с единицей
  */
 export function formatAreaSizeAtLevel(
   spell: SpellAreaScalingSource,
   castLevel: number,
   unitLabel: string,
+  convertSize: (size: number) => number = (size) => size,
 ): string {
   const size = resolveSpellAreaAtLevel(spell, castLevel)?.size ?? 0;
 
-  return `${size} ${unitLabel}`;
+  return `${convertSize(size)} ${unitLabel}`;
 }

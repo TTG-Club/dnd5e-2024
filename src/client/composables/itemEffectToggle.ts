@@ -5,8 +5,9 @@
  * Эффект предмета лежит в инвентаре, а не среди эффектов листа, поэтому
  * включение — правка инвентаря обычным сохранением сущности (боевой канал
  * инвентаря не несёт). Включение проверяет запрет траты хода, берёт цену
- * ресурсом (заряды предмета — та же «Цена») и пишет трату в счёт хода;
- * выключение ничего не стоит.
+ * ресурсом (заряды предмета — та же «Цена»), будит срабатывания «При
+ * включении» тем же путём, что и переключатель листа, и пишет трату в счёт
+ * хода; выключение ничего не стоит.
  */
 
 import type {
@@ -16,8 +17,10 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import {
+  activateItemEffectOnEntity,
   isDnDEffect,
   isToggleActivatedEffect,
+  resolvePublicEntityName,
   switchItemToggle,
   usesPaidHitDiceRoll,
   withSheetResources,
@@ -25,29 +28,35 @@ import {
 
 import { ITEM_TOGGLE_LABELS } from '../ui/effect/constants';
 import { recordEntityActionSpend, warnActionCostBlocked } from './actionSpend';
-import { runWithEffectPay } from './effectPayChoice';
+import {
+  emitActedEntity,
+  runWithEffectPay,
+  sendSelfTriggerReport,
+} from './effectPayChoice';
+import { resolveCombatRound } from './encounterTurn';
 import { changeEntitySheet } from './entitySheetWrite';
+import { resolveClientSceneSight } from './sceneSightFacts';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { useWorldEntities } from './useWorldEntities';
 
 /**
- * Записывает инвентарь сущности с переключённым эффектом предмета.
+ * Сущность с переключённым эффектом предмета.
  *
- * @param entity - владелец предмета (уже с оплаченной ценой)
+ * @param entity - владелец предмета
  * @param item - предмет
  * @param effectId - переключатель
  * @param on - включить или выключить
  * @param paid - потраченное ценой при включении
+ * @returns новая сущность: живую запись стора меняет только ответ сервера
  */
-function commitItemToggle(
+function withItemToggle(
   entity: DnDSceneEntity,
   item: DnDGameItem,
   effectId: string,
   on: boolean,
   paid?: EffectPaid,
-): void {
-  // Новый объект: живую запись стора меняет только ответ сервера
-  const toggled: DnDSceneEntity = {
+): DnDSceneEntity {
+  return {
     ...entity,
     equipment: switchItemToggle(
       entity.equipment ?? [],
@@ -57,12 +66,58 @@ function commitItemToggle(
       paid,
     ),
   };
+}
 
-  // Оплата могла пройти через вопросы: ресурсы и предметы переносятся на
-  // свежую сущность, хиты и эффекты остаются её
+/**
+ * Выключает эффект предмета: правка инвентаря обычным сохранением.
+ *
+ * @param entity - владелец предмета
+ * @param item - предмет
+ * @param effectId - переключатель
+ */
+function commitItemToggleOff(
+  entity: DnDSceneEntity,
+  item: DnDGameItem,
+  effectId: string,
+): void {
+  const toggled = withItemToggle(entity, item, effectId, false);
+
+  // Ресурсы и предметы переносятся на свежую сущность, хиты и эффекты — её
   changeEntitySheet(entity.id, (current) =>
     withSheetResources(current, toggled),
   );
+}
+
+/**
+ * Включает эффект предмета и выполняет его срабатывания «При включении»:
+ * инвентарь и потраченное — сохранением листа, хиты и эффекты, изменённые
+ * срабатываниями, — боевым каналом (`emitActedEntity`), сводка — в чат.
+ *
+ * @param before - владелец предмета до включения (до оплаты цены)
+ * @param paidEntity - владелец с уже оплаченной ценой
+ * @param item - предмет
+ * @param effectId - переключатель
+ * @param paid - потраченное ценой при включении
+ */
+function commitItemToggleOn(
+  before: DnDSceneEntity,
+  paidEntity: DnDSceneEntity,
+  item: DnDGameItem,
+  effectId: string,
+  paid?: EffectPaid,
+): void {
+  const report = { notes: [], results: [] };
+
+  const activated = activateItemEffectOnEntity(
+    withItemToggle(paidEntity, item, effectId, true, paid),
+    item.id,
+    effectId,
+    resolveCombatRound(),
+    { report, sight: resolveClientSceneSight() },
+  );
+
+  emitActedEntity(before, activated);
+  sendSelfTriggerReport(resolvePublicEntityName(before), report);
 }
 
 /**
@@ -95,7 +150,7 @@ export function toggleEntityItemEffect(
 
   // Выключение ничего не стоит
   if (effect.disabled !== true) {
-    commitItemToggle(entity, item, effectId, false);
+    commitItemToggleOff(entity, item, effectId);
 
     return;
   }
@@ -113,7 +168,7 @@ export function toggleEntityItemEffect(
   }
 
   if (!effect.pay) {
-    commitItemToggle(entity, item, effectId, true);
+    commitItemToggleOn(entity, entity, item, effectId);
     recordEntityActionSpend(entityId, cost);
 
     return;
@@ -133,7 +188,7 @@ export function toggleEntityItemEffect(
       },
     },
     (paid) => {
-      commitItemToggle(paidEntity, item, effectId, true, paid);
+      commitItemToggleOn(entity, paidEntity, item, effectId, paid);
       recordEntityActionSpend(entityId, cost);
     },
   );

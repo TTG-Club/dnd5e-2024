@@ -40,6 +40,7 @@ import {
 import {
   formatSavingThrowRequestTitle,
   isRollRequestAnswered,
+  isSavingThrowDeclinedAnswer,
   parseSavingThrowResult,
   resolveAutoSaves,
   SAVING_THROW_REQUEST_KIND,
@@ -264,6 +265,7 @@ export function readEffectSaveAnswer(
       roll: parsed.roll,
       total: parsed.total,
       passed: parsed.passed,
+      ...(parsed.forced ? { forced: parsed.forced } : {}),
     };
   }
 
@@ -325,6 +327,14 @@ export function settleEffectSaveOutcome(
   spec: EffectSaveSpec,
   outcome: RollRequestOutcome,
 ): EffectSaveAcquisition {
+  // Адресат отказался от спасброска этой цели: срабатывание по ней отменяется
+  if (
+    isRollRequestAnswered(outcome)
+    && isSavingThrowDeclinedAnswer(outcome.result)
+  ) {
+    return { status: 'cancelled', note: EFFECT_SAVE_CHAT_NOTES.declined };
+  }
+
   if (isRollRequestAnswered(outcome)) {
     const save = readEffectSaveAnswer(entity, spec, outcome.result);
 

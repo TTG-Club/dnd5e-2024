@@ -21,7 +21,7 @@ import type { DnDActor, DnDSceneEntity } from './dndEntities.js';
 
 import { z } from 'zod';
 
-import { combineRollMode } from './attackUtils.js';
+import { combineRollMode, D20_SIDES } from './attackUtils.js';
 import { DEATH_CONDITION_KEY } from './conditionKeys.js';
 import {
   buildConditionActiveEffect,
@@ -37,7 +37,7 @@ export const DEATH_SAVE_DC = 10;
 export const DEATH_SAVES_TO_RESOLVE = 3;
 
 /** Натуральная кость, которая возвращает 1 хит */
-export const DEATH_SAVE_REVIVE_ROLL = 20;
+export const DEATH_SAVE_REVIVE_ROLL = D20_SIDES;
 
 /** Натуральная кость, которая считается двумя провалами */
 export const DEATH_SAVE_DOUBLE_FAILURE_ROLL = 1;
@@ -358,27 +358,39 @@ export function applyDeathSaveResult(
 }
 
 /**
- * Закрывает серию у персонажа с хитами выше нуля. МУТИРУЕТ персонажа.
+ * Снимает состояние смерти у персонажа с хитами выше нуля: закрывает серию
+ * спасбросков от смерти и убирает метку «Мёртв». МУТИРУЕТ персонажа — только
+ * перезаписью `system.deathSaves` и `activeEffects`, поэтому годится и для
+ * копии с новым `system`.
  *
- * Хиты поднимают не только боем: окно хитов листа, отдых, правка листа пишут
- * персонажа целиком, мимо боевого снимка. Без этого серия оставалась в записи
- * и всплывала прежним счётом, когда хиты снова ставили в ноль тем же путём.
+ * Хиты поднимают не только боем: окно хитов листа, отдых, правка листа, кнопки
+ * у фишки пишут персонажа мимо боевого снимка. Без этого серия оставалась в
+ * записи и всплывала прежним счётом, а метка смерти переживала подъём — и
+ * при следующем падении до нуля персонаж сразу считался выбывшим.
  *
  * @param entity - сущность
- * @returns `true`, если серия была и сброшена
+ * @returns `true`, если серия или метка были и сняты
  */
-export function closeDeathSavesAboveZeroHp(entity: DnDSceneEntity): boolean {
-  if (
-    !isDndActor(entity)
-    || resolveEntityCurrentHp(entity) <= 0
-    || !hasDeathSaveProgress(entity.system.deathSaves)
-  ) {
+export function clearDeathStateAboveZeroHp(entity: DnDSceneEntity): boolean {
+  if (!isDndActor(entity) || resolveEntityCurrentHp(entity) <= 0) {
     return false;
   }
 
-  entity.system.deathSaves = { ...EMPTY_DEATH_SAVES };
+  const hadSeries = hasDeathSaveProgress(entity.system.deathSaves);
+  const wasDead = isActorDead(entity);
 
-  return true;
+  if (hadSeries) {
+    entity.system.deathSaves = { ...EMPTY_DEATH_SAVES };
+  }
+
+  if (wasDead) {
+    entity.activeEffects = withActorDeathMark(
+      entity.activeEffects ?? [],
+      false,
+    );
+  }
+
+  return hadSeries || wasDead;
 }
 
 /**
@@ -399,20 +411,8 @@ export function syncDeathSavesWithHp(
     return false;
   }
 
-  const hp = resolveEntityCurrentHp(entity);
-
-  if (hp > 0) {
-    const hadSeries = closeDeathSavesAboveZeroHp(entity);
-    const wasDead = isActorDead(entity);
-
-    if (wasDead) {
-      entity.activeEffects = withActorDeathMark(
-        entity.activeEffects ?? [],
-        false,
-      );
-    }
-
-    return hadSeries || wasDead;
+  if (resolveEntityCurrentHp(entity) > 0) {
+    return clearDeathStateAboveZeroHp(entity);
   }
 
   if (hpBefore > 0 && hasDeathSaveProgress(entity.system.deathSaves)) {

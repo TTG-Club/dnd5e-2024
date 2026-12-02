@@ -10,9 +10,12 @@
  * @module system/dnd/armorState
  */
 
-import type { ArmorCategory } from '@vtt/shared';
-
-import type { DnDActor, DnDCreature, DnDGameItem } from './dndEntities.js';
+import type {
+  ArmorCategory,
+  DnDActor,
+  DnDCreature,
+  DnDGameItem,
+} from './dndEntities.js';
 
 import { isItemWorn } from './itemUses.js';
 

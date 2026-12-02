@@ -7,7 +7,11 @@ import { loadHandler } from './helpers/sourceHandler.mjs';
 
 const engine = await loadEngineBundle(`
   export * from './src/engine/index.ts';
-  export { getEntityOwnerIds, withTokenDisposition } from '@vtt/shared';
+  export {
+    formatDistance,
+    getEntityOwnerIds,
+    withTokenDisposition,
+  } from '@vtt/shared';
 `);
 
 const labels = await loadEngineBundle(
@@ -96,7 +100,6 @@ function token(actorId, disposition) {
  * @param {number} options.answer - какой вариант выбрать в плашке
  * @param {number} options.rollTotal - итог броска окна; нет — окно не бросает
  * @param {string} options.rollMessageId - id сообщения броска; нет — броска в чате нет
- * @param {boolean} options.gmOnlyChat - хост умеет сообщения «только для мастера»
  * @param {object} options.sight - видимость сцены; нет — фактов нет
  * @returns {Promise<object>} функции и журналы
  */
@@ -110,7 +113,6 @@ async function loadHide({
   answer = 0,
   rollTotal,
   rollMessageId,
-  gmOnlyChat = false,
   sight,
 } = {}) {
   const world = new Map(
@@ -181,7 +183,6 @@ async function loadHide({
 
       return next;
     },
-    canSendGmOnlyChat: () => gmOnlyChat,
     resolveClientSceneSight: () => sight,
     useSystemToastStore: () => ({ add: (toast) => log.toasts.push(toast) }),
     useChatStore: () => ({
@@ -312,7 +313,7 @@ describe('засада на столе', () => {
     );
   });
 
-  it('персонаж игрока: сообщение всем; существо ведущего — бросок ведущему, чат молчит', async () => {
+  it('персонаж игрока: сообщение всем; существо ведущего — бросок и сообщение только ведущему', async () => {
     const player = await loadHide({ entities: [rogue], rollTotal: 17 });
 
     player.startHide(player.world.get('rogue'));
@@ -326,6 +327,13 @@ describe('засада на столе', () => {
     );
 
     assert.equal(player.log.messages.length, 1);
+
+    assert.equal(
+      player.log.messageOptions[0].gmOnly,
+      undefined,
+      'засада персонажа игрока видна всем',
+    );
+
     assert.equal(player.world.get('rogue').activeEffects[0].searchDc, 17);
 
     const gm = await loadHide({ entities: [goblin], rollTotal: 19 });
@@ -333,37 +341,14 @@ describe('засада на столе', () => {
     gm.startHide(gm.world.get('goblin'));
 
     assert.equal(gm.log.windows[0].options.rollVisibility, 'gm');
-    assert.deepEqual(gm.log.messages, [], 'в общий чат ни «в засаде», ни Сл');
-    assert.equal(gm.log.toasts[0].description, 'Сл поиска: 19');
-    assert.equal(gm.world.get('goblin').activeEffects[0].searchDc, 19);
-  });
 
-  it('существо ведущего на хосте с gmOnly: сообщение только ведущему', async () => {
-    const gm = await loadHide({
-      entities: [goblin],
-      rollTotal: 19,
-      gmOnlyChat: true,
-    });
+    assert.deepEqual(gm.log.messages, [
+      'Входит в засаду действием. Сл поиска: 19',
+    ]);
 
-    gm.startHide(gm.world.get('goblin'));
-
-    assert.equal(gm.log.messages.length, 1);
     assert.equal(gm.log.messageOptions[0].gmOnly, true);
     assert.deepEqual(gm.log.toasts, [], 'уведомление не нужно');
-
-    const player = await loadHide({
-      entities: [rogue],
-      rollTotal: 17,
-      gmOnlyChat: true,
-    });
-
-    player.startHide(player.world.get('rogue'));
-
-    assert.equal(
-      player.log.messageOptions[0].gmOnly,
-      undefined,
-      'засада персонажа игрока видна всем',
-    );
+    assert.equal(gm.world.get('goblin').activeEffects[0].searchDc, 19);
   });
 });
 
@@ -580,17 +565,27 @@ describe('поиск', () => {
 
 describe('полка действий', () => {
   /**
+   * Режим вида перемещения ядра, в котором ничего не включено. Постоянный вид
+   * фишки (`setActive` / `activeOf`) ядро VTTG 0.9.945+ даёт всегда
+   */
+  const IDLE_MOVEMENT_MODE = {
+    set: () => {},
+    current: () => null,
+    setActive: () => Promise.resolve(true),
+    activeOf: () => null,
+  };
+
+  /**
    * Регистрация засады на заглушке API ядра.
    *
-   * @param {boolean} withShelf - есть ли у ядра полка
    * @param {object} selected - выделенная сущность
-   * @param {object} [movementMode] - режим вида перемещения ядра (VTTG 0.9.751+)
+   * @param {object} [movementMode] - режим вида перемещения ядра
+   * @param {object[]} [sceneTokens] - фишки текущей сцены
    * @returns {Promise<object>} журнал регистраций
    */
   async function registerOn(
-    withShelf,
     selected,
-    movementMode,
+    movementMode = IDLE_MOVEMENT_MODE,
     sceneTokens = [],
   ) {
     const calls = [];
@@ -600,16 +595,12 @@ describe('полка действий', () => {
       chatFollowUpActions: (registration) => {
         registered.followUps = registration;
       },
-      ...(movementMode ? { movementMode } : {}),
-      ...(withShelf
-        ? {
-            actionShelf: (provider) => {
-              registered.shelf = provider;
+      movementMode,
+      actionShelf: (provider) => {
+        registered.shelf = provider;
 
-              return { refresh: () => {} };
-            },
-          }
-        : {}),
+        return { refresh: () => {} };
+      },
     };
 
     const ports = {
@@ -639,10 +630,20 @@ describe('полка действий', () => {
       buildVerticalMovementModes: engine.buildVerticalMovementModes,
       resolveMovementModesState: engine.resolveMovementModesState,
       useWorldStore: () => ({ currentScene: { tokens: sceneTokens } }),
+      JUMP_RUN_UP_FEET: engine.JUMP_RUN_UP_FEET,
+      LEVITATE_VERTICAL_FEET: engine.LEVITATE_VERTICAL_FEET,
+      formatDistance: engine.formatDistance,
+      RULES_DISTANCE_UNIT: engine.RULES_DISTANCE_UNIT,
+      toSceneFeetLimit: engine.toSceneFeetLimit,
     };
 
+    ports.formatRulesFeetOnScene = await loadHandler(
+      'src/client/composables/sceneDistanceLabel.ts',
+      'formatRulesFeetOnScene',
+      ports,
+    );
+
     for (const name of [
-      'findMovementModeControl',
       'describeJump',
       'JUMP_SHELF_BUTTON_BASE',
       'buildJumpShelfButton',
@@ -656,7 +657,7 @@ describe('полка действий', () => {
 
     for (const name of [
       'FLIGHT_BUTTON_SPECS',
-      'hasActiveModeControl',
+      'resolveSpecTooltip',
       'findEntityTokenId',
       'buildFlightShelfButtons',
     ]) {
@@ -666,18 +667,6 @@ describe('полка действий', () => {
         ports,
       );
     }
-
-    ports.hasActionShelf = await loadHandler(
-      'src/client/composables/actionShelf.ts',
-      'hasActionShelf',
-      ports,
-    );
-
-    ports.registerActionShelf = await loadHandler(
-      'src/client/composables/actionShelf.ts',
-      'registerActionShelf',
-      ports,
-    );
 
     for (const name of [
       'runWithLiveEntity',
@@ -705,19 +694,17 @@ describe('полка действий', () => {
     return registered;
   }
 
-  it('без полки у ядра — ничего; кнопок под сообщением нет никогда', async () => {
-    const without = await registerOn(false, rogue);
+  it('полка регистрируется; кнопок под сообщением нет никогда', async () => {
+    const registered = await registerOn(rogue);
 
-    assert.equal(without.shelf, null);
-    assert.equal(without.followUps, null);
-
-    const withShelf = await registerOn(true, rogue);
-
-    assert.equal(withShelf.followUps, null);
+    assert.notEqual(registered.shelf, null);
+    assert.equal(registered.followUps, null);
   });
 
   it('четыре кнопки по порядку; недоступные без обработчика; «Спрятаться» горит в засаде', async () => {
-    const plain = await registerOn(true, rogue);
+    // Герою полки нужны Сила и Скорость: по ним кнопка «Прыжок» пишет дальность
+    const heroSystem = { abilities: { strength: 10 }, movement: { walk: 30 } };
+    const plain = await registerOn(entity('rogue', { system: heroSystem }));
     const buttons = plain.shelf.list({ entityId: 'rogue' });
 
     assert.deepEqual(
@@ -735,15 +722,18 @@ describe('полка действий', () => {
     assert.equal(buttons[0].disabledReason, 'В разработке');
     assert.equal(buttons[0].onClick, undefined);
 
-    // Старое приложение режима прыжка не умеет
-    assert.equal(buttons[1].disabled, true);
-    assert.equal(buttons[1].disabledReason, 'Нужен VTTG 0.9.751 или новее');
-    assert.equal(buttons[1].onClick, undefined);
+    assert.equal(
+      typeof buttons[1].onClick,
+      'function',
+      'режим прыжка у ядра есть всегда',
+    );
 
     assert.equal(buttons[2].active, false);
     assert.equal(typeof buttons[3].onClick, 'function');
 
-    const hidden = await registerOn(true, hiddenEntity('rogue', 15));
+    const hidden = await registerOn(
+      hiddenEntity('rogue', 15, { system: heroSystem }),
+    );
 
     assert.equal(hidden.shelf.list({ entityId: 'rogue' })[2].active, true);
 
@@ -795,7 +785,7 @@ describe('полка действий', () => {
       { id: 'flyer-token', actorId: 'flyer', x: 0, y: 0, scale: 1 },
     ];
 
-    const shelf = (await registerOn(true, flyer, movementMode, tokens)).shelf;
+    const shelf = (await registerOn(flyer, movementMode, tokens)).shelf;
 
     const findFly = () =>
       shelf
@@ -811,21 +801,15 @@ describe('полка действий', () => {
     findFly().onClick();
     assert.deepEqual(calls[1], ['flyer-token', null], 'приземлиться');
 
-    const oldCore = (
-      await registerOn(
-        true,
-        flyer,
-        { set: () => {}, current: () => null },
-        tokens,
-      )
-    ).shelf;
+    const withoutToken = (await registerOn(flyer, IDLE_MOVEMENT_MODE, []))
+      .shelf;
 
     assert.equal(
-      oldCore
+      withoutToken
         .list({ entityId: 'flyer', tokenId: 'flyer-token' })
         .some((button) => button.id === 'fly'),
       false,
-      'ядро без включения состоянием — кнопки нет',
+      'без фишки героя на сцене — кнопки нет',
     );
   });
 
@@ -847,7 +831,7 @@ describe('полка действий', () => {
       system: { abilities: { strength: 15 }, movement: { walk: 30 } },
     });
 
-    const shelf = (await registerOn(true, jumper, movementMode)).shelf;
+    const shelf = (await registerOn(jumper, movementMode)).shelf;
     const idleJump = shelf.list({ entityId: 'jumper' })[1];
 
     assert.equal(idleJump.disabled, undefined);
@@ -871,7 +855,7 @@ describe('полка действий', () => {
       system: { abilities: { strength: 15 }, movement: { walk: 0 } },
     });
 
-    const stuck = (await registerOn(true, still, movementMode)).shelf.list({
+    const stuck = (await registerOn(still, movementMode)).shelf.list({
       entityId: 'still',
     })[1];
 

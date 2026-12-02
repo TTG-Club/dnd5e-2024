@@ -13,8 +13,6 @@
  * одному.
  */
 
-import type { AbilityType } from '@vtt/shared';
-
 import type {
   CounterDefinitionExtras,
   CounterRecovery,
@@ -23,7 +21,7 @@ import type {
 } from './classTypes.js';
 import type { DnDActor } from './dndEntities.js';
 import type { FormulaContext } from './formulaParser.js';
-import type { ActorCounterState } from './types.js';
+import type { AbilityType, ActorCounterState } from './types.js';
 
 import { z } from 'zod';
 

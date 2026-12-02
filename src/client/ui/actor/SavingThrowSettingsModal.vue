@@ -14,8 +14,8 @@
    * общие, различаются только места записи — поэтому владения и настройка
    * приходят готовыми полями, а не вытаскиваются окном из самой записи.
    */
-  import type { AbilityType } from '@vtt/shared';
   import type {
+    AbilityType,
     DnDCustomBonus,
     DnDCustomBonusContext,
     DnDSavingThrowSettings,

@@ -1,4 +1,3 @@
-import type { DefensibleDamageType } from '@vtt/shared';
 import type {
   ActiveEffect,
   ActorSpeciesEntry,
@@ -6,6 +5,7 @@ import type {
   CreatureSize,
   DamageDefenseEntry,
   DamageDefenseKind,
+  DefensibleDamageType,
   DnDActor,
   EffectFlagKey,
   FeatChoice,
@@ -52,6 +52,7 @@ import {
   resolveFeatChoiceCount,
   resolveFeatChoicesToAsk,
   resolveSpeciesVision,
+  RULES_DISTANCE_UNIT,
   speciesSpellOpensAt,
   withActivationDefaults,
   withTakenFeatAnswers,
@@ -918,7 +919,7 @@ export function useSpeciesWizard(
       movement: {
         ...speciesMovement,
         hover: false, // by default false
-        units: 'ft',
+        units: RULES_DISTANCE_UNIT,
       },
       proficiencies: baseProficiencies,
     };

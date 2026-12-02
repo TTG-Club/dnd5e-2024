@@ -22,6 +22,7 @@
     applyEffectChangeModeChoice,
     canStepEffectChangeValue,
     DEFAULT_EFFECT_CHANGE_PRIORITY,
+    describeChangeValue,
     describeEffectChangeCondition,
     describeEffectChangeKey,
     describeEffectChangeValueHint,
@@ -33,6 +34,7 @@
     getEffectChangeModeChoice,
     getEffectChangeShownValue,
     isDiceFormulaValue,
+    isDistanceEffectChangeKey,
     isEffectModifierSubmenu,
     isEffectTargetKey,
     isIgnoredAlternativesCondition,
@@ -47,6 +49,7 @@
     validateFormula,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWorldDistance } from '../../../composables/worldDistance';
   import {
     ACTIVE_EFFECT_DEFAULTS,
     SCROLLABLE_DROPDOWN_UI,
@@ -71,6 +74,8 @@
     /** Показывать приоритет у всех строк */
     showPriorityField: boolean;
   }>();
+
+  const { measure, isFeetWorld } = useWorldDistance();
 
   const changes = defineModel<EffectChange[]>('changes', { required: true });
 
@@ -153,6 +158,10 @@
    * @returns текст пояснения либо пустая строка
    */
   function describeValueHelp(change: EffectChange): string {
+    if (isDistanceInOtherUnit(change)) {
+      return EFFECT_CHANGE_ROW_LABELS.distanceInFeetHint;
+    }
+
     if (change.key === SNEAK_ATTACK_DAMAGE_KEY) {
       return EFFECT_CHANGE_ROW_LABELS.sneakAttackDamageHint;
     }
@@ -186,11 +195,27 @@
    * @returns подпись либо пустая строка, если значение понятно и так
    */
   function describeValueLabel(change: EffectChange): string {
-    const readable = describeEffectChangeValueHint(change);
+    // Расстояние в мире не в футах: значение записано в футах правил, и
+    // подпись показывает его в единице мира даже для простого числа
+    const readable =
+      isDistanceInOtherUnit(change) && change.value.trim()
+        ? describeChangeValue(change, measure.value)
+        : describeEffectChangeValueHint(change, measure.value);
 
     return readable
       ? `${EFFECT_CHANGE_ROW_LABELS.valueReadablePrefix}${readable}`
       : '';
+  }
+
+  /**
+   * Расстояние ли значение строки, а мир меряет не футами: число строки — в
+   * футах правил, и форма это поясняет.
+   *
+   * @param change - строка модификатора
+   * @returns `true` для скоростей и прыжков в метрическом мире
+   */
+  function isDistanceInOtherUnit(change: EffectChange): boolean {
+    return !isFeetWorld.value && isDistanceEffectChangeKey(change.key);
   }
 
   /** Строки с вычисленными подписями и видимостью полей */

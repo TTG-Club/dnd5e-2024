@@ -8,11 +8,10 @@
  */
 
 import type {
-  AbilityType,
   DiceRollData,
   DistanceUnit,
-  SkillType,
-  WeaponRangeType,
+  RulesDistanceMeasure,
+  SceneDistanceGrid,
 } from '@vtt/shared';
 
 import type {
@@ -27,12 +26,18 @@ import type {
   CreatureActionRangeType,
 } from './creatureTypes.js';
 import type { DamageApplyResult } from './damageUtils.js';
-import type { DnDGameItem, Spell } from './dndEntities.js';
+import type { DnDGameItem, Spell, WeaponRangeType } from './dndEntities.js';
 import type { EffectTriggerSaveMode } from './effectTriggerTypes.js';
+import type { AbilityType, SkillType } from './types.js';
 
 import { z } from 'zod';
 
-import { convertDistance, DEFAULT_DISTANCE_UNIT } from '@vtt/shared';
+import {
+  convertDistance,
+  convertNamedDistance,
+  convertSceneDistanceToRules,
+  convertWorldMeasureDistance,
+} from '@vtt/shared';
 
 import {
   buildSaveVsConditionFlag,
@@ -230,8 +235,14 @@ export interface AttackResult {
   isHitUnknown: boolean;
 }
 
+/**
+ * Граней у к20 — кость атак, проверок и спасбросков. На ней же крит: ядру
+ * система объявляет её кубиком с подсветкой максимума и единицы в чате.
+ */
+export const D20_SIDES = 20;
+
 /** Натуральная 20: крит по правилам и всегда попадание */
-const NATURAL_CRIT_ROLL = 20;
+const NATURAL_CRIT_ROLL = D20_SIDES;
 
 /** Флаг «любое попадание по этому существу — критическое» */
 export const FORCE_CRITICAL_FLAG = 'attacksAgainst.forceCritical';
@@ -1078,27 +1089,60 @@ export const D20_DICE_BY_MODE: Readonly<Record<AttackRollMode, string>> = {
   disadvantage: '2к20kl1',
 };
 
-/** Граней у к20 */
-const D20_SIDES = 20;
-
 /**
  * Бросает к20 без роллера (сервер, авто-спасброски): с преимуществом —
- * большая из двух, с помехой — меньшая.
+ * большая из двух, с помехой — меньшая. Тот же бросок, что
+ * {@link rollD20DataWithMode}, без данных для чата.
  *
  * @param rollMode - режим броска
  * @returns значение кости
  */
 export function rollD20WithMode(rollMode: AttackRollMode): number {
-  /** Одна к20 */
-  const rollOne = (): number => Math.floor(Math.random() * D20_SIDES) + 1;
+  return rollD20DataWithMode(rollMode).value;
+}
 
-  if (rollMode === 'normal') {
-    return rollOne();
-  }
+/**
+ * Бросает к20 без роллера и отдаёт кости для чата: одна к20 либо две — с
+ * преимуществом берётся большая, с помехой — меньшая. Формула и итог — без
+ * модификатора: его дописывает тот, кто бросок показывает.
+ *
+ * @param rollMode - режим броска
+ * @returns значение кости и данные броска
+ */
+export function rollD20DataWithMode(rollMode: AttackRollMode): {
+  value: number;
+  rollData: DiceRollData;
+} {
+  const count = rollMode === 'normal' ? 1 : 2;
 
-  const pair = [rollOne(), rollOne()];
+  const values = Array.from(
+    { length: count },
+    (): number => Math.floor(Math.random() * D20_SIDES) + 1,
+  );
 
-  return rollMode === 'advantage' ? Math.max(...pair) : Math.min(...pair);
+  const value =
+    rollMode === 'disadvantage' ? Math.min(...values) : Math.max(...values);
+
+  const keptIndex = values.indexOf(value);
+
+  return {
+    value,
+    rollData: {
+      formula: D20_DICE_BY_MODE[rollMode],
+      total: value,
+      dice: [
+        {
+          count,
+          sides: D20_SIDES,
+          values,
+          dropped: [...values.keys()].filter((index) => index !== keptIndex),
+          critSuccesses: value === D20_SIDES ? [keptIndex] : [],
+          critFailures: value === 1 ? [keptIndex] : [],
+        },
+      ],
+      details: `[${values.join(', ')}] = ${value}`,
+    },
+  };
 }
 
 /**
@@ -1133,92 +1177,329 @@ export function buildAttackFormula(
   return `${diceExpr}${sign}${Math.abs(attackModifier)}${bonusSuffix}`;
 }
 
+/** Единица, в которой записаны расстояния правил D&D: футы */
+export const RULES_DISTANCE_UNIT: DistanceUnit = 'ft';
+
+/** Крупная единица правил D&D: мили (дальность некоторых заклинаний) */
+export const RULES_LARGE_DISTANCE_UNIT: DistanceUnit = 'mi';
+
+/** Метры — мелкая единица метрической семьи */
+export const METER_DISTANCE_UNIT: DistanceUnit = 'm';
+
+/**
+ * Километры — крупная единица метрической семьи и опорная единица для миль
+ * правил на метрической сцене
+ */
+export const KILOMETER_DISTANCE_UNIT: DistanceUnit = 'km';
+
+/** Метрические единицы сцены: метры и километры */
+const METRIC_SCENE_UNITS: ReadonlySet<DistanceUnit> = new Set([
+  METER_DISTANCE_UNIT,
+  KILOMETER_DISTANCE_UNIT,
+]);
+
+/**
+ * Единицы записи, между которыми число переводится игровым пересчётом ядра
+ * (5 фт = 1,5 м), а не точным: футы правил и метры старых записей
+ */
+const GAME_CONVERTED_RECORD_UNITS: ReadonlySet<DistanceUnit> = new Set([
+  RULES_DISTANCE_UNIT,
+  METER_DISTANCE_UNIT,
+]);
+
+/** Множитель округления подписи расстояния сцены: до десятых */
+const SCENE_DISTANCE_LABEL_ROUNDING_FACTOR = 10;
+
+/**
+ * Километров в миле правил по игровому пересчёту ядра (1 миля = 1,5 км) —
+ * тем же, каким система мер мира показывает мили в километрах
+ */
+const GAME_KILOMETERS_PER_MILE = convertWorldMeasureDistance(
+  1,
+  RULES_LARGE_DISTANCE_UNIT,
+  KILOMETER_DISTANCE_UNIT,
+);
+
+/**
+ * Сторона клетки по правилам: 5 футов. Клетка правил для ядра
+ * (`getRulesCellSize`), масштаб новой сцены и запасной масштаб там, где сцена
+ * или ядро его не назвали (ауры, объём шаблона).
+ */
+export const RULES_FEET_PER_CELL = 5;
+
+/** Мера расстояний правил D&D: футы при клетке в 5 футов */
+export const RULES_DISTANCE: Readonly<RulesDistanceMeasure> = {
+  unit: RULES_DISTANCE_UNIT,
+  cellSize: RULES_FEET_PER_CELL,
+};
+
+/**
+ * Сцена, в единицы которой пересчитываются расстояния правил: её сетка
+ * (единица и масштаб) либо одна единица. С масштабом действует правило
+ * совпадения клеток ядра (`matchRulesCellToScene`): на сцене 1,5 м на клетку
+ * 5 футов — ровно клетка. Одна единица — пересчёт точный.
+ */
+export type SceneDistanceScale = DistanceUnit | SceneDistanceGrid;
+
+/**
+ * Размер клетки сцены, известной только по единице (`NaN`).
+ *
+ * Ядро при пересчёте расстояний правил в единицы сцены и обратно
+ * (`convertRulesDistance`, `convertSceneDistanceToRules`) сначала пробует
+ * правило совпадения клеток (`matchRulesCellToScene`). Оно работает только с
+ * положительным конечным масштабом сцены: на `NaN` проверка «масштаб больше
+ * нуля» не проходит, правило не действует, и ядро переводит число точным
+ * пересчётом единиц (`convertDistance`): 5 футов = 1,524 м, а не ровно одна
+ * клетка 1,5 м. Масштаб в точный пересчёт не входит, поэтому `NaN` в итог не
+ * попадает.
+ */
+const UNKNOWN_SCENE_CELL = Number.NaN;
+
+/**
+ * Сетка сцены из меры сцены.
+ *
+ * @param scene - сетка либо единица сцены
+ * @returns сетка сцены (с неизвестным размером клетки, если дана одна
+ *   единица)
+ */
+export function toSceneDistanceGrid(
+  scene: SceneDistanceScale,
+): SceneDistanceGrid {
+  return typeof scene === 'string'
+    ? { units: scene, scale: UNKNOWN_SCENE_CELL }
+    : scene;
+}
+
+/**
+ * Единица сцены из меры сцены.
+ *
+ * @param scene - сетка либо единица сцены
+ * @returns единица сцены
+ */
+export function resolveSceneScaleUnit(scene: SceneDistanceScale): DistanceUnit {
+  return typeof scene === 'string' ? scene : scene.units;
+}
+
+/**
+ * Допуск сравнения расстояний сцены: пересчёт идёт в дробных числах, и
+ * «ровно на пределе» не должно выпадать за предел из-за последнего знака
+ */
+const SCENE_DISTANCE_EPSILON = 1e-6;
+
+/**
+ * Не дальше ли расстояние предела — с допуском на дробные хвосты пересчёта.
+ *
+ * @param distance - расстояние, единицы сцены
+ * @param limit - предел, единицы сцены
+ * @returns `true`, если расстояние в пределе
+ */
+export function isWithinSceneLimit(distance: number, limit: number): boolean {
+  return (
+    distance <= limit + SCENE_DISTANCE_EPSILON * Math.max(1, Math.abs(limit))
+  );
+}
+
 /**
  * Предел дистанции из единиц записи в единицах сцены — одна мера для ударов
- * оружием, действий существ и заклинаний.
+ * оружием, действий существ, заклинаний и футов эффектов (ауры, «рядом»,
+ * толчки).
  *
- * Округление до целой единицы — пара к расстоянию до цели, которое
- * `measureTokenDistanceOnScene` тоже округляет: на клетке 1,5 м соседняя фишка
- * стоит в 2 м, и досягаемость 5 футов (1,524 м) без округления её бы не
- * пустила. На сцене в футах пересчёта нет, и пределы те же, что в записи.
- * Тем же способом пересчитываются футы эффектов: ауры, «союзник рядом»,
- * «рядом» у помощи выбраться.
+ * Футы правил переводятся общим пересчётом ядра (`convertNamedDistance` с
+ * мерой {@link RULES_DISTANCE}) — тем же, каким ядро переводит зрение, свет,
+ * ауры и виды перемещения, поэтому пределы правил совпадают с тем, что
+ * рисует сцена. На сцене 1,5 м на клетку действует правило совпадения клеток:
+ * досягаемость 5 футов — ровно 1,5 м, дальность 20/60 футов — 4/12 клеток. На
+ * сцене в футах пересчёта нет; на сцене 2 м на клетку пересчёт точный. Старая
+ * запись в метрах сначала переводится в футы правил игровым пересчётом
+ * ({@link convertRecordDistance}: 9 м — 30 фт), дальше — как футы.
+ *
+ * Мили правил на метрической сцене (метры, километры) переводятся игровым
+ * пересчётом системы мер ядра — 1 миля = 1,5 км: в метрическом мире форма и
+ * карточка показывают такую дальность в километрах по нему же, и «1 км» в
+ * карточке (0,6667 мили) — 1000 м на сцене, а не 1073 м точного пересчёта.
+ * На сцене в футах и милях пересчёт точный.
  *
  * @param value - предел в единицах записи
  * @param unit - единица записи
- * @param sceneUnit - единица сцены
+ * @param scene - сетка сцены (единица и масштаб) либо одна единица
  * @returns предел в единицах сцены
  */
 export function toSceneRangeLimit(
   value: number,
   unit: DistanceUnit,
-  sceneUnit: DistanceUnit,
+  scene: SceneDistanceScale,
 ): number {
-  return Math.round(convertDistance(value, unit, sceneUnit));
+  const sceneUnit = resolveSceneScaleUnit(scene);
+
+  if (unit === RULES_LARGE_DISTANCE_UNIT && METRIC_SCENE_UNITS.has(sceneUnit)) {
+    return convertDistance(
+      value * GAME_KILOMETERS_PER_MILE,
+      KILOMETER_DISTANCE_UNIT,
+      sceneUnit,
+    );
+  }
+
+  // Старая запись в метрах читается как футы правил игровым пересчётом:
+  // ведёт себя так же, как она же, пересохранённая формой в футах, и
+  // совпадает с показом в листе и карточке (9 м — 30 фт — 9 м)
+  if (unit === METER_DISTANCE_UNIT) {
+    return toSceneRangeLimit(
+      convertRecordDistance(value, unit, RULES_DISTANCE_UNIT),
+      RULES_DISTANCE_UNIT,
+      scene,
+    );
+  }
+
+  return convertNamedDistance(
+    value,
+    unit,
+    RULES_DISTANCE,
+    toSceneDistanceGrid(scene),
+  );
 }
 
-/** Единица, в которой записаны расстояния правил D&D: футы */
-export const RULES_DISTANCE_UNIT: DistanceUnit = 'ft';
+/**
+ * Число записи из одной единицы в другую: футы правил и метры старых записей
+ * — игровым пересчётом ядра (5 фт = 1,5 м, 9 м = 30 фт), как их показывает
+ * система мер мира; остальные единицы — точно.
+ *
+ * @param value - число в исходной единице
+ * @param fromUnit - исходная единица
+ * @param toUnit - целевая единица
+ * @returns число в целевой единице
+ */
+export function convertRecordDistance(
+  value: number,
+  fromUnit: DistanceUnit,
+  toUnit: DistanceUnit,
+): number {
+  return GAME_CONVERTED_RECORD_UNITS.has(fromUnit)
+    && GAME_CONVERTED_RECORD_UNITS.has(toUnit)
+    ? convertWorldMeasureDistance(value, fromUnit, toUnit)
+    : convertDistance(value, fromUnit, toUnit);
+}
+
+/**
+ * Досягаемость записи (оружия, действия существа) в её единице
+ * (`distanceUnit`): своя `reach` либо досягаемость по умолчанию — 5 футов
+ * правил, переведённые в единицу записи (у записи в метрах — 1,5 м, а не
+ * 5 м).
+ *
+ * @param record - запись с досягаемостью и единицей
+ * @param record.reach - досягаемость записи, её единица
+ * @param record.distanceUnit - единица записи; нет — футы
+ * @returns досягаемость в единице записи
+ */
+export function resolveRecordReach(record: {
+  reach?: number;
+  distanceUnit?: DistanceUnit;
+}): number {
+  return (
+    record.reach
+    ?? convertRecordDistance(
+      DEFAULT_REACH_FEET,
+      RULES_DISTANCE_UNIT,
+      record.distanceUnit ?? RULES_DISTANCE_UNIT,
+    )
+  );
+}
 
 /**
  * Предел правил в футах (аура, «рядом», толчок) в единицах сцены — тем же
  * способом, что дальность оружия ({@link toSceneRangeLimit}).
  *
  * @param feet - предел, футы
- * @param sceneUnit - единица сцены; нет — единица по умолчанию (футы)
+ * @param scene - сетка либо единица сцены; нет — футы
  * @returns предел в единицах сцены
  */
 export function toSceneFeetLimit(
   feet: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): number {
-  return toSceneRangeLimit(feet, RULES_DISTANCE_UNIT, sceneUnit);
+  return toSceneRangeLimit(feet, RULES_DISTANCE_UNIT, scene);
+}
+
+/**
+ * Расстояние сцены в футах правил — обратный пересчёт тем же правилом
+ * совпадения клеток ({@link toSceneRangeLimit}): 2 клетки по 1,5 м — ровно
+ * 10 футов.
+ *
+ * @param distance - расстояние, единицы сцены
+ * @param scene - сетка либо единица сцены; нет — футы
+ * @returns расстояние в футах
+ */
+export function toRulesFeet(
+  distance: number,
+  scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
+): number {
+  return convertSceneDistanceToRules(
+    distance,
+    RULES_DISTANCE,
+    toSceneDistanceGrid(scene),
+  );
+}
+
+/**
+ * Расстояние до цели, приведённое к целому числу футов правил и обратно в
+ * единицы сцены: допуск в полфута. На сетке расстояние и так кратно клетке;
+ * без сетки фишка, поставленная «почти вплотную» (5,4 фт), досягаема так же,
+ * как стоящая вплотную. На сцене в футах — то же, что округление до целого
+ * фута; на сцене 1,5 м на клетку соседняя фишка — ровно 1,5 м (5 футов).
+ *
+ * @param distance - расстояние, единицы сцены
+ * @param scene - сетка либо единица сцены
+ * @returns расстояние в единицах сцены
+ */
+export function snapSceneDistanceToRulesFoot(
+  distance: number,
+  scene: SceneDistanceScale,
+): number {
+  if (!Number.isFinite(distance)) {
+    return distance;
+  }
+
+  return toSceneFeetLimit(Math.round(toRulesFeet(distance, scene)), scene);
+}
+
+/**
+ * Расстояние сцены для подписи: до десятых (4,5 м), целые — без дроби.
+ *
+ * @param distance - расстояние, единицы сцены
+ * @returns округлённое число
+ */
+export function roundSceneDistanceLabel(distance: number): number {
+  return (
+    Math.round(distance * SCENE_DISTANCE_LABEL_ROUNDING_FACTOR)
+    / SCENE_DISTANCE_LABEL_ROUNDING_FACTOR
+  );
 }
 
 /**
  * Сколько полных шагов в футах уложилось в пройденный путь на сцене: «за
  * каждые 10 футов пути», «1к6 за каждые 10 футов падения».
  *
- * Шаг пересчитывается в единицы сцены тем же способом, что и пределы
- * дистанции ({@link toSceneRangeLimit}): n шагов уложились, если предел
- * n × шаг не дальше пути. Простое деление пересчитанных метров не годится:
- * 10 клеток по 1,5 м — 15 м = 49,2 фута, и шагов по 5 футов вышло бы 9, а
- * не 10. Путь на сцене не в футах округляется до целой единицы, как
- * расстояние до цели в `measureTokenDistanceOnScene`; на сцене в футах путь
- * не округляется, и счёт тот же, что делением.
+ * Путь переводится в футы правил тем же пересчётом, что и пределы дистанции
+ * ({@link toRulesFeet}): на сцене 1,5 м на клетку 10 клеток — ровно 50
+ * футов, и шагов по 5 футов — 10. Допуск на дробные хвосты пересчёта не даёт
+ * потерять шаг «ровно на границе».
  *
  * @param distance - пройденный путь, единицы сцены
  * @param stepFeet - шаг, футы
- * @param sceneUnit - единица сцены; нет — футы
+ * @param scene - сетка либо единица сцены; нет — футы
  * @returns число полных шагов; шаг не положительный — 0
  */
 export function countSceneRangeSteps(
   distance: number,
   stepFeet: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): number {
   if (!(stepFeet > 0) || !(distance > 0)) {
     return 0;
   }
 
-  const measured =
-    sceneUnit === RULES_DISTANCE_UNIT ? distance : Math.round(distance);
-
-  // Сверху с запасом в полединицы округления — дальше вниз до первого
-  // уложившегося числа шагов
-  let steps =
-    Math.floor(
-      convertDistance(measured + 1, sceneUnit, RULES_DISTANCE_UNIT) / stepFeet,
-    ) + 1;
-
-  while (
-    steps > 0
-    && toSceneFeetLimit(steps * stepFeet, sceneUnit) > measured
-  ) {
-    steps -= 1;
-  }
-
-  return steps;
+  return Math.floor(
+    toRulesFeet(distance, scene) / stepFeet + SCENE_DISTANCE_EPSILON,
+  );
 }
 
 /**
@@ -1228,39 +1509,42 @@ export function countSceneRangeSteps(
  * @param source - дальность и досягаемость источника
  * @param unit - единица чисел источника
  * @param distance - расстояние до цели в единицах сцены
- * @param sceneUnit - единица сцены
+ * @param scene - сетка либо единица сцены
  * @returns разрешён ли удар и с помехой ли
  */
 function checkAttackRangeOnScene(
   source: Pick<CreatureAction, 'rangeType' | 'range' | 'reach'>,
   unit: DistanceUnit,
   distance: number,
-  sceneUnit: DistanceUnit,
+  scene: SceneDistanceScale,
 ): { allowed: boolean; disadvantage: boolean } {
   if (source.rangeType === 'ranged' && source.range) {
-    const normalRange = toSceneRangeLimit(source.range.normal, unit, sceneUnit);
+    const normalRange = toSceneRangeLimit(source.range.normal, unit, scene);
 
     const longRange = toSceneRangeLimit(
       source.range.long ?? source.range.normal,
       unit,
-      sceneUnit,
+      scene,
     );
 
-    if (distance > longRange) {
+    if (!isWithinSceneLimit(distance, longRange)) {
       return { allowed: false, disadvantage: false };
     }
 
-    return { allowed: true, disadvantage: distance > normalRange };
+    return {
+      allowed: true,
+      disadvantage: !isWithinSceneLimit(distance, normalRange),
+    };
   }
 
-  // Ближний бой: проверяем reach
-  const reach = toSceneRangeLimit(
-    source.reach ?? DEFAULT_REACH_FEET,
-    unit,
-    sceneUnit,
-  );
+  // Ближний бой: досягаемость записи — в её единице, а досягаемость по
+  // умолчанию — 5 футов правил, даже у записи в метрах
+  const reach =
+    source.reach === undefined
+      ? toSceneFeetLimit(DEFAULT_REACH_FEET, scene)
+      : toSceneRangeLimit(source.reach, unit, scene);
 
-  return { allowed: distance <= reach, disadvantage: false };
+  return { allowed: isWithinSceneLimit(distance, reach), disadvantage: false };
 }
 
 /**
@@ -1271,19 +1555,19 @@ function checkAttackRangeOnScene(
  *
  * @param weapon - оружие для атаки
  * @param distance - расстояние до цели в единицах сцены
- * @param sceneUnit - единица сцены (по умолчанию футы)
+ * @param scene - сетка либо единица сцены (по умолчанию футы)
  * @returns объект с результатом проверки
  */
 export function checkRange(
   weapon: DnDGameItem,
   distance: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): { allowed: boolean; disadvantage: boolean } {
   return checkAttackRangeOnScene(
     weapon,
-    weapon.distanceUnit ?? DEFAULT_DISTANCE_UNIT,
+    weapon.distanceUnit ?? RULES_DISTANCE_UNIT,
     distance,
-    sceneUnit,
+    scene,
   );
 }
 
@@ -1308,24 +1592,27 @@ export function checkRange(
  *
  * @param action - действие существа
  * @param distance - расстояние до цели в единицах сцены
- * @param sceneUnit - единица сцены (по умолчанию футы)
+ * @param scene - сетка либо единица сцены (по умолчанию футы)
  * @returns объект с результатом проверки
  */
 export function checkCreatureActionRange(
   action: CreatureAction,
   distance: number,
-  sceneUnit: DistanceUnit = DEFAULT_DISTANCE_UNIT,
+  scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): { allowed: boolean; disadvantage: boolean } {
-  const unit = action.distanceUnit ?? DEFAULT_DISTANCE_UNIT;
+  const unit = action.distanceUnit ?? RULES_DISTANCE_UNIT;
 
   if (!action.rangeType && action.range) {
     const maxRange = toSceneRangeLimit(
       action.range.long ?? action.range.normal,
       unit,
-      sceneUnit,
+      scene,
     );
 
-    return { allowed: distance <= maxRange, disadvantage: false };
+    return {
+      allowed: isWithinSceneLimit(distance, maxRange),
+      disadvantage: false,
+    };
   }
 
   if (action.rangeType === 'meleeOrRanged') {
@@ -1333,7 +1620,7 @@ export function checkCreatureActionRange(
       { ...action, rangeType: 'melee' },
       unit,
       distance,
-      sceneUnit,
+      scene,
     );
 
     return meleeCheck.allowed
@@ -1342,11 +1629,11 @@ export function checkCreatureActionRange(
           { ...action, rangeType: 'ranged' },
           unit,
           distance,
-          sceneUnit,
+          scene,
         );
   }
 
-  return checkAttackRangeOnScene(action, unit, distance, sceneUnit);
+  return checkAttackRangeOnScene(action, unit, distance, scene);
 }
 
 /**
@@ -1360,22 +1647,22 @@ export function checkCreatureActionRange(
  * - `self` / `sight` или дистанция 0: без ограничений.
  *
  * @param spell - заклинание
- * @param sceneUnit - единица измерения сцены
+ * @param scene - сетка либо единица сцены
  * @returns предел дистанции в единицах сцены (null — дистанция не ограничена)
  */
 export function getSpellMaxRange(
   spell: Spell,
-  sceneUnit: DistanceUnit,
+  scene: SceneDistanceScale,
 ): number | null {
   if (spell.deliveryType === 'melee' || spell.deliveryType === 'touch') {
-    return toSceneRangeLimit(DEFAULT_REACH_FEET, 'ft', sceneUnit);
+    return toSceneFeetLimit(DEFAULT_REACH_FEET, scene);
   }
 
   if (
     (spell.deliveryType === 'ranged' || spell.deliveryType === 'none')
     && spell.range > 0
   ) {
-    return toSceneRangeLimit(spell.range, spell.rangeUnit, sceneUnit);
+    return toSceneRangeLimit(spell.range, spell.rangeUnit, scene);
   }
 
   return null;
@@ -1411,19 +1698,19 @@ export function isSpellAreaPlacedAtRange(
  *
  * @param spell - заклинание
  * @param distance - расстояние до цели в единицах сцены
- * @param sceneUnit - единица измерения сцены
+ * @param scene - сетка либо единица сцены
  * @returns результат проверки и предел дистанции в единицах сцены
  *   (`maxRange: null` — дистанция не ограничена)
  */
 export function checkSpellRange(
   spell: Spell,
   distance: number,
-  sceneUnit: DistanceUnit,
+  scene: SceneDistanceScale,
 ): { allowed: boolean; maxRange: number | null } {
-  const maxRange = getSpellMaxRange(spell, sceneUnit);
+  const maxRange = getSpellMaxRange(spell, scene);
 
   return {
-    allowed: maxRange === null || distance <= maxRange,
+    allowed: maxRange === null || isWithinSceneLimit(distance, maxRange),
     maxRange,
   };
 }
