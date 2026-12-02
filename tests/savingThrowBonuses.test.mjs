@@ -17,7 +17,7 @@ import { reactive } from 'vue';
 export const fixture = reactive({
   rolls: [], formulas: [], messages: [], prompts: [], requests: [], entities: [],
   outcome: { status: 'noRecipient' }, ambient: [], modalCalls: [],
-  currentUser: null, isGM: false,
+  currentUser: null, isGM: false, modalOpen: false,
 });
 export const worldStore = {
   connectionState: { loggedAsUserId: 'player' },
@@ -41,7 +41,7 @@ export const modalManager = { openModal(component, props) {
   fixture.prompts.push({ component, props }); return 'save-modal';
 }, closeModal(modalId) { fixture.modalCalls.push(['close', modalId]); },
 bringToFront(modalId) { fixture.modalCalls.push(['front', modalId]); },
-getModal() { return undefined; },
+getModal() { return fixture.modalOpen ? { props: { open: true } } : undefined; },
 setModalMinimized(modalId, minimized) {
   fixture.modalCalls.push(['minimized', modalId, minimized]);
 } };
@@ -204,6 +204,7 @@ beforeEach(() => {
   runtime.fixture.outcome = { status: 'noRecipient' };
   runtime.fixture.currentUser = null;
   runtime.fixture.isGM = false;
+  runtime.fixture.modalOpen = false;
 });
 
 /** Создаёт эффект с полями реального контракта системы. */
@@ -988,7 +989,7 @@ it('«провал в успех» без ресурса — отказ сраз
 it('повторный вызов слота по открытому окну спасброска поднимает его, второго окна нет', () => {
   const entity = createEntity('actor', { autoSaves: false });
 
-  // Окно сразу открывается у броска «за адресата»; прямой запрос — карточкой
+  // Бросок «за адресата»: окно без карточки центра запросов
   const request = {
     entityId: entity.id,
     requestId: 'open-save-window',
@@ -1277,6 +1278,9 @@ it('«Бросить за всех» — только за цели одного
   assert.equal(fromCaster[0].answers.length, 1);
   assert.equal(fromCaster[1].answers.length, 1);
   assert.equal(fromOther.answers.length, 0);
+
+  // Запрос другого инициатора снят: очередь окон следующих проверок пуста
+  fromOther.cancelHandlers.at(-1)();
 });
 
 it('снятие запроса по карточке регистрируется один раз, сколько бы окно ни открывали', () => {
@@ -1305,6 +1309,9 @@ it('снятие запроса по карточке регистрируетс
   card.onAction('roll', []);
 
   assert.equal(log.cancelHandlers.length, 1);
+
+  // Запрос снят: очередь окон следующих проверок пуста
+  log.cancelHandlers[0]();
 });
 
 it('законный адресат по окну броска может засчитать исход и отказаться', () => {
@@ -1544,7 +1551,10 @@ function saveRequestFor(entity, requestId) {
   };
 }
 
-it('три цели одного адресата: три карточки с четырьмя исходами и «бросить за всех»', () => {
+it('три цели одного адресата: окно броска сразу и по одному, на карточке — «Бросить», «Отказаться» и «бросить за всех»', () => {
+  // Менеджер окон отвечает, что учтённое окно открыто — как в приложении
+  runtime.fixture.modalOpen = true;
+
   const heroes = ['a', 'b', 'c'].map((suffix) =>
     createEntity('actor', {
       id: `hero-${suffix}`,
@@ -1567,36 +1577,52 @@ it('три цели одного адресата: три карточки с ч
     return reply;
   });
 
-  // Окна сами не открываются — решение за карточкой
-  assert.equal(runtime.fixture.prompts.length, 0);
+  const { prompts } = runtime.fixture;
+
+  // Окно первой цели открылось само; остальные ждут своей очереди карточками
+  assert.equal(prompts.length, 1);
 
   const lastCard = (reply) => reply.log.cards.at(-1);
 
   assert.deepEqual(
     lastCard(replies[0]).actions.map((action) => action.id),
-    ['roll', 'forceSuccess', 'forceFailure', 'decline', 'rollAll'],
+    ['roll', 'decline', 'rollAll'],
   );
 
   assert.equal(lastCard(replies[0]).text, 'Герой a');
   assert.match(lastCard(replies[2]).actions.at(-1).label, /3$/u);
 
-  // Первая — бросить (окно), вторая — засчитан провал, третья — отказ
-  lastCard(replies[0]).onAction('roll', []);
-  assert.equal(runtime.fixture.prompts.length, 1);
-  assert.equal(runtime.fixture.prompts[0].props.allowForcedOutcome, true);
+  // Засчитать исход без броска можно в самом окне
+  assert.equal(prompts[0].props.allowForcedOutcome, true);
 
-  // Окно с карточки: закрытие — возврат к карточке, без подтверждения
-  assert.equal(runtime.fixture.prompts[0].props.confirmCancelText, undefined);
+  // Окно по запросу: закрытие — возврат к карточке, без подтверждения
+  assert.equal(prompts[0].props.confirmCancelText, undefined);
 
   runtime.fixture.rolls.push(rolled(20, [15], [], [2]));
 
-  runtime.fixture.prompts[0].props.onCheckRoll({
+  prompts[0].props.onCheckRoll({
     total: 20,
     natural: 15,
     modifier: 5,
   });
 
-  lastCard(replies[1]).onAction('forceFailure', []);
+  // Ответили — открылось окно следующей цели
+  assert.equal(prompts.length, 2);
+
+  // Крестик: окно спрятано, запрос ждёт на карточке, следующее окно не лезет
+  prompts[1].props.onCancel();
+
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(replies[1].log.answers, []);
+
+  // «Бросить» на карточке открывает окно заново; провал засчитан в окне
+  lastCard(replies[1]).onAction('roll', []);
+  assert.equal(prompts.length, 3);
+
+  prompts[2].props.onCheckRoll({ forced: 'failure' });
+
+  // Третья цель — её окно открылось следом; отказ — кнопкой карточки
+  assert.equal(prompts.length, 4);
   lastCard(replies[2]).onAction('decline', []);
 
   assert.deepEqual(replies[0].log.answers, [
@@ -1609,15 +1635,11 @@ it('три цели одного адресата: три карточки с ч
 
   assert.deepEqual(replies[2].log.answers, [{ declined: true }]);
 
-  // Честная строка о засчитанном провале — одна, от отвечающего
-  const forcedLines = runtime.fixture.messages.filter(([text]) =>
-    /провал засчитан без броска/u.test(text),
-  );
-
-  assert.equal(forcedLines.length, 1);
+  // Окно отказавшейся цели закрыто вместе с ответом
+  assert.deepEqual(runtime.fixture.modalCalls.at(-1), ['close', 'save-modal']);
 
   // Ответы приняты ровно по разу: повторный щелчок ничего не шлёт
-  lastCard(replies[1]).onAction('forceSuccess', []);
+  lastCard(replies[1]).onAction('decline', []);
   assert.equal(replies[1].log.answers.length, 1);
 });
 
@@ -1641,12 +1663,12 @@ it('«бросить за всех» бросает оставшиеся цел�
     return reply;
   });
 
-  replies[0].log.cards.at(-1).onAction('forceSuccess', []);
+  replies[0].log.cards.at(-1).onAction('decline', []);
 
   // Решённая карточка ушла: у оставшейся «за всех» больше нет
   assert.deepEqual(
     replies[1].log.cards.at(-1).actions.map((action) => action.id),
-    ['roll', 'forceSuccess', 'forceFailure', 'decline'],
+    ['roll', 'decline'],
   );
 
   runtime.fixture.rolls.push(rolled(9, [7], [], []));
@@ -1677,11 +1699,11 @@ it('снятый ядром запрос уходит из очереди, ос�
     handler();
   }
 
-  replies[0].log.cards.at(-1).onAction('forceSuccess', []);
+  replies[0].log.cards.at(-1).onAction('decline', []);
   assert.equal(replies[0].log.answers.length, 0, 'снятый запрос не отвечает');
 
-  replies[1].log.cards.at(-1).onAction('forceSuccess', []);
-  assert.equal(replies[1].log.answers[0].forced, 'success');
+  replies[1].log.cards.at(-1).onAction('decline', []);
+  assert.deepEqual(replies[1].log.answers, [{ declined: true }]);
 });
 
 it('инициатор: три цели — бросок, засчитанный провал, отказ; отказ одной строкой', async () => {
