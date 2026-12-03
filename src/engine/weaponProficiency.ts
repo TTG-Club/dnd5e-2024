@@ -261,3 +261,32 @@ export function weaponPropertyProficiencyLabel(
     name.toLocaleLowerCase(),
   ].join(WEAPON_PROPERTY_PROFICIENCY_LABEL_SEPARATOR);
 }
+
+/**
+ * Владеет ли персонаж видом оружия по своему списку владений.
+ *
+ * На листе владение лежит конкретными видами, но у старых листов и у даров
+ * встречается и категория целиком (`simple`): её вид наследует из справочника.
+ * Нужна флагу «только оружие, которым владеете» у выбора оружейного приёма —
+ * приём берут для оружия, а не для другого приёма.
+ *
+ * @param weapons - владения оружием с листа
+ * @param weaponKey - ключ базового вида оружия
+ * @param baseTypes - справочник базовых видов; по умолчанию системный
+ * @returns `true`, если вид есть в списке сам или своей категорией
+ */
+export function isProficientWithWeaponType(
+  weapons: readonly string[],
+  weaponKey: string,
+  baseTypes: readonly WeaponBaseTypeForProficiency[] = weaponBaseTypeReference,
+): boolean {
+  if (weapons.includes(weaponKey)) {
+    return true;
+  }
+
+  const category = baseTypes.find(
+    (baseType) => baseType.key === weaponKey,
+  )?.category;
+
+  return category !== undefined && weapons.includes(category);
+}

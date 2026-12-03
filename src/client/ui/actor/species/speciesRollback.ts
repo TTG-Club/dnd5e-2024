@@ -154,10 +154,14 @@ export function rollbackSpeciesProficiencies(
     });
   }
 
+  // Все списки — копиями: откат даров ниже и мастер вида дописывают в них и
+  // вычёркивают из них, а исходные массивы принадлежат листу хоста
   const rolledBack: DnDProficiencies = {
     ...proficiencies,
     skills,
     weapons,
+    weaponMasteries: [...(proficiencies.weaponMasteries ?? [])],
+    masteryProperties: [...(proficiencies.masteryProperties ?? [])],
     armor,
     tools,
     languages,

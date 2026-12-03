@@ -37,8 +37,13 @@
     state: SpeciesWizardState;
     /** Granted-заклинания особенностей вида с данными из компендиума */
     grantedSpells: ResolvedGrantedSpell[];
-    /** Лист персонажа: по нему сужаются пулы выборов даров */
+    /** Лист с владениями, которые выдаст вид: по нему сужаются пулы выборов даров */
     actor: DnDActor;
+    /**
+     * Тот же лист с ответами на выборы вида: по нему сужаются пулы черт вида,
+     * чтобы «Одарённый» не предлагал навык, уже названный «Умелостью»
+     */
+    featActor: DnDActor;
     /** Бонус мастерства — от него зависит количество у некоторых выборов */
     proficiencyBonus: number;
     /** Источники блоков даров featData с подготовленными вопросами */
@@ -356,7 +361,7 @@
       <WizardFeatPicker
         :choice="pick.choice"
         :feats="featChoiceFeats"
-        :actor="actor"
+        :actor="featActor"
         :excluded-categories="SPECIES_FEAT_DEFAULT_EXCLUDED_CATEGORIES"
         :model-value="selectedFeatId(pick)"
         @update:model-value="updateFeatPick(pick, $event)"
@@ -367,7 +372,7 @@
       <FeatChoicesFields
         v-if="pick.ownChoices.length > 0"
         :choices="pick.ownChoices"
-        :actor="actor"
+        :actor="featActor"
         :proficiency-bonus="proficiencyBonus"
         :spells="featChoiceSpells"
         :model-value="state.featPickAnswers[pick.pickKey] ?? {}"
@@ -388,7 +393,7 @@
 
       <FeatChoicesFields
         :choices="granted.ownChoices"
-        :actor="actor"
+        :actor="featActor"
         :proficiency-bonus="proficiencyBonus"
         :spells="featChoiceSpells"
         :model-value="state.featPickAnswers[granted.answersKey] ?? {}"

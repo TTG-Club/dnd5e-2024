@@ -94,6 +94,8 @@
     grantedFeatQuestions,
     needsCompendiumFeats,
     proficiencyBonus,
+    choiceActor,
+    featChoiceActor,
     buildUpdates,
   } = useSpeciesWizard(
     actorRef,
@@ -296,7 +298,8 @@
             v-model:state="state"
             :species-definition="speciesDefinition"
             :granted-spells="resolvedGrantedSpells"
-            :actor="actor"
+            :actor="choiceActor"
+            :feat-actor="featChoiceActor"
             :proficiency-bonus="proficiencyBonus"
             :feat-data-sources="featDataSources"
             :feat-choice-spells="featChoiceSpells"
