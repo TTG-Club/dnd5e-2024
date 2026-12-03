@@ -65,6 +65,8 @@ import {
   countsTowardPreparedSpells,
   evaluateCounterMaxFormula,
   expandChoiceScaling,
+  expandWeaponProficiencyKeys,
+  expandWeaponPropertyProficiencies,
   featChoicePendingCount,
   featureChoiceReplacementsUpTo,
   findScalingParentFeature,
@@ -611,7 +613,11 @@ function applyLevelFeatData(
       result.skills[skill] = 'proficient';
     }
 
-    pushUniqueValues(result.weapons, data.weaponProficiencies ?? []);
+    pushUniqueValues(
+      result.weapons,
+      expandWeaponPropertyProficiencies(data.weaponProficiencies ?? []),
+    );
+
     pushUniqueValues(result.weaponMasteries, data.weaponMasteries ?? []);
 
     pushUniqueValues(
@@ -3261,29 +3267,15 @@ export function useClassWizard(
       };
 
       /**
-       * Разворачивает список владений оружием: заменяет категории
-       * (напр. «simple») на конкретные ключи базовых типов оружия.
+       * Разворачивает список владений оружием в ключи базовых видов: категории
+       * («simple») и категории со свойством («martial:finesse») — правилом
+       * движка, по справочнику, пришедшему с сервера мира.
        *
-       * @param items - список ключей категорий или конкретного оружия
-       * @returns Плоский список ключей базовых типов оружия без дубликатов
+       * @param items - ключи владения из данных класса
+       * @returns Плоский список ключей базовых видов оружия без дубликатов
        */
-      const unpackWeapons = (items: string[]) => {
-        const result = new Set<string>();
-
-        for (const item of items) {
-          const matchedTypes = systemStore.weaponBaseTypes.filter(
-            (baseType) => baseType.category === item || baseType.key === item,
-          );
-
-          if (matchedTypes.length > 0) {
-            matchedTypes.forEach((baseType) => result.add(baseType.key));
-          } else {
-            result.add(item);
-          }
-        }
-
-        return Array.from(result);
-      };
+      const unpackWeapons = (items: string[]): string[] =>
+        expandWeaponProficiencyKeys(items, systemStore.weaponBaseTypes);
 
       const proficiencies = {
         armor: [...(existingProf?.armor ?? [])],

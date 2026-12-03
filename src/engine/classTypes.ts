@@ -633,7 +633,10 @@ export interface ClassDefinition {
    * категорию нельзя, и угаданное владение было бы хуже показанного.
    */
   armorProficienciesCustom?: string;
-  /** Владения: оружие (ключи baseType или 'simple'/'martial') */
+  /**
+   * Владения: оружие — ключи baseType, 'simple'/'martial' или категория со
+   * свойством ('martial:finesse'); см. `expandWeaponProficiencyKeys`
+   */
   weaponProficiencies: string[];
   /** Уточнение владения оружием свободным текстом; см. {@link armorProficienciesCustom} */
   weaponProficienciesCustom?: string;
@@ -1381,7 +1384,10 @@ export interface MulticlassProficiencies {
   armor: ArmorCategory[];
   /** Уточнение владения доспехами свободным текстом («только щиты») */
   armorCustom?: string;
-  /** Владения оружием (категории 'simple'/'martial' или конкретные ключи) */
+  /**
+   * Владения оружием: категории, категория со свойством ('martial:light') или
+   * конкретные ключи
+   */
   weapons: string[];
   /** Уточнение владения оружием свободным текстом */
   weaponsCustom?: string;

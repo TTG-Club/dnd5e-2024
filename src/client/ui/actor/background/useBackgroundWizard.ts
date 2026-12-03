@@ -25,6 +25,7 @@ import {
   calculateProficiencyBonus,
   classKeyFromUrl,
   collectFeatChoiceProficiencies,
+  expandWeaponPropertyProficiencies,
   getTotalLevel,
   getVisibleFeatChoices,
   normalizeBackgroundDefinition,
@@ -628,10 +629,12 @@ export function useBackgroundWizard(
       ...(grantedFeat?.armorProficiencies ?? []),
     ];
 
-    const extraWeapons = [
+    // Ключ по свойству («martial:finesse») ложится конкретными видами: так же
+    // их и снимает откат предыстории по записи на листе
+    const extraWeapons = expandWeaponPropertyProficiencies([
       ...(featData?.weaponProficiencies ?? []),
       ...(grantedFeat?.weaponProficiencies ?? []),
-    ];
+    ]);
 
     const extraTools = [
       ...(featData?.toolProficiencies ?? []),

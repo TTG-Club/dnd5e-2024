@@ -66,6 +66,7 @@
     findSpellInPacks,
     loadSpellPacks,
   } from '../../../composables/spellCompendium';
+  import { useWeaponProficiencyLabels } from '../../../composables/useWeaponProficiencyLabels';
   import CompendiumRefPickerModal from '../CompendiumRefPickerModal.vue';
   import {
     ABILITY_DELIMITER_OPTIONS,
@@ -174,9 +175,18 @@
     { value: 'shield', label: ARMOR_PROF_LABELS.shield },
   ];
 
-  const weaponOptions = Object.entries(WEAPON_PROF_LABELS).map(
-    ([value, label]) => ({ value, label }),
-  );
+  const { propertyProficiencyOptions, weaponProficiencyLabel } =
+    useWeaponProficiencyLabels();
+
+  // Категории и отдельные виды, затем «категория со свойством» — так класс
+  // мира может владеть, например, воинским фехтовальным оружием, как плут
+  const baseWeaponOptions = computed(() => [
+    ...Object.entries(WEAPON_PROF_LABELS).map(([value, label]) => ({
+      value,
+      label,
+    })),
+    ...propertyProficiencyOptions.value,
+  ]);
 
   const toolOptions = Object.entries(TOOL_PROF_LABELS).map(
     ([value, label]) => ({
@@ -251,6 +261,27 @@
   const multiclassArmorCustom = ref('');
   const multiclassWeapons = ref<string[]>([]);
   const multiclassWeaponsCustom = ref('');
+
+  // Сохранённый ключ, которого нет среди вариантов (вид оружия вне короткого
+  // списка, свойство, которого справочник мира пока не прислал), остаётся в
+  // списке со своей подписью: правка класса не должна прятать или терять его
+  const weaponOptions = computed(() => {
+    const knownValues = new Set(
+      baseWeaponOptions.value.map((option) => option.value),
+    );
+
+    const savedValues = new Set([
+      ...weaponProficiencies.value,
+      ...multiclassWeapons.value,
+    ]);
+
+    const extraOptions = [...savedValues]
+      .filter((value) => !knownValues.has(value))
+      .map((value) => ({ value, label: weaponProficiencyLabel(value) }));
+
+    return [...baseWeaponOptions.value, ...extraOptions];
+  });
+
   const multiclassTools = ref<string[]>([]);
   const multiclassSkillChoices = ref(0);
 

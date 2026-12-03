@@ -40,6 +40,7 @@ import { listFeatDamageDefenseChoices } from './featChoices.js';
 import { CLASS_FEATURE_NAMES } from './featPrerequisites.js';
 import { toolProficiencyLabel } from './toolProficiency.js';
 import { WEAPON_MASTERY_MAP } from './weaponMasteries.js';
+import { weaponPropertyProficiencyLabel } from './weaponProficiency.js';
 import { formatRulesFeetInWorld } from './worldDistance.js';
 
 /** Подписи владения доспехами (нет в shared — компактно дублируем). */
@@ -128,7 +129,12 @@ function proficiencyLine(featData: FeatData): string | null {
   if (featData.weaponProficiencies?.length) {
     parts.push(
       featData.weaponProficiencies
-        .map((weapon) => WEAPON_LABELS[weapon] ?? weapon)
+        .map(
+          (weapon) =>
+            WEAPON_LABELS[weapon]
+            ?? weaponPropertyProficiencyLabel(weapon)?.toLocaleLowerCase()
+            ?? weapon,
+        )
         .join(', '),
     );
   }

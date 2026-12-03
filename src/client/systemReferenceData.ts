@@ -62,8 +62,8 @@ const equipmentPropertySchema = z.object({
 const toolPropertySchema = equipmentPropertySchema;
 
 /**
- * Базовый вид оружия (`weapon-base-types.json`): категория, дальность, иконка
- * и необязательный оружейный приём
+ * Базовый вид оружия (`weapon-base-types.json`): категория, дальность, иконка,
+ * необязательный оружейный приём и свойства
  */
 const weaponBaseTypeSchema = z.object({
   ...referenceNamesShape,
@@ -72,6 +72,7 @@ const weaponBaseTypeSchema = z.object({
   rangeType: z.enum(WEAPON_RANGE_TYPES),
   icon: z.string(),
   mastery: z.string().optional(),
+  properties: z.array(z.string()).optional(),
 });
 
 /** Тип урона (`damage-types.json`): ключ — из словаря типов урона D&D */

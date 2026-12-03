@@ -45,6 +45,11 @@ import {
 } from './damageConstants.js';
 import { RITUAL_CASTING_TIME } from './spellTypes.js';
 import { WEAPON_MASTERIES, weaponMasteryName } from './weaponMasteries.js';
+import {
+  expandWeaponPropertyProficiencies,
+  isWeaponPropertyProficiencyKey,
+  weaponPropertyProficiencyLabel,
+} from './weaponProficiency.js';
 
 /** Владения актора — то, что выбор правит. */
 type ActorProficiencies = DnDActor['system']['proficiencies'];
@@ -161,6 +166,12 @@ export function resolveFeatChoiceValueType(
 
   if (types.length === 1) {
     return types[0];
+  }
+
+  // Ключа «категория со свойством» нет ни в одном справочнике, но вид у него
+  // однозначный — владение оружием
+  if (isWeaponPropertyProficiencyKey(value) && types.includes('weapon')) {
+    return 'weapon';
   }
 
   const owner = types.find((type) =>
@@ -320,8 +331,17 @@ function isProficient(
       return Boolean(proficiencies?.tools?.includes(value));
     case 'language':
       return Boolean(proficiencies?.languages?.includes(value));
-    case 'weapon':
-      return Boolean(proficiencies?.weapons?.includes(value));
+    case 'weapon': {
+      // Ключ по свойству («martial:finesse») на листе лежит конкретными видами:
+      // владение есть, когда есть все они
+      const weapons = proficiencies?.weapons ?? [];
+      const expanded = expandWeaponPropertyProficiencies([value]);
+
+      return (
+        expanded.length > 0
+        && expanded.every((weapon) => weapons.includes(weapon))
+      );
+    }
     case 'weaponMastery':
       return Boolean(proficiencies?.weaponMasteries?.includes(value));
     case 'masteryProperty':
@@ -1021,7 +1041,13 @@ function withDictionaryLabels(
   return options.map((option) =>
     option.name
       ? option
-      : { value: option.value, name: labels.get(option.value) ?? option.value },
+      : {
+          value: option.value,
+          name:
+            labels.get(option.value)
+            ?? weaponPropertyProficiencyLabel(option.value)
+            ?? option.value,
+        },
   );
 }
 
@@ -1127,7 +1153,9 @@ export function applyFeatChoiceSelections(
 
           break;
         case 'weapon':
-          addUnique(proficiencies.weapons, value);
+          for (const weapon of expandWeaponPropertyProficiencies([value])) {
+            addUnique(proficiencies.weapons, weapon);
+          }
 
           break;
         case 'weaponMastery':
@@ -1203,7 +1231,7 @@ export function collectFeatChoiceProficiencies(
 
           break;
         case 'weapon':
-          result.weapons.push(value);
+          result.weapons.push(...expandWeaponPropertyProficiencies([value]));
 
           break;
         case 'weaponMastery':
@@ -1265,7 +1293,9 @@ export function removeFeatChoiceSelections(
 
           break;
         case 'weapon':
-          removeValue(proficiencies.weapons, value);
+          for (const weapon of expandWeaponPropertyProficiencies([value])) {
+            removeValue(proficiencies.weapons, weapon);
+          }
 
           break;
         case 'weaponMastery':

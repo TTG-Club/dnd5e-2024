@@ -16,6 +16,7 @@
     ABILITY_LABELS,
     getFeatChoiceDefaultPool,
     isSkillType,
+    parseWeaponPropertyProficiencyKey,
     SKILL_ABILITY_MAP,
     TOOL_CATEGORIES,
     TOOLS_LIST,
@@ -23,6 +24,7 @@
     weaponMasteryName,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useWeaponProficiencyLabels } from '../../../composables/useWeaponProficiencyLabels';
   import { useSystemDataStore } from '../../../stores/systemDataStore';
   import ChoiceScalingRows from '../ChoiceScalingRows.vue';
   import { featCategoryFilterValue } from '../compendiumFilters';
@@ -99,6 +101,7 @@
   );
 
   const systemDataStore = useSystemDataStore();
+  const { propertyProficiencyOptions } = useWeaponProficiencyLabels();
 
   const modeOptions = [
     { value: 'all', label: FEAT_GRANTS_LABELS.modeAll },
@@ -149,6 +152,17 @@
     { value: 'martial', name: WEAPON_PROF_LABELS.martial },
   ];
 
+  /**
+   * Категория со свойством («Воинское: фехтовальное») — владение, как у плута;
+   * персонажу оно ляжет конкретными видами этой категории с этим свойством.
+   */
+  const weaponPropertyOptions = computed<FeatChoiceOption[]>(() =>
+    propertyProficiencyOptions.value.map(({ value, label }) => ({
+      value,
+      name: label,
+    })),
+  );
+
   const armorOptions: FeatChoiceOption[] = Object.entries(
     ARMOR_PROF_LABELS,
   ).map(([value, name]) => ({ value, name }));
@@ -165,7 +179,11 @@
     }
 
     if (kind === 'weapon') {
-      return [...weaponCategoryOptions, ...weaponOptions.value];
+      return [
+        ...weaponCategoryOptions,
+        ...weaponPropertyOptions.value,
+        ...weaponOptions.value,
+      ];
     }
 
     if (kind === 'weaponMastery') {
@@ -274,8 +292,15 @@
    */
   function facetOf(kind: GrantRowKind, value: string): string | undefined {
     if (kind === 'weapon') {
-      // Категория целиком («Простое оружие») попадает в свой же раздел фильтра:
-      // отобрав «Простое», автор видит и её, и всё простое оружие поимённо
+      // Категория целиком («Простое оружие») и категория со свойством попадают
+      // в свой же раздел фильтра: отобрав «Простое», автор видит и её, и всё
+      // простое оружие поимённо
+      const propertyProficiency = parseWeaponPropertyProficiencyKey(value);
+
+      if (propertyProficiency) {
+        return WEAPON_PROF_LABELS[propertyProficiency.category];
+      }
+
       return value === 'simple' || value === 'martial'
         ? WEAPON_PROF_LABELS[value]
         : WEAPON_PROF_LABELS[

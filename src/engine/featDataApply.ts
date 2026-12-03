@@ -3,6 +3,8 @@ import type { FeatData } from './featTypes.js';
 
 import { pushUnique, removeItems } from '@vtt/shared';
 
+import { expandWeaponPropertyProficiencies } from './weaponProficiency.js';
+
 /**
  * Общие примитивы применения блока даров `featData` к актору.
  *
@@ -48,7 +50,12 @@ export function applyFeatDataProficiencies(
     proficiencies.skills[skill] = 'proficient';
   }
 
-  pushUnique(proficiencies.weapons, featData?.weaponProficiencies ?? []);
+  // Ключ по свойству («martial:finesse») ложится конкретными видами
+  pushUnique(
+    proficiencies.weapons,
+    expandWeaponPropertyProficiencies(featData?.weaponProficiencies ?? []),
+  );
+
   pushUnique(proficiencies.weaponMasteries, featData?.weaponMasteries ?? []);
 
   pushUnique(
@@ -81,7 +88,11 @@ export function removeFeatDataProficiencies(
     Reflect.deleteProperty(proficiencies.skills, skill);
   }
 
-  removeItems(proficiencies.weapons, featData?.weaponProficiencies ?? []);
+  removeItems(
+    proficiencies.weapons,
+    expandWeaponPropertyProficiencies(featData?.weaponProficiencies ?? []),
+  );
+
   removeItems(proficiencies.weaponMasteries, featData?.weaponMasteries ?? []);
 
   removeItems(

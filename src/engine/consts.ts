@@ -13,6 +13,7 @@ import type {
   DnDEquipmentCategory,
   SpellUsesRecovery,
   ToolCategory,
+  WeaponCategory,
   WeaponProperty,
 } from './dndEntities.js';
 import type {
@@ -1687,3 +1688,25 @@ export const THROWN_WEAPON_PROPERTY: WeaponProperty = 'thrown';
 
 /** Свойство оружия «Фехтовальное»: по нему работает условие Скрытой атаки */
 export const FINESSE_WEAPON_PROPERTY: WeaponProperty = 'finesse';
+
+/**
+ * Разделитель в ключе владения оружием «по свойству»: `martial:finesse` —
+ * воинское оружие со свойством «Фехтовальное». Слева категория оружия, справа
+ * ключ свойства из `weapon-properties.json`.
+ */
+export const WEAPON_PROFICIENCY_PROPERTY_SEPARATOR = ':';
+
+/**
+ * Категория в подписи владения «по свойству» (`martial:finesse` →
+ * «Воинское: фехтовальное»)
+ */
+export const WEAPON_PROPERTY_PROFICIENCY_CATEGORY_LABELS: Record<
+  WeaponCategory,
+  string
+> = {
+  simple: 'Простое',
+  martial: 'Воинское',
+};
+
+/** Разделитель категории и свойства в подписи владения «по свойству» */
+export const WEAPON_PROPERTY_PROFICIENCY_LABEL_SEPARATOR = ': ';

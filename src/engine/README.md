@@ -234,6 +234,27 @@ calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
 - Конкретные: `"longsword"`, `"shortbow"`, `"handaxe"`
 - Категории: `"simple"`, `"martial"`
 
+В данных класса (`weaponProficiencies`, `multiclassProficiencies.weapons`) есть
+ещё ключ «категория со свойством» — `<simple|martial>:<свойство>`, где свойство —
+ключ из `weapon-properties.json`: плут 2024 — `["simple", "martial:finesse",
+"martial:light"]`, несколько ключей читаются как «или». Разделитель —
+`WEAPON_PROFICIENCY_PROPERTY_SEPARATOR` (`consts.ts`).
+
+Мастер класса разворачивает ключи правилом `expandWeaponProficiencyKeys`
+(`weaponProficiency.ts`) по полю `properties` видов из
+`weapon-base-types.json` (таблица оружия PHB 2024), так что **на актёре
+владение по свойству хранится уже развёрнутым** — конкретными видами (рапира,
+скимитар, короткий меч, кнут, ручной арбалет), как и `simple` у мастера.
+Поэтому `resolveWeaponProficiency` свойств не знает. Ключ с разделителем, у
+которого нет совпадений (неизвестное свойство), пропускается, а не ложится во
+владения сырой строкой; текст `weaponProficienciesCustom` остаётся подписью.
+
+Тот же ключ можно дать и даром (`featData.weaponProficiencies` или выбор вида
+`weapon` — черта, предыстория, вид, умение класса): применение и откат даров
+(`featDataApply.ts`, `featChoices.ts`) разворачивают его
+`expandWeaponPropertyProficiencies` по справочнику системы, а категории и
+конкретные виды кладут как раньше — `simple` из дара остаётся категорией.
+
 ## Критически важные поля для расчётов
 
 | Расчёт | Поле актёра | Поле оружия |
