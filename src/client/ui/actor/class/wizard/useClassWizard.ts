@@ -101,6 +101,7 @@ import {
   SKILLS_LIST,
   toFeatureChoiceKeys,
   withCounterMinimum,
+  withPendingSkillProficiencies,
   withTakenFeatAnswers,
 } from '@vtt/shared/system/dnd.js';
 
@@ -1938,6 +1939,27 @@ export function useClassWizard(
     };
   });
 
+  /** Навыки, названные умениями этого уровня, одним списком */
+  const chosenFeatureSkills = computed<SkillType[]>(() =>
+    Object.values(wizardState.selectedFeatureSkills).flat(),
+  );
+
+  /** Все навыки, отмеченные в этом мастере: класса и названные умениями */
+  const wizardChosenSkills = computed<SkillType[]>(() => [
+    ...wizardState.selectedSkills,
+    ...chosenFeatureSkills.value,
+  ]);
+
+  /**
+   * Лист для пулов выборов уровня: с навыками, отмеченными в этом мастере.
+   * «Компетентность» плута просит навык, которым персонаж владеет, а навыки
+   * класса ложатся на лист только по «Готово» — по сохранённому листу выбирать
+   * было бы не из чего.
+   */
+  const choiceActor = computed((): DnDActor =>
+    withPendingSkillProficiencies(actor.value, wizardChosenSkills.value),
+  );
+
   /**
    * Черты, которые дары уровня выдают без выбора, со строкой уровня своего
    * источника: вопросы такой черты спрашиваются в строке того, кто её дал.
@@ -2075,7 +2097,11 @@ export function useClassWizard(
     return isTakenFeatAnswered(
       taken,
       wizardState.featOwnChoices,
-      pendingActor.value,
+      // Навыки мастера — по той же причине, что у choiceActor
+      withPendingSkillProficiencies(
+        pendingActor.value,
+        wizardChosenSkills.value,
+      ),
       { weapons: weaponOptions.value },
       featChoiceProficiencyBonus.value,
     );
@@ -2380,7 +2406,7 @@ export function useClassWizard(
         (choice) =>
           featChoicePendingCount(
             choice,
-            actor.value,
+            choiceActor.value,
             {
               selections: wizardState.featDataChoices,
               weapons: weaponOptions.value,
@@ -2414,11 +2440,6 @@ export function useClassWizard(
     ...preparedFeatChoices.value,
     ...takenFeats.value.flatMap((taken) => taken.ownChoices),
   ]);
-
-  /** Навыки, названные умениями этого уровня, одним списком */
-  const chosenFeatureSkills = computed<SkillType[]>(() =>
-    Object.values(wizardState.selectedFeatureSkills).flat(),
-  );
 
   /** У каждого умения набрано столько навыков, сколько оно просит */
   const areFeatureSkillsComplete = computed(() =>
@@ -3827,6 +3848,7 @@ export function useClassWizard(
     skillChoicesCount,
     availableSkills,
     alreadyProficientSkills,
+    choiceActor,
     selectedEquipmentItems,
     selectedEquipmentCoins,
     levelRows,

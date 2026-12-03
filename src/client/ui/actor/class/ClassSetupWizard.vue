@@ -144,6 +144,7 @@
     skillChoicesCount,
     availableSkills,
     alreadyProficientSkills,
+    choiceActor,
     selectedEquipmentItems,
     selectedEquipmentCoins,
     levelRows,
@@ -658,7 +659,7 @@
             :subclass-key="wizardState.subclassKey"
             :subclass-label="classDefinition.subclassLabel"
             :feats="compendiumFeats"
-            :actor="actor"
+            :actor="choiceActor"
             :proficiency-bonus="featChoiceProficiencyBonus"
             :spells="featChoiceSpells"
             :granted-spells="resolvedGrantedSpells"
@@ -692,7 +693,7 @@
             :current-abilities="resolvedAbilities"
             :asi-state="wizardState.asi"
             :feats="compendiumFeats"
-            :actor="actor"
+            :actor="choiceActor"
             :feat-choice="asiFeatChoice"
             :taken-feat="asiTakenFeat"
             :feat-own-answers="asiFeatOwnAnswers"

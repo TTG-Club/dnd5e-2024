@@ -581,6 +581,45 @@ export function resolveFeatChoicePool(
 }
 
 /**
+ * Лист, на который уже легли навыки, выбранные в мастере, но ещё не сохранённые.
+ *
+ * Флаги «только то, чем (не) владеешь» сверяются с листом, а мастер пишет на него
+ * всё разом по «Готово». Без этой подстановки плут 1 уровня выбирал бы
+ * «Компетентность» из навыков, взятых до мастера, — то есть ни из чего: навыки
+ * класса, отмеченные шагом раньше, на листе ещё не появились. Компетентность не
+ * понижается до владения: уровень навыка только растёт.
+ *
+ * @param actor - лист персонажа
+ * @param skills - навыки, выбранные в мастере
+ * @returns новый лист; исходный не меняется
+ */
+export function withPendingSkillProficiencies(
+  actor: DnDActor,
+  skills: ReadonlyArray<SkillType>,
+): DnDActor {
+  if (skills.length === 0) {
+    return actor;
+  }
+
+  const proficiencies = actor.system.proficiencies;
+  const pendingSkills = { ...(proficiencies?.skills ?? {}) };
+
+  for (const skill of skills) {
+    if (pendingSkills[skill] !== 'expertise') {
+      pendingSkills[skill] = 'proficient';
+    }
+  }
+
+  return {
+    ...actor,
+    system: {
+      ...actor.system,
+      proficiencies: { ...proficiencies, skills: pendingSkills },
+    },
+  };
+}
+
+/**
  * Отвечать на выбор нечем: пул пуст. Требовать ответа в таком случае — значит запереть
  * шаг мастера: игрок видит подпись «вариантов нет» и неактивную кнопку, а сделать ничего
  * не может. Пустым пул бывает законно: «Знаток» просит навык, которым персонаж ещё не
