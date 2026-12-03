@@ -44,7 +44,7 @@
     'bring-to-front': [];
   }>();
 
-  const { formatRecord, recordValue, recordUnitShort } = useWorldDistance();
+  const { formatRecord } = useWorldDistance();
 
   /** JSON-payload заклинания для кнопки «Поделиться в чат» */
   const chatPayload = computed(() =>
@@ -302,11 +302,10 @@
                     <template v-if="spell.areaOfEffect">
                       {{ SPELL_DETAIL_LABELS.areaPrefix
                       }}{{
-                        recordValue(
+                        formatRecord(
                           spell.areaOfEffect.size,
                           spell.areaOfEffect.unit,
                         )
-                      }}{{ recordUnitShort(spell.areaOfEffect.unit)
                       }}{{ SPELL_DETAIL_LABELS.areaSuffix
                       }}<span
                         v-if="spell.areaOfEffect.resizable"
