@@ -38,6 +38,7 @@
     countsTowardPreparedSpells,
     damagePartIsHealing,
     findSpellCastBlock,
+    findSubclassDefinition,
     getClassPreparedValue,
     getPactSlotInfo,
     getPreparedLimitBreakdown,
@@ -436,11 +437,7 @@
         return undefined;
       }
 
-      const subclass = entry.subclassKey
-        ? definition.subclasses.find(
-            (candidate) => candidate.key === entry.subclassKey,
-          )
-        : undefined;
+      const subclass = findSubclassDefinition(definition, entry.subclassKey);
 
       for (const feature of [
         ...definition.features,

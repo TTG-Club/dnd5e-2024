@@ -68,6 +68,7 @@ import {
   featChoicePendingCount,
   featureChoiceReplacementsUpTo,
   findScalingParentFeature,
+  findSubclassDefinition,
   getActorAbilityModifiers,
   getActorProficiencyBonus,
   getAllClassFeatures,
@@ -1025,11 +1026,7 @@ export function useClassWizard(
       return null;
     }
 
-    return (
-      classDefinition.value.subclasses.find(
-        (subclass) => subclass.key === subKey,
-      ) ?? null
-    );
+    return findSubclassDefinition(classDefinition.value, subKey) ?? null;
   });
 
   /**
@@ -3022,11 +3019,7 @@ export function useClassWizard(
       wizardState.subclassKey
       || (existingIndex !== -1 ? classes[existingIndex].subclassKey : null);
 
-    const chosenSubclass = chosenSubclassKey
-      ? classDef.subclasses.find(
-          (subclass) => subclass.key === chosenSubclassKey,
-        )
-      : undefined;
+    const chosenSubclass = findSubclassDefinition(classDef, chosenSubclassKey);
 
     const effectiveSpellcasting =
       classDef.spellcasting ?? chosenSubclass?.spellcasting ?? null;

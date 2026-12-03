@@ -1240,6 +1240,29 @@ export function getAllClassFeatures(
 }
 
 /**
+ * Подкласс записи класса по ключу, выбранному на листе.
+ *
+ * Одним местом, потому что подкласс персонажа ищут и лист, и мастер класса, и
+ * расчёты движка (ресурсы, пределы подготовки), — и все по одному правилу.
+ *
+ * @param classDefinition - определение класса
+ * @param subclassKey - ключ подкласса; пусто — подкласс ещё не выбран
+ * @returns подкласс; undefined — не выбран или в записи класса его нет
+ */
+export function findSubclassDefinition(
+  classDefinition: ClassDefinition,
+  subclassKey: string | null | undefined,
+): SubclassDefinition | undefined {
+  if (!subclassKey) {
+    return undefined;
+  }
+
+  return classDefinition.subclasses.find(
+    (subclass) => subclass.key === subclassKey,
+  );
+}
+
+/**
  * Даёт ли класс повышение характеристик на этом уровне.
  *
  * Ключи строки таблицы уровней резолвятся в сами умения: флаг живёт на умении,

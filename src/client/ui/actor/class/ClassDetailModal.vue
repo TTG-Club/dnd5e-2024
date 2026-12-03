@@ -15,6 +15,7 @@
   import { useChatStore } from '@/stores/chatStore';
   import {
     classOwnCounterDefinitions,
+    findSubclassDefinition,
     subclassCounterDefinitions,
     toolProficiencyLabel,
     withCounterTableColumns,
@@ -198,11 +199,10 @@
       return null;
     }
 
-    return (
-      displayedClass.value?.subclasses.find(
-        (subclass) => subclass.key === selectedSubclassKey.value,
-      ) ?? null
-    );
+    return displayedClass.value
+      ? (findSubclassDefinition(displayedClass.value, selectedSubclassKey.value)
+          ?? null)
+      : null;
   });
 
   /**

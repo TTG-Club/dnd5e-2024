@@ -1249,6 +1249,78 @@ it('the cantrips tile does not count a thaumaturge cantrip marked always prepare
   assert.equal(createClericCantripsTab(false).currentCantripsCount.value, 4);
 });
 
+/**
+ * Плут с «Мистическим ловкачом»: у класса колонок подготовки нет, числа лежат
+ * только в таблице подкласса — так её отдаёт выгрузка `arcane-trickster-phb`.
+ */
+function arcaneTricksterRogue() {
+  return {
+    tableColumns: [{ key: 'sneakAttack', label: 'Скрытая атака' }],
+    levelTable: [
+      { level: 1, sneakAttack: '1к6' },
+      { level: 3, sneakAttack: '2к6' },
+    ],
+    subclasses: [
+      {
+        key: 'arcane-trickster',
+        tableColumns: [
+          { key: 'sneakAttack', label: 'Скрытая атака' },
+          { key: 'zagovory', label: 'Заговоры' },
+          { key: 'preparedSpells', label: 'Подг. закл.' },
+        ],
+        levelTable: [
+          { level: 3, zagovory: '3', preparedSpells: '3' },
+          { level: 4, preparedSpells: '4' },
+          { level: 10, zagovory: '4', preparedSpells: '7' },
+        ],
+      },
+    ],
+  };
+}
+
+it('a spellcasting subclass gives its prepared and cantrip limits from its own table', () => {
+  const rogueAt = (level, subclassKey) => [
+    { classKey: 'rogue', level, subclassKey },
+  ];
+
+  assert.equal(
+    engine.getClassPreparedValue(
+      rogueAt(4, 'arcane-trickster'),
+      arcaneTricksterRogue,
+      'spells',
+    ),
+    4,
+  );
+
+  assert.equal(
+    engine.getClassPreparedValue(
+      rogueAt(5, 'arcane-trickster'),
+      arcaneTricksterRogue,
+      'cantrips',
+    ),
+    3,
+  );
+
+  // Без подкласса (или другой подкласс) таблица плута ничего не даёт
+  assert.equal(
+    engine.getClassPreparedValue(
+      rogueAt(4, null),
+      arcaneTricksterRogue,
+      'spells',
+    ),
+    null,
+  );
+
+  assert.equal(
+    engine.getClassPreparedValue(
+      rogueAt(4, 'thief'),
+      arcaneTricksterRogue,
+      'cantrips',
+    ),
+    null,
+  );
+});
+
 it('the spell filter and row use the shared readiness rule and the template keeps the preparation event chain', () => {
   assert.equal(importsSpellReady(spellsTab), true);
   assert.equal(importsSpellReady(spellRow), true);

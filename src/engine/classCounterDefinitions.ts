@@ -5,6 +5,8 @@ import type {
 } from './classTypes.js';
 import type { ActorCounterState } from './types.js';
 
+import { findSubclassDefinition } from './classTypes.js';
+
 /**
  * Ресурсы класса и его подклассов из записи класса.
  *
@@ -48,8 +50,9 @@ export function subclassCounterDefinitions(
   definition: ClassDefinition,
   subclassKey: string,
 ): ClassCounterDefinition[] {
-  const subclass: SubclassDefinition | undefined = definition.subclasses?.find(
-    (entry) => entry.key === subclassKey,
+  const subclass: SubclassDefinition | undefined = findSubclassDefinition(
+    definition,
+    subclassKey,
   );
 
   const fromClass = (definition.counters ?? []).filter(
