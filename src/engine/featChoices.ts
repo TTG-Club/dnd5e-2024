@@ -602,13 +602,16 @@ export function withPendingSkillProficiencies(
   }
 
   const proficiencies = actor.system.proficiencies;
-  const pendingSkills = { ...(proficiencies?.skills ?? {}) };
+  const currentSkills = proficiencies?.skills ?? {};
 
-  for (const skill of skills) {
-    if (pendingSkills[skill] !== 'expertise') {
-      pendingSkills[skill] = 'proficient';
-    }
-  }
+  const pendingSkills = {
+    ...currentSkills,
+    ...Object.fromEntries(
+      skills
+        .filter((skill) => currentSkills[skill] !== 'expertise')
+        .map((skill) => [skill, 'proficient']),
+    ),
+  };
 
   return {
     ...actor,
