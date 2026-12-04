@@ -26,11 +26,6 @@
     sourceName: string;
     /** Группы, в которых выбирает бросающий */
     groups: readonly EffectVariantGroup[];
-    /**
-     * С чего начать выбор: группа → подпись варианта. Группа без записи и
-     * запись с незнакомой подписью начинают с первого варианта
-     */
-    initialChoices?: EffectVariantChoices;
     /** Выбор сделан */
     onConfirm: (choices: EffectVariantChoices) => void;
   }>();
@@ -41,20 +36,10 @@
     'bringToFront': [];
   }>();
 
-  /**
-   * Выбор по группам: по умолчанию первый вариант каждой либо переданный
-   * начальный (хват прошлой атаки)
-   */
+  /** Выбор по группам: по умолчанию первый вариант каждой */
   const choices = ref<Record<string, string>>(
     Object.fromEntries(
-      props.groups.map((group) => [
-        group.group,
-        group.labels.find(
-          (label) => label === props.initialChoices?.[group.group],
-        )
-          ?? group.labels[0]
-          ?? '',
-      ]),
+      props.groups.map((group) => [group.group, group.labels[0] ?? '']),
     ),
   );
 

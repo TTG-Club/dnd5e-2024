@@ -153,7 +153,7 @@ describe('действие существа со спасброском и бе�
       handler(
         ...(creatureFirst
           ? [creature, action, false, templateId]
-          : [action, creature, false, templateId]),
+          : [action, creature, { templateId }]),
       );
 
       return { applied, rollConfig, opened: ports.isRollModalOpen.value };

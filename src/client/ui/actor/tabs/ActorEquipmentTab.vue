@@ -45,6 +45,7 @@
     isDnDGameItem,
     isItemDepleted,
     isThrowableMeleeWeapon,
+    isVersatileWeapon,
     itemCostInCopper,
     listItemToggles,
     listLoadableAmmunition,
@@ -973,7 +974,7 @@
 
     // Хват — не разовое действие, а способ пользоваться оружием: отметка в
     // меню показывает, каким хватом оружие идёт в бой сейчас.
-    if (isVersatile(item)) {
+    if (isVersatileWeapon(item)) {
       gameActions.push({
         label: EQUIPMENT_MENU_LABELS.twoHandedGrip,
         icon: 'tabler:hand-grab',
@@ -1062,17 +1063,6 @@
       title: item.name,
       payload: JSON.stringify(item),
     });
-  }
-
-  /**
-   * Проверяет, является ли оружие универсальным (versatile)
-   * @param item - предмет из инвентаря
-   */
-  function isVersatile(item: DnDGameItem): boolean {
-    return (
-      item.type === 'weapon'
-      && Boolean(item.weaponProperties?.includes('versatile'))
-    );
   }
 
   /**

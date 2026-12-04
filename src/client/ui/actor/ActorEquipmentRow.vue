@@ -11,6 +11,7 @@
   import {
     isAwaitingAttunement,
     isItemDepleted,
+    isVersatileWeapon,
   } from '@vtt/shared/system/dnd.js';
 
   import {
@@ -76,11 +77,7 @@
   const itemIcon = computed(() => getItemIcon(props.item));
 
   /** Универсальное оружие: хват меняется пунктом меню */
-  const isVersatile = computed(
-    () =>
-      props.item.type === 'weapon'
-      && Boolean(props.item.weaponProperties?.includes('versatile')),
-  );
+  const isVersatile = computed(() => isVersatileWeapon(props.item));
 
   const isTwoHanded = computed(
     () => isVersatile.value && Boolean(props.item.twoHandedGrip),

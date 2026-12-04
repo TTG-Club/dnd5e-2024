@@ -1697,19 +1697,19 @@ export const WEAPON_RANGE_TYPE_LABELS: Record<WeaponRangeType, string> = {
  */
 export const WEAPON_THROWN_RANGE_LABEL = 'Рукопашное или метательное';
 
-/** Варианты вопроса «Удар / Бросок» перед атакой метательным оружием */
+/** Кнопки «Удар / Бросок» в окне броска метательного оружия */
 export const WEAPON_ATTACK_KIND_LABELS: Record<AttackKind, string> = {
   melee: 'Удар',
   ranged: 'Бросок',
 };
 
-/** Выбранный вид атаки оружием в строке чата */
+/** Выбранный вид атаки оружием в подписи броска в чате */
 export const WEAPON_ATTACK_KIND_CHAT_LABELS: Record<AttackKind, string> = {
   melee: 'удар (рукопашная атака)',
   ranged: 'бросок (дальнобойная атака)',
 };
 
-/** Варианты вопроса о хвате универсального оружия перед броском */
+/** Кнопки хвата универсального оружия в окне броска */
 export const WEAPON_GRIP_LABELS: Record<WeaponGrip, string> = {
   oneHanded: 'Одной рукой',
   twoHanded: 'Двумя руками',
@@ -1796,7 +1796,7 @@ export const EQUIPMENT_BADGE_HINTS: Record<
   depleted:
     'Количество дошло до нуля: предмет не действует, не применяется и не бьёт, пока его не пополнят — кнопкой «+» или числом',
   twoHanded:
-    'Универсальным оружием пользуются двуручным хватом: урон катится большей костью. Хват меняется в меню строки и снятия не боится',
+    'Универсальным оружием пользуются двуручным хватом: урон катится большей костью. Хват меняется в окне броска и в меню строки и снятия не боится',
   attuned: 'Персонаж настроен на предмет — свойства предмета работают',
   attunementRequired:
     'Предмет требует настройки: его свойства не работают, пока персонаж на него не настроен — настройка в меню строки',
@@ -4214,6 +4214,15 @@ export const OUT_OF_RANGE_LABELS = {
 
 /** Префикс ключа окна броска: у каждого открытия своё окно (`diceRollWindow.ts`) */
 export const DICE_ROLL_MODAL_KEY_PREFIX = 'dice-roll';
+
+/**
+ * Вид кнопок переключателя окна броска: выбранный пункт залит, остальные
+ * прозрачны на общей подложке — переключатель читается одной полосой
+ */
+export const ROLL_SWITCH_BUTTON_STYLES = {
+  selected: { color: 'primary', variant: 'soft' },
+  idle: { color: 'neutral', variant: 'ghost' },
+} as const;
 
 /** Префикс окна распределения снарядов, привязанного к сессии карты. */
 export const PROJECTILE_MODAL_KEY_PREFIX = 'projectile';

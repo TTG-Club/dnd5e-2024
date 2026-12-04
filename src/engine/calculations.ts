@@ -961,6 +961,19 @@ export function calculateWeaponDamageModifier(
 }
 
 /**
+ * Универсальное ли это оружие: его можно держать одной рукой или двумя.
+ *
+ * @param item - предмет инвентаря
+ * @returns `true` у оружия со свойством «Универсальное»
+ */
+export function isVersatileWeapon(item: DnDGameItem): boolean {
+  return (
+    item.type === 'weapon'
+    && Boolean(item.weaponProperties?.includes(VERSATILE_WEAPON_PROPERTY))
+  );
+}
+
+/**
  * Проверяет, удерживается ли универсальное (versatile) оружие двумя руками.
  * Хват двумя руками задаётся флагом `twoHandedGrip` и имеет смысл только для
  * оружия со свойством `versatile`.
@@ -978,11 +991,11 @@ export function isVersatileTwoHandedGrip(weapon: DnDGameItem): boolean {
 /** Хват универсального оружия в момент атаки */
 export type WeaponGrip = 'oneHanded' | 'twoHanded';
 
-/** Оба хвата в порядке вопроса: сначала одной рукой */
-const BOTH_WEAPON_GRIPS: readonly WeaponGrip[] = ['oneHanded', 'twoHanded'];
+/** Оба хвата в порядке выбора: сначала одной рукой */
+export const WEAPON_GRIPS: readonly WeaponGrip[] = ['oneHanded', 'twoHanded'];
 
 /**
- * Какими хватами можно атаковать оружием — для вопроса перед броском.
+ * Какими хватами можно атаковать оружием — для переключателя в окне броска.
  *
  * Выбор есть только у универсального оружия с заданной формулой двуручного
  * хвата. Брошенное универсальное оружие (копьё, трезубец) летит из одной
@@ -1001,11 +1014,11 @@ export function listWeaponGrips(weapon: DnDGameItem): readonly WeaponGrip[] {
     return [];
   }
 
-  return weapon.rangeType === 'ranged' ? ['oneHanded'] : BOTH_WEAPON_GRIPS;
+  return weapon.rangeType === 'ranged' ? ['oneHanded'] : WEAPON_GRIPS;
 }
 
 /**
- * Хват, которым оружие держат сейчас: с него начинается вопрос перед броском.
+ * Хват, которым оружие держат сейчас: с него начинается выбор в окне броска.
  *
  * @param weapon - оружие
  * @returns сохранённый хват
@@ -1030,8 +1043,8 @@ export function withWeaponGrip(
 }
 
 /**
- * Инвентарь, в котором оружие запомнило хват последней атаки: следующий
- * вопрос начнётся с него, и метка «Двуручный хват» в списке не врёт.
+ * Инвентарь, в котором оружие запомнило хват последней атаки: следующая
+ * атака начнётся с него, и метка «Двуручный хват» в списке не врёт.
  *
  * @param equipment - инвентарь владельца
  * @param weaponId - оружие

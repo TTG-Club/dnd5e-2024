@@ -17,6 +17,7 @@ import type {
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
+import type { AttackChoiceView } from './attackKindChoice';
 import type { TargetedAttackRoll } from './attackRollMode';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type { CreatureDamageVariant } from './creatureDamageChoice';
@@ -54,7 +55,10 @@ import {
   CREATURE_ACTIONS_BLOCK_LABELS,
 } from '../ui/creature/constants';
 import { recordEntityActionSpend, warnOpportunityAttack } from './actionSpend';
-import { runCreatureActionChoices } from './attackKindChoice';
+import {
+  runCreatureActionChoices,
+  withAttackKindNote,
+} from './attackKindChoice';
 import { resolveTargetedAttackRoll } from './attackRollMode';
 import { listAttackResolutionEntities } from './attackRollSnapshot';
 import {
@@ -246,104 +250,114 @@ export function startCreatureAction(
     return;
   }
 
-  runCreatureActionChoices(sourceAction, creature.id, (action) => {
-    // Действие без броска только накладывает эффекты — на само существо или
-    // на выбранную цель; окна броска нет — тип урона на выбор спрашивает
-    // плашка, получателя «на цель» выбирают на карте
-    if (!hasCreatureActionRoll(action)) {
-      spendCreatureActionTurn(port, sourceAction);
+  runCreatureActionChoices(
+    sourceAction,
+    creature.id,
+    (action, attackChoice) => {
+      // Действие без броска только накладывает эффекты — на само существо или
+      // на выбранную цель; окна броска нет — тип урона на выбор спрашивает
+      // плашка, получателя «на цель» выбирают на карте
+      if (!hasCreatureActionRoll(action)) {
+        spendCreatureActionTurn(port, sourceAction);
 
-      // Записи без броска и эффектов накладывать нечего: что существо
-      // сделало, показывает запись в чате
-      if (!hasActionUseEffects(action)) {
-        port.announce(action);
+        // Записи без броска и эффектов накладывать нечего: что существо
+        // сделало, показывает запись в чате
+        if (!hasActionUseEffects(action)) {
+          port.announce(action);
+
+          return;
+        }
+
+        applyActionUseEffects(action, creature.id);
 
         return;
       }
 
-      applyActionUseEffects(action, creature.id);
+      // Дистанция — только у прямых атак (область выбирается шаблоном)
+      let isDisadvantage = false;
 
-      return;
-    }
+      const { targetTokenId } = useTargetStore();
 
-    // Дистанция — только у прямых атак (область выбирается шаблоном)
-    let isDisadvantage = false;
+      if (!action.areaOfEffect && targetTokenId) {
+        const rangeCheck = checkCreatureActionRangeOnScene(
+          action,
+          creature.id,
+          targetTokenId,
+        );
 
-    const { targetTokenId } = useTargetStore();
+        if (rangeCheck && !rangeCheck.allowed) {
+          refuseOutOfReach(action.name, rangeCheck);
 
-    if (!action.areaOfEffect && targetTokenId) {
-      const rangeCheck = checkCreatureActionRangeOnScene(
+          return;
+        }
+
+        isDisadvantage = Boolean(rangeCheck?.disadvantage);
+      }
+
+      // Урон «или» решается после проверки дистанции: состояние и случай —
+      // сразу, выбор человека — полем «Урон» в окне броска
+      runWithCreatureDamageChoice(
         action,
-        creature.id,
-        targetTokenId,
-      );
+        creature,
+        (chosen, variants, announceChoice) =>
+          launchCreatureAction(chosen, creature.id, (templateId) => {
+            // Повторное действие заменяет своё прежнее окно: то закрывается
+            // как отменённое (шаблон убирает само) и хода не потратило
+            const sourceKey = buildActionSourceKey(
+              creature,
+              port,
+              sourceAction,
+            );
 
-      if (rangeCheck && !rangeCheck.allowed) {
-        refuseOutOfReach(action.name, rangeCheck);
-
-        return;
-      }
-
-      isDisadvantage = Boolean(rangeCheck?.disadvantage);
-    }
-
-    // Урон «или» решается после проверки дистанции: состояние и случай —
-    // сразу, выбор человека — полем «Урон» в окне броска
-    runWithCreatureDamageChoice(
-      action,
-      creature,
-      (chosen, variants, announceChoice) =>
-        launchCreatureAction(chosen, creature.id, (templateId) => {
-          // Повторное действие заменяет своё прежнее окно: то закрывается
-          // как отменённое (шаблон убирает само) и хода не потратило
-          const sourceKey = buildActionSourceKey(creature, port, sourceAction);
-
-          closeRollWindow(sourceKey);
-
-          /**
-           * Действие состоялось: трата хода. Окно могло простоять, пока ход
-           * заняло другое действие, — тогда отказ с причиной.
-           *
-           * @returns `false`, если действия не будет
-           */
-          const commitAction = (): boolean => {
-            const actor = readCreature(port.creatureId);
-
-            const actionBlock = actor
-              ? findStartBlock(actor, port, sourceAction)
-              : null;
-
-            if (actionBlock) {
-              port.refuse(CREATURE_ACTION_BLOCKED_TITLE, actionBlock);
-
-              return false;
+            // Выбор вида атаки из самого окна обновляет его на месте
+            if (!attackChoice.inPlace) {
+              closeRollWindow(sourceKey);
             }
 
-            spendCreatureActionTurn(port, sourceAction, action);
+            /**
+             * Действие состоялось: трата хода. Окно могло простоять, пока ход
+             * заняло другое действие, — тогда отказ с причиной.
+             *
+             * @returns `false`, если действия не будет
+             */
+            const commitAction = (): boolean => {
+              const actor = readCreature(port.creatureId);
 
-            return true;
-          };
+              const actionBlock = actor
+                ? findStartBlock(actor, port, sourceAction)
+                : null;
 
-          // Ход тратит бросок окна: отказ по дистанции, неоткрывшееся и
-          // закрытое без броска окно хода не тратят, шаблон убирается
-          if (
-            openCreatureActionRoll(
-              chosen,
-              creature,
-              isDisadvantage,
-              templateId,
-              variants,
-              sourceKey,
-              commitAction,
-            )
-          ) {
-            announceChoice();
-          } else if (templateId) {
-            discardSpellTemplate(templateId);
-          }
-        }),
-    );
-  });
+              if (actionBlock) {
+                port.refuse(CREATURE_ACTION_BLOCKED_TITLE, actionBlock);
+
+                return false;
+              }
+
+              spendCreatureActionTurn(port, sourceAction, action);
+
+              return true;
+            };
+
+            // Ход тратит бросок окна: отказ по дистанции, неоткрывшееся и
+            // закрытое без броска окно хода не тратят, шаблон убирается
+            if (
+              openCreatureActionRoll(chosen, creature, {
+                isDisadvantage,
+                ...(templateId === undefined ? {} : { templateId }),
+                variants,
+                sourceKey,
+                commitAction,
+                attackChoice,
+              })
+            ) {
+              announceChoice();
+            } else if (templateId) {
+              discardSpellTemplate(templateId);
+            }
+          }),
+      );
+    },
+  );
 }
 
 /**
@@ -380,31 +394,58 @@ export function startCreatureActionDamageRoll(
     return;
   }
 
-  runCreatureActionChoices(sourceAction, creature.id, (action) => {
-    runWithCreatureDamageChoice(
-      action,
-      creature,
-      (chosen, variants, announceChoice) => {
-        // Окно урона встаёт на место открытого окна того же действия
-        const sourceKey = buildActionSourceKey(creature, port, sourceAction);
+  runCreatureActionChoices(
+    sourceAction,
+    creature.id,
+    (action, attackChoice) => {
+      runWithCreatureDamageChoice(
+        action,
+        creature,
+        (chosen, variants, announceChoice) => {
+          // Окно урона встаёт на место открытого окна того же действия
+          const sourceKey = buildActionSourceKey(creature, port, sourceAction);
 
-        if (
-          openCreatureActionRoll(
-            chosen,
-            creature,
-            false,
-            undefined,
-            variants,
-            sourceKey,
-            undefined,
-            true,
-          )
-        ) {
-          announceChoice();
-        }
-      },
-    );
-  });
+          if (
+            openCreatureActionRoll(chosen, creature, {
+              variants,
+              sourceKey,
+              damageOnly: true,
+              attackChoice,
+            })
+          ) {
+            announceChoice();
+          }
+        },
+      );
+    },
+  );
+}
+
+/** Условия броска действия существа: всё, кроме самого действия и существа */
+export interface CreatureActionRollOptions {
+  /** Стартовать с помехой (проверка дистанции) */
+  isDisadvantage?: boolean;
+  /** Размещённый шаблон области */
+  templateId?: string;
+  /** Наборы урона «или» на выбор в окне; пусто — набор один */
+  variants?: readonly CreatureDamageVariant[];
+  /** Источник действия: окно встаёт на место прежнего окна того же действия */
+  sourceKey?: string;
+  /**
+   * Действие состоялось: вызывающий тратит ход; `false` — действия не будет.
+   * У действия с окном зовётся броском окна, у действия без урона — сразу
+   */
+  commitAction?: () => boolean;
+  /**
+   * Только урон: броска попадания и эффектов на самом существе нет, урон по
+   * выбранной цели ложится как попадание
+   */
+  damageOnly?: boolean;
+  /**
+   * Выбор перед атакой: вид атаки для подписи броска и переключатель вида в
+   * окне; нет — выбирать не из чего
+   */
+  attackChoice?: AttackChoiceView;
 }
 
 /**
@@ -415,28 +456,24 @@ export function startCreatureActionDamageRoll(
  *
  * @param action - действие существа
  * @param creature - существо-источник
- * @param isDisadvantage - стартовать с помехой (проверка дистанции)
- * @param templateId - размещённый шаблон области
- * @param variants - наборы урона «или» на выбор в окне; пусто — набор один
- * @param sourceKey - источник действия: окно встаёт на место прежнего окна
- *   того же действия
- * @param commitAction - действие состоялось: вызывающий тратит ход; `false` —
- *   действия не будет. У действия с окном зовётся броском окна, у действия
- *   без урона — сразу
- * @param damageOnly - только урон: броска попадания и эффектов на самом
- *   существе нет, урон по выбранной цели ложится как попадание
+ * @param options - условия броска; без них — обычный бросок действия
  * @returns `true` — окно открылось или действие без урона применено сразу
  */
 export function openCreatureActionRoll(
   action: CreatureAction,
   creature: DnDCreature,
-  isDisadvantage: boolean,
-  templateId: string | undefined,
-  variants: readonly CreatureDamageVariant[] = [],
-  sourceKey?: string,
-  commitAction?: () => boolean,
-  damageOnly = false,
+  options: CreatureActionRollOptions = {},
 ): boolean {
+  const {
+    isDisadvantage = false,
+    templateId,
+    variants = [],
+    sourceKey,
+    commitAction,
+    damageOnly = false,
+    attackChoice,
+  } = options;
+
   const { buildCreatureRollSetup, buildTargetHpContext } =
     useBonusDamageParts();
 
@@ -557,6 +594,10 @@ export function openCreatureActionRoll(
     );
   };
 
+  // Вид атаки — в подписи броска: с ней он попадает в запись броска в чате.
+  // В заголовке окна его нет: там он виден переключателем
+  const rollLabel = withAttackKindNote(action.name, attackChoice?.note);
+
   // Заголовок действия: «Атака — …» у атаки, иначе название записи
   const actionTitle = hasAttackRoll
     ? `${CREATURE_ACTIONS_BLOCK_LABELS.attackRollPrefix}${action.name}`
@@ -567,7 +608,8 @@ export function openCreatureActionRoll(
       title: damageOnly
         ? `${DAMAGE_ONLY_ROLL_TITLE_PREFIX}${action.name}`
         : actionTitle,
-      rollLabel: action.name,
+      rollLabel,
+      rollSwitches: attackChoice?.rollSwitches,
       actorName: creature.name,
       rollButtonText: hasAttackRoll
         ? CREATURE_ACTION_MENU_LABELS.attack
@@ -599,6 +641,7 @@ export function openCreatureActionRoll(
     {
       ...(sourceKey === undefined ? {} : { sourceKey }),
       ...(commitAction ? { commit: commitAction } : {}),
+      ...(attackChoice?.inPlace ? { inPlace: true } : {}),
     },
   );
 

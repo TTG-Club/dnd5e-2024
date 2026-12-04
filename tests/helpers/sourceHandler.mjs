@@ -111,12 +111,16 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
   ports.runWithEffectVariants ??= (source, proceed) => proceed(source);
 
   // Вид атаки «рукопашная или дальнобойная» так же проходной: фикстуры
-  // атакуют одним видом, и вопрос не задаётся
+  // атакуют одним видом, и переключателя в окне нет
   ports.runWeaponAttackChoices ??= (source, _attackerId, proceed) =>
-    proceed(source);
+    proceed(source, { rollSwitches: [], inPlace: false });
 
   ports.runCreatureActionChoices ??= (source, _attackerId, proceed) =>
-    proceed(source);
+    proceed(source, { rollSwitches: [], inPlace: false });
+
+  // Вид атаки фикстуры не выбирают — подпись броска остаётся как была
+  ports.withAttackKindNote ??= (rollLabel, attackKindNote) =>
+    attackKindNote ? `${rollLabel}: ${attackKindNote}` : rollLabel;
 
   // Тип урона на выбор так же проходной: у фикстур токенов `@dmg.choice(…)`
   // нет, и окну вопрос не отдаётся, а плашка пропускает действие сразу
