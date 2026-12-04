@@ -28,6 +28,7 @@ import type {
   SpellCastingTimeUnit,
   SpellCastRollKind,
   SpellComponentKey,
+  WeaponGrip,
   WeaponRangeType,
 } from '@vtt/shared/system/dnd.js';
 
@@ -1706,6 +1707,12 @@ export const WEAPON_ATTACK_KIND_LABELS: Record<AttackKind, string> = {
 export const WEAPON_ATTACK_KIND_CHAT_LABELS: Record<AttackKind, string> = {
   melee: 'удар (рукопашная атака)',
   ranged: 'бросок (дальнобойная атака)',
+};
+
+/** Варианты вопроса о хвате универсального оружия перед броском */
+export const WEAPON_GRIP_LABELS: Record<WeaponGrip, string> = {
+  oneHanded: 'Одной рукой',
+  twoHanded: 'Двумя руками',
 };
 
 /**
@@ -4908,7 +4915,7 @@ export const WEAPON_DETAIL_LABELS = {
   attack: 'Атака',
   /** Статическая прибавка к урону владельца */
   damageModifier: 'Прибавка к урону',
-  versatile: 'Двумя руками',
+  versatile: WEAPON_GRIP_LABELS.twoHanded,
   range: 'Дальность',
   category: 'Категория',
   weaponType: 'Тип оружия',

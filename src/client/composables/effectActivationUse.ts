@@ -59,7 +59,7 @@ import {
 } from './effectToggle';
 import { chooseUseTarget } from './effectUseTargetChoice';
 import { runWithEffectVariants } from './effectVariantChoice';
-import { changeEntitySheet } from './entitySheetWrite';
+import { changeEntityEquipment, changeEntitySheet } from './entitySheetWrite';
 import { refuseWhilePaused } from './pauseLock';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { openSkillCheckModal } from './skillCheckRoll';
@@ -487,24 +487,6 @@ export function prepareAmmunitionShot(
 }
 
 /**
- * Меняет инвентарь актуальной сущности мира — для путей без листа (панель
- * быстрого доступа).
- *
- * @param entityId - владелец
- * @param change - новый инвентарь по текущему
- */
-function updateEntityEquipment(
-  entityId: string,
-  change: (equipment: readonly DnDGameItem[]) => DnDGameItem[],
-): void {
-  // Новый объект: живую запись стора меняет только ответ сервера
-  changeEntitySheet(entityId, (entity) => ({
-    ...entity,
-    equipment: change(entity.equipment ?? []),
-  }));
-}
-
-/**
  * Тратит боеприпас выстрела у актуальной сущности мира — у вкладки снаряжения
  * и горячей панели одинаково (`createWeaponAttackPort`).
  *
@@ -515,7 +497,7 @@ export function spendShotAmmunition(
   entityId: string,
   ammunitionId: string,
 ): void {
-  updateEntityEquipment(entityId, (equipment) =>
+  changeEntityEquipment(entityId, (equipment) =>
     spendAmmunition(equipment, ammunitionId),
   );
 }
@@ -614,7 +596,7 @@ export function applyEntityItemUse(entityId: string, itemId: string): void {
     entity,
     resolveEntityStats(entity).spellSaveDC,
     () =>
-      updateEntityEquipment(entityId, (equipment) =>
+      changeEntityEquipment(entityId, (equipment) =>
         spendItemUse(equipment, itemId),
       ),
     buildItemUseSpend(itemId, resolveEffectUseCost(item.activeEffects)),

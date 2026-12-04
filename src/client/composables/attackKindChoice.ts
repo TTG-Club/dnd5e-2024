@@ -21,18 +21,23 @@ import { useChatStore } from '@/stores/chatStore';
 import { useTargetStore } from '@/stores/targetStore';
 import { generateId } from '@vtt/shared';
 import {
+  getWeaponGrip,
   listCreatureActionAttackKinds,
   listReachableCreatureActionAttackKinds,
   listReachableWeaponAttackKinds,
   listWeaponAttackKinds,
+  listWeaponGrips,
+  setWeaponGrip,
   withCreatureActionAttackKind,
   withMeleeReachBonus,
   withWeaponAttackKind,
+  withWeaponGrip,
 } from '@vtt/shared/system/dnd.js';
 
 import {
   WEAPON_ATTACK_KIND_CHAT_LABELS,
   WEAPON_ATTACK_KIND_LABELS,
+  WEAPON_GRIP_LABELS,
 } from '../ui/actor/constants';
 import {
   CREATURE_ATTACK_KIND_CHAT_LABELS,
@@ -42,8 +47,11 @@ import {
   ATTACK_KIND_MODAL_KEY_PREFIX,
   ATTACK_KIND_PROMPT_LABELS,
   EFFECT_VARIANT_PROMPT_MODAL,
+  WEAPON_GRIP_MODAL_KEY_PREFIX,
+  WEAPON_GRIP_PROMPT_LABELS,
 } from '../ui/effect/constants';
 import { runWithEffectVariants } from './effectVariantChoice';
+import { changeEntityEquipment } from './entitySheetWrite';
 import { measureTokenDistanceOnScene } from './useSceneRangeCheck';
 import { useWorldEntities } from './useWorldEntities';
 
@@ -189,8 +197,79 @@ function withAttackerReach<Source extends { reach?: number }>(
 }
 
 /**
+ * Спрашивает хват универсального оружия перед броском: одной рукой или двумя
+ * — от него зависит кость урона. Раньше хват менялся только в меню
+ * снаряжения, и между ударами туда приходилось ходить.
+ *
+ * Вопрос начинается с хвата прошлой атаки; новый выбор запоминается на
+ * оружии, поэтому метка «Двуручный хват» в списке снаряжения ему отвечает.
+ * Брошенное оружие летит из одной руки без вопроса. Закрытая без выбора
+ * плашка отменяет атаку.
+ *
+ * @param weapon - оружие выбранного вида атаки
+ * @param attackerId - владелец оружия: кому запомнить хват
+ * @param proceed - продолжение с оружием выбранного хвата
+ */
+function runWithWeaponGrip(
+  weapon: DnDGameItem,
+  attackerId: string | undefined,
+  proceed: (chosen: DnDGameItem) => void,
+): void {
+  const grips = listWeaponGrips(weapon);
+  const [onlyGrip] = grips;
+
+  if (!onlyGrip) {
+    proceed(weapon);
+
+    return;
+  }
+
+  if (grips.length === 1) {
+    proceed(withWeaponGrip(weapon, onlyGrip));
+
+    return;
+  }
+
+  const group = WEAPON_GRIP_PROMPT_LABELS.group;
+  const savedGrip = getWeaponGrip(weapon);
+
+  const handleConfirm = (answers: EffectVariantChoices): void => {
+    const grip = grips.find(
+      (candidate) => WEAPON_GRIP_LABELS[candidate] === answers[group],
+    );
+
+    if (!grip) {
+      return;
+    }
+
+    if (attackerId && grip !== savedGrip) {
+      changeEntityEquipment(attackerId, (equipment) =>
+        setWeaponGrip(equipment, weapon.id, grip),
+      );
+    }
+
+    proceed(withWeaponGrip(weapon, grip));
+  };
+
+  useModalManager().openModal(EFFECT_VARIANT_PROMPT_MODAL, {
+    _modalKey: generateId(WEAPON_GRIP_MODAL_KEY_PREFIX),
+    sourceName: weapon.name,
+    groups: [
+      {
+        group,
+        pick: 'choose',
+        labels: grips.map((grip) => WEAPON_GRIP_LABELS[grip]),
+      },
+    ],
+    initialChoices: { [group]: WEAPON_GRIP_LABELS[savedGrip] },
+    onConfirm: handleConfirm,
+  });
+}
+
+/**
  * Готовит атаку оружием: метательное рукопашное спрашивает «Удар / Бросок»,
- * затем выбираются варианты эффектов (`runWithEffectVariants`).
+ * универсальное — хват, затем выбираются варианты эффектов
+ * (`runWithEffectVariants`).
  *
  * @param sourceWeapon - оружие (после подготовки выстрела)
  * @param attackerId - id владельца оружия
@@ -214,7 +293,10 @@ export function runWeaponAttackChoices(
       chatLabels: WEAPON_ATTACK_KIND_CHAT_LABELS,
     },
     attackerId,
-    (chosen) => runWithEffectVariants(chosen, proceed),
+    (chosen) =>
+      runWithWeaponGrip(chosen, attackerId, (gripped) =>
+        runWithEffectVariants(gripped, proceed),
+      ),
   );
 }
 

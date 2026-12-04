@@ -60,6 +60,7 @@ import {
   normalizeCreatureSize,
   normalizeSpellUsesRecovery,
   SKILL_ABILITY_MAP,
+  VERSATILE_WEAPON_PROPERTY,
 } from './consts.js';
 import { stampCounterIds } from './counterIds.js';
 import { stampCreatureActionIds } from './creatureActionIds.js';
@@ -970,7 +971,82 @@ export function calculateWeaponDamageModifier(
 export function isVersatileTwoHandedGrip(weapon: DnDGameItem): boolean {
   return (
     Boolean(weapon.twoHandedGrip)
-    && Boolean(weapon.weaponProperties?.includes('versatile'))
+    && Boolean(weapon.weaponProperties?.includes(VERSATILE_WEAPON_PROPERTY))
+  );
+}
+
+/** Хват универсального оружия в момент атаки */
+export type WeaponGrip = 'oneHanded' | 'twoHanded';
+
+/** Оба хвата в порядке вопроса: сначала одной рукой */
+const BOTH_WEAPON_GRIPS: readonly WeaponGrip[] = ['oneHanded', 'twoHanded'];
+
+/**
+ * Какими хватами можно атаковать оружием — для вопроса перед броском.
+ *
+ * Выбор есть только у универсального оружия с заданной формулой двуручного
+ * хвата. Брошенное универсальное оружие (копьё, трезубец) летит из одной
+ * руки: у него остаётся один хват, и сохранённый двуручный на бросок не
+ * действует. У прочего оружия хват не спрашивается.
+ *
+ * @param weapon - оружие (вид атаки уже выбран)
+ * @returns оба хвата, один (бросок) либо пустой список — хват не при чём
+ */
+export function listWeaponGrips(weapon: DnDGameItem): readonly WeaponGrip[] {
+  const hasGripFormula =
+    Boolean(weapon.weaponProperties?.includes(VERSATILE_WEAPON_PROPERTY))
+    && Boolean(weapon.damageParts?.some((part) => part.versatileFormula));
+
+  if (!hasGripFormula) {
+    return [];
+  }
+
+  return weapon.rangeType === 'ranged' ? ['oneHanded'] : BOTH_WEAPON_GRIPS;
+}
+
+/**
+ * Хват, которым оружие держат сейчас: с него начинается вопрос перед броском.
+ *
+ * @param weapon - оружие
+ * @returns сохранённый хват
+ */
+export function getWeaponGrip(weapon: DnDGameItem): WeaponGrip {
+  return isVersatileTwoHandedGrip(weapon) ? 'twoHanded' : 'oneHanded';
+}
+
+/**
+ * Оружие, атакующее выбранным хватом: копия с флагом хвата, по которому
+ * {@link getWeaponDamageParts} берёт кость урона.
+ *
+ * @param weapon - оружие
+ * @param grip - выбранный хват
+ * @returns копия оружия с этим хватом
+ */
+export function withWeaponGrip(
+  weapon: DnDGameItem,
+  grip: WeaponGrip,
+): DnDGameItem {
+  return { ...weapon, twoHandedGrip: grip === 'twoHanded' };
+}
+
+/**
+ * Инвентарь, в котором оружие запомнило хват последней атаки: следующий
+ * вопрос начнётся с него, и метка «Двуручный хват» в списке не врёт.
+ *
+ * @param equipment - инвентарь владельца
+ * @param weaponId - оружие
+ * @param grip - выбранный хват
+ * @returns новый инвентарь; тот же список, если хват уже такой
+ */
+export function setWeaponGrip(
+  equipment: readonly DnDGameItem[],
+  weaponId: string,
+  grip: WeaponGrip,
+): DnDGameItem[] {
+  return equipment.map((entry) =>
+    entry.id === weaponId && getWeaponGrip(entry) !== grip
+      ? withWeaponGrip(entry, grip)
+      : entry,
   );
 }
 

@@ -1017,6 +1017,15 @@ export const ATTACK_KIND_PROMPT_LABELS = {
   byDistanceSuffix: ' — по расстоянию до цели',
 } as const;
 
+/** Приставка ключа плашки выбора хвата универсального оружия */
+export const WEAPON_GRIP_MODAL_KEY_PREFIX = 'weapon-grip';
+
+/** Подписи выбора хвата перед броском */
+export const WEAPON_GRIP_PROMPT_LABELS = {
+  /** Группа вопроса */
+  group: 'Хват',
+} as const;
+
 /** Приставка ключа плашки выбора цели */
 export const EFFECT_TARGET_MODAL_KEY_PREFIX = 'effect-target';
 
