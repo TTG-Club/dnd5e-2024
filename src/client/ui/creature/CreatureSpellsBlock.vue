@@ -56,6 +56,7 @@
   import {
     createCreatureSpellCasterPort,
     startCreatureSpellCast,
+    startCreatureSpellDamageRoll,
   } from '../../composables/creatureSpellCast';
   import {
     describeDamageVariantsStat,
@@ -78,6 +79,7 @@
     MODAL_BUTTON_LABELS,
     REF_PICKER_LABELS,
     SHEET_FILTER_LABELS,
+    SHEET_ROW_DAMAGE_STAT_KEY,
     SHEET_ROW_MENU_LABELS,
     SPELL_MENU_LABELS,
     SPELL_MIME,
@@ -431,7 +433,7 @@
 
     if (damage.formula) {
       stats.push({
-        key: 'damage',
+        key: SHEET_ROW_DAMAGE_STAT_KEY,
         label: SPELL_STAT_LABELS.damage,
         value: formatDamageTileFormula(damage.baseFormula),
         accent: true,
@@ -1390,6 +1392,24 @@
 
     startCreatureSpellCast(sourceSpell, placement, createSheetCreaturePort());
   }
+
+  /**
+   * Бросает только урон заклинания существа — плитка «Урон»: без каста,
+   * применение и ход не тратятся.
+   *
+   * @param sourceSpell - заклинание существа
+   * @param placement - группа, из которой заклинание
+   */
+  function rollSpellDamage(
+    sourceSpell: Spell,
+    placement?: CreatureSpellPlacement,
+  ): void {
+    if (props.isReadOnly) {
+      return;
+    }
+
+    startCreatureSpellDamageRoll(sourceSpell, placement, props.creatureId);
+  }
 </script>
 
 <template>
@@ -1481,6 +1501,7 @@
         @add-spells="openSpellPicker($event)"
         @open-spell="openDetail($event)"
         @cast-spell="castSpell($event, findPlacement($event.id))"
+        @roll-spell-damage="rollSpellDamage($event, findPlacement($event.id))"
         @spell-dragstart="
           handleSpellDragStart($event.event, $event.spell, $event.groupId)
         "

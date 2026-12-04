@@ -87,6 +87,7 @@ import {
 
 import {
   ACTOR_SPELLS_TAB_LABELS,
+  DAMAGE_ONLY_ROLL_TITLE_PREFIX,
   SPELL_CAST_PROMPT_ID_PREFIX,
   SPELL_MENU_LABELS,
   SPELL_ROLL_BUTTON_LABELS,
@@ -144,6 +145,7 @@ import {
 } from './useSceneRangeCheck';
 import { useSpellResolution } from './useSpellResolution';
 import { useWorldEntities } from './useWorldEntities';
+import { applyWeaponAttackParts } from './weaponAttackRoll';
 
 /** Событие ухода со страницы: недоведённый каст убирается и по нему */
 const PAGE_UNLOAD_EVENT = 'beforeunload';
@@ -435,6 +437,149 @@ export function startSpellCast(
       }
 
       chooseSpellCastTargets(spell, caster, port, availableLevels);
+    },
+  );
+}
+
+/**
+ * Свойства окна броска «только урон» заклинания, общие для персонажа и
+ * существа: заголовок, подпись кнопки и лечение.
+ *
+ * @param spell - заклинание
+ * @param casterName - кто бросает
+ * @returns свойства окна
+ */
+export function buildSpellDamageWindowProps(
+  spell: Spell,
+  casterName: string,
+): Record<string, unknown> {
+  const isHealing = spellIsHealing(spell);
+
+  return {
+    // «Урон — Лечение ран» читалось бы ошибкой: у лечения заголовок каста
+    title: `${isHealing ? ACTOR_SPELLS_TAB_LABELS.rollTitlePrefix : DAMAGE_ONLY_ROLL_TITLE_PREFIX}${spell.name}`,
+    rollLabel: spell.name,
+    actorName: casterName,
+    rollButtonText: SPELL_ROLL_BUTTON_LABELS[isHealing ? 'healing' : 'damage'],
+    isHealing,
+  };
+}
+
+/**
+ * Бросает только урон заклинания — плитка «Урон» в строке листа. Каст тратит
+ * ячейку, заряд и ход, ставит шаблон и доводит концентрацию; игрокам же нужно
+ * и просто бросить кости урона (атаку бросили настоящими костями, мастер
+ * попросил перебросить урон). Здесь только это: окно урона без броска
+ * попадания, ничего не тратится. Без цели урон уходит в чат; по выбранной
+ * цели он ложится как попадание — спасбросок заклинания цель бросает как
+ * обычно. Горячая панель этим путём не ходит: там каст целиком.
+ *
+ * Круг выбирается в окне — усиление высшими кругами меняет кости урона; раз
+ * ячейка не тратится, круги не сужаются оставшимися ячейками.
+ *
+ * @param sourceSpell - заклинание; замена типа урона ещё не выбрана
+ * @param port - заклинатель
+ */
+export function startSpellDamageRoll(
+  sourceSpell: Spell,
+  port: SpellCasterPort,
+): void {
+  // Лист в режиме правки — числа урона ещё не сохранены
+  if (refuseWhileSheetEditing(port.casterId)) {
+    return;
+  }
+
+  // Игра на паузе: урон по выбранной цели меняет её хиты
+  if (refuseWhilePaused()) {
+    return;
+  }
+
+  const caster = port.readCaster();
+
+  if (!caster) {
+    return;
+  }
+
+  // «Можете изменить тип урона заклинания» — тип становится выбором
+  runWithEffectVariants(
+    retypeCasterSpellDamage(sourceSpell, caster),
+    (spell) => {
+      const stats = resolveEntityStats(caster);
+
+      // Ступень заговора целиком заменяет базовые части урона
+      const spellDamageParts = getEffectiveSpellDamageParts(
+        spell,
+        getTotalLevel(caster.system?.classes),
+      );
+
+      if (spellDamageParts.length === 0) {
+        return;
+      }
+
+      const { buildSpellBonusEvaluator, buildTargetTypeContext } =
+        useBonusDamageParts();
+
+      // Выбранная цель — для веток урона по хитам и типу цели
+      const damageParts = withFlatDamageBonus(
+        resolveDamagePartsForCast(
+          spell,
+          caster,
+          spellDamageParts,
+          stats,
+          isTargetAtFullHp(useTargetStore().getTargetActor()),
+          buildTargetTypeContext(),
+        ),
+        stats.damageBonuses.spell,
+      );
+
+      // Тип урона на выбор спрашивает окно: части решает оно само, а
+      // эффекты заклинания на цель получают тот же тип здесь
+      let rolledSpell = spell;
+
+      // У заклинания с зарядами круг закреплён; без усиления выбирать
+      // нечего. Список кругов окно строит само — от круга заклинания
+      const scalingDice =
+        spell.level > 0 && !spell.uses
+          ? spell.scaling?.additionalDice
+          : undefined;
+
+      openDiceRollWindow(
+        {
+          ...buildSpellDamageWindowProps(spell, caster.name),
+          formula: damageParts[0]?.formula ?? '',
+          damageType: getSpellPrimaryDamageType(spell),
+          damageParts,
+          evaluateBonusDamageParts: buildSpellBonusEvaluator({
+            spell,
+            actor: caster,
+            effects: collectEffectsWithAuras(caster),
+            resolvedStats: stats,
+            multiTarget: false,
+          }),
+          damageTypeChoice: requestDamageTypeChoiceFor(
+            spell,
+            spell,
+            (chosen) => {
+              rolledSpell = chosen;
+            },
+          ),
+          ...(scalingDice
+            ? { spellLevel: spell.level, spellScalingDice: scalingDice }
+            : {}),
+          attackerId: caster.id,
+          // Тем же разбором, что урон оружия: защиты по типу, спасбросок
+          // заклинания, одна запись хитов; каст при этом не доводится
+          onRollParts: (parts: RolledSpellDamagePart[]) =>
+            applyWeaponAttackParts(
+              caster.id,
+              rolledSpell,
+              parts,
+              resolveSpellCasterSource(caster, rolledSpell).saveDc,
+            ),
+        },
+        // Окно урона встаёт на место открытого окна того же заклинания
+        { sourceKey: buildRollSourceKey(caster.id, 'spell', spell.id) },
+      );
     },
   );
 }

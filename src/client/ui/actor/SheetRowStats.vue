@@ -5,6 +5,9 @@
 
   import {
     SHEET_ROLL_HINT_LABEL,
+    SHEET_ROW_ACCENT_TILE_CLASSES,
+    SHEET_ROW_PLAIN_TILE_CLASSES,
+    SHEET_ROW_ROLL_TILE_CLASS,
     SHEET_ROW_TILE_HEIGHT_CLASS,
     SHEET_ROW_TOOLTIP_LINE_BREAK,
   } from './constants';
@@ -31,24 +34,6 @@
     rollAriaLabel?: string;
   }
 
-  /** Классы плитки боевого параметра (атака, урон, КД) */
-  const ACCENT_STAT_CLASSES = {
-    container: 'border-primary/40 bg-primary/10',
-    value: 'text-primary',
-    label: 'text-primary/80',
-  };
-
-  /** Классы справочной плитки (цена, вес) */
-  const PLAIN_STAT_CLASSES = {
-    container: 'border-default/50 bg-default/40',
-    value: 'text-highlighted',
-    label: 'text-dimmed',
-  };
-
-  /** Добавка нажимаемой плитки: под курсором она теплеет, как кнопка */
-  const ROLL_STAT_CLASS =
-    'cursor-pointer hover:border-primary hover:bg-primary/20';
-
   /**
    * Раскладка плитки: на второй строке узкой карточки плитки делят свободное
    * место поровну (`basis-0`), на широкой остаются по содержимому — растягивать
@@ -66,7 +51,10 @@
    * @returns плитка с разрешёнными классами и подсказкой
    */
   function decorateStat(stat: SheetRowStat): DecoratedStat {
-    const classes = stat.accent ? ACCENT_STAT_CLASSES : PLAIN_STAT_CLASSES;
+    const classes = stat.accent
+      ? SHEET_ROW_ACCENT_TILE_CLASSES
+      : SHEET_ROW_PLAIN_TILE_CLASSES;
+
     const rollable = Boolean(stat.rollable);
 
     const lines = (stat.tooltip ?? '')
@@ -81,7 +69,7 @@
       tooltipLines: rollable ? [...lines, SHEET_ROLL_HINT_LABEL] : lines,
       rollable,
       containerClass: rollable
-        ? `${classes.container} ${ROLL_STAT_CLASS}`
+        ? `${classes.container} ${SHEET_ROW_ROLL_TILE_CLASS}`
         : classes.container,
       valueClass: classes.value,
       labelClass: classes.label,

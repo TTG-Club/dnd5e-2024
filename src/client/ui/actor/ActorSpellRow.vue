@@ -17,13 +17,12 @@
 
   import {
     SHEET_ROW_ARIA_LABELS,
-    SHEET_ROW_CAST_BUTTON_CLASS,
-    SHEET_ROW_CAST_BUTTON_UI,
     SPELL_BADGE_HINTS,
     SPELL_BADGE_LABELS,
     SPELL_MENU_LABELS,
     SPELL_PREPARED_LABELS,
   } from './constants';
+  import SheetRowCastButton from './SheetRowCastButton.vue';
   import SheetRowStats from './SheetRowStats.vue';
 
   interface Props {
@@ -59,19 +58,16 @@
     () => props.castBlockedReason ?? SPELL_MENU_LABELS.cast,
   );
 
-  /** Погасшая кнопка каста — нейтральным цветом */
-  const castButtonColor = computed(() =>
-    props.castBlockedReason ? 'neutral' : 'primary',
-  );
-
   /** Кнопка каста под запретом: для читалок экрана */
   const isCastBlocked = computed(() => Boolean(props.castBlockedReason));
 
   const emit = defineEmits<{
     /** Открыть описание заклинания */
     'open': [];
-    /** Применить заклинание (плитка урона и пункт меню) */
+    /** Применить заклинание (кнопка каста и пункт меню) */
     'cast': [];
+    /** Бросить только урон заклинания (плитка урона) */
+    'roll-damage': [];
     /** Переключить подготовку */
     'toggle-prepared': [];
     /** Начало перетаскивания строки на хотбар */
@@ -134,6 +130,11 @@
 
   function handleCast(): void {
     emit('cast');
+  }
+
+  /** Из плиток заклинания нажимается одна — урон: заряды только показаны */
+  function handleDamageRoll(): void {
+    emit('roll-damage');
   }
 
   function handleDragStart(event: DragEvent): void {
@@ -255,31 +256,28 @@
           </button>
         </div>
 
-        <!-- Плитки параметров — общий кирпич со строкой снаряжения: урон
-          катится по нажатию, заряды просто показаны -->
-        <SheetRowStats
-          :stats="stats"
-          :roll-aria-label="`${SPELL_MENU_LABELS.cast}: ${spell.name}`"
-          @roll="handleCast"
+        <!-- Применение стоит перед плиткой урона — как «Атака» перед
+          «Уроном» у оружия: сначала действие, потом его урон. Кнопка нужна
+          отдельно от плитки: у заклинания без урона плитки нет, а применяют
+          и его -->
+        <SheetRowCastButton
+          :tooltip="castTooltip"
+          :label="`${SPELL_MENU_LABELS.cast}: ${spell.name}`"
+          :blocked="isCastBlocked"
+          @cast="handleCast"
         />
 
-        <!-- Применение и меню прижимаются вправо и стоят над подложкой
-          названия. Кнопка каста нужна в строке отдельно от плитки урона:
-          у заклинания без урона плитки нет, а применяют и его -->
-        <div class="relative z-10 ml-auto flex shrink-0 items-center gap-1">
-          <UTooltip :text="castTooltip">
-            <UButton
-              icon="tabler:sparkles"
-              :color="castButtonColor"
-              variant="outline"
-              :class="SHEET_ROW_CAST_BUTTON_CLASS"
-              :ui="SHEET_ROW_CAST_BUTTON_UI"
-              :aria-disabled="isCastBlocked"
-              :aria-label="`${SPELL_MENU_LABELS.cast}: ${spell.name}`"
-              @click.left.exact.prevent.stop="handleCast"
-            />
-          </UTooltip>
+        <!-- Плитки параметров — общий кирпич со строкой снаряжения: урон
+          катится по нажатию — только урон, без каста, — заряды просто
+          показаны -->
+        <SheetRowStats
+          :stats="stats"
+          :roll-aria-label="`${SHEET_ROW_ARIA_LABELS.roll}: ${spell.name}`"
+          @roll="handleDamageRoll"
+        />
 
+        <!-- Меню прижимается вправо и стоит над подложкой названия -->
+        <div class="relative z-10 ml-auto flex shrink-0 items-center gap-1">
           <UDropdownMenu
             :items="menuItems"
             :content="{ align: 'end' }"

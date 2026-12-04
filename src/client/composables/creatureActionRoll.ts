@@ -42,7 +42,10 @@ import {
   resolveEntityActionBlocks,
 } from '@vtt/shared/system/dnd.js';
 
-import { SPELL_DAMAGE_ROLL_BUTTON } from '../ui/actor/constants';
+import {
+  DAMAGE_ONLY_ROLL_TITLE_PREFIX,
+  SPELL_DAMAGE_ROLL_BUTTON,
+} from '../ui/actor/constants';
 import { checkCreatureActionRangeOnScene } from '../ui/creature/composables/useCreatureRangeCheck';
 import {
   CREATURE_ACTION_BLOCKED_TITLE,
@@ -119,6 +122,28 @@ function readCreature(creatureId: string): DnDCreature | undefined {
   const entity = useWorldEntities().findCurrentDndEntity(creatureId);
 
   return entity && isDndCreature(entity) ? entity : undefined;
+}
+
+/**
+ * Ключ источника действия для окна броска: раздел статблока и название
+ * записи (своего id у действия нет). Один на бросок действия и на бросок
+ * только урона — окно одного встаёт на место окна другого.
+ *
+ * @param creature - существо
+ * @param port - вход действия
+ * @param sourceAction - запись статблока
+ * @returns ключ источника
+ */
+function buildActionSourceKey(
+  creature: DnDCreature,
+  port: CreatureActionPort,
+  sourceAction: CreatureAction,
+): string {
+  return buildRollSourceKey(
+    creature.id,
+    'action',
+    `${port.section ?? ''}${ACTION_SOURCE_SEPARATOR}${sourceAction.name}`,
+  );
 }
 
 /**
@@ -271,11 +296,7 @@ export function startCreatureAction(
         launchCreatureAction(chosen, creature.id, (templateId) => {
           // Повторное действие заменяет своё прежнее окно: то закрывается
           // как отменённое (шаблон убирает само) и хода не потратило
-          const sourceKey = buildRollSourceKey(
-            creature.id,
-            'action',
-            `${port.section ?? ''}${ACTION_SOURCE_SEPARATOR}${sourceAction.name}`,
-          );
+          const sourceKey = buildActionSourceKey(creature, port, sourceAction);
 
           closeRollWindow(sourceKey);
 
@@ -326,6 +347,67 @@ export function startCreatureAction(
 }
 
 /**
+ * Бросает только урон действия существа — без броска попадания, шаблона
+ * области и траты хода: мастер кидает урон и отдельно от самого действия.
+ * Без цели урон уходит в чат; по выбранной цели он ложится как попадание
+ * (спасбросок действия цель бросает как обычно).
+ *
+ * Перезарядка и «раз в N ходов» не тратятся, эффекты действия на самом
+ * существе не накладываются: это бросок костей урона, а не действие.
+ *
+ * @param sourceAction - действие; вид атаки ещё не выбран
+ * @param port - вход действия
+ */
+export function startCreatureActionDamageRoll(
+  sourceAction: CreatureAction,
+  port: CreatureActionPort,
+): void {
+  // Лист существа в режиме правки — числа урона ещё не сохранены
+  if (refuseWhileSheetEditing(port.creatureId)) {
+    return;
+  }
+
+  // Игра на паузе: урон по выбранной цели меняет её хиты
+  if (refuseWhilePaused()) {
+    return;
+  }
+
+  const creature = readCreature(port.creatureId);
+
+  if (!creature) {
+    port.refuse(CREATURE_ACTION_BLOCKED_TITLE, CREATURE_ACTION_MISSING_REASON);
+
+    return;
+  }
+
+  runCreatureActionChoices(sourceAction, creature.id, (action) => {
+    runWithCreatureDamageChoice(
+      action,
+      creature,
+      (chosen, variants, announceChoice) => {
+        // Окно урона встаёт на место открытого окна того же действия
+        const sourceKey = buildActionSourceKey(creature, port, sourceAction);
+
+        if (
+          openCreatureActionRoll(
+            chosen,
+            creature,
+            false,
+            undefined,
+            variants,
+            sourceKey,
+            undefined,
+            true,
+          )
+        ) {
+          announceChoice();
+        }
+      },
+    );
+  });
+}
+
+/**
  * Окно броска действия существа — многочастный путь, общий с заклинаниями и
  * оружием. Атаки — с броском попадания (пустой бонус — +0); спасброски,
  * область и автопопадание — без него, спасброски и эффекты разбирает
@@ -341,6 +423,8 @@ export function startCreatureAction(
  * @param commitAction - действие состоялось: вызывающий тратит ход; `false` —
  *   действия не будет. У действия с окном зовётся броском окна, у действия
  *   без урона — сразу
+ * @param damageOnly - только урон: броска попадания и эффектов на самом
+ *   существе нет, урон по выбранной цели ложится как попадание
  * @returns `true` — окно открылось или действие без урона применено сразу
  */
 export function openCreatureActionRoll(
@@ -351,13 +435,17 @@ export function openCreatureActionRoll(
   variants: readonly CreatureDamageVariant[] = [],
   sourceKey?: string,
   commitAction?: () => boolean,
+  damageOnly = false,
 ): boolean {
   const { buildCreatureRollSetup, buildTargetHpContext } =
     useBonusDamageParts();
 
   // Нет бонуса — бросок попадания всё равно идёт с +0; без броска только
   // спасбросок, область и автопопадание
-  const attackModifier = resolveCreatureActionAttackBonus(action);
+  const attackModifier = damageOnly
+    ? undefined
+    : resolveCreatureActionAttackBonus(action);
+
   const hasAttackRoll = attackModifier !== undefined;
   const effects = collectActiveEffects(creature);
 
@@ -406,6 +494,7 @@ export function openCreatureActionRoll(
       parts,
       templateId,
       attack,
+      !damageOnly,
     );
 
   // У каждого набора урона «или» свои части, тип урона на выбор и применение
@@ -419,6 +508,11 @@ export function openCreatureActionRoll(
   const [primary] = rollVariants;
 
   if (!primary) {
+    return false;
+  }
+
+  // «Только урон» у записи без урона бросать нечего
+  if (damageOnly && primary.damageParts.length === 0) {
     return false;
   }
 
@@ -463,11 +557,16 @@ export function openCreatureActionRoll(
     );
   };
 
+  // Заголовок действия: «Атака — …» у атаки, иначе название записи
+  const actionTitle = hasAttackRoll
+    ? `${CREATURE_ACTIONS_BLOCK_LABELS.attackRollPrefix}${action.name}`
+    : action.name;
+
   const opened = openDiceRollWindow(
     {
-      title: hasAttackRoll
-        ? `${CREATURE_ACTIONS_BLOCK_LABELS.attackRollPrefix}${action.name}`
-        : action.name,
+      title: damageOnly
+        ? `${DAMAGE_ONLY_ROLL_TITLE_PREFIX}${action.name}`
+        : actionTitle,
       rollLabel: action.name,
       actorName: creature.name,
       rollButtonText: hasAttackRoll
@@ -518,6 +617,8 @@ export function openCreatureActionRoll(
  * @param templateId - размещённый шаблон области
  * @param attack - снимок броска атаки: стороны удара считаются с эффектами,
  *   которые бросок израсходовал
+ * @param withSelfEffects - накладывать эффекты действия на самом существе;
+ *   у броска «только урон» их нет — действие не совершалось
  */
 export function applyCreatureActionParts(
   creatureId: string,
@@ -526,6 +627,7 @@ export function applyCreatureActionParts(
   parts: RolledSpellDamagePart[],
   templateId: string | undefined,
   attack?: AttackRollSnapshot,
+  withSelfEffects = true,
 ): void {
   const socket = useChatStore().getSocket();
   const actors = listAttackResolutionEntities(attack);
@@ -559,5 +661,7 @@ export function applyCreatureActionParts(
     templateStore.deleteTemplate(templateId);
   }
 
-  applyActionSelfEffects(action, creatureId);
+  if (withSelfEffects) {
+    applyActionSelfEffects(action, creatureId);
+  }
 }

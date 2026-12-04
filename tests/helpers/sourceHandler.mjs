@@ -162,6 +162,15 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
   ports.buildRollSourceKey ??= (entityId, kind, sourceId) =>
     [entityId, kind, sourceId].join(':');
 
+  // Ключ источника действия существа — настоящим правилом модуля: раздел и
+  // название записи
+  ports.buildActionSourceKey ??= (creature, port, sourceAction) =>
+    ports.buildRollSourceKey(
+      creature.id,
+      'action',
+      `${port.section ?? ''}${ports.ACTION_SOURCE_SEPARATOR}${sourceAction.name}`,
+    );
+
   // Лист фикстур не в режиме правки: проверка листа проходная
   ports.refuseWhileSheetEditing ??= () => false;
 

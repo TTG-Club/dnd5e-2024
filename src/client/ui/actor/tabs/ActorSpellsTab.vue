@@ -69,6 +69,7 @@
   import {
     createSpellCasterPort,
     startSpellCast,
+    startSpellDamageRoll,
   } from '../../../composables/spellCastFlow';
   import { useClassCatalog } from '../../../composables/useClassCatalog';
   import { useCompendiumWarmup } from '../../../composables/useCompendiumWarmup';
@@ -84,6 +85,7 @@
     GRANTED_CANTRIPS_GROUP_LABEL,
     GRANTED_CANTRIPS_GROUP_LEVEL,
     SHEET_FILTER_LABELS,
+    SHEET_ROW_DAMAGE_STAT_KEY,
     SHEET_ROW_MENU_LABELS,
     SPELL_BROWSER_WARMUP_KINDS,
     SPELL_CASTING_TIME_FILTER_BY_UNIT,
@@ -1303,7 +1305,7 @@
 
     if (damage.formula) {
       stats.push({
-        key: 'damage',
+        key: SHEET_ROW_DAMAGE_STAT_KEY,
         label: SPELL_STAT_LABELS.damage,
         value: formatDamageTileFormula(damage.baseFormula),
         accent: true,
@@ -1470,6 +1472,16 @@
    */
   function castSpell(sourceSpell: Spell): void {
     startSpellCast(sourceSpell, createSheetCasterPort());
+  }
+
+  /**
+   * Бросает только урон заклинания — плитка «Урон»: без каста, ячейка и ход
+   * не тратятся.
+   *
+   * @param sourceSpell - заклинание
+   */
+  function rollSpellDamage(sourceSpell: Spell): void {
+    startSpellDamageRoll(sourceSpell, createSheetCasterPort());
   }
 </script>
 
@@ -1722,6 +1734,7 @@
         :cast-blocked-reason="row.castBlockedReason"
         @open="openSpellDetail(row.spell)"
         @cast="castSpell(row.spell)"
+        @roll-damage="rollSpellDamage(row.spell)"
         @toggle-prepared="toggleSpellPrepared(row.spell)"
         @dragstart="handleSpellDragStart($event, row.spell)"
       />

@@ -80,6 +80,7 @@
   import {
     createWeaponAttackPort,
     startWeaponAttack,
+    startWeaponDamageRoll,
   } from '../../../composables/weaponAttackRoll';
   import { useWorldDistance } from '../../../composables/worldDistance';
   import {
@@ -112,6 +113,7 @@
     EQUIPMENT_STAT_LABELS,
     FILTER_ROW_CONTROL_SIZE,
     GAME_ITEM_TRANSFER_MIME,
+    SHEET_ROW_DAMAGE_STAT_KEY,
     SHEET_ROW_MENU_LABELS,
     SHEET_ROW_TOOLTIP_LINE_BREAK,
     WEAPON_RANGE_TYPE_LABELS,
@@ -412,6 +414,19 @@
    */
   function openRollModal(sourceWeapon: DnDGameItem): void {
     startWeaponAttack(
+      sourceWeapon,
+      createWeaponAttackPort(props.entity.id, refuseWeaponAttack),
+    );
+  }
+
+  /**
+   * Бросает только урон оружия — плитка «Урон»: без броска попадания, ход и
+   * боеприпас не тратятся.
+   *
+   * @param sourceWeapon - оружие с формулой урона
+   */
+  function rollWeaponDamage(sourceWeapon: DnDGameItem): void {
+    startWeaponDamageRoll(
       sourceWeapon,
       createWeaponAttackPort(props.entity.id, refuseWeaponAttack),
     );
@@ -1266,7 +1281,7 @@
           rollable: true,
         },
         {
-          key: 'damage',
+          key: SHEET_ROW_DAMAGE_STAT_KEY,
           label: EQUIPMENT_STAT_LABELS.damage,
           value: weaponDamageFormulaLabel(weapon),
           accent: true,
@@ -1706,6 +1721,7 @@
             @open="openDetailModal(row.item)"
             @toggle-equip="toggleEquipped(row.item.id)"
             @roll="openRollModal(row.item)"
+            @roll-damage="rollWeaponDamage(row.item)"
             @update:quantity="updateItemQuantity(row.item.id, $event)"
             @dragstart="handleItemDragStart($event, row.item)"
             @open-container="openContainerRow(row.item)"

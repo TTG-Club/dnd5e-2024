@@ -1549,14 +1549,45 @@ export const SHEET_BACKGROUND_IMAGE_CLASS =
  */
 export const SHEET_ROW_TILE_HEIGHT_CLASS = 'min-h-9';
 
-/**
- * Кнопка «Применить» в строке заклинания: квадрат высотой с плитку урона,
- * со скруглением плитки. Рамку даёт вариант `outline` самой кнопки.
- */
-export const SHEET_ROW_CAST_BUTTON_CLASS = 'size-9 justify-center rounded';
+/** Классы плитки боевого параметра (атака, урон, КД) и кнопки «Применить» */
+export const SHEET_ROW_ACCENT_TILE_CLASSES = {
+  container: 'border-primary/40 bg-primary/10',
+  value: 'text-primary',
+  label: 'text-primary/80',
+} as const;
 
-/** Крупный значок кнопки «Применить»: под размер квадрата */
-export const SHEET_ROW_CAST_BUTTON_UI = { leadingIcon: 'size-5' };
+/** Классы справочной плитки (цена, вес) и погасшей кнопки «Применить» */
+export const SHEET_ROW_PLAIN_TILE_CLASSES = {
+  container: 'border-default/50 bg-default/40',
+  value: 'text-highlighted',
+  label: 'text-dimmed',
+} as const;
+
+/** Добавка нажимаемой плитки: под курсором она теплеет, как кнопка */
+export const SHEET_ROW_ROLL_TILE_CLASS =
+  'cursor-pointer hover:border-primary hover:bg-primary/20';
+
+/**
+ * Ключ плитки урона в строках листа. По нему строка отличает «бросить только
+ * урон» от броска атаки и применения: плитки собирают вкладки, а нажатие
+ * разбирает строка — ключ у них обязан быть один.
+ */
+export const SHEET_ROW_DAMAGE_STAT_KEY = 'damage';
+
+/**
+ * Кнопка «Применить» в строке заклинания: квадрат высотой с плитку урона, со
+ * скруглением и рамкой плитки. Заливку и цвет даёт набор классов плитки —
+ * кнопка стоит в одном ряду с плитками и выглядит как они. Слой z-10
+ * поднимает её над подложкой названия, накрывающей всю строку.
+ */
+export const SHEET_ROW_CAST_BUTTON_CLASS =
+  'relative z-10 flex size-9 shrink-0 items-center justify-center rounded border transition-colors';
+
+/** Значок кнопки «Применить» */
+export const SHEET_ROW_CAST_BUTTON_ICON = 'tabler:sparkles';
+
+/** Заголовок окна броска «только урон» — дальше идёт название источника */
+export const DAMAGE_ONLY_ROLL_TITLE_PREFIX = 'Урон — ';
 
 /**
  * Подписи для скринридера в строках списков листа. К каждой дописывается

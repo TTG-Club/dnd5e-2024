@@ -80,6 +80,27 @@ const GUARDED_ENTRIES = [
     name: 'startWeaponAttack',
     call: (entry) => entry({ name: 'Лук' }, { attackerId: 'hero' }),
   },
+  // Бросок «только урон» с плитки листа: числа урона — из несохранённой правки
+  {
+    path: `${COMPOSABLES_DIR}/weaponAttackRoll.ts`,
+    name: 'startWeaponDamageRoll',
+    call: (entry) => entry({ name: 'Лук' }, { attackerId: 'hero' }),
+  },
+  {
+    path: `${COMPOSABLES_DIR}/creatureActionRoll.ts`,
+    name: 'startCreatureActionDamageRoll',
+    call: (entry) => entry({ name: 'Укус' }, { creatureId: 'hero' }),
+  },
+  {
+    path: `${COMPOSABLES_DIR}/spellCastFlow.ts`,
+    name: 'startSpellDamageRoll',
+    call: (entry) => entry({ id: 'spell' }, { casterId: 'hero' }),
+  },
+  {
+    path: `${COMPOSABLES_DIR}/creatureSpellCast.ts`,
+    name: 'startCreatureSpellDamageRoll',
+    call: (entry) => entry({ id: 'spell' }, undefined, 'hero'),
+  },
   {
     path: `${COMPOSABLES_DIR}/effectActivationUse.ts`,
     name: 'applyEffectSource',
