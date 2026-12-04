@@ -27,6 +27,7 @@ import type {
   SkillInfluenceTone,
   SpellCastingTimeUnit,
   SpellCastRollKind,
+  SpellComponentKey,
   WeaponRangeType,
 } from '@vtt/shared/system/dnd.js';
 
@@ -1371,6 +1372,8 @@ export const SPELL_FILTER_LABELS: Record<
   | 'filters'
   | 'filtersHint'
   | 'castingTime'
+  | 'damageType'
+  | 'components'
   | 'properties',
   string
 > = {
@@ -1380,8 +1383,11 @@ export const SPELL_FILTER_LABELS: Record<
   cantrip: 'Зг',
   cantripHint: 'Заговоры',
   filters: 'Отбор заклинаний',
-  filtersHint: 'Отбор по времени накладывания и свойствам заклинания',
+  filtersHint:
+    'Отбор по времени накладывания, типу урона, компонентам и свойствам заклинания',
   castingTime: 'Время накладывания',
+  damageType: 'Тип урона',
+  components: 'Компоненты',
   properties: 'Свойства',
 };
 
@@ -1390,11 +1396,13 @@ export const SPELL_FILTER_LABELS: Record<
  * категории.
  */
 export const SPELL_FILTER_MENU_ICONS: Record<
-  'menu' | 'castingTime' | 'properties',
+  'menu' | 'castingTime' | 'damageType' | 'components' | 'properties',
   string
 > = {
   menu: 'tabler:filter',
   castingTime: 'tabler:clock',
+  damageType: 'tabler:flame',
+  components: 'tabler:components',
   properties: 'tabler:adjustments-horizontal',
 };
 
@@ -1420,6 +1428,46 @@ export const SPELL_PROPERTY_FILTERS: SpellPropertyFilter[] = [
   { key: 'healing', label: 'Лечение', icon: 'tabler:heart-filled' },
   { key: 'concentration', label: 'Концентрация', icon: 'tabler:focus-2' },
   { key: 'ritual', label: 'Ритуал', icon: 'tabler:book' },
+];
+
+/** Расшифровки значков компонентов */
+export const SPELL_COMPONENT_BADGE_HINTS: Record<SpellComponentKey, string> = {
+  verbal: 'Вербальный компонент',
+  somatic: 'Соматический компонент',
+  material: 'Материальный компонент',
+};
+
+/** Пункт отбора по компоненту заклинания */
+export interface SpellComponentFilter {
+  /** Ключ компонента */
+  key: SpellComponentKey;
+  /** Название компонента — подпись пункта меню */
+  label: string;
+  /** Значок компонента */
+  icon: string;
+}
+
+/**
+ * Компоненты, по которым сужается список: отмеченный оставляет заклинания,
+ * которым он нужен. Несколько отмеченных складываются через «и» — как свойства:
+ * «В» и «М» вместе оставляют заклинания, которым нужны оба.
+ */
+export const SPELL_COMPONENT_FILTERS: SpellComponentFilter[] = [
+  {
+    key: 'verbal',
+    label: SPELL_COMPONENT_BADGE_HINTS.verbal,
+    icon: 'tabler:message',
+  },
+  {
+    key: 'somatic',
+    label: SPELL_COMPONENT_BADGE_HINTS.somatic,
+    icon: 'tabler:hand-stop',
+  },
+  {
+    key: 'material',
+    label: SPELL_COMPONENT_BADGE_HINTS.material,
+    icon: 'tabler:diamond',
+  },
 ];
 
 /**
@@ -1852,6 +1900,26 @@ export const SPELL_BADGE_HINTS: Record<
   ritual: 'Ритуал',
   granted: 'Выдано умением',
 };
+
+/**
+ * Подпись под названием заклинания в строке листа: школа, тип урона, время
+ * накладывания. Минуты и часы — коротко: строка узкая, а «10 минута»
+ * по-русски не читается.
+ */
+export const SPELL_ROW_DETAIL_LABELS = {
+  separator: ' · ',
+  /** Хвост типа урона, когда у заклинания их несколько */
+  moreDamageTypes: ' и другие',
+  /** Подсказка над типом урона: до двоеточия, дальше — все типы */
+  damageTypesHint: 'Типы урона',
+  /** Разделитель типов в подсказке и деталей материального компонента */
+  listSeparator: ', ',
+  minuteSuffix: ' мин',
+  hourSuffix: ' ч',
+} as const;
+
+/** Подсказки строки заклинания в несколько строк — как у шапки `FormSection` */
+export const SPELL_ROW_TOOLTIP_UI = { content: 'h-auto max-w-72 py-1.5' };
 
 /**
  * Подписи окна правки заклинания. Общие с другими формами (название, описание,

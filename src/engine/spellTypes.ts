@@ -79,6 +79,23 @@ export interface SpellComponents {
   materialConsumed?: boolean;
 }
 
+/** Компонент заклинания: вербальный, соматический, материальный */
+export type SpellComponentKey = 'verbal' | 'somatic' | 'material';
+
+/** Компоненты в порядке показа — как в книге: В, С, М */
+export const SPELL_COMPONENT_KEYS: readonly SpellComponentKey[] = [
+  'verbal',
+  'somatic',
+  'material',
+];
+
+/** Компоненты одной буквой — для значков строки листа и карточки чата */
+export const SPELL_COMPONENT_SHORT_LABELS: Record<SpellComponentKey, string> = {
+  verbal: 'В',
+  somatic: 'С',
+  material: 'М',
+};
+
 /** Область воздействия заклинания */
 export interface SpellAreaOfEffect {
   /** Форма области (совпадает с формой шаблона ядра) */

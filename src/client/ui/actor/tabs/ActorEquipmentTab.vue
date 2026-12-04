@@ -31,10 +31,10 @@
     calculateWeaponDamageModifier,
     canSpendItemUses,
     canUseItem,
+    collectDamagePartKinds,
     createInventoryItem,
     CURRENCY_OPTIONS,
     DEFAULT_CREATURE_SIZE,
-    describeDamagePart,
     describeWeaponAttack,
     describeWeaponDamage,
     describeWeaponDamageDisplay,
@@ -63,8 +63,8 @@
   import { refuseWeaponAttack } from '../../../composables/actionRefusal';
   import {
     formatDamageBonusLines,
+    formatDamageKindLabels,
     formatDamageTileFormula,
-    formatDamageTypeChoiceLabel,
     resolveDamageStatIcon,
   } from '../../../composables/damageTypeChoice';
   import { applyEntityItemUse } from '../../../composables/effectActivationUse';
@@ -1175,37 +1175,14 @@
    * @returns подпись вида «Гром» / «Рубящий + Огонь» / «Лечение»
    */
   function weaponKindLabel(weapon: DnDGameItem): string {
-    const types = new Set<string>();
-    const typeChoices = new Set<string>();
-
     const getTypeLabel = (type: string): string =>
       damageTypeMap.value.get(type) ?? type;
 
-    let hasHealing = false;
-
-    for (const part of getWeaponDamageParts(weapon, resolvedStats.value)) {
-      const info = describeDamagePart(part);
-
-      for (const type of info.types) {
-        types.add(type);
-      }
-
-      for (const choice of info.typeChoices) {
-        typeChoices.add(formatDamageTypeChoiceLabel(choice, getTypeLabel));
-      }
-
-      if (info.isHealing) {
-        hasHealing = true;
-      }
-    }
-
-    const labels = [...[...types].map(getTypeLabel), ...typeChoices];
-
-    if (hasHealing) {
-      labels.push(ACTOR_EQUIPMENT_TAB_LABELS.healing);
-    }
-
-    return labels.join(' + ');
+    return formatDamageKindLabels(
+      collectDamagePartKinds(getWeaponDamageParts(weapon, resolvedStats.value)),
+      getTypeLabel,
+      ACTOR_EQUIPMENT_TAB_LABELS.healing,
+    ).join(' + ');
   }
 
   /**

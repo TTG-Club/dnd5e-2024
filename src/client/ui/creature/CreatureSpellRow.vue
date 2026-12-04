@@ -2,7 +2,10 @@
   // Корневой вход `@nuxt/ui` — это Nuxt-модуль, типы компонентов он не отдаёт
   import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue';
 
-  import type { Spell } from '@vtt/shared/system/dnd.js';
+  import type {
+    CreatureSpellIgnoredComponents,
+    Spell,
+  } from '@vtt/shared/system/dnd.js';
 
   import type { SheetRowStat } from '../actor/sheetRowTypes';
 
@@ -19,12 +22,17 @@
   } from '../actor/constants';
   import SheetRowCastButton from '../actor/SheetRowCastButton.vue';
   import SheetRowStats from '../actor/SheetRowStats.vue';
+  import SpellComponentBadges from '../actor/SpellComponentBadges.vue';
+  import SpellRowSubtitle from '../actor/SpellRowSubtitle.vue';
   import { CREATURE_ROW_ARIA_LABELS, CREATURE_ROW_ICONS } from './constants';
 
   interface Props {
     /** Заклинание существа */
     spell: Spell;
-    /** Подпись под названием — школа магии */
+    /**
+     * Начало подписи под названием — школа магии. Тип урона и время
+     * накладывания строка дописывает сама
+     */
     subtitle?: string;
     /** Плитки параметров: урон и заряды */
     stats?: SheetRowStat[];
@@ -38,6 +46,8 @@
      * отказывает с причиной, а не молчит
      */
     groupExhausted?: boolean;
+    /** Компоненты, которые блок существа не требует: их значков в строке нет */
+    ignoredComponents?: CreatureSpellIgnoredComponents;
   }
 
   const props = withDefaults(defineProps<Props>(), {
@@ -46,6 +56,7 @@
     menuItems: () => [],
     canCast: false,
     groupExhausted: false,
+    ignoredComponents: undefined,
   });
 
   const emit = defineEmits<{
@@ -158,7 +169,7 @@
             название: попасть в неё мышью проще -->
           <button
             type="button"
-            class="flex min-w-0 grow cursor-pointer flex-col text-left after:absolute after:inset-0 after:cursor-pointer"
+            class="flex min-w-0 grow cursor-pointer flex-col gap-1 text-left after:absolute after:inset-0 after:cursor-pointer"
             :aria-label="`${CREATURE_ROW_ARIA_LABELS.openSpell}: ${spell.name}`"
             @click.left.exact.prevent="handleOpen"
           >
@@ -198,14 +209,17 @@
                   {{ SPELL_BADGE_LABELS.ritual }}
                 </UBadge>
               </UTooltip>
+
+              <SpellComponentBadges
+                :components="spell.components"
+                :ignored="ignoredComponents"
+              />
             </span>
 
-            <span
-              v-if="subtitle"
-              class="text-xs wrap-break-word text-dimmed @xl:truncate"
-            >
-              {{ subtitle }}
-            </span>
+            <SpellRowSubtitle
+              :spell="spell"
+              :lead="subtitle"
+            />
           </button>
         </div>
 

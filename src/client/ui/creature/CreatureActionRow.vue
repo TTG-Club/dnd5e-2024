@@ -174,7 +174,7 @@
             название: попасть в неё мышью проще -->
           <button
             type="button"
-            class="flex min-w-0 grow cursor-pointer flex-col text-left after:absolute after:inset-0 after:cursor-pointer"
+            class="flex min-w-0 grow cursor-pointer flex-col gap-1 text-left after:absolute after:inset-0 after:cursor-pointer"
             :aria-label="`${CREATURE_ROW_ARIA_LABELS.openAction}: ${action.name}`"
             @click.left.exact.prevent="handleOpen"
           >

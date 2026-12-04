@@ -24,11 +24,16 @@
   } from './constants';
   import SheetRowCastButton from './SheetRowCastButton.vue';
   import SheetRowStats from './SheetRowStats.vue';
+  import SpellComponentBadges from './SpellComponentBadges.vue';
+  import SpellRowSubtitle from './SpellRowSubtitle.vue';
 
   interface Props {
     /** Заклинание книги персонажа */
     spell: Spell;
-    /** Подпись под названием — школа магии */
+    /**
+     * Начало подписи под названием — школа магии. Тип урона и время
+     * накладывания строка дописывает сама
+     */
     subtitle?: string;
     /** Плитки параметров: урон и заряды */
     stats?: SheetRowStat[];
@@ -180,7 +185,7 @@
             название: попасть в неё мышью проще -->
           <button
             type="button"
-            class="flex min-w-0 grow cursor-pointer flex-col text-left after:absolute after:inset-0 after:cursor-pointer"
+            class="flex min-w-0 grow cursor-pointer flex-col gap-1 text-left after:absolute after:inset-0 after:cursor-pointer"
             :aria-label="`${SHEET_ROW_ARIA_LABELS.openSpell}: ${spell.name}`"
             @click.left.exact.prevent="handleOpen"
           >
@@ -221,6 +226,8 @@
                 </UBadge>
               </UTooltip>
 
+              <SpellComponentBadges :components="spell.components" />
+
               <!-- Заклинание выдано умением (черта, вид, предыстория): игроку
                 важно видеть, что оно не выбрано им самим и уйдёт вместе с
                 источником. Название умения бывает длинным — режем его, полное
@@ -247,12 +254,10 @@
               </UTooltip>
             </span>
 
-            <span
-              v-if="subtitle"
-              class="text-xs wrap-break-word text-dimmed @xl:truncate"
-            >
-              {{ subtitle }}
-            </span>
+            <SpellRowSubtitle
+              :spell="spell"
+              :lead="subtitle"
+            />
           </button>
         </div>
 

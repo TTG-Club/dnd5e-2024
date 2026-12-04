@@ -1,3 +1,5 @@
+import { SPELL_COMPONENT_SHORT_LABELS } from '@vtt/shared/system/dnd.js';
+
 /**
  * Маппинг редкости предмета на CSS-класс рамки карточки.
  * Используется в EquipmentCardContent и ToolCardContent.
@@ -23,9 +25,9 @@ export const SPELL_CARD_LABELS = {
   /** Приставка длительности, когда заклинание требует концентрации */
   concentrationPrefix: 'Концентрация, ',
   /** Компоненты по-русски: вербальный, соматический, материальный */
-  componentVerbal: 'В',
-  componentSomatic: 'С',
-  componentMaterial: 'М',
+  componentVerbal: SPELL_COMPONENT_SHORT_LABELS.verbal,
+  componentSomatic: SPELL_COMPONENT_SHORT_LABELS.somatic,
+  componentMaterial: SPELL_COMPONENT_SHORT_LABELS.material,
   castingTimePrefix: 'Время:',
   durationPrefix: 'Длительность:',
   componentsPrefix: 'Компоненты:',
