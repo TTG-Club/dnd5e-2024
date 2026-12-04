@@ -25,6 +25,7 @@ import {
   calculateProficiencyBonus,
   classKeyFromUrl,
   collectFeatChoiceProficiencies,
+  expandWeaponPropertyProficiencies,
   getTotalLevel,
   getVisibleFeatChoices,
   normalizeBackgroundDefinition,
@@ -37,6 +38,7 @@ import {
   resolveChosenDamageDefenses,
   resolveFeatChoiceCount,
   resolveFeatChoicePool,
+  withPendingGrantedProficiencies,
 } from '@vtt/shared/system/dnd.js';
 
 import { useFeatChoiceSpells } from '../../../composables/useFeatChoiceSpells';
@@ -121,6 +123,41 @@ export function useBackgroundWizard(
    * инструментов ей приносит шаг владений.
    */
   const grantedFeatData = ref<FeatData | null>(null);
+
+  /**
+   * Лист для пулов выборов выданной черты: прежняя предыстория уже снята, а
+   * навыки, инструменты и дары новой уже легли. «Одарённый» просит навыки,
+   * которыми персонаж не владеет, — по сохранённому листу он предлагал бы
+   * навыки этой же предыстории и не предлагал бы навыки, которые замена снимет.
+   */
+  const choiceActor = computed((): DnDActor => {
+    const actor = actorRef.value;
+    const def = definition.value;
+
+    if (!def) {
+      return actor;
+    }
+
+    const rolledBack: DnDActor = {
+      ...actor,
+      system: {
+        ...actor.system,
+        proficiencies: rollbackBackgroundProficiencies(
+          actor.system.proficiencies,
+          actor.system.background,
+        ),
+      },
+    };
+
+    return withPendingGrantedProficiencies(rolledBack, [
+      {
+        skillProficiencies: def.skillGrant.skills,
+        toolProficiencies: [...toolSelections.value, ...grantedTools.value],
+      },
+      def.featData,
+      grantedFeatData.value,
+    ]);
+  });
 
   /**
    * Выборы выданной черты в том виде, в каком их задают игроку: с вопросом про
@@ -246,13 +283,6 @@ export function useBackgroundWizard(
 
     const steps: BackgroundWizardStep[] = ['overview'];
 
-    // Выборы внутри выданной черты — сразу за её выбором: пул «Знатока» зависит
-    // от того, чем персонаж уже владеет, и спрашивать раньше нечего. Шага нет,
-    // когда спрашивать нечего: у «Мудреца» класс называет сама предыстория
-    if (askedFeatChoices.value.length > 0) {
-      steps.push('featChoices');
-    }
-
     // Шаг инструментов нужен и когда есть выбор из своего списка (homebrew из
     // панели «Предметы»), и когда компендиум прислал владение текстом: его надо
     // сопоставить со словарём, а неузнанное — предложить завести.
@@ -261,6 +291,14 @@ export function useBackgroundWizard(
       || def.toolGrant.items.length > 0
     ) {
       steps.push('tools');
+    }
+
+    // Выборы внутри выданной черты — после инструментов: пул «Одарённого»
+    // («то, чем не владеете») обязан видеть инструмент самой предыстории, а он
+    // становится известен только на шаге инструментов (см. choiceActor). Шага
+    // нет, когда спрашивать нечего: у «Мудреца» класс называет сама предыстория
+    if (askedFeatChoices.value.length > 0) {
+      steps.push('featChoices');
     }
 
     steps.push('abilities', 'equipment');
@@ -339,7 +377,7 @@ export function useBackgroundWizard(
       // Спрошенные и показанные: выбор заклинания, ждущий ответа про класс, ещё
       // не показан — требовать ответа на него значило бы запереть шаг
       const incomplete = visibleFeatChoices.value.some((choice) => {
-        const pool = resolveFeatChoicePool(choice, actorRef.value, {
+        const pool = resolveFeatChoicePool(choice, choiceActor.value, {
           spells: featChoiceSpells.value,
           selections: selectedFeatChoices.value,
           namedClassKeys: namedClassKeys.value,
@@ -628,10 +666,12 @@ export function useBackgroundWizard(
       ...(grantedFeat?.armorProficiencies ?? []),
     ];
 
-    const extraWeapons = [
+    // Ключ по свойству («martial:finesse») ложится конкретными видами: так же
+    // их и снимает откат предыстории по записи на листе
+    const extraWeapons = expandWeaponPropertyProficiencies([
       ...(featData?.weaponProficiencies ?? []),
       ...(grantedFeat?.weaponProficiencies ?? []),
-    ];
+    ]);
 
     const extraTools = [
       ...(featData?.toolProficiencies ?? []),
@@ -667,7 +707,9 @@ export function useBackgroundWizard(
       },
       grantedFeat,
       selectedFeatChoices.value,
-      actorRef.value,
+      // Тот же лист, по которому строился пул: «компетентность, если уже
+      // владеешь» обязана видеть навыки новой предыстории
+      choiceActor.value,
     );
 
     // ...а в запись предыстории они попадают списком — по нему замена снимет
@@ -860,6 +902,7 @@ export function useBackgroundWizard(
     selectedFeatId,
     selectedFeatChoices,
     grantedFeatData,
+    choiceActor,
     askedFeatChoices,
     namedClassKeys,
     featChoiceSpells,

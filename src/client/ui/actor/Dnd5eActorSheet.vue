@@ -64,6 +64,7 @@
     computeSpeciesMovement,
     createInventoryItem,
     DEFAULT_ACTOR,
+    findSubclassDefinition,
     getMulticlassProficiencies,
     getTotalLevel,
     isClassDefinition,
@@ -703,9 +704,9 @@
         packId: classEntry.packId,
       });
 
-      const subclass = classDef?.subclasses.find(
-        (entry) => entry.key === classEntry.subclassKey,
-      );
+      const subclass = classDef
+        ? findSubclassDefinition(classDef, classEntry.subclassKey)
+        : undefined;
 
       if (!subclass) {
         return [];

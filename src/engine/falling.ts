@@ -23,7 +23,7 @@ import type { EffectFlagKey } from './activeEffectTypes.js';
 import type { SceneDistanceScale } from './attackUtils.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 
-import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
+import { isDistanceUnit, resolveDistanceUnitShort } from '@vtt/shared';
 
 import { hasEntityCondition } from './activeEffectTypes.js';
 import {
@@ -31,6 +31,7 @@ import {
   resolveSceneScaleUnit,
   roundSceneDistanceLabel,
   RULES_DISTANCE_UNIT,
+  toRulesFeet,
 } from './attackUtils.js';
 import { PRONE_CONDITION_KEY } from './conditionKeys.js';
 import { buildConditionActiveEffect } from './conditionTemplates.js';
@@ -61,7 +62,7 @@ export const FALL_DAMAGE_TYPE = 'bludgeoning';
 /** Подписи падения в чате */
 const FALL_LABELS = {
   fell: (name: string, height: number, unit: DistanceUnit): string =>
-    `${name} падает на ${height} ${DISTANCE_UNIT_SHORT[unit] ?? unit}`,
+    `${name} падает на ${height} ${resolveDistanceUnitShort(unit)}`,
   damage: (formula: string, total: number): string =>
     `: ${formula} = ${total} дробящего урона`,
   prone: ', ничком',
@@ -162,13 +163,22 @@ export function applyFallToEntity(
   rollFormula: FallDamageRoller,
   scene: SceneDistanceScale = RULES_DISTANCE_UNIT,
 ): FallOutcome {
-  const unit = resolveSceneScaleUnit(scene);
+  const sceneUnit = resolveSceneScaleUnit(scene);
+
+  // Сцена в своей единице системы мер (шаги): её подписи на сервере системе
+  // взять неоткуда (README, § «Чего не хватает для полноценного SDK», п. 6) —
+  // высота называется в футах правил, по которым и считается урон
+  const unit = isDistanceUnit(sceneUnit) ? sceneUnit : RULES_DISTANCE_UNIT;
+
+  const labelHeight = isDistanceUnit(sceneUnit)
+    ? fallHeight
+    : toRulesFeet(fallHeight, scene);
 
   // Футы — целыми, как раньше; метры — до десятых: 4,5 м, а не 5
   const height =
     unit === RULES_DISTANCE_UNIT
-      ? Math.round(fallHeight)
-      : roundSceneDistanceLabel(fallHeight);
+      ? Math.round(labelHeight)
+      : roundSceneDistanceLabel(labelHeight);
 
   const head = FALL_LABELS.fell(entity.name, height, unit);
 

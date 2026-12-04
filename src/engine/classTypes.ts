@@ -633,7 +633,10 @@ export interface ClassDefinition {
    * категорию нельзя, и угаданное владение было бы хуже показанного.
    */
   armorProficienciesCustom?: string;
-  /** Владения: оружие (ключи baseType или 'simple'/'martial') */
+  /**
+   * Владения: оружие — ключи baseType, 'simple'/'martial' или категория со
+   * свойством ('martial:finesse'); см. `expandWeaponProficiencyKeys`
+   */
   weaponProficiencies: string[];
   /** Уточнение владения оружием свободным текстом; см. {@link armorProficienciesCustom} */
   weaponProficienciesCustom?: string;
@@ -1240,6 +1243,29 @@ export function getAllClassFeatures(
 }
 
 /**
+ * Подкласс записи класса по ключу, выбранному на листе.
+ *
+ * Одним местом, потому что подкласс персонажа ищут и лист, и мастер класса, и
+ * расчёты движка (ресурсы, пределы подготовки), — и все по одному правилу.
+ *
+ * @param classDefinition - определение класса
+ * @param subclassKey - ключ подкласса; пусто — подкласс ещё не выбран
+ * @returns подкласс; undefined — не выбран или в записи класса его нет
+ */
+export function findSubclassDefinition(
+  classDefinition: ClassDefinition,
+  subclassKey: string | null | undefined,
+): SubclassDefinition | undefined {
+  if (!subclassKey) {
+    return undefined;
+  }
+
+  return classDefinition.subclasses.find(
+    (subclass) => subclass.key === subclassKey,
+  );
+}
+
+/**
  * Даёт ли класс повышение характеристик на этом уровне.
  *
  * Ключи строки таблицы уровней резолвятся в сами умения: флаг живёт на умении,
@@ -1358,7 +1384,10 @@ export interface MulticlassProficiencies {
   armor: ArmorCategory[];
   /** Уточнение владения доспехами свободным текстом («только щиты») */
   armorCustom?: string;
-  /** Владения оружием (категории 'simple'/'martial' или конкретные ключи) */
+  /**
+   * Владения оружием: категории, категория со свойством ('martial:light') или
+   * конкретные ключи
+   */
   weapons: string[];
   /** Уточнение владения оружием свободным текстом */
   weaponsCustom?: string;

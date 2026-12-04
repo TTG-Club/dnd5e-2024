@@ -15,6 +15,7 @@
   import { useChatStore } from '@/stores/chatStore';
   import {
     classOwnCounterDefinitions,
+    findSubclassDefinition,
     subclassCounterDefinitions,
     toolProficiencyLabel,
     withCounterTableColumns,
@@ -23,6 +24,7 @@
 
   import { useClassCatalog } from '../../../composables/useClassCatalog';
   import { useSourceLabels } from '../../../composables/useSourceLabel';
+  import { useWeaponProficiencyLabels } from '../../../composables/useWeaponProficiencyLabels';
   import { copySubclassToWorkshop } from '../../../composables/workshopCopy';
   import {
     ABILITY_DELIMITER_LABELS,
@@ -39,7 +41,6 @@
     SELECT_FOR_ACTOR_LABEL,
     SKILL_LABELS,
     TOOL_PROF_LABELS,
-    WEAPON_PROF_SHORT_LABELS,
   } from '../constants';
   import ItemEffectsView from '../ItemEffectsView.vue';
   import SourceBadge from '../SourceBadge.vue';
@@ -183,6 +184,7 @@
   });
 
   const { getSourceLabel } = useSourceLabels();
+  const { weaponProficiencyLabel } = useWeaponProficiencyLabels();
 
   /**
    * Ключ подкласса, выбранного для просмотра таблицы; `null` — не выбран.
@@ -198,11 +200,10 @@
       return null;
     }
 
-    return (
-      displayedClass.value?.subclasses.find(
-        (subclass) => subclass.key === selectedSubclassKey.value,
-      ) ?? null
-    );
+    return displayedClass.value
+      ? (findSubclassDefinition(displayedClass.value, selectedSubclassKey.value)
+          ?? null)
+      : null;
   });
 
   /**
@@ -419,8 +420,8 @@
     }
 
     return joinProficiency(
-      classDef.weaponProficiencies.map(
-        (weapon) => WEAPON_PROF_SHORT_LABELS[weapon] ?? weapon,
+      classDef.weaponProficiencies.map((weapon) =>
+        weaponProficiencyLabel(weapon, true),
       ),
       classDef.weaponProficienciesCustom,
     );

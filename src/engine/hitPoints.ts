@@ -29,6 +29,7 @@
 
 import type { HpDisplayMode } from '@vtt/shared';
 
+import type { ActiveEffect } from './activeEffectTypes.js';
 import type { DnDActor, DnDSceneEntity } from './dndEntities.js';
 import type { DnDHitPoints } from './types.js';
 
@@ -246,8 +247,34 @@ export function clampCurrentHpToLoweredMax(
 }
 
 /**
+ * Тот же ли список эффектов: те же объекты в том же порядке. Снятие и ход
+ * срока эффекты не правят на месте — заменяют список и изменённые эффекты
+ * новыми объектами, поэтому сверки по ссылке хватает.
+ *
+ * @param before - список до
+ * @param after - список после
+ * @returns `true`, если списки поэлементно совпадают
+ */
+function isSameEffectList(
+  before: readonly ActiveEffect[],
+  after: readonly ActiveEffect[],
+): boolean {
+  return (
+    before.length === after.length
+    && before.every((effect, index) => effect === after[index])
+  );
+}
+
+/**
  * Снимает эффекты и следом опускает хиты до упавшего максимума — общая
  * обёртка путей снятия (срок, конец каста, срабатывание).
+ *
+ * Максимум хитов считается только если список эффектов изменился. Ядро зовёт
+ * снятие по сроку на каждой границе хода у КАЖДОЙ сущности мира, и у
+ * подавляющего большинства снимать нечего; а максимум хитов — это полный
+ * расчёт показателей сущности, дважды (до и после). Пока эффекты те же,
+ * максимум упасть не мог, и опускать хиты не от чего. Максимум «до» считается
+ * по прежнему списку эффектов, который снятие не правит, а заменяет.
  *
  * @param entity - сущность (мутируется)
  * @param remove - снятие эффектов; `true`, если сущность изменилась
@@ -257,8 +284,17 @@ export function removeEffectsWithinMaxHp(
   entity: DnDSceneEntity,
   remove: (carrier: DnDSceneEntity) => boolean,
 ): boolean {
-  const maxBefore = resolveEntityMaxHp(entity);
+  const effectsBefore = [...(entity.activeEffects ?? [])];
   const removed = remove(entity);
+
+  if (isSameEffectList(effectsBefore, entity.activeEffects ?? [])) {
+    return removed;
+  }
+
+  const maxBefore = resolveEntityMaxHp({
+    ...entity,
+    activeEffects: effectsBefore,
+  });
 
   return clampCurrentHpToLoweredMax(entity, maxBefore) || removed;
 }

@@ -11,10 +11,15 @@
  * @module system/dnd/preparedSpells
  */
 
-import type { ActorClassEntry, ClassDefinition } from './classTypes.js';
+import type {
+  ActorClassEntry,
+  ClassDefinition,
+  SubclassDefinition,
+} from './classTypes.js';
 import type { Spell } from './dndEntities.js';
 import type { DnDPreparedLimit } from './types.js';
 
+import { findSubclassDefinition } from './classTypes.js';
 import { CANTRIP_SPELL_LEVEL } from './spellTypes.js';
 
 /** Поля заклинания, от которых зависит его подготовка */
@@ -256,20 +261,26 @@ function matchesColumnLabel(label: string, kind: PreparedKind): boolean {
 }
 
 /**
- * Ключи, под которыми в строках таблицы этого класса может лежать нужное число:
- * известные ключи плюс те, что объявлены в колонках самого класса.
+ * Таблица прогрессии записи — класса либо подкласса: строки и их колонки. По
+ * форме подкласса, где обе части необязательны: класс под неё подходит тоже.
+ */
+type ProgressionTable = Pick<SubclassDefinition, 'levelTable' | 'tableColumns'>;
+
+/**
+ * Ключи, под которыми в строках таблицы может лежать нужное число: известные
+ * ключи плюс те, что объявлены в колонках самой таблицы.
  *
- * @param definition - определение класса
+ * @param table - таблица класса либо подкласса
  * @param kind - вид подготовки
  * @returns ключи для поиска в строке таблицы
  */
 function resolveColumnKeys(
-  definition: ClassDefinition,
+  table: ProgressionTable,
   kind: PreparedKind,
 ): string[] {
   const keys = [...PREPARED_COLUMN_KEYS[kind]];
 
-  for (const column of definition.tableColumns ?? []) {
+  for (const column of table.tableColumns ?? []) {
     if (column.key && matchesColumnLabel(column.label, kind)) {
       keys.push(column.key);
     }
@@ -325,27 +336,27 @@ const FALLBACK_PREPARED: Record<'full' | 'half', number[]> = {
 };
 
 /**
- * Число из таблицы класса на нужном уровне.
+ * Число из таблицы класса либо подкласса на нужном уровне.
  *
  * Ячейку ищем не только в строке уровня, но и в строках ниже: паки заполняют её
  * лишь там, где число МЕНЯЕТСЯ (у волшебника заговоры стоят на 1, 4 и 10 уровне,
  * а между ними пусто), и на 2 уровне действует значение с первого.
  *
- * @param definition - определение класса из компендиума
+ * @param table - таблица класса либо подкласса из компендиума
  * @param level - уровень персонажа в этом классе
  * @param kind - вид подготовки
  * @returns число из таблицы или null, если колонки нет
  */
 function getLevelTableValue(
-  definition: ClassDefinition,
+  table: ProgressionTable,
   level: number,
   kind: PreparedKind,
 ): number | null {
-  const columnKeys = resolveColumnKeys(definition, kind);
+  const columnKeys = resolveColumnKeys(table, kind);
 
   // Строки ниже нужного уровня по убыванию: первая заполненная и есть текущее
   // значение колонки.
-  const rows = (definition.levelTable ?? [])
+  const rows = (table.levelTable ?? [])
     .filter((entry) => entry.level <= level)
     .sort((first, second) => second.level - first.level);
 
@@ -363,11 +374,39 @@ function getLevelTableValue(
 }
 
 /**
+ * Число из таблиц одной записи класса актора: сначала таблица выбранного
+ * подкласса, затем таблица класса.
+ *
+ * Подкласс первым, потому что у подкласса-заклинателя («Мистический ловкач»,
+ * «Мистический рыцарь») магия — его собственная: у плута и воина колонок
+ * подготовки нет вовсе, числа лежат только в таблице подкласса.
+ *
+ * @param definition - определение класса из компендиума
+ * @param entry - запись класса на листе
+ * @param kind - вид подготовки
+ * @returns число из таблиц или null, если колонки нет ни там, ни там
+ */
+function getEntryTableValue(
+  definition: ClassDefinition,
+  entry: ActorClassEntry,
+  kind: PreparedKind,
+): number | null {
+  const subclass = findSubclassDefinition(definition, entry.subclassKey);
+
+  const subclassValue = subclass
+    ? getLevelTableValue(subclass, entry.level, kind)
+    : null;
+
+  return subclassValue ?? getLevelTableValue(definition, entry.level, kind);
+}
+
+/**
  * Число подготовленных по таблицам классов актёра.
  *
  * У мультикласса каждый класс готовит по своей таблице и своему уровню в ней,
- * поэтому числа складываются. Классы без нужной колонки в сумму не входят —
- * иначе плитка показала бы число, которого таблицы не дают.
+ * поэтому числа складываются. Таблица класса здесь — вместе с таблицей
+ * выбранного подкласса (см. `getEntryTableValue`). Классы без нужной колонки в
+ * сумму не входят — иначе плитка показала бы число, которого таблицы не дают.
  *
  * Определение класса находит вызывающий: у записи актора есть не только ключ,
  * но и пак, и таблицу надо читать из той копии класса, которую выбрали, а не из
@@ -390,7 +429,7 @@ export function getClassPreparedValue(
     const definition = resolveDefinition(entry);
 
     const tableValue = definition
-      ? getLevelTableValue(definition, entry.level, kind)
+      ? getEntryTableValue(definition, entry, kind)
       : null;
 
     if (tableValue !== null) {

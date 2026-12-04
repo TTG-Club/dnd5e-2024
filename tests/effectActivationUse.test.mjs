@@ -440,7 +440,7 @@ it('кнопка панели применяет предмет владельц
       steps.push(['apply', spell.name, user.id, saveDc]);
       spend();
     },
-    updateEntityEquipment: (entityId, change) =>
+    changeEntityEquipment: (entityId, change) =>
       steps.push(['equipment', entityId, [...change(owner.equipment)]]),
   });
 

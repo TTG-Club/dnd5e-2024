@@ -17,19 +17,23 @@
 
   import {
     SHEET_ROW_ARIA_LABELS,
-    SHEET_ROW_CAST_BUTTON_CLASS,
-    SHEET_ROW_CAST_BUTTON_UI,
     SPELL_BADGE_HINTS,
     SPELL_BADGE_LABELS,
     SPELL_MENU_LABELS,
     SPELL_PREPARED_LABELS,
   } from './constants';
+  import SheetRowCastButton from './SheetRowCastButton.vue';
   import SheetRowStats from './SheetRowStats.vue';
+  import SpellComponentBadges from './SpellComponentBadges.vue';
+  import SpellRowSubtitle from './SpellRowSubtitle.vue';
 
   interface Props {
     /** Заклинание книги персонажа */
     spell: Spell;
-    /** Подпись под названием — школа магии */
+    /**
+     * Начало подписи под названием — школа магии. Тип урона и время
+     * накладывания строка дописывает сама
+     */
     subtitle?: string;
     /** Плитки параметров: урон и заряды */
     stats?: SheetRowStat[];
@@ -59,19 +63,16 @@
     () => props.castBlockedReason ?? SPELL_MENU_LABELS.cast,
   );
 
-  /** Погасшая кнопка каста — нейтральным цветом */
-  const castButtonColor = computed(() =>
-    props.castBlockedReason ? 'neutral' : 'primary',
-  );
-
   /** Кнопка каста под запретом: для читалок экрана */
   const isCastBlocked = computed(() => Boolean(props.castBlockedReason));
 
   const emit = defineEmits<{
     /** Открыть описание заклинания */
     'open': [];
-    /** Применить заклинание (плитка урона и пункт меню) */
+    /** Применить заклинание (кнопка каста и пункт меню) */
     'cast': [];
+    /** Бросить только урон заклинания (плитка урона) */
+    'roll-damage': [];
     /** Переключить подготовку */
     'toggle-prepared': [];
     /** Начало перетаскивания строки на хотбар */
@@ -136,6 +137,11 @@
     emit('cast');
   }
 
+  /** Из плиток заклинания нажимается одна — урон: заряды только показаны */
+  function handleDamageRoll(): void {
+    emit('roll-damage');
+  }
+
   function handleDragStart(event: DragEvent): void {
     emit('dragstart', event);
   }
@@ -179,7 +185,7 @@
             название: попасть в неё мышью проще -->
           <button
             type="button"
-            class="flex min-w-0 grow cursor-pointer flex-col text-left after:absolute after:inset-0 after:cursor-pointer"
+            class="flex min-w-0 grow cursor-pointer flex-col gap-1 text-left after:absolute after:inset-0 after:cursor-pointer"
             :aria-label="`${SHEET_ROW_ARIA_LABELS.openSpell}: ${spell.name}`"
             @click.left.exact.prevent="handleOpen"
           >
@@ -220,6 +226,8 @@
                 </UBadge>
               </UTooltip>
 
+              <SpellComponentBadges :components="spell.components" />
+
               <!-- Заклинание выдано умением (черта, вид, предыстория): игроку
                 важно видеть, что оно не выбрано им самим и уйдёт вместе с
                 источником. Название умения бывает длинным — режем его, полное
@@ -246,40 +254,35 @@
               </UTooltip>
             </span>
 
-            <span
-              v-if="subtitle"
-              class="text-xs wrap-break-word text-dimmed @xl:truncate"
-            >
-              {{ subtitle }}
-            </span>
+            <SpellRowSubtitle
+              :spell="spell"
+              :lead="subtitle"
+            />
           </button>
         </div>
 
-        <!-- Плитки параметров — общий кирпич со строкой снаряжения: урон
-          катится по нажатию, заряды просто показаны -->
-        <SheetRowStats
-          :stats="stats"
-          :roll-aria-label="`${SPELL_MENU_LABELS.cast}: ${spell.name}`"
-          @roll="handleCast"
+        <!-- Применение стоит перед плиткой урона — как «Атака» перед
+          «Уроном» у оружия: сначала действие, потом его урон. Кнопка нужна
+          отдельно от плитки: у заклинания без урона плитки нет, а применяют
+          и его -->
+        <SheetRowCastButton
+          :tooltip="castTooltip"
+          :label="`${SPELL_MENU_LABELS.cast}: ${spell.name}`"
+          :blocked="isCastBlocked"
+          @cast="handleCast"
         />
 
-        <!-- Применение и меню прижимаются вправо и стоят над подложкой
-          названия. Кнопка каста нужна в строке отдельно от плитки урона:
-          у заклинания без урона плитки нет, а применяют и его -->
-        <div class="relative z-10 ml-auto flex shrink-0 items-center gap-1">
-          <UTooltip :text="castTooltip">
-            <UButton
-              icon="tabler:sparkles"
-              :color="castButtonColor"
-              variant="outline"
-              :class="SHEET_ROW_CAST_BUTTON_CLASS"
-              :ui="SHEET_ROW_CAST_BUTTON_UI"
-              :aria-disabled="isCastBlocked"
-              :aria-label="`${SPELL_MENU_LABELS.cast}: ${spell.name}`"
-              @click.left.exact.prevent.stop="handleCast"
-            />
-          </UTooltip>
+        <!-- Плитки параметров — общий кирпич со строкой снаряжения: урон
+          катится по нажатию — только урон, без каста, — заряды просто
+          показаны -->
+        <SheetRowStats
+          :stats="stats"
+          :roll-aria-label="`${SHEET_ROW_ARIA_LABELS.roll}: ${spell.name}`"
+          @roll="handleDamageRoll"
+        />
 
+        <!-- Меню прижимается вправо и стоит над подложкой названия -->
+        <div class="relative z-10 ml-auto flex shrink-0 items-center gap-1">
           <UDropdownMenu
             :items="menuItems"
             :content="{ align: 'end' }"

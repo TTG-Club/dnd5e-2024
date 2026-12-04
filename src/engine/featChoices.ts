@@ -45,6 +45,12 @@ import {
 } from './damageConstants.js';
 import { RITUAL_CASTING_TIME } from './spellTypes.js';
 import { WEAPON_MASTERIES, weaponMasteryName } from './weaponMasteries.js';
+import {
+  expandWeaponPropertyProficiencies,
+  isProficientWithWeaponType,
+  isWeaponPropertyProficiencyKey,
+  weaponPropertyProficiencyLabel,
+} from './weaponProficiency.js';
 
 /** Владения актора — то, что выбор правит. */
 type ActorProficiencies = DnDActor['system']['proficiencies'];
@@ -161,6 +167,12 @@ export function resolveFeatChoiceValueType(
 
   if (types.length === 1) {
     return types[0];
+  }
+
+  // Ключа «категория со свойством» нет ни в одном справочнике, но вид у него
+  // однозначный — владение оружием
+  if (isWeaponPropertyProficiencyKey(value) && types.includes('weapon')) {
+    return 'weapon';
   }
 
   const owner = types.find((type) =>
@@ -320,10 +332,22 @@ function isProficient(
       return Boolean(proficiencies?.tools?.includes(value));
     case 'language':
       return Boolean(proficiencies?.languages?.includes(value));
-    case 'weapon':
-      return Boolean(proficiencies?.weapons?.includes(value));
+    case 'weapon': {
+      // Ключ по свойству («martial:finesse») на листе лежит конкретными видами:
+      // владение есть, когда есть все они
+      const weapons = proficiencies?.weapons ?? [];
+      const expanded = expandWeaponPropertyProficiencies([value]);
+
+      return (
+        expanded.length > 0
+        && expanded.every((weapon) => weapons.includes(weapon))
+      );
+    }
     case 'weaponMastery':
-      return Boolean(proficiencies?.weaponMasteries?.includes(value));
+      // «Приём оружия, которым владеете» (плут, паладин, следопыт, «Мастер
+      // оружия») — про владение самим оружием. Сверка с уже взятыми приёмами
+      // давала новому персонажу пустой список: приёмов у него ещё нет
+      return isProficientWithWeaponType(proficiencies?.weapons ?? [], value);
     case 'masteryProperty':
       return Boolean(proficiencies?.masteryProperties?.includes(value));
     case 'armor':
@@ -578,6 +602,172 @@ export function resolveFeatChoicePool(
 
     return choice.onlyIfProficient ? proficient : !proficient;
   });
+}
+
+/**
+ * Лист, на который уже легли навыки, выбранные в мастере, но ещё не сохранённые.
+ *
+ * Флаги «только то, чем (не) владеешь» сверяются с листом, а мастер пишет на него
+ * всё разом по «Готово». Без этой подстановки плут 1 уровня выбирал бы
+ * «Компетентность» из навыков, взятых до мастера, — то есть ни из чего: навыки
+ * класса, отмеченные шагом раньше, на листе ещё не появились. Компетентность не
+ * понижается до владения: уровень навыка только растёт.
+ *
+ * @param actor - лист персонажа
+ * @param skills - навыки, выбранные в мастере
+ * @returns новый лист; исходный не меняется
+ */
+export function withPendingSkillProficiencies(
+  actor: DnDActor,
+  skills: ReadonlyArray<SkillType>,
+): DnDActor {
+  if (skills.length === 0) {
+    return actor;
+  }
+
+  const proficiencies = actor.system.proficiencies;
+  const currentSkills = proficiencies?.skills ?? {};
+
+  const pendingSkills = {
+    ...currentSkills,
+    ...Object.fromEntries(
+      skills
+        .filter((skill) => currentSkills[skill] !== 'expertise')
+        .map((skill) => [skill, 'proficient']),
+    ),
+  };
+
+  return {
+    ...actor,
+    system: {
+      ...actor.system,
+      proficiencies: { ...proficiencies, skills: pendingSkills },
+    },
+  };
+}
+
+/**
+ * Безусловные владения, которые мастер выдаст по «Готово», в форме блока даров:
+ * дары класса, предыстории, вида или умения. Совпадает по полям с `FeatData`,
+ * поэтому блок даров передаётся как есть.
+ */
+export type PendingProficiencyGrant = Pick<
+  FeatData,
+  | 'skillProficiencies'
+  | 'savingThrowProficiencies'
+  | 'armorProficiencies'
+  | 'weaponProficiencies'
+  | 'toolProficiencies'
+  | 'languages'
+>;
+
+/**
+ * Владения, которые дадут ответы игрока на выборы блока даров, в форме блока
+ * даров. Нужно, когда пул одного выбора зависит от ответа на другой: «Одарённый»,
+ * взятый «Универсальностью» человека, не должен предлагать навык, уже названный
+ * «Умелостью» того же вида.
+ *
+ * @param featData - блок даров с описанием выборов
+ * @param selections - ответы игрока
+ * @returns владения из ответов
+ */
+export function featChoiceSelectionsAsGrant(
+  featData: FeatData | null | undefined,
+  selections: Record<string, string[]> | undefined,
+): PendingProficiencyGrant {
+  const chosen = collectFeatChoiceProficiencies(featData, selections);
+
+  return {
+    skillProficiencies: chosen.skills,
+    savingThrowProficiencies: chosen.savingThrows,
+    armorProficiencies: chosen.armor,
+    weaponProficiencies: chosen.weapons,
+    toolProficiencies: chosen.tools,
+    languages: chosen.languages,
+  };
+}
+
+/**
+ * Список владений вместе с ещё не выданными, без повторов и в прежнем порядке.
+ *
+ * @param current - что уже на листе
+ * @param added - что выдаст мастер
+ * @returns объединённый список
+ */
+function mergeProficiencyList(
+  current: ReadonlyArray<string> | undefined,
+  added: ReadonlyArray<string>,
+): string[] {
+  return [...new Set([...(current ?? []), ...added])];
+}
+
+/**
+ * Лист, на который уже легли безусловные владения, которые мастер выдаст по
+ * «Готово»: навыки, спасброски, доспехи, оружие, инструменты и языки.
+ *
+ * Флаги «только то, чем (не) владеешь» сверяются с листом, а мастера пишут на
+ * него всё разом в конце. Без этой подстановки «Оружейные приёмы» плута 1 уровня
+ * искали бы оружие, которым персонаж ещё не владеет, — список был пуст, а
+ * «Одарённый» из предыстории предлагал бы навыки этой же предыстории. Навыки
+ * ложатся через {@link withPendingSkillProficiencies}: компетентность не
+ * понижается.
+ *
+ * @param actor - лист персонажа
+ * @param grants - блоки даров, которые выдаст мастер; пустые пропускаются
+ * @returns новый лист; без новых владений — тот же
+ */
+export function withPendingGrantedProficiencies(
+  actor: DnDActor,
+  grants: ReadonlyArray<PendingProficiencyGrant | null | undefined>,
+): DnDActor {
+  const present = grants.filter(
+    (grant) => grant !== null && grant !== undefined,
+  );
+
+  const withSkills = withPendingSkillProficiencies(
+    actor,
+    present.flatMap((grant) => grant.skillProficiencies ?? []),
+  );
+
+  const added = {
+    savingThrows: present.flatMap(
+      (grant) => grant.savingThrowProficiencies ?? [],
+    ),
+    armor: present.flatMap((grant) => grant.armorProficiencies ?? []),
+    // Ключ по свойству («martial:finesse») на листе лежит конкретными видами
+    weapons: expandWeaponPropertyProficiencies(
+      present.flatMap((grant) => grant.weaponProficiencies ?? []),
+    ),
+    tools: present.flatMap((grant) => grant.toolProficiencies ?? []),
+    languages: present.flatMap((grant) => grant.languages ?? []),
+  };
+
+  if (Object.values(added).every((list) => list.length === 0)) {
+    return withSkills;
+  }
+
+  const proficiencies = withSkills.system.proficiencies;
+
+  return {
+    ...withSkills,
+    system: {
+      ...withSkills.system,
+      proficiencies: {
+        ...proficiencies,
+        savingThrows: mergeProficiencyList(
+          proficiencies?.savingThrows,
+          added.savingThrows,
+        ).filter(isAbilityType),
+        armor: mergeProficiencyList(proficiencies?.armor, added.armor),
+        weapons: mergeProficiencyList(proficiencies?.weapons, added.weapons),
+        tools: mergeProficiencyList(proficiencies?.tools, added.tools),
+        languages: mergeProficiencyList(
+          proficiencies?.languages,
+          added.languages,
+        ),
+      },
+    },
+  };
 }
 
 /**
@@ -979,7 +1169,13 @@ function withDictionaryLabels(
   return options.map((option) =>
     option.name
       ? option
-      : { value: option.value, name: labels.get(option.value) ?? option.value },
+      : {
+          value: option.value,
+          name:
+            labels.get(option.value)
+            ?? weaponPropertyProficiencyLabel(option.value)
+            ?? option.value,
+        },
   );
 }
 
@@ -1085,7 +1281,9 @@ export function applyFeatChoiceSelections(
 
           break;
         case 'weapon':
-          addUnique(proficiencies.weapons, value);
+          for (const weapon of expandWeaponPropertyProficiencies([value])) {
+            addUnique(proficiencies.weapons, weapon);
+          }
 
           break;
         case 'weaponMastery':
@@ -1161,7 +1359,7 @@ export function collectFeatChoiceProficiencies(
 
           break;
         case 'weapon':
-          result.weapons.push(value);
+          result.weapons.push(...expandWeaponPropertyProficiencies([value]));
 
           break;
         case 'weaponMastery':
@@ -1223,7 +1421,9 @@ export function removeFeatChoiceSelections(
 
           break;
         case 'weapon':
-          removeValue(proficiencies.weapons, value);
+          for (const weapon of expandWeaponPropertyProficiencies([value])) {
+            removeValue(proficiencies.weapons, weapon);
+          }
 
           break;
         case 'weaponMastery':

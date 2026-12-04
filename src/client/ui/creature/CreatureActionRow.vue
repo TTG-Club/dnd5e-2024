@@ -10,7 +10,10 @@
 
   import { resolveActionLimit } from '@vtt/shared/system/dnd.js';
 
-  import { SHEET_ROW_ARIA_LABELS } from '../actor/constants';
+  import {
+    SHEET_ROW_ARIA_LABELS,
+    SHEET_ROW_DAMAGE_STAT_KEY,
+  } from '../actor/constants';
   import SheetRowStats from '../actor/SheetRowStats.vue';
   import {
     CREATURE_ACTION_MENU_LABELS,
@@ -63,11 +66,13 @@
 
   const emit = defineEmits<{
     /** Открыть запись: просмотр или правка — решает список */
-    open: [];
-    /** Бросок записи (значок слева и плитки параметров) */
-    use: [];
+    'open': [];
+    /** Бросок записи (значок слева, плитки атаки и спасброска) */
+    'use': [];
+    /** Бросок только урона записи (плитка урона) */
+    'roll-damage': [];
     /** Начало перетаскивания строки на хотбар */
-    dragstart: [event: DragEvent];
+    'dragstart': [event: DragEvent];
   }>();
 
   /** Сколько активных эффектов накладывает запись; 0 — бейджа нет */
@@ -99,6 +104,26 @@
 
   function handleUse(): void {
     if (!props.canUse) {
+      return;
+    }
+
+    emit('use');
+  }
+
+  /**
+   * Бросок с плитки: «Урон» катит только урон, остальные плитки совершают
+   * запись обычным путём.
+   *
+   * @param stat - нажатая плитка
+   */
+  function handleStatRoll(stat: SheetRowStat): void {
+    if (!props.canUse) {
+      return;
+    }
+
+    if (stat.key === SHEET_ROW_DAMAGE_STAT_KEY) {
+      emit('roll-damage');
+
       return;
     }
 
@@ -149,7 +174,7 @@
             название: попасть в неё мышью проще -->
           <button
             type="button"
-            class="flex min-w-0 grow cursor-pointer flex-col text-left after:absolute after:inset-0 after:cursor-pointer"
+            class="flex min-w-0 grow cursor-pointer flex-col gap-1 text-left after:absolute after:inset-0 after:cursor-pointer"
             :aria-label="`${CREATURE_ROW_ARIA_LABELS.openAction}: ${action.name}`"
             @click.left.exact.prevent="handleOpen"
           >
@@ -213,7 +238,7 @@
         <SheetRowStats
           :stats="stats"
           :roll-aria-label="`${SHEET_ROW_ARIA_LABELS.roll}: ${action.name}`"
-          @roll="handleUse"
+          @roll="handleStatRoll"
         />
 
         <!-- Меню прижимается вправо и стоит над подложкой названия -->

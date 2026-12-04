@@ -22,6 +22,7 @@ const WEAPON_PATH = 'src/client/composables/weaponAttackRoll.ts';
 const SPELL_FLOW_PATH = 'src/client/composables/spellCastFlow.ts';
 const CREATURE_SPELL_PATH = 'src/client/composables/creatureSpellCast.ts';
 const USE_PATH = 'src/client/composables/effectActivationUse.ts';
+const SHEET_WRITE_PATH = 'src/client/composables/entitySheetWrite.ts';
 
 /**
  * Поля портов, которые пишут или читают сущность: где они задаются, там и
@@ -74,16 +75,16 @@ describe('удар с листа после ухода вкладки', () => {
     const world = new Map([[archer.id, structuredClone(archer)]]);
     const { changeEntitySheet, updated } = await loadEntityWrites({ world });
 
-    const updateEntityEquipment = await loadHandler(
-      USE_PATH,
-      'updateEntityEquipment',
+    const changeEntityEquipment = await loadHandler(
+      SHEET_WRITE_PATH,
+      'changeEntityEquipment',
       { changeEntitySheet },
     );
 
     const spendShotAmmunition = await loadHandler(
       USE_PATH,
       'spendShotAmmunition',
-      { updateEntityEquipment, spendAmmunition: engine.spendAmmunition },
+      { changeEntityEquipment, spendAmmunition: engine.spendAmmunition },
     );
 
     const createWeaponAttackPort = await loadHandler(

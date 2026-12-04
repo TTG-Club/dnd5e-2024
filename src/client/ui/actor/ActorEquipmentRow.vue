@@ -11,6 +11,7 @@
   import {
     isAwaitingAttunement,
     isItemDepleted,
+    isVersatileWeapon,
   } from '@vtt/shared/system/dnd.js';
 
   import {
@@ -20,6 +21,7 @@
     EQUIPMENT_CONTAINER_OPEN_ICON,
     EQUIPMENT_EQUIP_ACTION_LABELS,
     SHEET_ROW_ARIA_LABELS,
+    SHEET_ROW_DAMAGE_STAT_KEY,
   } from './constants';
   import SheetRowStats from './SheetRowStats.vue';
   import { getItemIcon } from './utils/itemIcon';
@@ -59,8 +61,10 @@
     'open': [];
     /** Надеть или снять предмет */
     'toggle-equip': [];
-    /** Бросок с плитки параметра (атака и урон катятся вместе) */
+    /** Бросок атаки с плитки «Атака»: попадание, затем урон */
     'roll': [];
+    /** Бросок только урона с плитки «Урон» */
+    'roll-damage': [];
     /** Новое количество предмета */
     'update:quantity': [quantity: number];
     /** Начало перетаскивания строки (хотбар и передача предмета) */
@@ -73,11 +77,7 @@
   const itemIcon = computed(() => getItemIcon(props.item));
 
   /** Универсальное оружие: хват меняется пунктом меню */
-  const isVersatile = computed(
-    () =>
-      props.item.type === 'weapon'
-      && Boolean(props.item.weaponProperties?.includes('versatile')),
-  );
+  const isVersatile = computed(() => isVersatileWeapon(props.item));
 
   const isTwoHanded = computed(
     () => isVersatile.value && Boolean(props.item.twoHandedGrip),
@@ -128,13 +128,11 @@
   const isDepleted = computed(() => isItemDepleted(props.item));
 
   /**
-   * Надетый предмет виден в списке издалека — по тёплой обводке строки,
-   * закончившийся — по тусклой строке.
+   * Закончившийся предмет виден по тусклой строке. Надетый строку не красит:
+   * о нём говорят горящий значок и метка «Надет» — так же, как значок у
+   * подготовленного заклинания, и списки обеих вкладок читаются одинаково.
    */
-  const rowClass = computed(() => [
-    props.item.equipped ? 'bg-primary/5 ring-1 ring-primary/50 ring-inset' : '',
-    isDepleted.value ? 'opacity-60' : '',
-  ]);
+  const rowClass = computed(() => (isDepleted.value ? 'opacity-60' : ''));
 
   const quantity = computed(() => props.item.quantity ?? 1);
 
@@ -188,10 +186,18 @@
   }
 
   /**
-   * Бросок с плитки: у листа он один на попадание и урон, поэтому обе плитки
-   * оружия открывают одну и ту же модалку — какую нажали, неважно.
+   * Бросок с плитки: «Атака» ведёт обычным путём удара (попадание, затем
+   * урон), «Урон» катит только урон — игроки бросают его и отдельно от атаки.
+   *
+   * @param stat - нажатая плитка
    */
-  function handleRoll(): void {
+  function handleRoll(stat: SheetRowStat): void {
+    if (stat.key === SHEET_ROW_DAMAGE_STAT_KEY) {
+      emit('roll-damage');
+
+      return;
+    }
+
     emit('roll');
   }
 </script>
@@ -243,7 +249,7 @@
             остаётся прежним -->
           <button
             type="button"
-            class="flex min-w-0 grow cursor-pointer flex-col text-left after:absolute after:inset-0 after:cursor-pointer"
+            class="flex min-w-0 grow cursor-pointer flex-col gap-1 text-left after:absolute after:inset-0 after:cursor-pointer"
             :aria-label="`${SHEET_ROW_ARIA_LABELS.openItem}: ${item.name}`"
             @click.left.exact.prevent="handleOpen"
           >

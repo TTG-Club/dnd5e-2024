@@ -31,6 +31,7 @@ import {
   SAVE_EFFECT_OPTIONS,
   SAVE_TYPE_OPTIONS,
   toStoredCustomBonus,
+  VERSATILE_WEAPON_PROPERTY,
   WEAPON_MASTERIES,
 } from '@vtt/shared/system/dnd.js';
 
@@ -135,6 +136,11 @@ export function useWeaponForm(
   const rarity = ref<ItemRarity>('none');
   const activeEffects = ref<ActiveEffect[]>([]);
   const itemUses = useItemUsesForm();
+
+  /** Универсальное: у первой части урона есть формула двуручного хвата */
+  const hasVersatile = computed(() =>
+    selectedProperties.value.includes(VERSATILE_WEAPON_PROPERTY),
+  );
 
   /**
    * Адамантиновое — вычисляемое на основе selectedProperties
@@ -414,7 +420,7 @@ export function useWeaponForm(
       // При включении versatile → подставляем альтернативную формулу первой
       // части урона по умолчанию (двуручный хват), если ещё не задана
       if (
-        prop === 'versatile'
+        prop === VERSATILE_WEAPON_PROPERTY
         && damageParts.value[0]
         && !damageParts.value[0].versatileFormula
       ) {
@@ -446,8 +452,6 @@ export function useWeaponForm(
    * @returns очищенные части урона (или `undefined`, если урон не задан)
    */
   function buildDamageParts(): DamagePart[] | undefined {
-    const hasVersatile = selectedProperties.value.includes('versatile');
-
     const parts = damageParts.value
       .filter((part) => part.formula.trim().length > 0)
       .map((part, index) => {
@@ -460,7 +464,7 @@ export function useWeaponForm(
 
         const versatile = part.versatileFormula?.trim();
 
-        if (hasVersatile && index === 0 && versatile) {
+        if (hasVersatile.value && index === 0 && versatile) {
           cleaned.versatileFormula = versatile;
         }
 
@@ -567,6 +571,7 @@ export function useWeaponForm(
     saveType,
     saveEffect,
     selectedProperties,
+    hasVersatile,
     weight,
     costValue,
     costCurrency,

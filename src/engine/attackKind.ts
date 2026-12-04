@@ -31,8 +31,8 @@ import { THROWN_WEAPON_PROPERTY } from './consts.js';
 /** Вид атаки, которым идёт бросок */
 export type AttackKind = 'melee' | 'ranged';
 
-/** Все виды атаки в порядке вопроса: сначала рукопашная */
-const BOTH_ATTACK_KINDS: readonly AttackKind[] = ['melee', 'ranged'];
+/** Все виды атаки в порядке выбора: сначала рукопашная */
+export const ATTACK_KINDS: readonly AttackKind[] = ['melee', 'ranged'];
 
 /**
  * Можно ли бросить оружие дальнобойной атакой, оставаясь рукопашным:
@@ -61,7 +61,7 @@ export function listCreatureActionAttackKinds(
   action: CreatureAction,
 ): readonly AttackKind[] {
   if (action.rangeType === 'meleeOrRanged' && !action.areaOfEffect) {
-    return BOTH_ATTACK_KINDS;
+    return ATTACK_KINDS;
   }
 
   return action.rangeType === 'ranged' ? ['ranged'] : ['melee'];
@@ -78,7 +78,7 @@ export function listWeaponAttackKinds(
   weapon: DnDGameItem,
 ): readonly AttackKind[] {
   if (isThrowableMeleeWeapon(weapon)) {
-    return BOTH_ATTACK_KINDS;
+    return ATTACK_KINDS;
   }
 
   return weapon.rangeType === 'ranged' ? ['ranged'] : ['melee'];

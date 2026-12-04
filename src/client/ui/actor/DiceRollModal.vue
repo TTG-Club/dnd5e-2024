@@ -29,6 +29,7 @@
   import type {
     CheckRollResult,
     RollDamageVariant,
+    RollSwitch,
     RollVisibility,
   } from './diceRollTypes';
   import type { SneakAttackPanelState } from './sneakAttackPanel';
@@ -113,6 +114,7 @@
     DICE_ROLL_LOG_PREFIX,
     ROLL_ACTION_ID_PREFIX,
     ROLL_MODE_REASON_STYLES,
+    ROLL_SWITCH_BUTTON_STYLES,
     SPELL_LEVEL_SUFFIX,
     WILLING_SAVE_TOTAL,
   } from './constants';
@@ -331,6 +333,11 @@
      */
     damageVariants?: RollDamageVariant[];
     /**
+     * Выбор перед атакой — вид атаки и хват оружия: окно показывает кнопки, а
+     * выбор отдаёт открывшему (`onSelect`), и тот собирает атаку заново.
+     */
+    rollSwitches?: RollSwitch[];
+    /**
      * Кто атакует. На броске атаки (попадание ИЛИ промах) окно расходует
      * срабатывания «следующей атаки» у атакующего и целей — ДО самого броска:
      * режим (преим./помеха) уже зафиксирован в `attackRollMode`. Израсходованный
@@ -397,6 +404,7 @@
     onHit: undefined,
     damageTypeChoice: undefined,
     damageVariants: undefined,
+    rollSwitches: undefined,
     attackerId: undefined,
     critThreshold: undefined,
     onProjectileAttack: undefined,
@@ -442,6 +450,33 @@
   const selectedSpellLevel = ref(0);
   const consumeSpellSlot = ref(true);
   const usePactSlot = ref(false);
+
+  // --- Выбор перед атакой: вид атаки и хват оружия ---
+  /** Переключатели с видом кнопок: выбранный пункт подсвечен */
+  const rollSwitchRows = computed(() =>
+    (props.rollSwitches ?? []).map((rollSwitch) => ({
+      ...rollSwitch,
+      options: rollSwitch.options.map((option) => ({
+        ...option,
+        ...(option.value === rollSwitch.value
+          ? ROLL_SWITCH_BUTTON_STYLES.selected
+          : ROLL_SWITCH_BUTTON_STYLES.idle),
+      })),
+    })),
+  );
+
+  /**
+   * Отдаёт выбор открывшему окно: тот собирает атаку заново, и это же окно
+   * получает новые свойства. Щелчок по уже выбранному пункту ничего не делает.
+   *
+   * @param rollSwitch - переключатель
+   * @param value - значение пункта
+   */
+  function selectRollSwitch(rollSwitch: RollSwitch, value: string): void {
+    if (value !== rollSwitch.value) {
+      rollSwitch.onSelect(value);
+    }
+  }
 
   // --- Урон «или»: набор урона выбирают в окне ---
   /** Номер выбранного набора в `damageVariants` */
@@ -1328,10 +1363,37 @@
 
       const { mode, reasons } = props.resolveRollMode();
 
-      attackRollMode.value = manualRollMode.value ?? mode;
-      currentRollModeReasons.value = reasons;
+      applyResolvedRollMode(mode, reasons);
     },
   );
+
+  // Вид атаки или хват переключили в окне — открывший собрал атаку заново и
+  // обновил свойства этого же окна. Режим броска считался под новый выбор
+  // (бросок на дальнюю дистанцию — с помехой), а окно держит его у себя с
+  // момента открытия — берём посчитанный. Бонус и видимость броска остаются
+  watch(
+    () => props.rollSwitches,
+    () => {
+      if (props.open && !hasRolled.value) {
+        applyResolvedRollMode(props.initialRollMode, props.rollModeReasons);
+      }
+    },
+  );
+
+  /**
+   * Ставит пересчитанный режим броска. Режим, выбранный игроком руками,
+   * остаётся — меняются только причины.
+   *
+   * @param mode - режим по новым условиям
+   * @param reasons - его причины
+   */
+  function applyResolvedRollMode(
+    mode: AttackRollMode,
+    reasons: typeof props.rollModeReasons,
+  ): void {
+    attackRollMode.value = manualRollMode.value ?? mode;
+    currentRollModeReasons.value = reasons;
+  }
 
   // Окно может уйти и без смены `open` — например, по концу сессии мира
   // (UDraggableModal слушает своё событие). Ждущий результата обязан узнать и
@@ -2489,6 +2551,42 @@
               class="w-full"
               @update:model-value="selectPartType(row.key, $event)"
             />
+          </div>
+
+          <!-- Выбор перед атакой (вид атаки, хват оружия) — над формулой: от
+             него она зависит. Подписи нет: кнопки говорят сами за себя -->
+          <div
+            v-for="rollSwitch in rollSwitchRows"
+            :key="rollSwitch.key"
+            class="space-y-1.5"
+          >
+            <div
+              role="group"
+              :aria-label="rollSwitch.label"
+              class="grid grid-cols-2 gap-1 rounded-lg bg-elevated p-1"
+            >
+              <UButton
+                v-for="option in rollSwitch.options"
+                :key="option.value"
+                :variant="option.variant"
+                :color="option.color"
+                :disabled="option.disabled"
+                size="md"
+                block
+                @click.left.exact.prevent="
+                  selectRollSwitch(rollSwitch, option.value)
+                "
+              >
+                {{ option.label }}
+              </UButton>
+            </div>
+
+            <p
+              v-if="rollSwitch.hint"
+              class="text-center text-xs text-muted"
+            >
+              {{ rollSwitch.hint }}
+            </p>
           </div>
 
           <!-- Формула (скрыта при skipRoll — самобафф без броска): над ней кто

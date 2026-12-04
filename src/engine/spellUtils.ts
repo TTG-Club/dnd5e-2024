@@ -1524,6 +1524,68 @@ export function describeDamagePart(part: DamagePart): DamagePartInfo {
   };
 }
 
+/** Что наносит набор частей: типы урона, типы на выбор и лечение */
+export interface DamagePartKinds {
+  /** Ключи типов урона без повторов, в порядке частей */
+  typeKeys: string[];
+  /** Типы на выбор (`@dmg.choice(…)`) без повторов — один из списка, а не все */
+  typeChoices: DamageTypeChoice[];
+  /** Есть лечащая часть */
+  hasHealing: boolean;
+}
+
+/**
+ * Сводка видов урона набора частей — для подписи строки листа («Огонь +
+ * Холод», «Лечение»). Одна на оружие и заклинания: подписи двух списков не
+ * должны расходиться.
+ *
+ * @param parts - части урона/лечения
+ * @returns типы, типы на выбор и признак лечения
+ */
+export function collectDamagePartKinds(
+  parts: readonly DamagePart[],
+): DamagePartKinds {
+  const infos = parts.map((part) => describeDamagePart(part));
+
+  return {
+    typeKeys: [...new Set(infos.flatMap((info) => info.types))],
+    typeChoices: uniqueDamageTypeChoices(
+      infos.flatMap((info) => info.typeChoices),
+    ),
+    hasHealing: infos.some((info) => info.isHealing),
+  };
+}
+
+/**
+ * Все типы урона, которыми может ударить набор частей: и постоянные, и
+ * варианты типа на выбор. Для отбора списка: «Цветной шарик» с выбором кислоты
+ * или холода находится и по кислоте, и по холоду.
+ *
+ * @param parts - части урона/лечения
+ * @returns ключи типов без повторов, в порядке частей
+ */
+export function listDamagePartTypeKeys(parts: readonly DamagePart[]): string[] {
+  const kinds = collectDamagePartKinds(parts);
+
+  return [
+    ...new Set([
+      ...kinds.typeKeys,
+      ...kinds.typeChoices.flatMap((choice) => choice.options),
+    ]),
+  ];
+}
+
+/**
+ * Все типы урона заклинания, включая варианты типа на выбор, — для отбора
+ * книги по типу урона.
+ *
+ * @param spell - заклинание
+ * @returns ключи типов без повторов
+ */
+export function listSpellDamageTypeKeys(spell: Spell): string[] {
+  return listDamagePartTypeKeys(getSpellDamageParts(spell));
+}
+
 /** Показ набора урона: целиком и разложенный для плитки строки листа */
 export interface DamageSetDisplay {
   /** Весь набор одной строкой, с добавками по условию; пусто — урона нет */

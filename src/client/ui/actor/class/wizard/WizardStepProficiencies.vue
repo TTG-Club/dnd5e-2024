@@ -12,9 +12,10 @@
 
   import { getMulticlassProficiencies } from '@vtt/shared/system/dnd.js';
 
+  import { useWeaponProficiencyLabels } from '../../../../composables/useWeaponProficiencyLabels';
   import { CLASS_WIZARD_LABELS, GRANT_SECTION_LABELS } from '../../constants';
   import ToolProficiencyGrant from '../../ToolProficiencyGrant.vue';
-  import { ARMOR_PROF_LABELS, WEAPON_PROF_LABELS } from './constants';
+  import { ARMOR_PROF_LABELS } from './constants';
 
   const props = defineProps<{
     classDefinition: ClassDefinition;
@@ -42,6 +43,8 @@
 
     return [];
   });
+
+  const { weaponProficiencyLabel } = useWeaponProficiencyLabels();
 
   /** Владения оружием для отображения */
   const weaponProficiencies = computed(() => {
@@ -172,7 +175,7 @@
           <UBadge
             v-for="weapon in weaponProficiencies"
             :key="weapon"
-            :label="WEAPON_PROF_LABELS[weapon] ?? weapon"
+            :label="weaponProficiencyLabel(weapon)"
             color="neutral"
             variant="soft"
             size="md"

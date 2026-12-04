@@ -10,10 +10,12 @@ import type {
   EffectFlagKey,
   FeatChoice,
   GrantedSpellSource,
+  PendingProficiencyGrant,
   ResolvedGrantedSpell,
   SpeciesDefinition,
   SpeciesFeatDataSource,
   SpeciesFeature,
+  SpeciesGrant,
   TakenFeat,
 } from '@vtt/shared/system/dnd.js';
 
@@ -35,6 +37,7 @@ import {
   computeSpeciesMovement,
   CREATURE_SIZE_TO_TOKEN_SCALE,
   EFFECT_FLAG_LABELS,
+  featChoiceSelectionsAsGrant,
   fromLevelLabel,
   getConditionEntry,
   getTotalLevel,
@@ -55,6 +58,7 @@ import {
   RULES_DISTANCE_UNIT,
   speciesSpellOpensAt,
   withActivationDefaults,
+  withPendingGrantedProficiencies,
   withTakenFeatAnswers,
 } from '@vtt/shared/system/dnd.js';
 
@@ -398,6 +402,66 @@ function applySpeciesGrantedFeats(
 }
 
 /**
+ * Владения, которые дают дары вида старого образца (`grants`) вместе с ответами
+ * игрока, в форме блока даров. Одна раскладка на два места: по ней мастер
+ * строит лист для пулов выборов и ею же кладёт владения на лист по «Готово».
+ *
+ * @param grants - дары вида старого образца
+ * @param selections - ответы игрока по индексу дара
+ * @returns владения одним блоком
+ */
+function speciesGrantProficiencies(
+  grants: ReadonlyArray<SpeciesGrant>,
+  selections: Record<number, string[]>,
+): PendingProficiencyGrant {
+  const result: Required<PendingProficiencyGrant> = {
+    skillProficiencies: [],
+    savingThrowProficiencies: [],
+    armorProficiencies: [],
+    weaponProficiencies: [],
+    toolProficiencies: [],
+    languages: [],
+  };
+
+  grants.forEach((grant, index) => {
+    const chosen = selections[index] ?? [];
+
+    switch (grant.type) {
+      case 'skillProficiency':
+        result.skillProficiencies.push(...chosen.filter(isSkillType));
+
+        break;
+      case 'weaponProficiency':
+        result.weaponProficiencies.push(...(grant.items ?? []), ...chosen);
+
+        break;
+      case 'armorProficiency':
+        result.armorProficiencies.push(...(grant.items ?? []), ...chosen);
+
+        break;
+      case 'toolProficiency':
+        result.toolProficiencies.push(...(grant.items ?? []), ...chosen);
+
+        break;
+      case 'language':
+        result.languages.push(...(grant.items ?? []), ...chosen);
+
+        break;
+      case 'savingThrowProficiency':
+        result.savingThrowProficiencies.push(...grant.abilities);
+
+        break;
+      default:
+        // Тёмное зрение, защиты и иммунитеты владений не дают: их кладут
+        // computeSpeciesDarkvision и эффект вида
+        break;
+    }
+  });
+
+  return result;
+}
+
+/**
  * Состояние мастера вида: размер, дары, выборы особенностей и подвид, а также
  * применение выбранного на лист.
  *
@@ -524,6 +588,40 @@ export function useSpeciesWizard(
   });
 
   /**
+   * Лист для пулов выборов вида и его черт: на него уже легли владения, которые
+   * вид выдаст сам, — и дары старого образца с ответами игрока, и безусловные
+   * блоки даров. «Одарённый», взятый «Универсальностью» человека, иначе
+   * предлагал бы навык, только что выбранный «Искусностью».
+   */
+  const choiceActor = computed((): DnDActor =>
+    withPendingGrantedProficiencies(actor.value, [
+      speciesGrantProficiencies(
+        speciesDef.value?.grants ?? [],
+        state.value.grantSelections,
+      ),
+      ...featDataSources.value.map((source) => source.featData),
+    ]),
+  );
+
+  /**
+   * Лист для пулов черт, которые вид кладёт на лист: к владениям вида добавлены
+   * ответы на его собственные выборы. Пулам самих этих выборов ответы не
+   * подставляются — иначе выбор «навык, которым не владеете» прятал бы
+   * собственный ответ.
+   */
+  const featChoiceActor = computed((): DnDActor =>
+    withPendingGrantedProficiencies(
+      choiceActor.value,
+      featDataSources.value.map((source) =>
+        featChoiceSelectionsAsGrant(
+          source.featData,
+          state.value.featDataChoices[source.sourceKey],
+        ),
+      ),
+    ),
+  );
+
+  /**
    * Выборы черты в дарах вида: «Универсальность» человека просит черту
    * происхождения. Отделены от остальных вопросов — их спрашивает пикер
    * компендиума, а общие поля выбора показали бы пустой список.
@@ -546,7 +644,7 @@ export function useSpeciesWizard(
           feat,
           ownChoices: feat
             ? prepareFeatChoices(
-                resolveFeatChoicesToAsk(feat.featData, actor.value),
+                resolveFeatChoicesToAsk(feat.featData, featChoiceActor.value),
               )
             : [],
         };
@@ -568,7 +666,7 @@ export function useSpeciesWizard(
 
       return getVisibleFeatChoices(pick.ownChoices, answers).every(
         (choice) =>
-          hasNoOptions(choice, answers)
+          hasNoOptions(choice, answers, featChoiceActor.value)
           || (answers?.[choice.key] ?? []).length
             >= resolveFeatChoiceCount(choice, proficiencyBonus.value),
       );
@@ -593,7 +691,7 @@ export function useSpeciesWizard(
                 ...buildTakenFeat(
                   `${GRANTED_FEAT_KEY_PREFIX}${source.sourceKey}${FEAT_PICK_KEY_SEPARATOR}${feat.id}`,
                   feat,
-                  actor.value,
+                  featChoiceActor.value,
                 ),
                 sourceName: source.sourceName,
               },
@@ -614,7 +712,7 @@ export function useSpeciesWizard(
       isTakenFeatAnswered(
         granted,
         state.value.featPickAnswers,
-        actor.value,
+        featChoiceActor.value,
         { weapons: weaponOptions.value },
         proficiencyBonus.value,
       ),
@@ -640,12 +738,14 @@ export function useSpeciesWizard(
    *
    * @param choice - вопрос блока даров
    * @param answers - ответы блока: от них зависит пул выбора заклинания
+   * @param sheet - лист, по которому строится пул: вида или черты вида
    */
   function hasNoOptions(
     choice: FeatChoice,
     answers: Record<string, string[]> | undefined,
+    sheet: DnDActor,
   ): boolean {
-    return hasNoFeatChoiceOptions(choice, actor.value, {
+    return hasNoFeatChoiceOptions(choice, sheet, {
       selections: answers,
       weapons: weaponOptions.value,
     });
@@ -658,7 +758,7 @@ export function useSpeciesWizard(
 
       return getVisibleFeatChoices(source.preparedChoices, answers).every(
         (choice) =>
-          hasNoOptions(choice, answers)
+          hasNoOptions(choice, answers, choiceActor.value)
           || (answers?.[choice.key] ?? []).length
             >= resolveFeatChoiceCount(choice, proficiencyBonus.value),
       );
@@ -980,84 +1080,40 @@ export function useSpeciesWizard(
     tokenUpdates!.scale =
       CREATURE_SIZE_TO_TOKEN_SCALE[state.value.selectedSize];
 
-    // --- Применяем легаси-гранты нового вида ---
-    (definition.grants ?? []).forEach((grant, index) => {
-      const userChoices = state.value.grantSelections[index] || [];
+    // --- Применяем дары старого образца нового вида ---
+    // Та же раскладка, по которой строился лист для пулов выборов
+    // (choiceActor): что предложили выбрать, с тем и сверяется результат
+    const speciesProficiencies = withPendingGrantedProficiencies(
+      {
+        ...actor.value,
+        system: { ...actor.value.system, proficiencies: baseProficiencies },
+      },
+      [
+        speciesGrantProficiencies(
+          definition.grants ?? [],
+          state.value.grantSelections,
+        ),
+      ],
+    ).system.proficiencies;
 
-      if (grant.type === 'skillProficiency') {
-        userChoices.forEach((choice) => {
-          if (isSkillType(choice)) {
-            systemUpdates.proficiencies!.skills[choice] = 'proficient';
-          }
-        });
-      } else if (grant.type === 'weaponProficiency') {
-        grant.items?.forEach((item) => {
-          if (!systemUpdates.proficiencies!.weapons.includes(item)) {
-            systemUpdates.proficiencies!.weapons.push(item);
-          }
-        });
-
-        userChoices.forEach((choice) => {
-          if (!systemUpdates.proficiencies!.weapons.includes(choice)) {
-            systemUpdates.proficiencies!.weapons.push(choice);
-          }
-        });
-      } else if (grant.type === 'armorProficiency') {
-        grant.items?.forEach((item) => {
-          if (!systemUpdates.proficiencies!.armor.includes(item)) {
-            systemUpdates.proficiencies!.armor.push(item);
-          }
-        });
-
-        userChoices.forEach((choice) => {
-          if (!systemUpdates.proficiencies!.armor.includes(choice)) {
-            systemUpdates.proficiencies!.armor.push(choice);
-          }
-        });
-      } else if (grant.type === 'toolProficiency') {
-        grant.items?.forEach((item) => {
-          if (!systemUpdates.proficiencies!.tools.includes(item)) {
-            systemUpdates.proficiencies!.tools.push(item);
-          }
-        });
-
-        userChoices.forEach((choice) => {
-          if (!systemUpdates.proficiencies!.tools.includes(choice)) {
-            systemUpdates.proficiencies!.tools.push(choice);
-          }
-        });
-      } else if (grant.type === 'language') {
-        grant.items?.forEach((item) => {
-          if (!systemUpdates.proficiencies!.languages.includes(item)) {
-            systemUpdates.proficiencies!.languages.push(item);
-          }
-        });
-
-        userChoices.forEach((choice) => {
-          if (!systemUpdates.proficiencies!.languages.includes(choice)) {
-            systemUpdates.proficiencies!.languages.push(choice);
-          }
-        });
-      } else if (grant.type === 'savingThrowProficiency') {
-        grant.abilities.forEach((ability) => {
-          if (!systemUpdates.proficiencies!.savingThrows.includes(ability)) {
-            systemUpdates.proficiencies!.savingThrows.push(ability);
-          }
-        });
-      }
-      // darkvision — применяется через computeSpeciesDarkvision (с учётом уровня).
-      // resistance — пока без поддержки в proficiencies.
-    });
+    systemUpdates.proficiencies = speciesProficiencies;
 
     // --- Применяем блоки даров featData: владения без выбора и ответы игрока ---
     for (const source of featDataSources.value) {
-      applyFeatDataProficiencies(systemUpdates.proficiencies!, source.featData);
+      applyFeatDataProficiencies(speciesProficiencies, source.featData);
 
       applyFeatChoiceSelections(
-        systemUpdates.proficiencies!,
+        speciesProficiencies,
         source.featData,
         state.value.featDataChoices[source.sourceKey],
-        actor.value,
+        // «Компетентность, если уже владеешь» видит и то, что вид выдал выше
+        {
+          ...actor.value,
+          system: {
+            ...actor.value.system,
+            proficiencies: speciesProficiencies,
+          },
+        },
       );
     }
 
@@ -1407,6 +1463,8 @@ export function useSpeciesWizard(
     grantedFeatQuestions,
     needsCompendiumFeats,
     proficiencyBonus,
+    choiceActor,
+    featChoiceActor,
     buildUpdates,
   };
 }

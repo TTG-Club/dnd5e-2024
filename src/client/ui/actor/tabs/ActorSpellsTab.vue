@@ -10,6 +10,7 @@
     PreparedKind,
     SheetClassFeature,
     Spell,
+    SpellComponentKey,
     SpellSaveDCSource,
   } from '@vtt/shared/system/dnd.js';
 
@@ -38,6 +39,7 @@
     countsTowardPreparedSpells,
     damagePartIsHealing,
     findSpellCastBlock,
+    findSubclassDefinition,
     getClassPreparedValue,
     getPactSlotInfo,
     getPreparedLimitBreakdown,
@@ -46,6 +48,7 @@
     getSpellSaveDCBreakdown,
     isGrantedSpell,
     isSpellReady,
+    listSpellDamageTypeKeys,
     parsePreparedLimit,
     parseSpellcastingSettings,
     parseSpellSlotSettings,
@@ -68,6 +71,7 @@
   import {
     createSpellCasterPort,
     startSpellCast,
+    startSpellDamageRoll,
   } from '../../../composables/spellCastFlow';
   import { useClassCatalog } from '../../../composables/useClassCatalog';
   import { useCompendiumWarmup } from '../../../composables/useCompendiumWarmup';
@@ -83,11 +87,13 @@
     GRANTED_CANTRIPS_GROUP_LABEL,
     GRANTED_CANTRIPS_GROUP_LEVEL,
     SHEET_FILTER_LABELS,
+    SHEET_ROW_DAMAGE_STAT_KEY,
     SHEET_ROW_MENU_LABELS,
     SPELL_BROWSER_WARMUP_KINDS,
     SPELL_CASTING_TIME_FILTER_BY_UNIT,
     SPELL_CASTING_TIME_FILTER_MIN_OPTIONS,
     SPELL_CASTING_TIME_FILTERS,
+    SPELL_COMPONENT_FILTERS,
     SPELL_FILTER_LABELS,
     SPELL_FILTER_MENU_ICONS,
     SPELL_LEVEL_SUFFIX,
@@ -106,6 +112,7 @@
   import { getFilterChipClass } from '../utils/filterChipClass';
   import { formatSignedNumber } from '../utils/formatSignedNumber';
   import { describeSpellDamageDisplay } from '../utils/formatSpellDamageDisplay';
+  import { toggleSetEntry } from '../utils/toggleSetEntry';
 
   const props = defineProps<{
     actor: DnDActor;
@@ -436,11 +443,7 @@
         return undefined;
       }
 
-      const subclass = entry.subclassKey
-        ? definition.subclasses.find(
-            (candidate) => candidate.key === entry.subclassKey,
-          )
-        : undefined;
+      const subclass = findSubclassDefinition(definition, entry.subclassKey);
 
       for (const feature of [
         ...definition.features,
@@ -662,6 +665,12 @@
 
   // --- Поиск и отбор ---
 
+  /**
+   * Название типа урона по справочнику мира — для пунктов отбора и подсказки
+   * плитки
+   */
+  const getDamageTypeLabel = useDamageTypeLabel();
+
   const searchQuery = ref('');
 
   /** Отмеченные чипами круги; пусто — круги списка не сужаются */
@@ -685,6 +694,16 @@
   const filterCastingTimes = ref<Set<SpellCastingTimeFilterKey>>(new Set());
 
   /**
+   * Отмеченные типы урона; пусто — список по ним не сужается. Складываются
+   * через «или», как время накладывания: «огонь» и «холод» оставляют и те и
+   * другие заклинания.
+   */
+  const filterDamageTypes = ref<Set<string>>(new Set());
+
+  /** Отмеченные компоненты: заклинанию нужен каждый из них */
+  const filterComponents = ref<Set<SpellComponentKey>>(new Set());
+
+  /**
    * Отбор сужает сам список заклинаний (а не только круги): под ним разделители
    * пустых кругов уже мешают — показывать нечего, кроме пузырьков ячеек.
    */
@@ -693,6 +712,8 @@
       searchQuery.value.trim().length > 0
       || filterPrepared.value
       || filterCastingTimes.value.size > 0
+      || filterDamageTypes.value.size > 0
+      || filterComponents.value.size > 0
       || Object.values(propertyFilters.value).some((isPicked) => isPicked),
   );
 
@@ -707,6 +728,8 @@
     filterLevels.value = new Set();
     filterPrepared.value = false;
     filterCastingTimes.value = new Set();
+    filterDamageTypes.value = new Set();
+    filterComponents.value = new Set();
 
     propertyFilters.value = {
       healing: false,
@@ -732,15 +755,7 @@
    * @param level - круг заклинания
    */
   function toggleLevelFilter(level: number): void {
-    const pickedLevels = new Set(filterLevels.value);
-
-    if (pickedLevels.has(level)) {
-      pickedLevels.delete(level);
-    } else {
-      pickedLevels.add(level);
-    }
-
-    filterLevels.value = pickedLevels;
+    filterLevels.value = toggleSetEntry(filterLevels.value, level);
   }
 
   /**
@@ -762,15 +777,25 @@
    * @param key - время накладывания
    */
   function toggleCastingTimeFilter(key: SpellCastingTimeFilterKey): void {
-    const pickedTimes = new Set(filterCastingTimes.value);
+    filterCastingTimes.value = toggleSetEntry(filterCastingTimes.value, key);
+  }
 
-    if (pickedTimes.has(key)) {
-      pickedTimes.delete(key);
-    } else {
-      pickedTimes.add(key);
-    }
+  /**
+   * Нажатие на пункт типа урона.
+   *
+   * @param typeKey - ключ типа урона
+   */
+  function toggleDamageTypeFilter(typeKey: string): void {
+    filterDamageTypes.value = toggleSetEntry(filterDamageTypes.value, typeKey);
+  }
 
-    filterCastingTimes.value = pickedTimes;
+  /**
+   * Нажатие на пункт компонента.
+   *
+   * @param key - компонент заклинания
+   */
+  function toggleComponentFilter(key: SpellComponentKey): void {
+    filterComponents.value = toggleSetEntry(filterComponents.value, key);
   }
 
   /** Круги, у которых класс даёт ячейки заклинаний */
@@ -860,7 +885,10 @@
    */
   const filterMenuChipClass = computed(() =>
     getFilterChipClass(
-      hasPropertyFilter.value || filterCastingTimes.value.size > 0,
+      hasPropertyFilter.value
+        || filterCastingTimes.value.size > 0
+        || filterDamageTypes.value.size > 0
+        || filterComponents.value.size > 0,
       'icon',
     ),
   );
@@ -921,31 +949,127 @@
   );
 
   /**
-   * Меню отбора: категории, у каждой свой раскрывающийся список. Время
-   * накладывания стоит в нём, только когда оно в книге разное — из одного
-   * пункта выбирать нечего.
+   * Типы урона, которые встречаются в книге, по алфавиту. Отмеченный тип
+   * остаётся в меню и без своих заклинаний — иначе отбор не снять.
    */
-  const filterMenuItems = computed<DropdownMenuItem[]>(() => {
-    const propertiesCategory: DropdownMenuItem = {
-      label: SPELL_FILTER_LABELS.properties,
-      icon: SPELL_FILTER_MENU_ICONS.properties,
-      children: propertyMenuItems.value,
-    };
+  const availableDamageTypeFilters = computed(() => {
+    const presentTypes = new Set<string>(filterDamageTypes.value);
 
-    if (
-      castingTimeMenuItems.value.length < SPELL_CASTING_TIME_FILTER_MIN_OPTIONS
-    ) {
-      return [propertiesCategory];
+    for (const spell of props.actor.spells ?? []) {
+      for (const typeKey of listSpellDamageTypeKeys(spell)) {
+        presentTypes.add(typeKey);
+      }
     }
 
-    return [
-      {
+    return [...presentTypes]
+      .map((typeKey) => ({ key: typeKey, label: getDamageTypeLabel(typeKey) }))
+      .sort((typeA, typeB) => typeA.label.localeCompare(typeB.label));
+  });
+
+  /** Пункты меню типов урона: отметка держится галочкой в меню */
+  const damageTypeMenuItems = computed<DropdownMenuItem[]>(() =>
+    availableDamageTypeFilters.value.map((damageType) => ({
+      label: damageType.label,
+      type: 'checkbox',
+      checked: filterDamageTypes.value.has(damageType.key),
+      onSelect: keepMenuOpen,
+      onUpdateChecked: () => toggleDamageTypeFilter(damageType.key),
+    })),
+  );
+
+  /**
+   * Компоненты, которые нужны хоть одному заклинанию книги. Отмеченный остаётся
+   * в меню и без своих заклинаний — иначе отбор не снять.
+   */
+  const availableComponentFilters = computed(() =>
+    SPELL_COMPONENT_FILTERS.filter(
+      (component) =>
+        filterComponents.value.has(component.key)
+        || (props.actor.spells ?? []).some(
+          (spell) => spell.components[component.key],
+        ),
+    ),
+  );
+
+  /** Пункты меню компонентов: отметка держится галочкой в меню */
+  const componentMenuItems = computed<DropdownMenuItem[]>(() =>
+    availableComponentFilters.value.map((component) => ({
+      label: component.label,
+      icon: component.icon,
+      type: 'checkbox',
+      checked: filterComponents.value.has(component.key),
+      onSelect: keepMenuOpen,
+      onUpdateChecked: () => toggleComponentFilter(component.key),
+    })),
+  );
+
+  /**
+   * Тип урона и компоненты сужают список, только если есть заклинание без
+   * них: когда огнём бьёт каждое заклинание книги, пункт «огонь» оставил бы
+   * список как есть. Отмеченный пункт категорию держит — иначе отбор не снять.
+   */
+  const canNarrowByDamageType = computed(
+    () =>
+      filterDamageTypes.value.size > 0
+      || availableDamageTypeFilters.value.some((damageType) =>
+        (props.actor.spells ?? []).some(
+          (spell) => !listSpellDamageTypeKeys(spell).includes(damageType.key),
+        ),
+      ),
+  );
+
+  const canNarrowByComponents = computed(
+    () =>
+      filterComponents.value.size > 0
+      || availableComponentFilters.value.some((component) =>
+        (props.actor.spells ?? []).some(
+          (spell) => !spell.components[component.key],
+        ),
+      ),
+  );
+
+  /**
+   * Меню отбора: категории, у каждой свой раскрывающийся список. Категория
+   * стоит в нём, только когда её пункты способны сузить книгу: время
+   * накладывания — когда оно в книге разное, тип урона и компоненты — когда
+   * есть заклинание без них.
+   */
+  const filterMenuItems = computed<DropdownMenuItem[]>(() => {
+    const categories: DropdownMenuItem[] = [];
+
+    if (
+      castingTimeMenuItems.value.length >= SPELL_CASTING_TIME_FILTER_MIN_OPTIONS
+    ) {
+      categories.push({
         label: SPELL_FILTER_LABELS.castingTime,
         icon: SPELL_FILTER_MENU_ICONS.castingTime,
         children: castingTimeMenuItems.value,
-      },
-      propertiesCategory,
-    ];
+      });
+    }
+
+    if (canNarrowByDamageType.value) {
+      categories.push({
+        label: SPELL_FILTER_LABELS.damageType,
+        icon: SPELL_FILTER_MENU_ICONS.damageType,
+        children: damageTypeMenuItems.value,
+      });
+    }
+
+    if (canNarrowByComponents.value) {
+      categories.push({
+        label: SPELL_FILTER_LABELS.components,
+        icon: SPELL_FILTER_MENU_ICONS.components,
+        children: componentMenuItems.value,
+      });
+    }
+
+    categories.push({
+      label: SPELL_FILTER_LABELS.properties,
+      icon: SPELL_FILTER_MENU_ICONS.properties,
+      children: propertyMenuItems.value,
+    });
+
+    return categories;
   });
 
   /** Заклинания, прошедшие поиск и отбор */
@@ -970,6 +1094,23 @@
         filterCastingTimes.value.size > 0
         && !filterCastingTimes.value.has(
           SPELL_CASTING_TIME_FILTER_BY_UNIT[spell.castingTimeUnit],
+        )
+      ) {
+        return false;
+      }
+
+      if (
+        filterDamageTypes.value.size > 0
+        && !listSpellDamageTypeKeys(spell).some((typeKey) =>
+          filterDamageTypes.value.has(typeKey),
+        )
+      ) {
+        return false;
+      }
+
+      if (
+        [...filterComponents.value].some(
+          (component) => !spell.components[component],
         )
       ) {
         return false;
@@ -1289,9 +1430,6 @@
     return SPELL_SCHOOL_LABELS[spell.school] ?? '';
   }
 
-  /** Название типа урона по справочнику мира — для подсказки плитки */
-  const getDamageTypeLabel = useDamageTypeLabel();
-
   /**
    * Плитки строки заклинания: урон (катится по нажатию) и заряды у врождённых
    * заклинаний, которые ячеек не тратят.
@@ -1306,7 +1444,7 @@
 
     if (damage.formula) {
       stats.push({
-        key: 'damage',
+        key: SHEET_ROW_DAMAGE_STAT_KEY,
         label: SPELL_STAT_LABELS.damage,
         value: formatDamageTileFormula(damage.baseFormula),
         accent: true,
@@ -1474,6 +1612,16 @@
   function castSpell(sourceSpell: Spell): void {
     startSpellCast(sourceSpell, createSheetCasterPort());
   }
+
+  /**
+   * Бросает только урон заклинания — плитка «Урон»: без каста, ячейка и ход
+   * не тратятся.
+   *
+   * @param sourceSpell - заклинание
+   */
+  function rollSpellDamage(sourceSpell: Spell): void {
+    startSpellDamageRoll(sourceSpell, createSheetCasterPort());
+  }
 </script>
 
 <template>
@@ -1574,6 +1722,7 @@
           <UDropdownMenu
             :items="filterMenuItems"
             :content="{ align: 'end' }"
+            :ui="{ item: 'cursor-pointer' }"
           >
             <!-- Отметку несут галочки пунктов меню, а не сама кнопка:
           `aria-pressed` на ней спорил бы с ролью кнопки, раскрывающей меню -->
@@ -1725,6 +1874,7 @@
         :cast-blocked-reason="row.castBlockedReason"
         @open="openSpellDetail(row.spell)"
         @cast="castSpell(row.spell)"
+        @roll-damage="rollSpellDamage(row.spell)"
         @toggle-prepared="toggleSpellPrepared(row.spell)"
         @dragstart="handleSpellDragStart($event, row.spell)"
       />

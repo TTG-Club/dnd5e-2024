@@ -27,6 +27,8 @@ import type {
   SkillInfluenceTone,
   SpellCastingTimeUnit,
   SpellCastRollKind,
+  SpellComponentKey,
+  WeaponGrip,
   WeaponRangeType,
 } from '@vtt/shared/system/dnd.js';
 
@@ -1371,6 +1373,8 @@ export const SPELL_FILTER_LABELS: Record<
   | 'filters'
   | 'filtersHint'
   | 'castingTime'
+  | 'damageType'
+  | 'components'
   | 'properties',
   string
 > = {
@@ -1380,8 +1384,11 @@ export const SPELL_FILTER_LABELS: Record<
   cantrip: 'Зг',
   cantripHint: 'Заговоры',
   filters: 'Отбор заклинаний',
-  filtersHint: 'Отбор по времени накладывания и свойствам заклинания',
+  filtersHint:
+    'Отбор по времени накладывания, типу урона, компонентам и свойствам заклинания',
   castingTime: 'Время накладывания',
+  damageType: 'Тип урона',
+  components: 'Компоненты',
   properties: 'Свойства',
 };
 
@@ -1390,11 +1397,13 @@ export const SPELL_FILTER_LABELS: Record<
  * категории.
  */
 export const SPELL_FILTER_MENU_ICONS: Record<
-  'menu' | 'castingTime' | 'properties',
+  'menu' | 'castingTime' | 'damageType' | 'components' | 'properties',
   string
 > = {
   menu: 'tabler:filter',
   castingTime: 'tabler:clock',
+  damageType: 'tabler:flame',
+  components: 'tabler:components',
   properties: 'tabler:adjustments-horizontal',
 };
 
@@ -1420,6 +1429,46 @@ export const SPELL_PROPERTY_FILTERS: SpellPropertyFilter[] = [
   { key: 'healing', label: 'Лечение', icon: 'tabler:heart-filled' },
   { key: 'concentration', label: 'Концентрация', icon: 'tabler:focus-2' },
   { key: 'ritual', label: 'Ритуал', icon: 'tabler:book' },
+];
+
+/** Расшифровки значков компонентов */
+export const SPELL_COMPONENT_BADGE_HINTS: Record<SpellComponentKey, string> = {
+  verbal: 'Вербальный компонент',
+  somatic: 'Соматический компонент',
+  material: 'Материальный компонент',
+};
+
+/** Пункт отбора по компоненту заклинания */
+export interface SpellComponentFilter {
+  /** Ключ компонента */
+  key: SpellComponentKey;
+  /** Название компонента — подпись пункта меню */
+  label: string;
+  /** Значок компонента */
+  icon: string;
+}
+
+/**
+ * Компоненты, по которым сужается список: отмеченный оставляет заклинания,
+ * которым он нужен. Несколько отмеченных складываются через «и» — как свойства:
+ * «В» и «М» вместе оставляют заклинания, которым нужны оба.
+ */
+export const SPELL_COMPONENT_FILTERS: SpellComponentFilter[] = [
+  {
+    key: 'verbal',
+    label: SPELL_COMPONENT_BADGE_HINTS.verbal,
+    icon: 'tabler:message',
+  },
+  {
+    key: 'somatic',
+    label: SPELL_COMPONENT_BADGE_HINTS.somatic,
+    icon: 'tabler:hand-stop',
+  },
+  {
+    key: 'material',
+    label: SPELL_COMPONENT_BADGE_HINTS.material,
+    icon: 'tabler:diamond',
+  },
 ];
 
 /**
@@ -1549,14 +1598,45 @@ export const SHEET_BACKGROUND_IMAGE_CLASS =
  */
 export const SHEET_ROW_TILE_HEIGHT_CLASS = 'min-h-9';
 
-/**
- * Кнопка «Применить» в строке заклинания: квадрат высотой с плитку урона,
- * со скруглением плитки. Рамку даёт вариант `outline` самой кнопки.
- */
-export const SHEET_ROW_CAST_BUTTON_CLASS = 'size-9 justify-center rounded';
+/** Классы плитки боевого параметра (атака, урон, КД) и кнопки «Применить» */
+export const SHEET_ROW_ACCENT_TILE_CLASSES = {
+  container: 'border-primary/40 bg-primary/10',
+  value: 'text-primary',
+  label: 'text-primary/80',
+} as const;
 
-/** Крупный значок кнопки «Применить»: под размер квадрата */
-export const SHEET_ROW_CAST_BUTTON_UI = { leadingIcon: 'size-5' };
+/** Классы справочной плитки (цена, вес) и погасшей кнопки «Применить» */
+export const SHEET_ROW_PLAIN_TILE_CLASSES = {
+  container: 'border-default/50 bg-default/40',
+  value: 'text-highlighted',
+  label: 'text-dimmed',
+} as const;
+
+/** Добавка нажимаемой плитки: под курсором она теплеет, как кнопка */
+export const SHEET_ROW_ROLL_TILE_CLASS =
+  'cursor-pointer hover:border-primary hover:bg-primary/20';
+
+/**
+ * Ключ плитки урона в строках листа. По нему строка отличает «бросить только
+ * урон» от броска атаки и применения: плитки собирают вкладки, а нажатие
+ * разбирает строка — ключ у них обязан быть один.
+ */
+export const SHEET_ROW_DAMAGE_STAT_KEY = 'damage';
+
+/**
+ * Кнопка «Применить» в строке заклинания: квадрат высотой с плитку урона, со
+ * скруглением и рамкой плитки. Заливку и цвет даёт набор классов плитки —
+ * кнопка стоит в одном ряду с плитками и выглядит как они. Слой z-10
+ * поднимает её над подложкой названия, накрывающей всю строку.
+ */
+export const SHEET_ROW_CAST_BUTTON_CLASS =
+  'relative z-10 flex size-9 shrink-0 items-center justify-center rounded border transition-colors';
+
+/** Значок кнопки «Применить» */
+export const SHEET_ROW_CAST_BUTTON_ICON = 'tabler:sparkles';
+
+/** Заголовок окна броска «только урон» — дальше идёт название источника */
+export const DAMAGE_ONLY_ROLL_TITLE_PREFIX = 'Урон — ';
 
 /**
  * Подписи для скринридера в строках списков листа. К каждой дописывается
@@ -1617,16 +1697,22 @@ export const WEAPON_RANGE_TYPE_LABELS: Record<WeaponRangeType, string> = {
  */
 export const WEAPON_THROWN_RANGE_LABEL = 'Рукопашное или метательное';
 
-/** Варианты вопроса «Удар / Бросок» перед атакой метательным оружием */
+/** Кнопки «Удар / Бросок» в окне броска метательного оружия */
 export const WEAPON_ATTACK_KIND_LABELS: Record<AttackKind, string> = {
   melee: 'Удар',
   ranged: 'Бросок',
 };
 
-/** Выбранный вид атаки оружием в строке чата */
+/** Выбранный вид атаки оружием в подписи броска в чате */
 export const WEAPON_ATTACK_KIND_CHAT_LABELS: Record<AttackKind, string> = {
   melee: 'удар (рукопашная атака)',
   ranged: 'бросок (дальнобойная атака)',
+};
+
+/** Кнопки хвата универсального оружия в окне броска */
+export const WEAPON_GRIP_LABELS: Record<WeaponGrip, string> = {
+  oneHanded: 'Одной рукой',
+  twoHanded: 'Двумя руками',
 };
 
 /**
@@ -1710,7 +1796,7 @@ export const EQUIPMENT_BADGE_HINTS: Record<
   depleted:
     'Количество дошло до нуля: предмет не действует, не применяется и не бьёт, пока его не пополнят — кнопкой «+» или числом',
   twoHanded:
-    'Универсальным оружием пользуются двуручным хватом: урон катится большей костью. Хват меняется в меню строки и снятия не боится',
+    'Универсальным оружием пользуются двуручным хватом: урон катится большей костью. Хват меняется в окне броска и в меню строки и снятия не боится',
   attuned: 'Персонаж настроен на предмет — свойства предмета работают',
   attunementRequired:
     'Предмет требует настройки: его свойства не работают, пока персонаж на него не настроен — настройка в меню строки',
@@ -1821,6 +1907,26 @@ export const SPELL_BADGE_HINTS: Record<
   ritual: 'Ритуал',
   granted: 'Выдано умением',
 };
+
+/**
+ * Подпись под названием заклинания в строке листа: школа, тип урона, время
+ * накладывания. Минуты и часы — коротко: строка узкая, а «10 минута»
+ * по-русски не читается.
+ */
+export const SPELL_ROW_DETAIL_LABELS = {
+  separator: ' · ',
+  /** Хвост типа урона, когда у заклинания их несколько */
+  moreDamageTypes: ' и другие',
+  /** Подсказка над типом урона: до двоеточия, дальше — все типы */
+  damageTypesHint: 'Типы урона',
+  /** Разделитель типов в подсказке и деталей материального компонента */
+  listSeparator: ', ',
+  minuteSuffix: ' мин',
+  hourSuffix: ' ч',
+} as const;
+
+/** Подсказки строки заклинания в несколько строк — как у шапки `FormSection` */
+export const SPELL_ROW_TOOLTIP_UI = { content: 'h-auto max-w-72 py-1.5' };
 
 /**
  * Подписи окна правки заклинания. Общие с другими формами (название, описание,
@@ -4109,6 +4215,15 @@ export const OUT_OF_RANGE_LABELS = {
 /** Префикс ключа окна броска: у каждого открытия своё окно (`diceRollWindow.ts`) */
 export const DICE_ROLL_MODAL_KEY_PREFIX = 'dice-roll';
 
+/**
+ * Вид кнопок переключателя окна броска: выбранный пункт залит, остальные
+ * прозрачны на общей подложке — переключатель читается одной полосой
+ */
+export const ROLL_SWITCH_BUTTON_STYLES = {
+  selected: { color: 'primary', variant: 'soft' },
+  idle: { color: 'neutral', variant: 'ghost' },
+} as const;
+
 /** Префикс окна распределения снарядов, привязанного к сессии карты. */
 export const PROJECTILE_MODAL_KEY_PREFIX = 'projectile';
 
@@ -4809,7 +4924,7 @@ export const WEAPON_DETAIL_LABELS = {
   attack: 'Атака',
   /** Статическая прибавка к урону владельца */
   damageModifier: 'Прибавка к урону',
-  versatile: 'Двумя руками',
+  versatile: WEAPON_GRIP_LABELS.twoHanded,
   range: 'Дальность',
   category: 'Категория',
   weaponType: 'Тип оружия',

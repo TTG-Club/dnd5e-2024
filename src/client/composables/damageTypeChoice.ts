@@ -8,6 +8,7 @@
  */
 
 import type {
+  DamagePartKinds,
   DamageTypeChoice,
   DamageTypeChoicePicks,
   DamageTypeChoiceSource,
@@ -168,6 +169,30 @@ export function describeDamageVariantsStat(
       bonusLines.length > 0,
     ),
   };
+}
+
+/**
+ * Подписи видов урона по-русски: типы, «на выбор», а в конце — лечение. Одна
+ * на строки оружия и заклинаний листа.
+ *
+ * @param kinds - сводка видов урона (`collectDamagePartKinds`)
+ * @param getTypeLabel - название типа по ключу
+ * @param healingLabel - подпись лечащей части
+ * @returns подписи по порядку; пусто — урона и лечения нет
+ */
+export function formatDamageKindLabels(
+  kinds: DamagePartKinds,
+  getTypeLabel: (typeKey: string) => string,
+  healingLabel: string,
+): string[] {
+  const labels = [
+    ...kinds.typeKeys.map((typeKey) => getTypeLabel(typeKey)),
+    ...kinds.typeChoices.map((choice) =>
+      formatDamageTypeChoiceLabel(choice, getTypeLabel),
+    ),
+  ];
+
+  return kinds.hasHealing ? [...labels, healingLabel] : labels;
 }
 
 /**

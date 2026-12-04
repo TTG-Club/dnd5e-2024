@@ -20,12 +20,12 @@
   import { computed } from 'vue';
 
   import {
-    DISTANCE_UNIT_LABELS,
-    isDistanceUnit,
-    resolveDistanceUnitShort,
+    listDistanceUnitOptions,
+    listWorldMeasureUnitLabels,
   } from '@vtt/shared';
   import {
     listWorldRecordUnitOptions,
+    resolveWorldUnitShort,
     RULES_DISTANCE_UNIT,
   } from '@vtt/shared/system/dnd.js';
 
@@ -56,14 +56,19 @@
   const { measure } = useWorldDistance();
 
   /**
-   * Подпись единицы в списке.
-   *
-   * @param unit - единица мира
-   * @returns «Метры (m)» и т. п.; своя единица системы — её ключ
+   * Полные названия единиц пары мира — как их называет ядро в настройках
+   * сцены: «Метры (m)», а у своей единицы системы мер — её название («Шаги»)
    */
-  function labelUnit(unit: DistanceUnit): string {
-    return isDistanceUnit(unit) ? DISTANCE_UNIT_LABELS[unit] : unit;
-  }
+  const worldUnitLabels = computed(
+    () =>
+      new Map(
+        listDistanceUnitOptions(
+          listWorldMeasureUnitLabels(measure.value),
+          undefined,
+          measure.value,
+        ).map((option) => [option.value, option.label]),
+      ),
+  );
 
   /** Пункты списка: единицы пары мира со значением — единицей правил */
   const items = computed(() =>
@@ -71,8 +76,8 @@
       .slice(0, props.displayOnly ? 1 : undefined)
       .map((option) => ({
         value: option.rulesUnit,
-        label: labelUnit(option.worldUnit),
-        short: resolveDistanceUnitShort(option.worldUnit),
+        label: worldUnitLabels.value.get(option.worldUnit) ?? option.worldUnit,
+        short: resolveWorldUnitShort(option.worldUnit, measure.value),
       })),
   );
 

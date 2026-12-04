@@ -52,6 +52,8 @@
     'add-spells': [groupId: string];
     'open-spell': [spell: Spell];
     'cast-spell': [spell: Spell];
+    /** Бросить только урон заклинания (плитка урона строки) */
+    'roll-spell-damage': [spell: Spell];
     'spell-dragstart': [
       payload: { event: DragEvent; spell: Spell; groupId: string },
     ];
@@ -416,8 +418,10 @@
             :menu-items="row.menuItems"
             :can-cast="!isReadOnly"
             :group-exhausted="groupView.isExhausted"
+            :ignored-components="view.block.ignoredComponents"
             @open="emit('open-spell', row.spell)"
             @cast="emit('cast-spell', row.spell)"
+            @roll-damage="emit('roll-spell-damage', row.spell)"
             @dragstart="
               emit('spell-dragstart', {
                 event: $event,

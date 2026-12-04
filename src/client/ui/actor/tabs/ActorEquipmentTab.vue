@@ -31,10 +31,10 @@
     calculateWeaponDamageModifier,
     canSpendItemUses,
     canUseItem,
+    collectDamagePartKinds,
     createInventoryItem,
     CURRENCY_OPTIONS,
     DEFAULT_CREATURE_SIZE,
-    describeDamagePart,
     describeWeaponAttack,
     describeWeaponDamage,
     describeWeaponDamageDisplay,
@@ -45,6 +45,7 @@
     isDnDGameItem,
     isItemDepleted,
     isThrowableMeleeWeapon,
+    isVersatileWeapon,
     itemCostInCopper,
     listItemToggles,
     listLoadableAmmunition,
@@ -63,8 +64,8 @@
   import { refuseWeaponAttack } from '../../../composables/actionRefusal';
   import {
     formatDamageBonusLines,
+    formatDamageKindLabels,
     formatDamageTileFormula,
-    formatDamageTypeChoiceLabel,
     resolveDamageStatIcon,
   } from '../../../composables/damageTypeChoice';
   import { applyEntityItemUse } from '../../../composables/effectActivationUse';
@@ -80,6 +81,7 @@
   import {
     createWeaponAttackPort,
     startWeaponAttack,
+    startWeaponDamageRoll,
   } from '../../../composables/weaponAttackRoll';
   import { useWorldDistance } from '../../../composables/worldDistance';
   import {
@@ -112,6 +114,7 @@
     EQUIPMENT_STAT_LABELS,
     FILTER_ROW_CONTROL_SIZE,
     GAME_ITEM_TRANSFER_MIME,
+    SHEET_ROW_DAMAGE_STAT_KEY,
     SHEET_ROW_MENU_LABELS,
     SHEET_ROW_TOOLTIP_LINE_BREAK,
     WEAPON_RANGE_TYPE_LABELS,
@@ -412,6 +415,19 @@
    */
   function openRollModal(sourceWeapon: DnDGameItem): void {
     startWeaponAttack(
+      sourceWeapon,
+      createWeaponAttackPort(props.entity.id, refuseWeaponAttack),
+    );
+  }
+
+  /**
+   * Бросает только урон оружия — плитка «Урон»: без броска попадания, ход и
+   * боеприпас не тратятся.
+   *
+   * @param sourceWeapon - оружие с формулой урона
+   */
+  function rollWeaponDamage(sourceWeapon: DnDGameItem): void {
+    startWeaponDamageRoll(
       sourceWeapon,
       createWeaponAttackPort(props.entity.id, refuseWeaponAttack),
     );
@@ -958,7 +974,7 @@
 
     // Хват — не разовое действие, а способ пользоваться оружием: отметка в
     // меню показывает, каким хватом оружие идёт в бой сейчас.
-    if (isVersatile(item)) {
+    if (isVersatileWeapon(item)) {
       gameActions.push({
         label: EQUIPMENT_MENU_LABELS.twoHandedGrip,
         icon: 'tabler:hand-grab',
@@ -1047,17 +1063,6 @@
       title: item.name,
       payload: JSON.stringify(item),
     });
-  }
-
-  /**
-   * Проверяет, является ли оружие универсальным (versatile)
-   * @param item - предмет из инвентаря
-   */
-  function isVersatile(item: DnDGameItem): boolean {
-    return (
-      item.type === 'weapon'
-      && Boolean(item.weaponProperties?.includes('versatile'))
-    );
   }
 
   /**
@@ -1160,37 +1165,14 @@
    * @returns подпись вида «Гром» / «Рубящий + Огонь» / «Лечение»
    */
   function weaponKindLabel(weapon: DnDGameItem): string {
-    const types = new Set<string>();
-    const typeChoices = new Set<string>();
-
     const getTypeLabel = (type: string): string =>
       damageTypeMap.value.get(type) ?? type;
 
-    let hasHealing = false;
-
-    for (const part of getWeaponDamageParts(weapon, resolvedStats.value)) {
-      const info = describeDamagePart(part);
-
-      for (const type of info.types) {
-        types.add(type);
-      }
-
-      for (const choice of info.typeChoices) {
-        typeChoices.add(formatDamageTypeChoiceLabel(choice, getTypeLabel));
-      }
-
-      if (info.isHealing) {
-        hasHealing = true;
-      }
-    }
-
-    const labels = [...[...types].map(getTypeLabel), ...typeChoices];
-
-    if (hasHealing) {
-      labels.push(ACTOR_EQUIPMENT_TAB_LABELS.healing);
-    }
-
-    return labels.join(' + ');
+    return formatDamageKindLabels(
+      collectDamagePartKinds(getWeaponDamageParts(weapon, resolvedStats.value)),
+      getTypeLabel,
+      ACTOR_EQUIPMENT_TAB_LABELS.healing,
+    ).join(' + ');
   }
 
   /**
@@ -1266,7 +1248,7 @@
           rollable: true,
         },
         {
-          key: 'damage',
+          key: SHEET_ROW_DAMAGE_STAT_KEY,
           label: EQUIPMENT_STAT_LABELS.damage,
           value: weaponDamageFormulaLabel(weapon),
           accent: true,
@@ -1706,6 +1688,7 @@
             @open="openDetailModal(row.item)"
             @toggle-equip="toggleEquipped(row.item.id)"
             @roll="openRollModal(row.item)"
+            @roll-damage="rollWeaponDamage(row.item)"
             @update:quantity="updateItemQuantity(row.item.id, $event)"
             @dragstart="handleItemDragStart($event, row.item)"
             @open-container="openContainerRow(row.item)"

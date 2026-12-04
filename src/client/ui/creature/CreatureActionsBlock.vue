@@ -41,7 +41,10 @@
     resolveActionLimitTarget,
     restoreLimitedTarget,
   } from '../../composables/creatureActionLimit';
-  import { startCreatureAction } from '../../composables/creatureActionRoll';
+  import {
+    startCreatureAction,
+    startCreatureActionDamageRoll,
+  } from '../../composables/creatureActionRoll';
   import {
     formatDamagePartsText,
     summarizeDamageParts,
@@ -61,6 +64,7 @@
     DAMAGE_VARIANTS_STAT_ICON,
     FILTER_ROW_CONTROL_SIZE,
     MODAL_BUTTON_LABELS,
+    SHEET_ROW_DAMAGE_STAT_KEY,
     SHEET_ROW_MENU_LABELS,
   } from '../actor/constants';
   import {
@@ -426,6 +430,25 @@
   }
 
   /**
+   * Бросает только урон действия — плитка «Урон»: без броска попадания, ход
+   * и перезарядка не тратятся.
+   *
+   * @param sourceAction - действие существа
+   */
+  function rollActionDamage(sourceAction: CreatureAction): void {
+    if (!props.creatureId) {
+      return;
+    }
+
+    startCreatureActionDamageRoll(sourceAction, {
+      creatureId: props.creatureId,
+      section: props.section,
+      refuse: refuseAction,
+      announce: shareActionToChat,
+    });
+  }
+
+  /**
    * Обрабатывает нажатие по строке действия:
    * - в режиме редактирования — открывает форму;
    * - в остальных случаях — открывает карточку просмотра (бросок запускается
@@ -641,7 +664,7 @@
 
     if (damage) {
       stats.push({
-        key: 'damage',
+        key: SHEET_ROW_DAMAGE_STAT_KEY,
         label: CREATURE_ROW_STAT_LABELS.damage,
         value: damage.formula,
         tooltip: damage.tooltip,
@@ -871,6 +894,7 @@
           :is-spent="row.isSpent"
           @open="handleActionClick(row.action, row.index)"
           @use="openRollModal(row.action)"
+          @roll-damage="rollActionDamage(row.action)"
           @dragstart="handleDragStart($event, row.action)"
         />
       </template>

@@ -1,11 +1,11 @@
 import type { DistanceUnit } from '@vtt/shared';
 import type { WorldDistanceMeasure } from '@vtt/shared/system/dnd.js';
 
-import { resolveDistanceUnitShort } from '@vtt/shared';
 import {
   recordDistanceToWorld,
   resolveRecordReach,
   resolveWorldRecordUnit,
+  resolveWorldUnitShort,
 } from '@vtt/shared/system/dnd.js';
 
 /** Дистанция дальнобойной атаки: обычная и максимальная */
@@ -116,8 +116,9 @@ export function resolveRecordAttackDistances(
   return {
     reach: toWorld(resolveRecordReach(record)),
     range: convertAttackRange(record.range, toWorld),
-    unitLabel: resolveDistanceUnitShort(
+    unitLabel: resolveWorldUnitShort(
       resolveWorldRecordUnit(record.distanceUnit, measure),
+      measure,
     ),
   };
 }

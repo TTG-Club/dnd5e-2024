@@ -106,6 +106,7 @@ import {
   completeSpellCast,
   SPELL_CAST_KEY_PREFIX,
 } from './spellCastCompletion';
+import { buildSpellDamageWindowProps } from './spellCastFlow';
 import { beginSpellCast } from './spellCasts';
 import {
   createProjectileCastValidator,
@@ -118,6 +119,7 @@ import { dispatchSpellCastTriggers } from './useEffectTriggerEvents';
 import { listAmbientEffects } from './useResolvedStats';
 import { useSpellResolution } from './useSpellResolution';
 import { useWorldEntities } from './useWorldEntities';
+import { applyWeaponAttackParts } from './weaponAttackRoll';
 
 /**
  * Существо общего разбора каста. Входы (лист существа, горячая панель)
@@ -479,6 +481,110 @@ export function startCreatureSpellCast(
       }
 
       castWithFailureCheck();
+    },
+  );
+}
+
+/**
+ * Бросает только урон заклинания существа — плитка «Урон» в строке листа:
+ * без броска попадания, шаблона и выбора целей; применение и ход не тратятся
+ * (правила те же, что у персонажа, — `startSpellDamageRoll`). Круг наложения —
+ * из группы статблока, как у каста.
+ *
+ * @param sourceSpell - заклинание существа; замена типа урона не выбрана
+ * @param placement - группа, из которой заклинание: её числа и круг
+ * @param creatureId - существо
+ */
+export function startCreatureSpellDamageRoll(
+  sourceSpell: Spell,
+  placement: CreatureSpellPlacement | undefined,
+  creatureId: string,
+): void {
+  // Лист существа в режиме правки — числа урона ещё не сохранены
+  if (refuseWhileSheetEditing(creatureId)) {
+    return;
+  }
+
+  // Игра на паузе: урон по выбранной цели меняет её хиты
+  if (refuseWhilePaused()) {
+    return;
+  }
+
+  const creature = readCreature(creatureId);
+
+  if (!creature) {
+    return;
+  }
+
+  runWithEffectVariants(
+    retypeCasterSpellDamage(sourceSpell, creature),
+    (spell) => {
+      const { buildCreatureSpellRollSetup, buildTargetTypeContext } =
+        useBonusDamageParts();
+
+      // Выбранная цель — для веток урона по хитам и типу цели
+      const setup = buildCreatureSpellRollSetup({
+        spell,
+        creature,
+        effects: collectActiveEffects(creature),
+        targetIsFull: isTargetAtFullHp(useTargetStore().getTargetActor()),
+        targetType: buildTargetTypeContext(),
+        spellcastingAbility: getCreatureSpellBlockAbility(
+          creature,
+          placement?.block,
+        ),
+      });
+
+      const [firstPart] = setup.baseParts;
+
+      if (!firstPart) {
+        return;
+      }
+
+      // Тип урона на выбор спрашивает окно; эффекты на цель получают его здесь
+      let rolledSpell = setup.pseudoSpell;
+
+      // Круг наложения из группы фиксирует окно: список из одного круга
+      const castLevel = placement?.ref.castLevel;
+
+      openDiceRollWindow(
+        {
+          ...buildSpellDamageWindowProps(spell, creature.name),
+          formula: firstPart.formula,
+          damageType: getDamagePartsPrimaryType(spell.damageParts),
+          damageParts: setup.baseParts,
+          evaluateBonusDamageParts: setup.evaluateBonusDamageParts,
+          damageTypeChoice: requestDamageTypeChoiceFor(
+            spell,
+            setup.pseudoSpell,
+            (chosen) => {
+              rolledSpell = chosen;
+            },
+          ),
+          ...(castLevel === undefined
+            ? {}
+            : {
+                spellLevel: spell.level,
+                availableSpellLevels: [castLevel],
+                spellScalingDice: spell.scaling?.additionalDice,
+              }),
+          attackerId: creature.id,
+          // Сл — блока статблока; своя Сл заклинания (жезл, свиток) главнее
+          onRollParts: (parts: RolledSpellDamagePart[]) =>
+            applyWeaponAttackParts(
+              creature.id,
+              rolledSpell,
+              parts,
+              resolveCreatureSpellSaveDC(
+                spell,
+                calculateCreatureSpellBlockNumbers(creature, placement?.block)
+                  .saveDC,
+              ),
+            ),
+        },
+        // Окно урона встаёт на место открытого окна того же заклинания
+        { sourceKey: buildRollSourceKey(creature.id, 'spell', spell.id) },
+      );
     },
   );
 }

@@ -45,6 +45,23 @@ const PAUSED_ENTRIES = [
     name: 'startCreatureAction',
   },
   { path: `${COMPOSABLES_DIR}/weaponAttackRoll.ts`, name: 'startWeaponAttack' },
+  // Бросок «только урон» с плитки листа: по выбранной цели он меняет её хиты
+  {
+    path: `${COMPOSABLES_DIR}/weaponAttackRoll.ts`,
+    name: 'startWeaponDamageRoll',
+  },
+  {
+    path: `${COMPOSABLES_DIR}/creatureActionRoll.ts`,
+    name: 'startCreatureActionDamageRoll',
+  },
+  {
+    path: `${COMPOSABLES_DIR}/spellCastFlow.ts`,
+    name: 'startSpellDamageRoll',
+  },
+  {
+    path: `${COMPOSABLES_DIR}/creatureSpellCast.ts`,
+    name: 'startCreatureSpellDamageRoll',
+  },
   {
     path: `${COMPOSABLES_DIR}/effectActivationUse.ts`,
     name: 'applyEffectSource',

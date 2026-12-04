@@ -667,49 +667,36 @@ describe('импорт из компендиума', () => {
   });
 });
 
-describe('вопрос о виде атаки перед броском', () => {
-  /** Подписи вопроса как у оружия */
+describe('вид атаки выбирают в окне броска', () => {
+  /** Подписи переключателя и подписи броска как у оружия */
   const PROMPT = { melee: 'Удар', ranged: 'Бросок' };
   const CHAT = { melee: 'удар', ranged: 'бросок' };
 
   /**
-   * Настоящий хелпер вопроса с портами: плашка, чат и расстояние до цели.
+   * Настоящий хелпер выбора вида с расстоянием до цели.
    *
    * @param {number | undefined} distance - расстояние до цели (нет — цели нет)
-   * @returns {Promise<object>} хелпер и записи
+   * @returns {Promise<Function>} хелпер
    */
-  async function loadChoice(distance) {
-    const modals = [];
-    const messages = [];
-
-    const run = await loadHandler(
+  function loadResolve(distance) {
+    return loadHandler(
       'src/client/composables/attackKindChoice.ts',
-      'runWithAttackKind',
+      'resolveAttackKind',
       {
-        useModalManager: () => ({
-          openModal: (name, props) => modals.push({ name, props }),
-        }),
-        useChatStore: () => ({
-          sendMessage: (text) => messages.push(text),
-        }),
         measureDistanceToTarget: () =>
           distance === undefined ? undefined : { distance, units: 'ft' },
-        generateId: (prefix) => `${prefix}_test`,
-        ATTACK_KIND_MODAL_KEY_PREFIX: 'attack-kind',
+        ATTACK_KIND_SWITCH_KEY: 'kind',
         ATTACK_KIND_PROMPT_LABELS: {
           group: 'Вид атаки',
-          chatSeparator: ': ',
           byDistanceSuffix: ' — по расстоянию',
+          byDistanceHint: 'Другим видом цель не достать',
         },
-        EFFECT_VARIANT_PROMPT_MODAL: 'EffectVariantPromptModal',
       },
     );
-
-    return { run, modals, messages };
   }
 
   /**
-   * Настройка вопроса для метательного копья.
+   * Настройка выбора для метательного копья.
    *
    * @param {object} weapon - оружие
    * @returns {object} виды, отбор по расстоянию и применение вида
@@ -725,59 +712,154 @@ describe('вопрос о виде атаки перед броском', () => 
     };
   }
 
-  it('без цели спрашивает «Удар / Бросок» и бросает выбранным видом', async () => {
-    const { run, modals, messages } = await loadChoice(undefined);
-    const chosen = [];
+  /**
+   * Переключатель из VM — по содержимому, без прототипов.
+   *
+   * @param {object | undefined} rollSwitch - переключатель окна
+   * @returns {object | undefined} переключатель обычным объектом
+   */
+  function plain(rollSwitch) {
+    return rollSwitch === undefined
+      ? undefined
+      : JSON.parse(JSON.stringify(rollSwitch));
+  }
 
-    run(JAVELIN, weaponSetup(JAVELIN), 'hero', (weapon) => chosen.push(weapon));
+  it('без цели окно открывается ударом, бросок выбирается переключателем', async () => {
+    const resolve = await loadResolve(undefined);
+    const struck = resolve(JAVELIN, weaponSetup(JAVELIN), 'hero', undefined);
 
-    assert.equal(modals.length, 1);
-    assert.equal(modals[0].name, 'EffectVariantPromptModal');
+    assert.equal(struck.chosen.rangeType, 'melee');
+    assert.equal(struck.note, 'удар');
 
-    // Объекты собраны в VM — сравниваются по содержимому, без прототипов
-    assert.deepEqual(JSON.parse(JSON.stringify(modals[0].props.groups)), [
-      { group: 'Вид атаки', pick: 'choose', labels: ['Удар', 'Бросок'] },
-    ]);
+    assert.deepEqual(plain(struck.rollSwitch), {
+      key: 'kind',
+      label: 'Вид атаки',
+      value: 'melee',
+      options: [
+        { value: 'melee', label: 'Удар', disabled: false },
+        { value: 'ranged', label: 'Бросок', disabled: false },
+      ],
+    });
 
-    assert.equal(chosen.length, 0, 'до ответа броска нет');
+    const thrown = resolve(JAVELIN, weaponSetup(JAVELIN), 'hero', 'ranged');
 
-    modals[0].props.onConfirm({ 'Вид атаки': 'Бросок' });
-
-    assert.equal(chosen[0].rangeType, 'ranged');
-    assert.deepEqual(messages, ['Метательное копьё: бросок']);
+    assert.equal(thrown.chosen.rangeType, 'ranged');
+    assert.equal(thrown.note, 'бросок');
+    assert.equal(thrown.rollSwitch.value, 'ranged');
   });
 
-  it('цель за досягаемостью — сразу бросок, без вопроса', async () => {
-    const { run, modals, messages } = await loadChoice(25);
-    const chosen = [];
+  it('цель за досягаемостью — сразу бросок, удар погашен', async () => {
+    const resolve = await loadResolve(25);
+    const thrown = resolve(JAVELIN, weaponSetup(JAVELIN), 'hero', undefined);
 
-    run(JAVELIN, weaponSetup(JAVELIN), 'hero', (weapon) => chosen.push(weapon));
+    assert.equal(thrown.chosen.rangeType, 'ranged');
+    assert.equal(thrown.note, 'бросок — по расстоянию');
+    assert.equal(thrown.rollSwitch.value, 'ranged');
+    assert.equal(thrown.rollSwitch.hint, 'Другим видом цель не достать');
 
-    assert.equal(modals.length, 0);
-    assert.equal(chosen[0].rangeType, 'ranged');
-    assert.deepEqual(messages, ['Метательное копьё: бросок — по расстоянию']);
+    assert.deepEqual(plain(thrown.rollSwitch.options), [
+      { value: 'melee', label: 'Удар', disabled: true },
+      { value: 'ranged', label: 'Бросок', disabled: false },
+    ]);
+
+    // Выбранный раньше удар цель уже не достаёт — идёт бросок
+    const forced = resolve(JAVELIN, weaponSetup(JAVELIN), 'hero', 'melee');
+
+    assert.equal(forced.chosen.rangeType, 'ranged');
   });
 
   it('цель вне обеих дальностей — дальнобойной, проверка скажет сама', async () => {
-    const { run, modals, messages } = await loadChoice(500);
-    const chosen = [];
+    const resolve = await loadResolve(500);
+    const thrown = resolve(JAVELIN, weaponSetup(JAVELIN), 'hero', undefined);
 
-    run(JAVELIN, weaponSetup(JAVELIN), 'hero', (weapon) => chosen.push(weapon));
-
-    assert.equal(modals.length, 0);
-    assert.equal(chosen[0].rangeType, 'ranged');
-    assert.deepEqual(messages, []);
+    assert.equal(thrown.chosen.rangeType, 'ranged');
+    assert.equal(thrown.note, undefined);
+    assert.equal(thrown.rollSwitch, undefined);
   });
 
-  it('оружие одного вида идёт без вопроса и без строки чата', async () => {
-    const { run, modals, messages } = await loadChoice(5);
-    const chosen = [];
+  it('оружие одного вида идёт как есть, без переключателя', async () => {
+    const resolve = await loadResolve(5);
+    const shot = resolve(DART, weaponSetup(DART), 'hero', undefined);
 
-    run(DART, weaponSetup(DART), 'hero', (weapon) => chosen.push(weapon));
+    assert.equal(shot.chosen, DART);
+    assert.equal(shot.note, undefined);
+    assert.equal(shot.rollSwitch, undefined);
+  });
+});
 
-    assert.equal(modals.length, 0);
-    assert.equal(chosen[0], DART);
-    assert.deepEqual(messages, []);
+describe('хват выбирают в окне броска', () => {
+  /** Длинный меч: к8 одной рукой и к10 двумя */
+  const LONGSWORD = {
+    id: 'longsword',
+    name: 'Длинный меч',
+    type: 'weapon',
+    rangeType: 'melee',
+    weaponProperties: ['versatile'],
+    damageParts: [{ formula: '1к8@dmg.slashing', versatileFormula: '1к10' }],
+  };
+
+  /**
+   * Настоящий хелпер выбора хвата.
+   *
+   * @returns {Promise<Function>} хелпер
+   */
+  function loadResolve() {
+    return loadHandler(
+      'src/client/composables/attackKindChoice.ts',
+      'resolveWeaponGrip',
+      {
+        listWeaponGrips: engine.listWeaponGrips,
+        getWeaponGrip: engine.getWeaponGrip,
+        withWeaponGrip: engine.withWeaponGrip,
+        WEAPON_GRIP_SWITCH_KEY: 'grip',
+        WEAPON_GRIP_PROMPT_LABELS: { group: 'Хват' },
+        WEAPON_GRIP_LABELS: {
+          oneHanded: 'Одной рукой',
+          twoHanded: 'Двумя руками',
+        },
+      },
+    );
+  }
+
+  it('окно открывается запомненным хватом, выбор в окне его меняет', async () => {
+    const resolve = await loadResolve();
+    const saved = resolve({ ...LONGSWORD, twoHandedGrip: true }, undefined);
+
+    assert.equal(saved.grip, 'twoHanded');
+    assert.equal(saved.chosen.twoHandedGrip, true);
+    assert.equal(saved.rollSwitch.value, 'twoHanded');
+
+    assert.deepEqual(
+      saved.rollSwitch.options.map((option) => option.label),
+      ['Одной рукой', 'Двумя руками'],
+    );
+
+    const picked = resolve({ ...LONGSWORD, twoHandedGrip: true }, 'oneHanded');
+
+    assert.equal(picked.grip, 'oneHanded');
+    assert.equal(picked.chosen.twoHandedGrip, false);
+  });
+
+  it('брошенное и обычное оружие хват не выбирают', async () => {
+    const resolve = await loadResolve();
+
+    const thrown = resolve(
+      {
+        ...LONGSWORD,
+        rangeType: 'ranged',
+        weaponProperties: ['thrown', 'versatile'],
+        twoHandedGrip: true,
+      },
+      'twoHanded',
+    );
+
+    assert.equal(thrown.chosen.twoHandedGrip, false);
+    assert.equal(thrown.rollSwitch, undefined);
+
+    const plainWeapon = resolve(DAGGER, 'twoHanded');
+
+    assert.equal(plainWeapon.chosen, DAGGER);
+    assert.equal(plainWeapon.rollSwitch, undefined);
   });
 });
 

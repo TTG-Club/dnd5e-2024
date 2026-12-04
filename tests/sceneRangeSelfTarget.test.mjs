@@ -26,7 +26,8 @@ const engine = await loadEngineBundle(`
     measureLevelDistance,
     toReachDistance,
   } from './src/engine/sceneLevels.ts';
-  export { getTokenEdgeDistance } from '@vtt/shared';
+  export { resolveWorldUnitShort } from './src/engine/worldDistance.ts';
+  export { getTokenEdgeDistance, WORLD_MEASURES } from '@vtt/shared';
 `);
 
 /**
@@ -94,7 +95,9 @@ async function loadRangeCheck(tokens) {
     toReachDistance: engine.toReachDistance,
     snapSceneDistanceToRulesFoot: engine.snapSceneDistanceToRulesFoot,
     roundSceneDistanceLabel: engine.roundSceneDistanceLabel,
-    DISTANCE_UNIT_SHORT: { ft: 'фт' },
+    // Мир «футы — мили»: своих подписей единиц у меры нет
+    resolveWorldUnitShort: engine.resolveWorldUnitShort,
+    useWorldMeasureStore: () => ({ measure: engine.WORLD_MEASURES.imperial }),
     checkSpellRange: engine.checkSpellRange,
     Math,
   };

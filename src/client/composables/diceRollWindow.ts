@@ -76,6 +76,13 @@ export interface DiceRollWindowOptions {
    * занят): вызывающий сам сказал почему, бросок не идёт, окно остаётся
    */
   commit?: () => boolean;
+  /**
+   * Открытое окно источника не заменяется, а получает новые свойства на
+   * месте: бросающий переключил вид атаки или хват в самом окне, и окно
+   * обязано остаться там, где стоит, — без закрытия и нового появления.
+   * Открытого окна нет — открывается новое, как обычно
+   */
+  inPlace?: boolean;
 }
 
 /** Окна действий по источнику: источник → id окна в менеджере окон */
@@ -187,8 +194,8 @@ function buildBeforeRoll(
  *
  * @param props - свойства окна
  * @param options - ключ окна, источник действия и обработчик закрытия
- * @returns id окна; `null` — окно не открылось (окно с этим ключом уже есть,
- *   и менеджер поднял его)
+ * @returns id окна (при обновлении на месте — прежнего); `null` — окно не
+ *   открылось (окно с этим ключом уже есть, и менеджер поднял его)
  */
 export function openDiceRollWindow(
   props: Record<string, unknown>,
@@ -196,16 +203,35 @@ export function openDiceRollWindow(
 ): string | null {
   const { sourceKey, onClose, validateRoll, commit } = options;
 
-  if (sourceKey !== undefined) {
-    closeRollWindow(sourceKey);
-  }
-
-  const modalId = useModalManager().openModal(DICE_ROLL_MODAL, {
+  const windowProps = {
     ...props,
     ...(validateRoll || commit
       ? { beforeRoll: buildBeforeRoll(validateRoll, commit) }
       : {}),
     ...(onClose ? { [CLOSE_LISTENER_PROP]: onClose } : {}),
+  };
+
+  if (sourceKey !== undefined) {
+    const openModalId = options.inPlace
+      ? findOpenSourceWindow(sourceKey)
+      : undefined;
+
+    if (openModalId !== undefined) {
+      // Проверка прежнего броска не должна пережить обновление: без неё
+      // прежний расход остался бы в окне, если у нового броска его нет
+      useModalManager().updateModalProps(openModalId, {
+        beforeRoll: undefined,
+        ...windowProps,
+      });
+
+      return openModalId;
+    }
+
+    closeRollWindow(sourceKey);
+  }
+
+  const modalId = useModalManager().openModal(DICE_ROLL_MODAL, {
+    ...windowProps,
     _modalKey: options.modalKey ?? generateId(DICE_ROLL_MODAL_KEY_PREFIX),
   });
 

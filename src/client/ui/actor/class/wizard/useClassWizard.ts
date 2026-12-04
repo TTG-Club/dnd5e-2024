@@ -30,6 +30,7 @@ import type {
   FormulaContext,
   GrantedSpellSource,
   HitPointMethod,
+  PendingProficiencyGrant,
   ProficiencyLevel,
   ResolvedGrantedSpell,
   SkillType,
@@ -46,6 +47,8 @@ import { generateId } from '@vtt/shared';
 import {
   ABILITY_LABELS,
   appendGrantedSpells,
+  applyFeatChoiceSelections,
+  applyFeatDataProficiencies,
   buildCounterFormulaContext,
   buildFeatGrantEffect,
   buildTakenFeat,
@@ -54,7 +57,6 @@ import {
   collectClassCounterDefinitions,
   collectClassOptionGrants,
   collectClassSpellListOffers,
-  collectFeatChoiceProficiencies,
   collectFeatGrantedClassSpellRequests,
   collectFeatGrantedSpellSources,
   collectGrantedSpellSourcesForClassLevel,
@@ -65,9 +67,11 @@ import {
   countsTowardPreparedSpells,
   evaluateCounterMaxFormula,
   expandChoiceScaling,
+  expandWeaponProficiencyKeys,
   featChoicePendingCount,
   featureChoiceReplacementsUpTo,
   findScalingParentFeature,
+  findSubclassDefinition,
   getActorAbilityModifiers,
   getActorProficiencyBonus,
   getAllClassFeatures,
@@ -100,6 +104,7 @@ import {
   SKILLS_LIST,
   toFeatureChoiceKeys,
   withCounterMinimum,
+  withPendingGrantedProficiencies,
   withTakenFeatAnswers,
 } from '@vtt/shared/system/dnd.js';
 
@@ -592,56 +597,38 @@ function pushUniqueValues(target: string[], values: string[]): void {
  * Выборы применяются после безусловных даров: выбор, который поднимает владение
  * до компетентности, обязан видеть уже выданное.
  *
+ * @param sheet - лист персонажа: по нему проверяется «уже владеешь»
  * @param base - владения, к которым дописываются дары
  * @param featData - дары уровня: класса, подкласса и умений
  * @param selections - ответы игрока на выборы даров
  * @returns владения с дарами уровня
  */
 function applyLevelFeatData(
+  sheet: DnDActor,
   base: WizardProficiencies,
   featData: ReadonlyArray<FeatData>,
   selections: Record<string, string[]>,
 ): WizardProficiencies {
   const result = cloneWizardProficiencies(base);
 
+  // Безусловные дары — тем же правилом движка, что у черты и вида
   for (const data of featData) {
-    for (const skill of data.skillProficiencies ?? []) {
-      result.skills[skill] = 'proficient';
-    }
-
-    pushUniqueValues(result.weapons, data.weaponProficiencies ?? []);
-    pushUniqueValues(result.weaponMasteries, data.weaponMasteries ?? []);
-
-    pushUniqueValues(
-      (result.masteryProperties ??= []),
-      data.masteryProperties ?? [],
-    );
-
-    pushUniqueValues(result.armor, data.armorProficiencies ?? []);
-    pushUniqueValues(result.tools, data.toolProficiencies ?? []);
-    pushUniqueValues(result.languages, data.languages ?? []);
-    pushUniqueValues(result.savingThrows, data.savingThrowProficiencies ?? []);
+    applyFeatDataProficiencies(result, data);
   }
 
+  // Общий с чертой разбор ответов: он знает, что выбор «Компетентности»
+  // (`grants: 'expertise'`) поднимает навык до компетентности. Плоский список
+  // выбранных навыков этого не помнит — с ним выбор плута ложился простым
+  // владением. Флаг «компетентность, если уже владеешь» сверяется с листом, на
+  // который уже легли безусловные дары и навыки мастера
   for (const data of featData) {
-    const chosen = collectFeatChoiceProficiencies(data, selections);
-
-    for (const skill of chosen.skills) {
-      result.skills[skill] = 'proficient';
-    }
-
-    pushUniqueValues(result.weapons, chosen.weapons);
-    pushUniqueValues(result.weaponMasteries, chosen.weaponMasteries);
-
-    pushUniqueValues(
-      (result.masteryProperties ??= []),
-      chosen.masteryProperties,
-    );
-
-    pushUniqueValues(result.armor, chosen.armor);
-    pushUniqueValues(result.tools, chosen.tools);
-    pushUniqueValues(result.languages, chosen.languages);
-    pushUniqueValues(result.savingThrows, chosen.savingThrows);
+    applyFeatChoiceSelections(result, data, selections, {
+      ...sheet,
+      system: {
+        ...sheet.system,
+        proficiencies: cloneWizardProficiencies(result),
+      },
+    });
   }
 
   return result;
@@ -940,6 +927,9 @@ export function useClassWizard(
   /** Виды оружия мира — пул выбора оружия и оружейного приёма */
   const { weaponOptions } = useFeatChoiceWeapons();
 
+  /** Справочники мира: по ним разворачиваются владения оружием класса */
+  const systemDataStore = useSystemDataStore();
+
   /** Это первый класс персонажа (нет ни одного класса) */
   const isFirstClass = computed(() => {
     return (
@@ -1025,11 +1015,7 @@ export function useClassWizard(
       return null;
     }
 
-    return (
-      classDefinition.value.subclasses.find(
-        (subclass) => subclass.key === subKey,
-      ) ?? null
-    );
+    return findSubclassDefinition(classDefinition.value, subKey) ?? null;
   });
 
   /**
@@ -1941,6 +1927,82 @@ export function useClassWizard(
     };
   });
 
+  /** Навыки, названные умениями этого уровня, одним списком */
+  const chosenFeatureSkills = computed<SkillType[]>(() =>
+    Object.values(wizardState.selectedFeatureSkills).flat(),
+  );
+
+  /** Все навыки, отмеченные в этом мастере: класса и названные умениями */
+  const wizardChosenSkills = computed<SkillType[]>(() => [
+    ...wizardState.selectedSkills,
+    ...chosenFeatureSkills.value,
+  ]);
+
+  /**
+   * Владения оружием, которые даёт сам класс: стартовые у первого класса,
+   * сокращённые у мультикласса, на повышении уровня — никаких. Ключи категорий
+   * и «категория со свойством» развёрнуты по справочнику мира в конкретные виды.
+   */
+  const classWeaponGrants = computed<string[]>(() => {
+    const classDef = classDefinition.value;
+
+    if (!classDef) {
+      return [];
+    }
+
+    if (isFirstClass.value) {
+      return expandWeaponProficiencyKeys(
+        classDef.weaponProficiencies,
+        systemDataStore.weaponBaseTypes,
+      );
+    }
+
+    if (isMulticlass.value) {
+      return expandWeaponProficiencyKeys(
+        getMulticlassProficiencies(classDef)?.weapons ?? [],
+        systemDataStore.weaponBaseTypes,
+      );
+    }
+
+    return [];
+  });
+
+  /**
+   * Безусловные владения самого класса, которые мастер выдаст по «Готово»:
+   * навыки шага навыков и умений, оружие, инструменты шага владений и — у
+   * первого класса — спасброски. Доспехи сюда не идут: выборов по ним нет.
+   */
+  const classPendingGrant = computed<PendingProficiencyGrant>(() => {
+    const isNewClass = isFirstClass.value || isMulticlass.value;
+
+    return {
+      skillProficiencies: wizardChosenSkills.value,
+      weaponProficiencies: classWeaponGrants.value,
+      toolProficiencies: isNewClass ? wizardState.toolProficiencies : [],
+      savingThrowProficiencies:
+        isFirstClass.value && classDefinition.value
+          ? classDefinition.value.savingThrowProficiencies
+          : [],
+    };
+  });
+
+  /** Всё, что мастер выдаст без выбора: сам класс и дары уровня */
+  const wizardPendingGrants = computed<PendingProficiencyGrant[]>(() => [
+    classPendingGrant.value,
+    ...levelFeatData.value,
+  ]);
+
+  /**
+   * Лист для пулов выборов уровня: на него уже легло всё, что мастер выдаст сам.
+   * «Компетентность» плута просит навык, которым персонаж владеет, «Оружейные
+   * приёмы» — оружие, которым он владеет, а «Ученик войны» — инструмент, которым
+   * не владеет; всё это ложится на лист только по «Готово» — по сохранённому
+   * листу пул был бы пуст или предлагал уже выданное.
+   */
+  const choiceActor = computed((): DnDActor =>
+    withPendingGrantedProficiencies(actor.value, wizardPendingGrants.value),
+  );
+
   /**
    * Черты, которые дары уровня выдают без выбора, со строкой уровня своего
    * источника: вопросы такой черты спрашиваются в строке того, кто её дал.
@@ -2078,7 +2140,11 @@ export function useClassWizard(
     return isTakenFeatAnswered(
       taken,
       wizardState.featOwnChoices,
-      pendingActor.value,
+      // Владения мастера — по той же причине, что у choiceActor
+      withPendingGrantedProficiencies(
+        pendingActor.value,
+        wizardPendingGrants.value,
+      ),
       { weapons: weaponOptions.value },
       featChoiceProficiencyBonus.value,
     );
@@ -2383,7 +2449,7 @@ export function useClassWizard(
         (choice) =>
           featChoicePendingCount(
             choice,
-            actor.value,
+            choiceActor.value,
             {
               selections: wizardState.featDataChoices,
               weapons: weaponOptions.value,
@@ -2417,11 +2483,6 @@ export function useClassWizard(
     ...preparedFeatChoices.value,
     ...takenFeats.value.flatMap((taken) => taken.ownChoices),
   ]);
-
-  /** Навыки, названные умениями этого уровня, одним списком */
-  const chosenFeatureSkills = computed<SkillType[]>(() =>
-    Object.values(wizardState.selectedFeatureSkills).flat(),
-  );
 
   /** У каждого умения набрано столько навыков, сколько оно просит */
   const areFeatureSkillsComplete = computed(() =>
@@ -3022,11 +3083,7 @@ export function useClassWizard(
       wizardState.subclassKey
       || (existingIndex !== -1 ? classes[existingIndex].subclassKey : null);
 
-    const chosenSubclass = chosenSubclassKey
-      ? classDef.subclasses.find(
-          (subclass) => subclass.key === chosenSubclassKey,
-        )
-      : undefined;
+    const chosenSubclass = findSubclassDefinition(classDef, chosenSubclassKey);
 
     const effectiveSpellcasting =
       classDef.spellcasting ?? chosenSubclass?.spellcasting ?? null;
@@ -3219,7 +3276,6 @@ export function useClassWizard(
     // Владения — обновляем proficiencies при добавлении нового класса
     if (isFirstClass.value || isMulticlass.value) {
       const existingProf = sheet.system.proficiencies;
-      const systemStore = useSystemDataStore();
 
       /**
        * Разворачивает список владений доспехами: заменяет категории
@@ -3232,32 +3288,7 @@ export function useClassWizard(
         const result = new Set<string>();
 
         for (const item of items) {
-          const matchedTypes = systemStore.armorBaseTypes.filter(
-            (baseType) => baseType.category === item || baseType.key === item,
-          );
-
-          if (matchedTypes.length > 0) {
-            matchedTypes.forEach((baseType) => result.add(baseType.key));
-          } else {
-            result.add(item);
-          }
-        }
-
-        return Array.from(result);
-      };
-
-      /**
-       * Разворачивает список владений оружием: заменяет категории
-       * (напр. «simple») на конкретные ключи базовых типов оружия.
-       *
-       * @param items - список ключей категорий или конкретного оружия
-       * @returns Плоский список ключей базовых типов оружия без дубликатов
-       */
-      const unpackWeapons = (items: string[]) => {
-        const result = new Set<string>();
-
-        for (const item of items) {
-          const matchedTypes = systemStore.weaponBaseTypes.filter(
+          const matchedTypes = systemDataStore.armorBaseTypes.filter(
             (baseType) => baseType.category === item || baseType.key === item,
           );
 
@@ -3282,6 +3313,11 @@ export function useClassWizard(
         skills: { ...(existingProf?.skills ?? {}) },
       };
 
+      // Оружие класса (стартовое или мультикласса) — тем же списком, по
+      // которому мастер собирал пул «Оружейных приёмов»: что предложили
+      // выбрать, то и выдаётся
+      pushUniqueValues(proficiencies.weapons, classWeaponGrants.value);
+
       if (isFirstClass.value) {
         // Первый класс — полные стартовые владения
         const armorList = unpackArmor(classDef.armorProficiencies);
@@ -3289,14 +3325,6 @@ export function useClassWizard(
         for (const armor of armorList) {
           if (!proficiencies.armor.includes(armor)) {
             proficiencies.armor.push(armor);
-          }
-        }
-
-        const weaponList = unpackWeapons(classDef.weaponProficiencies);
-
-        for (const weapon of weaponList) {
-          if (!proficiencies.weapons.includes(weapon)) {
-            proficiencies.weapons.push(weapon);
           }
         }
 
@@ -3324,14 +3352,6 @@ export function useClassWizard(
           for (const armor of armorList) {
             if (!proficiencies.armor.includes(armor)) {
               proficiencies.armor.push(armor);
-            }
-          }
-
-          const weaponList = unpackWeapons(multiProf.weapons);
-
-          for (const weapon of weaponList) {
-            if (!proficiencies.weapons.includes(weapon)) {
-              proficiencies.weapons.push(weapon);
             }
           }
 
@@ -3386,6 +3406,7 @@ export function useClassWizard(
     // разбор ответов общий с ней — второй бы разошёлся с первым
     if (levelFeatData.value.length > 0) {
       systemUpdates.proficiencies = applyLevelFeatData(
+        sheet,
         systemUpdates.proficiencies ?? sheet.system.proficiencies,
         levelFeatData.value,
         wizardState.featDataChoices,
@@ -3834,6 +3855,7 @@ export function useClassWizard(
     skillChoicesCount,
     availableSkills,
     alreadyProficientSkills,
+    choiceActor,
     selectedEquipmentItems,
     selectedEquipmentCoins,
     levelRows,

@@ -114,6 +114,7 @@
     saveType,
     saveEffect,
     selectedProperties,
+    hasVersatile,
     weight,
     costValue,
     costCurrency,
@@ -813,7 +814,7 @@
                   :damage-type-options="damageTypeOptions"
                   :include-spell-modifier="false"
                   :hide-modifiers="true"
-                  :show-versatile="selectedProperties.includes('versatile')"
+                  :show-versatile="hasVersatile"
                   :allow-empty="true"
                 />
 

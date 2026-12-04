@@ -8,12 +8,12 @@
 
 import type { Spell } from '@vtt/shared/system/dnd.js';
 
-import { resolveDistanceUnitShort } from '@vtt/shared';
 import {
   AREA_CAST_LEVEL_LABELS,
   formatAreaSizeAtLevel,
   recordDistanceToWorld,
   resolveWorldRecordUnit,
+  resolveWorldUnitShort,
   spellAreaScalesWithLevel,
 } from '@vtt/shared/system/dnd.js';
 
@@ -62,8 +62,9 @@ export function chooseAreaCastLevel(
   const toWorld = (size: number): number =>
     recordDistanceToWorld(size, areaOfEffect.unit, measure).value;
 
-  const unitLabel = resolveDistanceUnitShort(
+  const unitLabel = resolveWorldUnitShort(
     resolveWorldRecordUnit(areaOfEffect.unit, measure),
+    measure,
   );
 
   askCastLevel({

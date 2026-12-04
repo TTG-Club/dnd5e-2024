@@ -14,10 +14,12 @@ import type { DistanceUnit } from '@vtt/shared';
 
 import type { DnDSceneEntity } from './dndEntities.js';
 
-import { convertDistance } from '@vtt/shared';
-
 import { ATTACK_REACH_KEY } from './activeEffectTypes.js';
-import { resolveRecordReach, RULES_DISTANCE_UNIT } from './attackUtils.js';
+import {
+  convertRecordDistance,
+  resolveRecordReach,
+  RULES_DISTANCE_UNIT,
+} from './attackUtils.js';
 import { collectActiveEffects } from './effectPipeline.js';
 import { evaluateFormula } from './formulaParser.js';
 import { buildResolvedFormulaContext } from './resolvedFormulaContext.js';
@@ -82,7 +84,7 @@ export function withMeleeReachBonus<
     reach: Math.max(
       0,
       resolveRecordReach(source)
-        + convertDistance(bonus, RULES_DISTANCE_UNIT, unit),
+        + convertRecordDistance(bonus, RULES_DISTANCE_UNIT, unit),
     ),
   };
 }

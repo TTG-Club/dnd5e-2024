@@ -123,6 +123,9 @@ const bundle = await build({
               'export const getSightBetween = () => null;',
             '@/stores/initiativeStore':
               'export const useInitiativeStore = () => ({ encounter: null });',
+            // Мир «футы — мили»: подписи расстояний на сцене — встроенные
+            '@/stores/worldMeasureStore':
+              'export const useWorldMeasureStore = () => ({ measure: { key: "imperial", small: "ft", large: "mi", cell: 5, largeSize: 5000 } });',
             '@/stores/worldStore':
               'export { worldStore as unused } from "test:host"; import { worldStore } from "test:host"; export const useWorldStore = () => worldStore;',
             '@/stores/chatStore':

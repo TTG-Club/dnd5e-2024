@@ -25,7 +25,7 @@
 
 import type { EntityPatchOutcome } from '@/core/entityUtils';
 import type { TypedWebSocketClient } from '@vtt/shared';
-import type { DnDSceneEntity } from '@vtt/shared/system/dnd.js';
+import type { DnDGameItem, DnDSceneEntity } from '@vtt/shared/system/dnd.js';
 
 import type { SheetWriteSection } from './worldSheetSections';
 
@@ -258,6 +258,24 @@ export function changeEntitySheet(
   change: SheetChange,
 ): DnDSceneEntity | null {
   return writeSheetChange(entityId, change, true);
+}
+
+/**
+ * Меняет инвентарь актуальной сущности мира — для путей без листа (панель
+ * быстрого доступа, вопросы перед броском).
+ *
+ * @param entityId - владелец
+ * @param change - новый инвентарь по текущему
+ */
+export function changeEntityEquipment(
+  entityId: string,
+  change: (equipment: readonly DnDGameItem[]) => DnDGameItem[],
+): void {
+  // Новый объект: живую запись стора меняет только ответ сервера
+  changeEntitySheet(entityId, (entity) => ({
+    ...entity,
+    equipment: change(entity.equipment ?? []),
+  }));
 }
 
 /**

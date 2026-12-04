@@ -147,13 +147,13 @@ export const CREATURE_RANGE_TYPE_LABELS: Record<
   meleeOrRanged: 'Рукопашная или дальнобойная',
 };
 
-/** Варианты вопроса перед атакой «рукопашная или дальнобойная» */
+/** Кнопки вида атаки «рукопашная или дальнобойная» в окне броска */
 export const CREATURE_ATTACK_KIND_LABELS: Record<AttackKind, string> = {
   melee: 'Рукопашная',
   ranged: 'Дальнобойная',
 };
 
-/** Выбранный вид атаки действием существа в строке чата */
+/** Выбранный вид атаки действием существа в подписи броска в чате */
 export const CREATURE_ATTACK_KIND_CHAT_LABELS: Record<AttackKind, string> = {
   melee: 'рукопашная атака',
   ranged: 'дальнобойная атака',

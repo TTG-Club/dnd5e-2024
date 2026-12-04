@@ -2,13 +2,13 @@ import type { DistanceUnit, SceneDistanceGrid, Token } from '@vtt/shared';
 import type { Spell } from '@vtt/shared/system/dnd.js';
 
 import { useTargetStore } from '@/stores/targetStore';
+import { useWorldMeasureStore } from '@/stores/worldMeasureStore';
 import { useWorldStore } from '@/stores/worldStore';
-import { DISTANCE_UNIT_SHORT } from '@vtt/shared';
 import {
   checkSpellRange,
   getSpellMaxRange,
+  resolveWorldUnitShort,
   roundSceneDistanceLabel,
-  RULES_DISTANCE_UNIT,
   snapSceneDistanceToRulesFoot,
   toReachDistance,
 } from '@vtt/shared/system/dnd.js';
@@ -112,8 +112,10 @@ export function measureTokenDistanceOnScene(
     return null;
   }
 
-  const units = scene.gridSettings.units ?? RULES_DISTANCE_UNIT;
-  const sceneGrid = { units, scale: scene.gridSettings.scale };
+  // Сетка сцены целиком: у сцены в своей единице системы мер (шаги) в ней
+  // лежит стандартная клетка, по которой ядро пересчитывает футы правил
+  const sceneGrid = scene.gridSettings;
+  const { units } = sceneGrid;
 
   // На сетке расстояние и так кратно клетке. Без сетки оно непрерывное, и
   // приведение к целому футу правил — допуск в полфута: фишка, поставленная
@@ -125,7 +127,7 @@ export function measureTokenDistanceOnScene(
       : snapSceneDistanceToRulesFoot(Math.min(...distances), sceneGrid),
     units,
     scene: sceneGrid,
-    unitLabel: DISTANCE_UNIT_SHORT[units] ?? units,
+    unitLabel: resolveWorldUnitShort(units, useWorldMeasureStore().measure),
   };
 }
 
@@ -178,10 +180,7 @@ export function getSpellMaxRangeOnScene(spell: Spell): number | null {
     return null;
   }
 
-  return getSpellMaxRange(spell, {
-    units: scene.gridSettings.units ?? RULES_DISTANCE_UNIT,
-    scale: scene.gridSettings.scale,
-  });
+  return getSpellMaxRange(spell, scene.gridSettings);
 }
 
 /**

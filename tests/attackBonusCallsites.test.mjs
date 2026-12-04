@@ -240,7 +240,11 @@ for (const kind of ['melee', 'ranged']) {
     // Вопрос «Удар / Бросок» отвечен: дальше бросок идёт выбранным видом
     ports.runWeaponAttackChoices = (weapon, attackerId, proceed) => {
       asked.push(attackerId);
-      proceed({ ...weapon, rangeType: kind });
+
+      proceed(
+        { ...weapon, rangeType: kind },
+        { rollSwitches: [], inPlace: false },
+      );
     };
 
     const handler = await loadWeaponAttack(ports, createWeaponPort(current));
@@ -344,7 +348,7 @@ for (const entry of [[creatureActionPath, 'openCreatureActionRoll', false]]) {
       handler(
         ...(entry[2]
           ? [creature, action, false, undefined]
-          : [action, creature, false, undefined]),
+          : [action, creature]),
       );
 
       assert.deepEqual(
@@ -366,7 +370,7 @@ for (const entry of [[creatureActionPath, 'openCreatureActionRoll', false]]) {
       handler(
         ...(entry[2]
           ? [creature, saveAction, false, undefined]
-          : [saveAction, creature, false, undefined]),
+          : [saveAction, creature]),
       );
 
       assert.equal(ports.rollConfig.value.evaluateBonusRollFormulas, undefined);
@@ -387,11 +391,11 @@ for (const entry of [[creatureActionPath, 'openCreatureActionRoll', false]]) {
       damageParts: [{ formula: '1d8+3' }],
     };
 
-    handler(rend, creature, false, undefined);
+    handler(rend, creature);
 
     assert.equal(ports.rollConfig.value.attackModifier, 0);
 
-    handler({ ...rend, autoHit: true }, creature, false, undefined);
+    handler({ ...rend, autoHit: true }, creature);
 
     assert.equal(ports.rollConfig.value.attackModifier, undefined);
   });
@@ -462,7 +466,7 @@ for (const entry of [
   [
     creatureActionPath,
     'openCreatureActionRoll',
-    (action, creature) => [action, creature, false, undefined],
+    (action, creature) => [action, creature],
   ],
 ]) {
   it(`actual ${entry[1]} takes the roll mode of the shared attack helper`, async () => {
@@ -1246,7 +1250,11 @@ it('actual creature action entry checks distance with the chosen attack kind', a
     // Вопрос о виде отвечен «дальнобойная»
     runCreatureActionChoices: (action, creatureId, proceed) => {
       assert.equal(creatureId, 'goblin');
-      proceed({ ...action, rangeType: 'ranged' });
+
+      proceed(
+        { ...action, rangeType: 'ranged' },
+        { rollSwitches: [], inPlace: false },
+      );
     },
     checkCreatureActionRangeOnScene: (action) => {
       checked.push(action.rangeType);
@@ -1261,8 +1269,11 @@ it('actual creature action entry checks distance with the chosen attack kind', a
     runWithCreatureDamageChoice: (action, _creature, proceed) =>
       proceed(action, undefined, () => {}),
     launchCreatureAction: (_action, _creatureId, proceed) => proceed(undefined),
-    openCreatureActionRoll: (action, _creature, isDisadvantage) =>
-      rolled.push({ rangeType: action.rangeType, isDisadvantage }) > 0,
+    openCreatureActionRoll: (action, _creature, options) =>
+      rolled.push({
+        rangeType: action.rangeType,
+        isDisadvantage: options.isDisadvantage,
+      }) > 0,
   };
 
   // Лист существа и горячая панель зовут один вход действия
