@@ -825,10 +825,13 @@
       />
     </div>
 
-    <!-- Навыки -->
+    <!-- Навыки. `min-w-0` снимает с `fieldset` его встроенный минимум ширины
+      «по содержимому»: без него рамка растягивалась по самой длинной строке
+      навыка целиком, названия не обрезались, и с лишним значком влияния
+      (истощение, «Наставление») колонка вылезала на вкладки справа -->
     <FieldsetLabel
       :label="GRANT_SECTION_LABELS.skills"
-      class="flex flex-col overflow-hidden transition-colors"
+      class="flex min-w-0 flex-col overflow-hidden transition-colors"
       :class="[blockClass, layoutClasses.skills]"
     >
       <!-- Шестерёнка ведёт в настройку расчёта: значок в самом списке ставит
