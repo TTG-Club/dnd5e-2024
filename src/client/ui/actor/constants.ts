@@ -244,12 +244,31 @@ export const COMPENDIUM_PACK_BUTTON_CLASS =
 export const LIST_ROW_FLAT_CLASS = 'px-2 hover:bg-primary/10';
 
 /**
+ * Подложка кнопок шапки листа. Полупрозрачная и с сильным размытием: под шапкой
+ * лежит фоновая картинка, размытие гасит её детали, и значки с подписями не
+ * теряются на светлых местах.
+ */
+export const HEADER_BUTTON_SURFACE_CLASS =
+  'border border-default/50 bg-elevated/60 backdrop-blur-md';
+
+/**
  * Оформление круглой кнопки в шапке окна: настройки, свернуть, закрыть. Одно на
  * лист персонажа, лист существа и окно раздела компендиума — кнопки шапки
  * означают везде одно и то же и не должны выглядеть по-разному.
  */
-export const HEADER_ROUND_BUTTON_CLASS =
-  'flex h-8 w-8 items-center justify-center rounded-full border border-default/50 bg-elevated/30 text-muted transition-colors hover:bg-accented/50 hover:text-highlighted';
+export const HEADER_ROUND_BUTTON_CLASS = `flex h-8 w-8 items-center justify-center rounded-full ${HEADER_BUTTON_SURFACE_CLASS} text-muted transition-colors hover:bg-accented hover:text-highlighted`;
+
+/** Кнопки отдыха в шапке листа персонажа и листа существа */
+export const HEADER_REST_BUTTON_CLASS = `${HEADER_BUTTON_SURFACE_CLASS} text-muted hover:bg-accented hover:text-highlighted`;
+
+/** Кнопка замка (режим правки) в шапке листа; цвет значка — `HEADER_EDIT_MODE_ICON_CLASSES` */
+export const HEADER_EDIT_TOGGLE_CLASS = `flex h-8 w-8 items-center justify-center rounded-full ${HEADER_BUTTON_SURFACE_CLASS} transition-colors hover:bg-accented`;
+
+/** Цвет значка замка: акцентный, пока замок снят */
+export const HEADER_EDIT_MODE_ICON_CLASSES = {
+  active: 'text-primary',
+  idle: 'text-muted hover:text-highlighted',
+} as const;
 
 /**
  * Та же строка на листе персонажа: там она стоит порознь с соседями, и без
@@ -1582,6 +1601,12 @@ export const FEATURE_ORIGIN_HINTS: Record<FeatureOriginKey, string> = {
  * только цветом рамки, и без этой строки её нажимаемость видна лишь по курсору.
  */
 export const SHEET_ROLL_HINT_LABEL = 'нажмите, чтобы бросить';
+
+/** Фоновая картинка шапки листа персонажа (файл приложения VTTG) */
+export const ACTOR_SHEET_BACKGROUND_URL = '/assets/modals/actor_bg.webp';
+
+/** Фоновая картинка шапки листа существа (файл приложения VTTG) */
+export const CREATURE_SHEET_BACKGROUND_URL = '/assets/modals/creature_bg.webp';
 
 /**
  * Фоновая картинка листа персонажа и листа существа. Картинка в родном
