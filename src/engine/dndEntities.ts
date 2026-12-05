@@ -162,8 +162,6 @@ export interface WeaponBaseTypeDefinition {
   category: WeaponCategory;
   /** Тип боя: ближний или дальний */
   rangeType: WeaponRangeType;
-  /** Иконка Tabler (напр. 'tabler:sword') */
-  icon: string;
   /** Ключ оружейного приёма этого вида оружия */
   mastery?: string;
   /**

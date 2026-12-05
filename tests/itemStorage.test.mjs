@@ -443,15 +443,32 @@ describe('схема предмета', () => {
 });
 
 describe('значок предмета на карте', () => {
-  it('оружие — по базовому типу, свой рисунок листа заменяется мечом', () => {
+  it('оружие — меч для ближнего боя, лук для дальнобойного', () => {
     assert.equal(
       engine.getSceneItemIcon(makeItem({ type: 'weapon', baseType: 'dagger' })),
-      'tabler:slice',
+      'tabler:sword',
     );
 
     assert.equal(
-      engine.getSceneItemIcon(makeItem({ type: 'weapon', baseType: 'club' })),
+      engine.getSceneItemIcon(
+        makeItem({ type: 'weapon', baseType: 'halberd' }),
+      ),
       'tabler:sword',
+    );
+
+    assert.equal(
+      engine.getSceneItemIcon(
+        makeItem({ type: 'weapon', baseType: 'longbow' }),
+      ),
+      'tabler:bow',
+    );
+
+    // Своя дальность оружия важнее дальности базового типа
+    assert.equal(
+      engine.getSceneItemIcon(
+        makeItem({ type: 'weapon', rangeType: 'ranged' }),
+      ),
+      'tabler:bow',
     );
 
     assert.equal(

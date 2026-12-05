@@ -130,6 +130,7 @@
     <template v-if="flat">
       <WeaponIcon
         :base-type="item.baseType"
+        :range-type="item.rangeType"
         class="h-4 w-4 shrink-0 text-muted"
       />
 
@@ -143,9 +144,10 @@
 
     <!-- Строка листа персонажа: показатели важнее книги, из которой запись -->
     <template v-else>
-      <!-- Иконка оружия по baseType -->
+      <!-- Значок оружия по дальности боя -->
       <WeaponIcon
         :base-type="item.baseType"
+        :range-type="item.rangeType"
         class="h-4 w-4 shrink-0 text-muted"
       />
 

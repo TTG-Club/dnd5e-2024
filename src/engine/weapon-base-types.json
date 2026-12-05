@@ -5,7 +5,6 @@
     "nameEn": "Club",
     "category": "simple",
     "rangeType": "melee",
-    "icon": "ttg:club",
     "mastery": "slow",
     "properties": [
       "light"
@@ -17,7 +16,6 @@
     "nameEn": "Dagger",
     "category": "simple",
     "rangeType": "melee",
-    "icon": "tabler:slice",
     "mastery": "nick",
     "properties": [
       "finesse",
@@ -31,7 +29,6 @@
     "nameEn": "Greatclub",
     "category": "simple",
     "rangeType": "melee",
-    "icon": "ttg:club",
     "mastery": "push",
     "properties": [
       "two-handed"
@@ -43,7 +40,6 @@
     "nameEn": "Handaxe",
     "category": "simple",
     "rangeType": "melee",
-    "icon": "tabler:axe",
     "mastery": "vex",
     "properties": [
       "light",
@@ -56,7 +52,6 @@
     "nameEn": "Javelin",
     "category": "simple",
     "rangeType": "melee",
-    "icon": "ttg:spear",
     "mastery": "slow",
     "properties": [
       "thrown"
@@ -68,7 +63,6 @@
     "nameEn": "Light hammer",
     "category": "simple",
     "rangeType": "melee",
-    "icon": "tabler:hammer",
     "mastery": "nick",
     "properties": [
       "light",
@@ -81,7 +75,6 @@
     "nameEn": "Mace",
     "category": "simple",
     "rangeType": "melee",
-    "icon": "ttg:mace",
     "mastery": "sap",
     "properties": []
   },
@@ -91,7 +84,6 @@
     "nameEn": "Quarterstaff",
     "category": "simple",
     "rangeType": "melee",
-    "icon": "ttg:stick",
     "mastery": "topple",
     "properties": [
       "versatile"
@@ -103,7 +95,6 @@
     "nameEn": "Sickle",
     "category": "simple",
     "rangeType": "melee",
-    "icon": "ttg:sickle",
     "mastery": "nick",
     "properties": [
       "light"
@@ -115,7 +106,6 @@
     "nameEn": "Spear",
     "category": "simple",
     "rangeType": "melee",
-    "icon": "ttg:spear",
     "mastery": "sap",
     "properties": [
       "thrown",
@@ -128,7 +118,6 @@
     "nameEn": "Dart",
     "category": "simple",
     "rangeType": "ranged",
-    "icon": "tabler:target-arrow",
     "mastery": "vex",
     "properties": [
       "finesse",
@@ -141,7 +130,6 @@
     "nameEn": "Shortbow",
     "category": "simple",
     "rangeType": "ranged",
-    "icon": "tabler:bow",
     "mastery": "vex",
     "properties": [
       "ammunition",
@@ -154,7 +142,6 @@
     "nameEn": "Light crossbow",
     "category": "simple",
     "rangeType": "ranged",
-    "icon": "tabler:bow",
     "mastery": "slow",
     "properties": [
       "ammunition",
@@ -168,7 +155,6 @@
     "nameEn": "Sling",
     "category": "simple",
     "rangeType": "ranged",
-    "icon": "tabler:target-arrow",
     "mastery": "slow",
     "properties": [
       "ammunition"
@@ -180,7 +166,6 @@
     "nameEn": "Battleaxe",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:axe",
     "mastery": "topple",
     "properties": [
       "versatile"
@@ -192,7 +177,6 @@
     "nameEn": "Flail",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:hammer",
     "mastery": "sap",
     "properties": []
   },
@@ -202,7 +186,6 @@
     "nameEn": "Glaive",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:trident",
     "mastery": "graze",
     "properties": [
       "heavy",
@@ -216,7 +199,6 @@
     "nameEn": "Greataxe",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:axe",
     "mastery": "cleave",
     "properties": [
       "heavy",
@@ -229,7 +211,6 @@
     "nameEn": "Greatsword",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:sword",
     "mastery": "graze",
     "properties": [
       "heavy",
@@ -242,7 +223,6 @@
     "nameEn": "Halberd",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:trident",
     "mastery": "cleave",
     "properties": [
       "heavy",
@@ -256,7 +236,6 @@
     "nameEn": "Lance",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "ttg:spear",
     "mastery": "topple",
     "properties": [
       "heavy",
@@ -270,7 +249,6 @@
     "nameEn": "Longsword",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:sword",
     "mastery": "sap",
     "properties": [
       "versatile"
@@ -282,7 +260,6 @@
     "nameEn": "Maul",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:hammer",
     "mastery": "topple",
     "properties": [
       "heavy",
@@ -295,7 +272,6 @@
     "nameEn": "Morningstar",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:hammer",
     "mastery": "sap",
     "properties": []
   },
@@ -305,7 +281,6 @@
     "nameEn": "Pike",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:trident",
     "mastery": "push",
     "properties": [
       "heavy",
@@ -319,7 +294,6 @@
     "nameEn": "Rapier",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:sword",
     "mastery": "vex",
     "properties": [
       "finesse"
@@ -331,7 +305,6 @@
     "nameEn": "Scimitar",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:sword",
     "mastery": "nick",
     "properties": [
       "finesse",
@@ -344,7 +317,6 @@
     "nameEn": "Shortsword",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:sword",
     "mastery": "vex",
     "properties": [
       "finesse",
@@ -357,7 +329,6 @@
     "nameEn": "Trident",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:trident",
     "mastery": "topple",
     "properties": [
       "thrown",
@@ -370,7 +341,6 @@
     "nameEn": "War pick",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:hammer",
     "mastery": "sap",
     "properties": [
       "versatile"
@@ -382,7 +352,6 @@
     "nameEn": "Warhammer",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:hammer",
     "mastery": "push",
     "properties": [
       "versatile"
@@ -394,7 +363,6 @@
     "nameEn": "Whip",
     "category": "martial",
     "rangeType": "melee",
-    "icon": "tabler:lasso",
     "mastery": "slow",
     "properties": [
       "finesse",
@@ -407,7 +375,6 @@
     "nameEn": "Blowgun",
     "category": "martial",
     "rangeType": "ranged",
-    "icon": "tabler:target-arrow",
     "mastery": "vex",
     "properties": [
       "ammunition",
@@ -420,7 +387,6 @@
     "nameEn": "Hand crossbow",
     "category": "martial",
     "rangeType": "ranged",
-    "icon": "tabler:bow",
     "mastery": "vex",
     "properties": [
       "ammunition",
@@ -434,7 +400,6 @@
     "nameEn": "Heavy crossbow",
     "category": "martial",
     "rangeType": "ranged",
-    "icon": "tabler:bow",
     "mastery": "push",
     "properties": [
       "ammunition",
@@ -449,7 +414,6 @@
     "nameEn": "Longbow",
     "category": "martial",
     "rangeType": "ranged",
-    "icon": "tabler:bow",
     "mastery": "slow",
     "properties": [
       "ammunition",
@@ -463,7 +427,6 @@
     "nameEn": "Musket",
     "category": "martial",
     "rangeType": "ranged",
-    "icon": "tabler:target-arrow",
     "mastery": "slow",
     "properties": [
       "ammunition",
@@ -477,7 +440,6 @@
     "nameEn": "Pistol",
     "category": "martial",
     "rangeType": "ranged",
-    "icon": "tabler:target-arrow",
     "mastery": "vex",
     "properties": [
       "ammunition",

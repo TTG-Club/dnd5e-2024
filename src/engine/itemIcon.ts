@@ -11,7 +11,7 @@
 
 import type { BaseGameItem } from '@vtt/shared';
 
-import type { DnDGameItem } from './dndEntities.js';
+import type { DnDGameItem, WeaponRangeType } from './dndEntities.js';
 
 import {
   getEquipmentCategoryIcon,
@@ -26,8 +26,8 @@ export const ITEM_USE_ICON = 'tabler:flask';
 
 /**
  * Значки записей по типу предмета. Оружия и снаряжения здесь нет: у оружия
- * значок по базовому типу, а у снаряжения его выбирает категория
- * (`getEquipmentCategoryIcon`).
+ * значок по дальности боя (`resolveWeaponIcon`), а у снаряжения его выбирает
+ * категория (`getEquipmentCategoryIcon`).
  */
 export const ITEM_TYPE_ICONS: Record<string, string> = {
   'trinket': 'tabler:diamond',
@@ -47,19 +47,24 @@ export const ITEM_TYPE_ICONS: Record<string, string> = {
  */
 export const DEFAULT_ITEM_TYPE_ICON = 'tabler:box';
 
-/** Значок оружия без базового типа или со своим рисунком листа */
-export const DEFAULT_WEAPON_ICON = 'tabler:sword';
+/** Значок оружия ближнего боя: мечи, кинжалы, топоры, алебарды и прочее */
+export const MELEE_WEAPON_ICON = 'tabler:sword';
 
-/**
- * Префикс значков из общего набора. Свои рисунки листа (`ttg:*`) ядро на
- * карте не нарисует: у него только этот набор.
- */
-const SHARED_ICON_PREFIX = 'tabler:';
+/** Значок дальнобойного оружия: луки, арбалеты, пращи, огнестрел */
+export const RANGED_WEAPON_ICON = 'tabler:bow';
 
-/** Значки оружия по базовому типу — из справочника видов оружия */
-const WEAPON_BASE_TYPE_ICONS = new Map(
-  weaponBaseTypes.map((baseType) => [baseType.key, baseType.icon]),
+/** Дальность боя по базовому типу — из справочника видов оружия */
+const WEAPON_BASE_TYPE_RANGES = new Map(
+  weaponBaseTypes.map((baseType) => [baseType.key, baseType.rangeType]),
 );
+
+/** Оружие, по которому выбирается значок: своя дальность и базовый тип */
+export interface WeaponIconSource {
+  /** Дальность боя самого оружия */
+  rangeType?: WeaponRangeType;
+  /** Базовый тип оружия — по нему дальность, если своей нет */
+  baseType?: string;
+}
 
 /**
  * Значок предмета, не оружия. Предмет с эффектами применения (свиток, масло)
@@ -83,16 +88,21 @@ export function resolveItemIcon(item: DnDGameItem): string {
 }
 
 /**
- * Значок оружия по базовому типу. Свой рисунок листа (`ttg:*`) заменяется
- * общим значком меча: на карте его нечем нарисовать.
+ * Значок оружия. Всего два: меч для ближнего боя и лук для дальнобойного.
+ * Дальность берётся у самого оружия, а если её нет — у его базового типа;
+ * неизвестная дальность считается ближним боем.
  *
- * @param baseType - базовый тип оружия
+ * @param weapon - дальность и базовый тип оружия
  * @returns имя иконки в формате `tabler:*`
  */
-function resolveWeaponIcon(baseType: string | undefined): string {
-  const icon = baseType ? WEAPON_BASE_TYPE_ICONS.get(baseType) : undefined;
+export function resolveWeaponIcon(weapon: WeaponIconSource): string {
+  const rangeType =
+    weapon.rangeType
+    ?? (weapon.baseType
+      ? WEAPON_BASE_TYPE_RANGES.get(weapon.baseType)
+      : undefined);
 
-  return icon?.startsWith(SHARED_ICON_PREFIX) ? icon : DEFAULT_WEAPON_ICON;
+  return rangeType === 'ranged' ? RANGED_WEAPON_ICON : MELEE_WEAPON_ICON;
 }
 
 /**
@@ -109,6 +119,6 @@ export function getSceneItemIcon(item: BaseGameItem): string | undefined {
   }
 
   return item.type === 'weapon'
-    ? resolveWeaponIcon(item.baseType)
+    ? resolveWeaponIcon(item)
     : resolveItemIcon(item);
 }

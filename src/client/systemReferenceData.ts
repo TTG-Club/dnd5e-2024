@@ -62,7 +62,7 @@ const equipmentPropertySchema = z.object({
 const toolPropertySchema = equipmentPropertySchema;
 
 /**
- * Базовый вид оружия (`weapon-base-types.json`): категория, дальность, иконка,
+ * Базовый вид оружия (`weapon-base-types.json`): категория, дальность,
  * необязательный оружейный приём и свойства
  */
 const weaponBaseTypeSchema = z.object({
@@ -70,7 +70,6 @@ const weaponBaseTypeSchema = z.object({
   key: z.string().min(1),
   category: z.enum(WEAPON_CATEGORIES),
   rangeType: z.enum(WEAPON_RANGE_TYPES),
-  icon: z.string(),
   mastery: z.string().optional(),
   properties: z.array(z.string()).optional(),
 });

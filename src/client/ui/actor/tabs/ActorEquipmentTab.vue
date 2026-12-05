@@ -53,6 +53,7 @@
     loadWeaponAmmunition,
     normalizeItemQuantity,
     receiveIntoWallet,
+    resolveWeaponIcon,
     setItemUsesCurrent,
     spendItemUses,
     STARTING_EQUIPMENT_ITEM_KINDS,
@@ -77,7 +78,6 @@
     useContainerItems,
   } from '../../../composables/useContainerItems';
   import { useResolvedStats } from '../../../composables/useResolvedStats';
-  import { useWeaponIcon } from '../../../composables/useWeaponIcon';
   import {
     createWeaponAttackPort,
     startWeaponAttack,
@@ -245,7 +245,6 @@
     triggerSaveIfNotEdit();
   }
 
-  const { getWeaponIcon } = useWeaponIcon();
   const { measure } = useWorldDistance();
 
   const systemDataStore = useSystemDataStore();
@@ -443,8 +442,7 @@
       return;
     }
 
-    const { iconName, svgContent } = getWeaponIcon(weapon.baseType);
-    const hotbarIcon = svgContent ?? iconName ?? 'tabler:target-arrow';
+    const hotbarIcon = resolveWeaponIcon(weapon);
 
     startHotbarDrag(event, {
       id: weapon.id,
