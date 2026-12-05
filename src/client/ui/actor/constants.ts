@@ -1585,13 +1585,13 @@ export const SHEET_ROLL_HINT_LABEL = 'нажмите, чтобы бросить'
 
 /**
  * Фоновая картинка листа персонажа и листа существа. Картинка в родном
- * размере и прибита к левому верхнему углу: при `object-cover` она
+ * размере и прибита к правому верхнему углу: при `object-cover` она
  * растягивалась вслед за окном и съезжала относительно текста листа.
- * Сама картинка — угловая виньетка с прозрачным затуханием вправо и вниз,
+ * Сама картинка — угловая виньетка с прозрачным затуханием влево и вниз,
  * поэтому её размер не зависит от ширины окна.
  */
 export const SHEET_BACKGROUND_IMAGE_CLASS =
-  'pointer-events-none absolute inset-0 h-full w-full object-none object-left-top opacity-40';
+  'pointer-events-none absolute inset-0 h-full w-full object-none object-right-top opacity-20';
 
 /**
  * Высота плитки параметра строки. Задана явно, а не набирается из строк
