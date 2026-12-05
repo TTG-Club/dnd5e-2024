@@ -3739,6 +3739,12 @@ export const SHEET_HEADER_CLASSES = {
     'flex min-h-9 items-center justify-center @2xl:min-h-11 @2xl:justify-start',
   name: 'text-center font-serif text-2xl tracking-wide text-highlighted @2xl:text-left @2xl:text-3xl',
   /**
+   * Третья строка под именем (опыт персонажа, опасность существа). Высота
+   * задана явно и одна на оба листа: строки разного устройства, и без этого
+   * шапка существа выходила на 4 px ниже шапки персонажа.
+   */
+  metaRow: 'h-6',
+  /**
    * Обёртка кнопок: на узкой шапке — верхний ряд, на широкой её как бы нет
    * (`contents`), и обе группы встают по углам сами.
    */

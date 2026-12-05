@@ -747,8 +747,8 @@
         <button
           type="button"
           :disabled="!canEdit"
-          class="mx-auto flex w-full max-w-xl items-center gap-3 rounded-lg px-2 py-1 text-xs font-medium text-muted transition-colors @2xl:-mx-2 @2xl:max-w-[min(36rem,calc(100%-14rem))]"
-          :class="experienceRowClass"
+          class="mx-auto flex w-full max-w-xl items-center gap-3 rounded-lg px-2 text-xs font-medium text-muted transition-colors @2xl:-mx-2 @2xl:max-w-[min(36rem,calc(100%-14rem))]"
+          :class="[SHEET_HEADER_CLASSES.metaRow, experienceRowClass]"
           :title="experienceRowTitle"
           @click.left.exact.prevent="openLevelUp"
         >

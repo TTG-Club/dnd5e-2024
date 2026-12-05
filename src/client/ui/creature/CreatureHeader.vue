@@ -311,7 +311,8 @@
 
         <!-- Уровень опасности: в правке открывает своё окно -->
         <div
-          class="flex items-center justify-center gap-2 pt-1 text-xs font-medium text-muted @2xl:justify-start"
+          class="flex items-center justify-center gap-2 text-xs font-medium text-muted @2xl:justify-start"
+          :class="SHEET_HEADER_CLASSES.metaRow"
         >
           <div class="whitespace-nowrap">
             {{ CREATURE_HEADER_LABELS.challengeRating }}
