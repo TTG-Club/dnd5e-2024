@@ -20,7 +20,6 @@ import type {
   CounterRestKey,
   GmApprovalVerdict,
   HitDie,
-  HpDisplayMode,
   PersonalityTextFieldKey,
   ProficiencyLevel,
   RestType,
@@ -2607,19 +2606,12 @@ export function clampVisionAngle(value: number): number {
  * «Виден всем» — про персонажа и про существо там сказано по-разному.
  */
 export const TOKEN_SETTINGS_LABELS = {
-  tabGeneral: 'Общее',
-  tabToken: 'Токен',
+  tabMain: 'Основное',
+  tabAppearance: 'Токен',
+  tabImage: 'Картинка',
   tabVision: 'Зрение',
-  tabLighting: 'Освещение',
-  ownerNone: 'Не назначен',
-  ownerUnknown: 'Неизвестный пользователь',
-  /** Роль в подписи пользователя: мастер мира */
-  roleGm: 'GM',
-  /** Роль в подписи пользователя: обычный игрок */
-  rolePlayer: 'Игрок',
-  owner: 'Владелец',
+  tabLighting: 'Свет',
   savedTitle: 'Настройки сохранены',
-  savedOwnerPrefix: 'Владелец: ',
   errorSave: 'Не удалось сохранить настройки',
   visibleToAll: 'Виден всем',
   autoSaves: 'Авто-спасброски',
@@ -2641,18 +2633,20 @@ export const TOKEN_SETTINGS_LABELS = {
   hpBar: 'Полоска',
   hpState: 'Состояние',
   hpHidden: 'Скрыть',
-  tokenSize: 'Размер токена',
-  disposition: 'Отношение токена (Disposition)',
+  tokenSize: 'Размер',
+  disposition: 'Отношение',
   dispositionFriendly: 'Дружелюбный',
   dispositionNeutral: 'Нейтральный',
   dispositionHostile: 'Враждебный',
   dispositionHint:
     'Влияет на автоматический расчёт радиусов аур. Враждебный по умолчанию.',
-  preview: 'Превью',
-  previewMove: 'Перемещение',
-  previewZoom: 'Колесо: Зум',
+  previewMove: 'Тяните картинку',
+  previewZoom: 'Колесо — масштаб',
   previewFrame: 'Рамка',
-  imageRotation: 'Поворот изображения',
+  imageScale: 'Масштаб',
+  imageScaleReset: 'Сбросить масштаб',
+  imagePositionReset: 'Вернуть картинку в центр',
+  imageRotation: 'Поворот',
   imageRotationHint:
     'Разворачивает саму картинку внутри токена. Направление взгляда токена на '
     + 'сцене задаётся отдельно — потягиванием за стрелку.',
@@ -2663,21 +2657,25 @@ export const TOKEN_SETTINGS_LABELS = {
     + 'движении он сам разворачивается по ходу. Без неё ни стрелки, ни поворота.',
   facingForcedHint:
     'Включено всегда: угол обзора меньше 360°, и сектору нужно направление.',
-  tokenImage: 'Изображение токена',
-  imageUrl: 'URL изображения',
+  imageUrl: 'Адрес картинки',
+  imageUrlPlaceholder: 'https://...',
+  browseFiles: 'Выбрать файл',
+  browseFilesHide: 'Скрыть файлы',
   visionEnabled: 'Зрение включено',
   visionEnabledHint: 'Токен будет ограничен зрением',
   vision: 'Зрение',
   visionRangeHint:
-    'Дальность (0 — без предела). При глобальном освещении сцены '
-    + 'не действует: днём видно всё до стен',
+    'Как далеко токен видит днём (0 — без предела). При глобальном освещении '
+    + 'сцены не действует: днём видно всё до стен',
   visionAngle: 'Угол обзора',
   visionAngleFull: 'Круговой',
   visionAngleHint:
     'Сектор, который токен видит перед собой. 360° — круговое зрение. Сектор '
     + 'смотрит туда же, куда стрелка направления токена на сцене.',
   darkvision: 'Тёмное зрение',
-  darkvisionRangeHint: 'Дальность зрения в темноте',
+  darkvisionRangeHint:
+    'Как далеко токен видит в темноте (эльфы, дварфы). Без тёмного зрения '
+    + 'ночью видны только освещённые области',
   /**
    * Итог тёмного зрения на сцене, когда его меняют эффекты: поле выше — база
    * токена, а сцена видит базу вместе с эффектами, предметами и умениями
@@ -2685,41 +2683,10 @@ export const TOKEN_SETTINGS_LABELS = {
   darkvisionScenePrefix: 'На сцене с эффектами, предметами и умениями: ',
   /** Эффект дал тёмное зрение токену с выключенным зрением */
   darkvisionSceneEnables: ' Зрение на сцене включают эффекты.',
-  hintPrefix: 'Подсказка:',
-  hintVision: 'Зрение: как далеко токен видит в дневном режиме',
-  hintDarkvision:
-    'Тёмное зрение: как далеко токен видит в темноте (эльфы, дварфы)',
-  hintNoDarkvision:
-    'Без тёмного зрения в ночи токен видит только освещённые области',
 } as const;
 
-/** Вариант выбора вида ХП над токеном в настройках токена */
-export interface TokenHpDisplayOption {
-  /** Вид ХП; `undefined` — свой не выбран, токен показывает ХП как в мире */
-  mode: HpDisplayMode | undefined;
-  label: string;
-  icon: string;
-}
-
-/** Варианты вида ХП над токеном — одни и те же у персонажа и существа */
-export const TOKEN_HP_DISPLAY_OPTIONS: readonly TokenHpDisplayOption[] = [
-  {
-    mode: undefined,
-    label: TOKEN_SETTINGS_LABELS.hpWorld,
-    icon: 'tabler:world',
-  },
-  { mode: 'bar', label: TOKEN_SETTINGS_LABELS.hpBar, icon: 'tabler:chart-bar' },
-  {
-    mode: 'text',
-    label: TOKEN_SETTINGS_LABELS.hpState,
-    icon: 'tabler:text-size',
-  },
-  {
-    mode: 'none',
-    label: TOKEN_SETTINGS_LABELS.hpHidden,
-    icon: 'tabler:eye-off',
-  },
-];
+/** Значок на месте картинки токена персонажа, когда картинки нет */
+export const ACTOR_TOKEN_PLACEHOLDER_ICON = 'tabler:user';
 
 /** Подписи окна настроек, свои у листа персонажа */
 export const ACTOR_SETTINGS_LABELS = {

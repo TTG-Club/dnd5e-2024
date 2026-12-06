@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed, ref, useId } from 'vue';
+  import { computed, ref } from 'vue';
 
   import {
     ENTITY_OWNERSHIP_ICONS,
@@ -13,8 +13,6 @@
   }>();
 
   const selectedOwnerIds = defineModel<string[]>({ required: true });
-  const inputId = useId();
-  const captionId = useId();
   const isMenuOpen = ref(false);
 
   const userOptions = computed(() => {
@@ -71,27 +69,11 @@
 </script>
 
 <template>
-  <!-- Колонка на flex-gap, а не на space-y: при `portal: false` открытый
-       список становится ещё одним потомком, и отступ space-y переезжал бы на
-       поле, растягивая шапку на пару пикселей. -->
-  <div class="ml-auto flex w-44 max-w-full flex-col gap-1">
-    <label
-      v-if="editable"
-      :for="inputId"
-      class="block text-xs text-muted"
-      >{{ ENTITY_OWNERSHIP_LABELS.label }}</label
-    >
-
-    <span
-      v-else
-      :id="captionId"
-      class="block text-xs text-muted"
-      >{{ ENTITY_OWNERSHIP_LABELS.label }}</span
-    >
-
+  <!-- Подпись «Управляют» даёт строка настроек: поле — только элемент
+       управления, того же размера, что остальные в окне -->
+  <div class="w-44 max-w-full">
     <USelectMenu
       v-if="editable"
-      :id="inputId"
       v-model="selectedOwnerIds"
       v-model:open="isMenuOpen"
       :aria-label="ENTITY_OWNERSHIP_LABELS.label"
@@ -107,6 +89,7 @@
       :portal="false"
       :icon="ENTITY_OWNERSHIP_ICONS.users"
       :selected-icon="ENTITY_OWNERSHIP_ICONS.selected"
+      size="sm"
       class="w-full"
       :title="fullOwnerNames"
       @keydown.esc.capture="closeOwnersOnEscape"
@@ -130,8 +113,7 @@
 
     <p
       v-else
-      :aria-labelledby="captionId"
-      class="text-xs wrap-anywhere text-muted"
+      class="text-right text-sm wrap-anywhere text-muted"
     >
       {{ fullOwnerNames }}
     </p>
