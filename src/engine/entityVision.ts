@@ -20,7 +20,9 @@
  * Слепоту сцене тоже называет система (VTTG 0.9.1044+): ядро о флагах D&D не
  * знает, поэтому ослеплённой сущности хук отвечает `enabled: false` — и сцена
  * гасит её зрение, даже если в токене оно включено. Ядро старше само читало
- * флаг `vision.blinded`, так что ответ ему не мешает.
+ * флаг `vision.blinded`, так что ответ ему не мешает. Так же система называет
+ * невидимых (VTTG 0.9.1045+): `invisible: true` — и сцена прячет фишку от
+ * чужих; ядро старше читало флаг `vision.invisible` само.
  *
  * Хук зовётся часто — на каждом кадре тумана, — поэтому ответ кэшируется по
  * объекту сущности: стор приложения заменяет сущность новым объектом при
@@ -49,6 +51,8 @@ export interface DndEntityVision {
    * сущность ослеплена и не видит ничего. Нет поля — как в токене
    */
   enabled?: boolean;
+  /** `true` — сущность невидима: её фишку не видят чужие. Иначе поля нет */
+  invisible?: boolean;
   /** Дальность обычного зрения в футах; 0 — без предела */
   rangeUnits: number;
   /** Дальность тёмного зрения в футах; 0 — нет */
@@ -57,6 +61,9 @@ export interface DndEntityVision {
 
 /** Флаг эффекта, лишающего сущность зрения (состояние «Ослеплённый») */
 const BLINDED_FLAG: EffectFlagKey = 'vision.blinded';
+
+/** Флаг эффекта, прячущего сущность от чужих (состояние «Невидимый») */
+const INVISIBLE_FLAG: EffectFlagKey = 'vision.invisible';
 
 /** Кэш ответов по объекту сущности — см. описание модуля */
 const visionCache = new WeakMap<DnDSceneEntity, DndEntityVision>();
@@ -78,9 +85,19 @@ export function computeEntityVision(entity: DnDSceneEntity): DndEntityVision {
   const rangeUnits =
     entity.token?.vision?.range ?? TOKEN_VISION_RANGE_DEFAULT_FEET;
 
+  // Поля нет, пока сущность видна: ответ без невидимости остаётся прежним
+  const invisibility = stats.activeFlags.has(INVISIBLE_FLAG)
+    ? { invisible: true }
+    : {};
+
   // Слепота сильнее всего остального: тёмное зрение ослеплённому не помогает
   if (stats.activeFlags.has(BLINDED_FLAG)) {
-    return { rangeUnits, darkvisionUnits: darkvision, enabled: false };
+    return {
+      rangeUnits,
+      darkvisionUnits: darkvision,
+      enabled: false,
+      ...invisibility,
+    };
   }
 
   // Эффект дал тёмное зрение токену с выключенным зрением — зрение включается:
@@ -92,6 +109,7 @@ export function computeEntityVision(entity: DnDSceneEntity): DndEntityVision {
     rangeUnits,
     darkvisionUnits: darkvision,
     ...(enablesVision ? { enabled: true } : {}),
+    ...invisibility,
   };
 }
 

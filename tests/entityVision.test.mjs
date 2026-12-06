@@ -138,6 +138,37 @@ describe('зрение сущности для сцены', () => {
     assert.equal(engine.resolveEntityVision(recovered).enabled, undefined);
   });
 
+  it('невидимая сущность: ответ прячет её фишку от чужих', () => {
+    const invisible = createActor({
+      activeEffects: [
+        createEffect('Невидимость', { flags: ['vision.invisible'] }),
+      ],
+    });
+
+    assert.equal(engine.resolveEntityVision(invisible).invisible, true);
+  });
+
+  it('у видимой сущности поля невидимости в ответе нет', () => {
+    assert.equal(
+      'invisible' in engine.resolveEntityVision(createActor()),
+      false,
+    );
+  });
+
+  it('ослеплённая и невидимая: оба ответа сразу', () => {
+    const entity = createActor({
+      activeEffects: [
+        createEffect('Слепота', { flags: ['vision.blinded'] }),
+        createEffect('Невидимость', { flags: ['vision.invisible'] }),
+      ],
+    });
+
+    const vision = engine.resolveEntityVision(entity);
+
+    assert.equal(vision.enabled, false);
+    assert.equal(vision.invisible, true);
+  });
+
   it('ответ кэшируется по объекту сущности', () => {
     const actor = createActor({ activeEffects: [owl()] });
 
