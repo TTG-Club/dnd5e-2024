@@ -15,6 +15,7 @@ import { promptGmRollRequest } from './composables/gmRollRequest';
 import { promptInitiativeRoll } from './composables/initiativeRollPrompt';
 import { promptRequestedRoll } from './composables/requestedRollPrompt';
 import { DND_GROUP_RESTS } from './composables/restWorldTime';
+import { registerSystemIcons } from './icons/systemIcons';
 import { registerDnd5eMacros } from './macros/dnd5eMacros';
 import { registerSystemDataSync } from './systemDataSync';
 import ActorDeleteConfirmModal from './ui/actor/ActorDeleteConfirmModal.vue';
@@ -149,6 +150,9 @@ export function registerClientSystem(api: ClientSystemAPI) {
   // Система «владеет» своими модалками (лист, просмотрщики, кубики) — регистрируем
   // их в реестре модалок, чтобы ModalContainer резолвил их через реестр.
   registerDnd5eModals(api);
+
+  // Свои значки — раньше под-модулей: их кнопки берут имена значков из набора
+  registerSystemIcons(api);
 
   // Содержательные под-модули: персонаж (лист), предметы (типы + карточки),
   // существа (карточка) — каждый в своей папке `modules/<domain>/register.ts`.

@@ -2,7 +2,7 @@
  * Под-модуль системы D&D 5e: ЗАСАДА.
  *
  * Регистрирует полку действий системы слева от панели быстрого доступа:
- * «Атака» (пока недоступна), «Прыжок» (режим прыжка у ядра, `jumpAction.ts`),
+ * «Безоружная атака» (пока недоступна), «Прыжок» (режим прыжка у ядра, `jumpAction.ts`),
  * «Полёт» и «Левитация», если эти виды у героя есть (`flightAction.ts`),
  * «Спрятаться» и «Поиск». «Спрятаться» в засаде горит, и нажатие на неё
  * выводит из засады. «Поиск» ищет за выделенную фишку — так ищет и игрок, и
@@ -28,6 +28,7 @@ import {
   JUMP_SHELF_BUTTON_BASE,
 } from '../../composables/jumpAction';
 import { useWorldEntities } from '../../composables/useWorldEntities';
+import { resolveSystemIcon } from '../../icons/systemIcons';
 import { ACTION_SHELF_BUTTONS, HIDE_ICON } from '../../ui/stealth/hideLabels';
 
 /**
@@ -48,15 +49,26 @@ function runWithLiveEntity(
   }
 }
 
-/** «Атака» — одна и та же и у героя, и без него: пока в разработке */
-const ATTACK_SHELF_BUTTON = {
-  id: ACTION_SHELF_BUTTONS.attackId,
-  icon: ACTION_SHELF_BUTTONS.attackIcon,
-  label: ACTION_SHELF_BUTTONS.attack,
-  hotkey: ACTION_SHELF_BUTTONS.attackHotkey,
-  disabled: true,
-  disabledReason: ACTION_SHELF_BUTTONS.inDevelopment,
-} satisfies ActionShelfButton;
+/**
+ * «Безоружная атака» — одна и та же и у героя, и без него: пока в разработке. Значок —
+ * свой кулак системы; имя ему ядро даёт при регистрации набора, поэтому
+ * кнопка собирается при рисовании полки, а не при загрузке модуля.
+ *
+ * @returns кнопка «Безоружная атака»
+ */
+function buildAttackShelfButton(): ActionShelfButton {
+  return {
+    id: ACTION_SHELF_BUTTONS.attackId,
+    icon: resolveSystemIcon(
+      ACTION_SHELF_BUTTONS.attackIcon,
+      ACTION_SHELF_BUTTONS.attackFallbackIcon,
+    ),
+    label: ACTION_SHELF_BUTTONS.attack,
+    hotkey: ACTION_SHELF_BUTTONS.attackHotkey,
+    disabled: true,
+    disabledReason: ACTION_SHELF_BUTTONS.inDevelopment,
+  };
+}
 
 /** Неизменная часть кнопки «Спрятаться» */
 const HIDE_SHELF_BUTTON_BASE = {
@@ -89,7 +101,7 @@ const NO_HERO_STATE = {
  */
 function buildIdleShelfButtons(): ActionShelfButton[] {
   return [
-    ATTACK_SHELF_BUTTON,
+    buildAttackShelfButton(),
     { ...JUMP_SHELF_BUTTON_BASE, ...NO_HERO_STATE },
     {
       ...HIDE_SHELF_BUTTON_BASE,
@@ -118,7 +130,7 @@ export function register(api: ClientSystemAPI): void {
       const hidden = findHiddenEffect(entity) !== undefined;
 
       return [
-        ATTACK_SHELF_BUTTON,
+        buildAttackShelfButton(),
         buildJumpShelfButton(api, entity),
         ...buildFlightShelfButtons(api, entity, context.tokenId),
         {

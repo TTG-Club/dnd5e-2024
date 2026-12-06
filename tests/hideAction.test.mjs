@@ -623,6 +623,8 @@ describe('полка действий', () => {
         return true;
       },
       startSearch: () => true,
+      // Ядро приняло набор значков системы под её id
+      resolveSystemIcon: (name) => `dnd5e-2024:${name}`,
       resolveEntityStats: (carrier) => engine.resolveActorStats(carrier),
       resolveJumpDistances: engine.resolveJumpDistances,
       resolveTurnSpeed: engine.resolveTurnSpeed,
@@ -675,7 +677,7 @@ describe('полка действий', () => {
 
     for (const name of [
       'runWithLiveEntity',
-      'ATTACK_SHELF_BUTTON',
+      'buildAttackShelfButton',
       'HIDE_SHELF_BUTTON_BASE',
       'SEARCH_SHELF_BUTTON_BASE',
       'NO_HERO_STATE',
@@ -716,6 +718,9 @@ describe('полка действий', () => {
       Array.from(buttons, (button) => button.id),
       ['attack', 'jump', 'hide', 'search'],
     );
+
+    // У «Атаки» свой значок системы — кулак, а не меч tabler
+    assert.equal(buttons[0].icon, 'dnd5e-2024:fist');
 
     assert.deepEqual(
       Array.from(buttons, (button) => button.hotkey),

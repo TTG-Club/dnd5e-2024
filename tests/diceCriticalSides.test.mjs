@@ -65,6 +65,7 @@ async function registerOnStubApi() {
       DND_GROUP_RESTS: [],
       DND_AREA_EFFECT_TEMPLATES: [],
       registerDnd5eModals: noop,
+      registerSystemIcons: noop,
       registerDnd5eContentModules: noop,
       registerSystemDataSync: noop,
     },

@@ -65,7 +65,7 @@ export const HIDE_COST_NOTES: Partial<Record<EffectActionCost, string>> = {
 
 /**
  * Кнопки полки действий системы (слева от панели быстрого доступа). Клавиша
- * закреплена за самой кнопкой (поле `…Hotkey`: «Атака» — Q, «Прыжок» — W,
+ * закреплена за самой кнопкой (поле `…Hotkey`: «Безоружная атака» — Q, «Прыжок» — W,
  * «Спрятаться» — E, «Поиск» — R), а не за её местом на полке: скрытая или
  * переставленная кнопка чужую клавишу не сдвигает. Клавиша — физический код
  * (`KeyboardEvent.code`): ядро жмёт кнопку по клавише в любой раскладке и само
@@ -73,8 +73,11 @@ export const HIDE_COST_NOTES: Partial<Record<EffectActionCost, string>> = {
  */
 export const ACTION_SHELF_BUTTONS = {
   attackId: 'attack',
-  attack: 'Атака',
-  attackIcon: 'tabler:sword',
+  attack: 'Безоружная атака',
+  /** Свой значок системы (`icons/systemIcons.ts`) — кулак */
+  attackIcon: 'fist',
+  /** Значок, если ядро не приняло набор значков системы */
+  attackFallbackIcon: 'tabler:sword',
   attackHotkey: 'KeyQ',
   hideId: 'hide',
   hide: 'Спрятаться',
