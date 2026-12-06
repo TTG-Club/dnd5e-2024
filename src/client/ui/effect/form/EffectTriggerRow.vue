@@ -112,12 +112,15 @@
     EFFECT_TRIGGER_EVENT_LABELS,
     EFFECT_TRIGGER_NORMAL_SAVE_MODE,
     EFFECT_TRIGGER_ROW_LABELS,
+    EFFECT_TRIGGER_SECTION_ICONS,
+    EFFECT_TRIGGER_SECTION_LABELS,
     EFFECT_TRIGGER_TURN_OWNER_LABELS,
   } from '../triggerLabels';
   import EffectActionCostFields from './EffectActionCostFields.vue';
   import EffectPayFields from './EffectPayFields.vue';
   import EffectTriggerActionFields from './EffectTriggerActionFields.vue';
   import EffectTriggerConditionPicker from './EffectTriggerConditionPicker.vue';
+  import EffectTriggerSection from './EffectTriggerSection.vue';
   import SaveDcField from './SaveDcField.vue';
 
   const props = defineProps<{
@@ -130,10 +133,6 @@
   }>();
 
   const { localizeLabel } = useWorldDistance();
-
-  const emit = defineEmits<{
-    remove: [];
-  }>();
 
   /** Строка списка: окно заменяет её целиком при каждой правке */
   const trigger = defineModel<EffectTrigger>('trigger', { required: true });
@@ -812,101 +811,191 @@
 </script>
 
 <template>
-  <div class="flex flex-col gap-2 rounded-md border border-default p-2">
-    <div class="flex flex-wrap items-end gap-2">
-      <UFormField
-        :label="EFFECT_TRIGGER_ROW_LABELS.event"
-        class="w-48"
-      >
-        <USelect
-          v-model="event"
-          :items="eventItems"
-          value-key="value"
-          size="sm"
-          class="w-full"
-          :portal="false"
-        />
-      </UFormField>
+  <div class="flex flex-col gap-3">
+    <EffectTriggerSection
+      :title="EFFECT_TRIGGER_SECTION_LABELS.when"
+      :icon="EFFECT_TRIGGER_SECTION_ICONS.when"
+    >
+      <div class="flex flex-wrap items-end gap-2">
+        <UFormField
+          :label="EFFECT_TRIGGER_ROW_LABELS.event"
+          class="w-48"
+        >
+          <USelect
+            v-model="event"
+            :items="eventItems"
+            value-key="value"
+            size="sm"
+            class="w-full"
+            :portal="false"
+          />
+        </UFormField>
 
-      <UFormField
-        v-if="showsRole"
-        :label="EFFECT_TRIGGER_ROW_LABELS.role"
-        class="w-48"
-      >
-        <USelect
-          v-model="role"
-          :items="EFFECT_TRIGGER_ROLE_OPTIONS"
-          value-key="value"
-          size="sm"
-          class="w-full"
-          :portal="false"
-        />
-      </UFormField>
+        <UFormField
+          v-if="showsRole"
+          :label="EFFECT_TRIGGER_ROW_LABELS.role"
+          class="w-48"
+        >
+          <USelect
+            v-model="role"
+            :items="EFFECT_TRIGGER_ROLE_OPTIONS"
+            value-key="value"
+            size="sm"
+            class="w-full"
+            :portal="false"
+          />
+        </UFormField>
 
-      <UFormField
-        v-if="showsRestType"
-        :label="EFFECT_TRIGGER_ROW_LABELS.restType"
-        class="w-48"
-      >
-        <USelect
-          v-model="restType"
-          :items="EFFECT_TRIGGER_REST_OPTIONS"
-          value-key="value"
-          size="sm"
-          class="w-full"
-          :portal="false"
-        />
-      </UFormField>
+        <UFormField
+          v-if="showsRestType"
+          :label="EFFECT_TRIGGER_ROW_LABELS.restType"
+          class="w-48"
+        >
+          <USelect
+            v-model="restType"
+            :items="EFFECT_TRIGGER_REST_OPTIONS"
+            value-key="value"
+            size="sm"
+            class="w-full"
+            :portal="false"
+          />
+        </UFormField>
 
-      <UFormField
-        v-if="showsPathFeet"
-        :label="localizeLabel(EFFECT_TRIGGER_ROW_LABELS.everyFeet)"
-        class="w-32"
-      >
-        <!-- Шаг — клетка по правилам. Минимум 0, а не 1: поле защёлкивает
+        <UFormField
+          v-if="showsPathFeet"
+          :label="localizeLabel(EFFECT_TRIGGER_ROW_LABELS.everyFeet)"
+          class="w-32"
+        >
+          <!-- Шаг — клетка по правилам. Минимум 0, а не 1: поле защёлкивает
           число к шагу от минимума, и с единицей 10 футов не ввести (1, 6, 11…).
           Ноль — «раз за путь» -->
-        <WorldDistanceInput
-          v-model="everyFeet"
-          :min="0"
-          :max="MAX_TRIGGER_PATH_FEET"
-          :step="RULES_FEET_PER_CELL"
-          :placeholder="EFFECT_TRIGGER_ROW_LABELS.everyFeetOnce"
-          size="sm"
-          class="w-full"
-          @clear="clearEveryFeet"
-        />
-      </UFormField>
+          <WorldDistanceInput
+            v-model="everyFeet"
+            :min="0"
+            :max="MAX_TRIGGER_PATH_FEET"
+            :step="RULES_FEET_PER_CELL"
+            :placeholder="EFFECT_TRIGGER_ROW_LABELS.everyFeetOnce"
+            size="sm"
+            class="w-full"
+            @clear="clearEveryFeet"
+          />
+        </UFormField>
 
-      <UFormField
-        v-if="hasOtherParty"
-        :label="EFFECT_TRIGGER_ROW_LABELS.recipient"
-        class="w-56"
-      >
-        <USelect
-          v-model="recipient"
-          :items="recipientItems"
-          value-key="value"
-          size="sm"
-          class="w-full"
-          :portal="false"
-        />
-      </UFormField>
+        <UFormField
+          v-if="hasOtherParty"
+          :label="EFFECT_TRIGGER_ROW_LABELS.recipient"
+          class="w-56"
+        >
+          <USelect
+            v-model="recipient"
+            :items="recipientItems"
+            value-key="value"
+            size="sm"
+            class="w-full"
+            :portal="false"
+          />
+        </UFormField>
 
-      <template v-if="isAreaRecipient">
-        <template v-if="acceptsAreaTemplate">
-          <UFormField class="w-52">
-            <template #label>
-              <span class="flex items-center gap-1">
-                {{ EFFECT_TRIGGER_AREA_LABELS.template }}
+        <template v-if="isAreaRecipient">
+          <template v-if="acceptsAreaTemplate">
+            <UFormField class="w-52">
+              <template #label>
+                <span class="flex items-center gap-1">
+                  {{ EFFECT_TRIGGER_AREA_LABELS.template }}
 
-                <FieldHint :text="EFFECT_TRIGGER_AREA_LABELS.templateHint" />
-              </span>
-            </template>
+                  <FieldHint :text="EFFECT_TRIGGER_AREA_LABELS.templateHint" />
+                </span>
+              </template>
 
+              <USelect
+                v-model="areaTemplateShape"
+                :items="EFFECT_TRIGGER_TEMPLATE_OPTIONS"
+                value-key="value"
+                size="sm"
+                class="w-full"
+                :portal="false"
+              />
+            </UFormField>
+
+            <UFormField
+              v-if="trigger.area?.template"
+              :label="localizeLabel(EFFECT_ACTIVATION_EXTRA_LABELS.areaSize)"
+              class="w-28"
+            >
+              <WorldDistanceInput
+                v-model="areaTemplateSize"
+                :min="1"
+                :max="MAX_EFFECT_USE_AREA_SIZE"
+                size="sm"
+                class="w-full"
+              />
+            </UFormField>
+
+            <UFormField
+              v-if="templateHasWidth"
+              :label="localizeLabel(EFFECT_ACTIVATION_EXTRA_LABELS.areaWidth)"
+              class="w-28"
+            >
+              <WorldDistanceInput
+                v-model="areaTemplateWidth"
+                :min="1"
+                :max="MAX_EFFECT_USE_AREA_SIZE"
+                size="sm"
+                class="w-full"
+              />
+            </UFormField>
+          </template>
+
+          <UFormField
+            v-if="!trigger.area?.template"
+            :label="localizeLabel(EFFECT_TRIGGER_AREA_LABELS.radius)"
+            class="w-28"
+          >
+            <WorldDistanceInput
+              v-model="areaRadius"
+              :min="0"
+              :step="EFFECT_AURA_RADIUS_STEP"
+              size="sm"
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField
+            :label="EFFECT_TRIGGER_AREA_LABELS.target"
+            class="w-44"
+          >
             <USelect
-              v-model="areaTemplateShape"
-              :items="EFFECT_TRIGGER_TEMPLATE_OPTIONS"
+              v-model="areaTarget"
+              :items="EFFECT_TRIGGER_AREA_TARGET_OPTIONS"
+              value-key="value"
+              size="sm"
+              class="w-full"
+              :portal="false"
+            />
+          </UFormField>
+        </template>
+
+        <template v-if="isChoiceRecipient">
+          <UFormField
+            :label="localizeLabel(EFFECT_TRIGGER_CHOICE_LABELS.radius)"
+            class="w-28"
+          >
+            <WorldDistanceInput
+              v-model="choiceRadius"
+              :min="0"
+              :step="EFFECT_AURA_RADIUS_STEP"
+              size="sm"
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField
+            :label="EFFECT_TRIGGER_CHOICE_LABELS.target"
+            class="w-44"
+          >
+            <USelect
+              v-model="choiceTarget"
+              :items="EFFECT_TRIGGER_AREA_TARGET_OPTIONS"
               value-key="value"
               size="sm"
               class="w-full"
@@ -915,111 +1004,109 @@
           </UFormField>
 
           <UFormField
-            v-if="trigger.area?.template"
-            :label="localizeLabel(EFFECT_ACTIVATION_EXTRA_LABELS.areaSize)"
+            :label="EFFECT_TRIGGER_CHOICE_LABELS.count"
             class="w-28"
           >
-            <WorldDistanceInput
-              v-model="areaTemplateSize"
-              :min="1"
-              :max="MAX_EFFECT_USE_AREA_SIZE"
+            <UInputNumber
+              v-model="choiceCount"
+              :min="MIN_TRIGGER_CHOICE_COUNT"
+              :max="MAX_TRIGGER_CHOICE_COUNT"
               size="sm"
               class="w-full"
             />
           </UFormField>
 
           <UFormField
-            v-if="templateHasWidth"
-            :label="localizeLabel(EFFECT_ACTIVATION_EXTRA_LABELS.areaWidth)"
-            class="w-28"
+            :label="EFFECT_TRIGGER_CHOICE_LABELS.chooser"
+            class="w-48"
           >
-            <WorldDistanceInput
-              v-model="areaTemplateWidth"
-              :min="1"
-              :max="MAX_EFFECT_USE_AREA_SIZE"
+            <USelect
+              v-model="choiceChooser"
+              :items="EFFECT_TRIGGER_CHOOSER_OPTIONS"
+              value-key="value"
               size="sm"
               class="w-full"
+              :portal="false"
             />
           </UFormField>
+
+          <USwitch
+            v-model="choiceOptional"
+            :label="EFFECT_TRIGGER_CHOICE_LABELS.optional"
+          />
         </template>
 
         <UFormField
-          v-if="!trigger.area?.template"
-          :label="localizeLabel(EFFECT_TRIGGER_AREA_LABELS.radius)"
-          class="w-28"
-        >
-          <WorldDistanceInput
-            v-model="areaRadius"
-            :min="0"
-            :step="EFFECT_AURA_RADIUS_STEP"
-            size="sm"
-            class="w-full"
-          />
-        </UFormField>
-
-        <UFormField
-          :label="EFFECT_TRIGGER_AREA_LABELS.target"
-          class="w-44"
-        >
-          <USelect
-            v-model="areaTarget"
-            :items="EFFECT_TRIGGER_AREA_TARGET_OPTIONS"
-            value-key="value"
-            size="sm"
-            class="w-full"
-            :portal="false"
-          />
-        </UFormField>
-      </template>
-
-      <template v-if="isChoiceRecipient">
-        <UFormField
-          :label="localizeLabel(EFFECT_TRIGGER_CHOICE_LABELS.radius)"
-          class="w-28"
-        >
-          <WorldDistanceInput
-            v-model="choiceRadius"
-            :min="0"
-            :step="EFFECT_AURA_RADIUS_STEP"
-            size="sm"
-            class="w-full"
-          />
-        </UFormField>
-
-        <UFormField
-          :label="EFFECT_TRIGGER_CHOICE_LABELS.target"
-          class="w-44"
-        >
-          <USelect
-            v-model="choiceTarget"
-            :items="EFFECT_TRIGGER_AREA_TARGET_OPTIONS"
-            value-key="value"
-            size="sm"
-            class="w-full"
-            :portal="false"
-          />
-        </UFormField>
-
-        <UFormField
-          :label="EFFECT_TRIGGER_CHOICE_LABELS.count"
-          class="w-28"
-        >
-          <UInputNumber
-            v-model="choiceCount"
-            :min="MIN_TRIGGER_CHOICE_COUNT"
-            :max="MAX_TRIGGER_CHOICE_COUNT"
-            size="sm"
-            class="w-full"
-          />
-        </UFormField>
-
-        <UFormField
-          :label="EFFECT_TRIGGER_CHOICE_LABELS.chooser"
+          v-if="showsTurnOwner"
+          :label="EFFECT_TRIGGER_ROW_LABELS.turnOf"
           class="w-48"
         >
           <USelect
-            v-model="choiceChooser"
-            :items="EFFECT_TRIGGER_CHOOSER_OPTIONS"
+            v-model="turnOf"
+            :items="turnOwnerItems"
+            value-key="value"
+            size="sm"
+            class="w-full"
+            :portal="false"
+          />
+        </UFormField>
+      </div>
+
+      <EffectTriggerConditionPicker
+        v-model:condition="condition"
+        :event="trigger.event"
+        :known-tags="knownTags"
+      />
+
+      <!-- Условие кандидата: тот же словарь, но проверяется на том, кого выбирают -->
+      <EffectTriggerConditionPicker
+        v-if="isChoiceRecipient"
+        v-model:condition="choiceCondition"
+        :event="trigger.event"
+        :known-tags="knownTags"
+        :title="EFFECT_TRIGGER_CHOICE_LABELS.condition"
+      />
+
+      <UFormField
+        v-if="isConditionLostEvent"
+        :label="EFFECT_TRIGGER_ROW_LABELS.conditionKey"
+        :help="EFFECT_TRIGGER_ROW_LABELS.conditionKeyHint"
+        class="w-64"
+      >
+        <USelectMenu
+          v-model="lostConditionKey"
+          :items="lostConditionOptions"
+          value-key="value"
+          label-key="label"
+          size="sm"
+          class="w-full"
+          :portal="false"
+        />
+      </UFormField>
+    </EffectTriggerSection>
+
+    <EffectTriggerSection
+      :title="EFFECT_TRIGGER_ROW_LABELS.saveToggle"
+      :icon="EFFECT_TRIGGER_SECTION_ICONS.save"
+    >
+      <template #actions>
+        <USwitch
+          v-model="hasSave"
+          :aria-label="EFFECT_TRIGGER_ROW_LABELS.saveToggle"
+        />
+      </template>
+
+      <div
+        v-if="trigger.save"
+        class="flex flex-wrap items-end gap-3"
+      >
+        <UFormField
+          :label="EFFECT_TRIGGER_ROW_LABELS.saveAbility"
+          class="w-48"
+        >
+          <USelect
+            v-model="saveAbility"
+            :items="ABILITY_OPTIONS"
             value-key="value"
             size="sm"
             class="w-full"
@@ -1027,159 +1114,108 @@
           />
         </UFormField>
 
-        <USwitch
-          v-model="choiceOptional"
-          :label="EFFECT_TRIGGER_CHOICE_LABELS.optional"
+        <UFormField
+          :label="EFFECT_TRIGGER_ROW_LABELS.saveAltAbilities"
+          class="w-56"
+        >
+          <USelect
+            v-model="saveAltAbilities"
+            :items="ABILITY_OPTIONS"
+            value-key="value"
+            multiple
+            size="sm"
+            class="w-full"
+            :portal="false"
+          />
+        </UFormField>
+
+        <UFormField
+          :label="EFFECT_TRIGGER_ROW_LABELS.saveMode"
+          class="w-44"
+        >
+          <USelect
+            v-model="saveMode"
+            :items="EFFECT_TRIGGER_SAVE_MODE_OPTIONS"
+            value-key="value"
+            size="sm"
+            class="w-full"
+            :portal="false"
+          />
+        </UFormField>
+
+        <SaveDcField
+          v-model="saveDc"
+          v-model:formula="dcFormula"
+          :label="EFFECT_TRIGGER_ROW_LABELS.saveDc"
+          :auto-allowed="acceptsSourceSaveDc"
+          :auto-label="EFFECT_SOURCE_DC_LABELS[layout.context]"
+          :auto-value="sourceSaveDc"
+          formula-allowed
+          :accepts-damage="acceptsDcFormula"
+        />
+      </div>
+
+      <template v-if="trigger.save">
+        <EffectTriggerConditionPicker
+          v-model:condition="advantageIf"
+          :event="trigger.event"
+          :known-tags="knownTags"
+          :title="EFFECT_TRIGGER_ROW_LABELS.advantageIf"
+          :empty-text="EFFECT_TRIGGER_ROW_LABELS.saveModeIfEmpty"
+        />
+
+        <EffectTriggerConditionPicker
+          v-model:condition="disadvantageIf"
+          :event="trigger.event"
+          :known-tags="knownTags"
+          :title="EFFECT_TRIGGER_ROW_LABELS.disadvantageIf"
+          :empty-text="EFFECT_TRIGGER_ROW_LABELS.saveModeIfEmpty"
+        />
+
+        <EffectTriggerConditionPicker
+          v-model:condition="autoSuccessIf"
+          :event="trigger.event"
+          :known-tags="knownTags"
+          :title="EFFECT_TRIGGER_ROW_LABELS.autoSuccessIf"
+          :empty-text="EFFECT_TRIGGER_ROW_LABELS.autoOutcomeEmpty"
+        />
+
+        <EffectTriggerConditionPicker
+          v-model:condition="autoFailIf"
+          :event="trigger.event"
+          :known-tags="knownTags"
+          :title="EFFECT_TRIGGER_ROW_LABELS.autoFailIf"
+          :empty-text="EFFECT_TRIGGER_ROW_LABELS.autoOutcomeEmpty"
         />
       </template>
+    </EffectTriggerSection>
 
-      <UFormField
-        v-if="showsTurnOwner"
-        :label="EFFECT_TRIGGER_ROW_LABELS.turnOf"
-        class="w-48"
-      >
-        <USelect
-          v-model="turnOf"
-          :items="turnOwnerItems"
-          value-key="value"
-          size="sm"
-          class="w-full"
-          :portal="false"
-        />
-      </UFormField>
-
-      <UButton
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        icon="tabler:trash"
-        class="ml-auto"
-        :title="EFFECT_TRIGGER_ROW_LABELS.remove"
-        @click.left.exact.prevent="emit('remove')"
-      />
-    </div>
-
-    <EffectTriggerConditionPicker
-      v-model:condition="condition"
-      :event="trigger.event"
-      :known-tags="knownTags"
-    />
-
-    <!-- Условие кандидата: тот же словарь, но проверяется на том, кого выбирают -->
-    <EffectTriggerConditionPicker
-      v-if="isChoiceRecipient"
-      v-model:condition="choiceCondition"
-      :event="trigger.event"
-      :known-tags="knownTags"
-      :title="EFFECT_TRIGGER_CHOICE_LABELS.condition"
-    />
-
-    <USwitch
-      v-model="hasSave"
-      :label="EFFECT_TRIGGER_ROW_LABELS.saveToggle"
-    />
-
-    <div
-      v-if="trigger.save"
-      class="flex flex-wrap items-end gap-3"
+    <EffectTriggerSection
+      :title="EFFECT_TRIGGER_ROW_LABELS.actionsTitle"
+      :icon="EFFECT_TRIGGER_SECTION_ICONS.actions"
     >
-      <UFormField
-        :label="EFFECT_TRIGGER_ROW_LABELS.saveAbility"
-        class="w-48"
+      <template
+        v-if="addActionItems.length > 0"
+        #actions
       >
-        <USelect
-          v-model="saveAbility"
-          :items="ABILITY_OPTIONS"
-          value-key="value"
-          size="sm"
-          class="w-full"
-          :portal="false"
-        />
-      </UFormField>
-
-      <UFormField
-        :label="EFFECT_TRIGGER_ROW_LABELS.saveAltAbilities"
-        class="w-56"
-      >
-        <USelect
-          v-model="saveAltAbilities"
-          :items="ABILITY_OPTIONS"
-          value-key="value"
-          multiple
-          size="sm"
-          class="w-full"
-          :portal="false"
-        />
-      </UFormField>
-
-      <UFormField
-        :label="EFFECT_TRIGGER_ROW_LABELS.saveMode"
-        class="w-44"
-      >
-        <USelect
-          v-model="saveMode"
-          :items="EFFECT_TRIGGER_SAVE_MODE_OPTIONS"
-          value-key="value"
-          size="sm"
-          class="w-full"
-          :portal="false"
-        />
-      </UFormField>
-
-      <SaveDcField
-        v-model="saveDc"
-        v-model:formula="dcFormula"
-        :label="EFFECT_TRIGGER_ROW_LABELS.saveDc"
-        :auto-allowed="acceptsSourceSaveDc"
-        :auto-label="EFFECT_SOURCE_DC_LABELS[layout.context]"
-        :auto-value="sourceSaveDc"
-        formula-allowed
-        :accepts-damage="acceptsDcFormula"
-      />
-    </div>
-
-    <template v-if="trigger.save">
-      <EffectTriggerConditionPicker
-        v-model:condition="advantageIf"
-        :event="trigger.event"
-        :known-tags="knownTags"
-        :title="EFFECT_TRIGGER_ROW_LABELS.advantageIf"
-        :empty-text="EFFECT_TRIGGER_ROW_LABELS.saveModeIfEmpty"
-      />
-
-      <EffectTriggerConditionPicker
-        v-model:condition="disadvantageIf"
-        :event="trigger.event"
-        :known-tags="knownTags"
-        :title="EFFECT_TRIGGER_ROW_LABELS.disadvantageIf"
-        :empty-text="EFFECT_TRIGGER_ROW_LABELS.saveModeIfEmpty"
-      />
-
-      <EffectTriggerConditionPicker
-        v-model:condition="autoSuccessIf"
-        :event="trigger.event"
-        :known-tags="knownTags"
-        :title="EFFECT_TRIGGER_ROW_LABELS.autoSuccessIf"
-        :empty-text="EFFECT_TRIGGER_ROW_LABELS.autoOutcomeEmpty"
-      />
-
-      <EffectTriggerConditionPicker
-        v-model:condition="autoFailIf"
-        :event="trigger.event"
-        :known-tags="knownTags"
-        :title="EFFECT_TRIGGER_ROW_LABELS.autoFailIf"
-        :empty-text="EFFECT_TRIGGER_ROW_LABELS.autoOutcomeEmpty"
-      />
-    </template>
-
-    <div class="flex flex-col gap-1.5">
-      <span class="text-xs font-medium text-default">
-        {{ EFFECT_TRIGGER_ROW_LABELS.actionsTitle }}
-      </span>
+        <UDropdownMenu
+          :items="addActionItems"
+          :content="{ align: 'end' }"
+          :ui="SCROLLABLE_DROPDOWN_UI"
+        >
+          <UButton
+            color="primary"
+            variant="soft"
+            size="xs"
+            icon="tabler:plus"
+            :label="EFFECT_TRIGGER_ROW_LABELS.addAction"
+          />
+        </UDropdownMenu>
+      </template>
 
       <p
         v-if="trigger.actions.length === 0"
-        class="text-xs text-warning"
+        class="text-sm text-warning"
       >
         {{ EFFECT_TRIGGER_ROW_LABELS.actionsEmpty }}
       </p>
@@ -1187,7 +1223,7 @@
       <div
         v-for="(action, index) in trigger.actions"
         :key="`${index}-${action.type}`"
-        class="flex flex-col gap-1.5 border-l-2 border-default pl-2"
+        class="flex flex-col gap-2 rounded-md border border-default/50 bg-elevated/40 px-3 py-2"
       >
         <div class="flex flex-wrap items-center gap-2">
           <UIcon
@@ -1195,7 +1231,7 @@
             class="size-4 text-muted"
           />
 
-          <span class="text-xs text-default">
+          <span class="text-sm text-default">
             {{ EFFECT_TRIGGER_ACTION_LABELS[action.type] }}
           </span>
 
@@ -1230,6 +1266,7 @@
             icon="tabler:x"
             class="ml-auto"
             :title="EFFECT_TRIGGER_ROW_LABELS.removeAction"
+            :aria-label="EFFECT_TRIGGER_ROW_LABELS.removeAction"
             @click.left.exact.prevent="removeAction(index)"
           />
         </div>
@@ -1242,129 +1279,101 @@
           @update:action="updateAction(index, $event)"
         />
       </div>
+    </EffectTriggerSection>
 
-      <UDropdownMenu
-        v-if="addActionItems.length > 0"
-        :items="addActionItems"
-        :content="{ align: 'start' }"
-        :ui="SCROLLABLE_DROPDOWN_UI"
-      >
-        <UButton
-          color="primary"
-          variant="soft"
-          size="xs"
-          icon="tabler:plus"
-          class="w-fit"
-          :label="EFFECT_TRIGGER_ROW_LABELS.addAction"
-        />
-      </UDropdownMenu>
-    </div>
-
-    <UFormField
-      v-if="isConditionLostEvent"
-      :label="EFFECT_TRIGGER_ROW_LABELS.conditionKey"
-      :help="EFFECT_TRIGGER_ROW_LABELS.conditionKeyHint"
-      class="w-64"
+    <EffectTriggerSection
+      :title="EFFECT_TRIGGER_SECTION_LABELS.limits"
+      :icon="EFFECT_TRIGGER_SECTION_ICONS.limits"
     >
-      <USelectMenu
-        v-model="lostConditionKey"
-        :items="lostConditionOptions"
-        value-key="value"
-        label-key="label"
-        size="sm"
-        class="w-full"
-        :portal="false"
-      />
-    </UFormField>
-
-    <div class="flex flex-wrap items-center gap-2">
-      <USwitch
-        v-model="hasChance"
-        :label="EFFECT_TRIGGER_ROW_LABELS.chanceToggle"
-      />
-
-      <template v-if="hasChance">
-        <UInputNumber
-          v-model="chancePercent"
-          :min="MIN_TRIGGER_CHANCE_PERCENT"
-          :max="MAX_TRIGGER_CHANCE_PERCENT"
-          size="sm"
-          class="w-24"
+      <div class="flex flex-wrap items-center gap-2">
+        <USwitch
+          v-model="hasChance"
+          :label="EFFECT_TRIGGER_ROW_LABELS.chanceToggle"
         />
 
-        <span class="text-xs text-muted">
-          {{ EFFECT_TRIGGER_ROW_LABELS.chancePercent }}
-        </span>
-      </template>
-    </div>
+        <template v-if="hasChance">
+          <UInputNumber
+            v-model="chancePercent"
+            :min="MIN_TRIGGER_CHANCE_PERCENT"
+            :max="MAX_TRIGGER_CHANCE_PERCENT"
+            size="sm"
+            class="w-24"
+          />
 
-    <p
-      v-if="hasChance"
-      class="text-xs text-muted"
-    >
-      {{ EFFECT_TRIGGER_ROW_LABELS.chanceHint }}
-    </p>
+          <span class="text-xs text-muted">
+            {{ EFFECT_TRIGGER_ROW_LABELS.chancePercent }}
+          </span>
+        </template>
+      </div>
 
-    <div class="flex flex-wrap items-center gap-2">
-      <USwitch
-        v-model="hasLimit"
-        :label="EFFECT_TRIGGER_ROW_LABELS.limitToggle"
-      />
-
-      <template v-if="trigger.limit">
-        <UInputNumber
-          v-model="limitMax"
-          :min="MIN_TRIGGER_LIMIT_MAX"
-          size="sm"
-          class="w-24"
-        />
-
-        <span class="text-xs text-muted">
-          {{ EFFECT_TRIGGER_ROW_LABELS.limitTimes }}
-        </span>
-
-        <USelect
-          v-model="limitPer"
-          :items="EFFECT_TRIGGER_PERIOD_OPTIONS"
-          value-key="value"
-          size="sm"
-          class="w-44"
-          :portal="false"
-        />
-      </template>
-    </div>
-
-    <div class="flex flex-wrap items-end gap-2">
-      <EffectActionCostFields
-        v-model="actionCost"
-        :help="EFFECT_TRIGGER_ROW_LABELS.costHint"
-      />
-
-      <USwitch
-        v-model="asks"
-        class="mb-2"
-        :label="EFFECT_TRIGGER_ROW_LABELS.askToggle"
-      />
-
-      <UFormField
-        v-if="asks"
-        :label="EFFECT_TRIGGER_ROW_LABELS.asker"
-        class="w-48"
+      <p
+        v-if="hasChance"
+        class="text-xs text-muted"
       >
-        <USelect
-          v-model="asker"
-          :items="EFFECT_TRIGGER_CHOOSER_OPTIONS"
-          value-key="value"
-          size="sm"
-          class="w-full"
-          :portal="false"
-        />
-      </UFormField>
-    </div>
+        {{ EFFECT_TRIGGER_ROW_LABELS.chanceHint }}
+      </p>
 
-    <EffectPayFields
-      v-model="pay"
-      :hint="EFFECT_PAY_FIELD_LABELS.hintTrigger"
-    />
+      <div class="flex flex-wrap items-center gap-2">
+        <USwitch
+          v-model="hasLimit"
+          :label="EFFECT_TRIGGER_ROW_LABELS.limitToggle"
+        />
+
+        <template v-if="trigger.limit">
+          <UInputNumber
+            v-model="limitMax"
+            :min="MIN_TRIGGER_LIMIT_MAX"
+            size="sm"
+            class="w-24"
+          />
+
+          <span class="text-xs text-muted">
+            {{ EFFECT_TRIGGER_ROW_LABELS.limitTimes }}
+          </span>
+
+          <USelect
+            v-model="limitPer"
+            :items="EFFECT_TRIGGER_PERIOD_OPTIONS"
+            value-key="value"
+            size="sm"
+            class="w-44"
+            :portal="false"
+          />
+        </template>
+      </div>
+
+      <div class="flex flex-wrap items-end gap-2">
+        <EffectActionCostFields
+          v-model="actionCost"
+          :help="EFFECT_TRIGGER_ROW_LABELS.costHint"
+        />
+
+        <USwitch
+          v-model="asks"
+          class="mb-2"
+          :label="EFFECT_TRIGGER_ROW_LABELS.askToggle"
+        />
+
+        <UFormField
+          v-if="asks"
+          :label="EFFECT_TRIGGER_ROW_LABELS.asker"
+          class="w-48"
+        >
+          <USelect
+            v-model="asker"
+            :items="EFFECT_TRIGGER_CHOOSER_OPTIONS"
+            value-key="value"
+            size="sm"
+            class="w-full"
+            :portal="false"
+          />
+        </UFormField>
+      </div>
+
+      <EffectPayFields
+        v-model="pay"
+        :hint="EFFECT_PAY_FIELD_LABELS.hintTrigger"
+      />
+    </EffectTriggerSection>
   </div>
 </template>

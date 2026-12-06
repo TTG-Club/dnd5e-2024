@@ -5,12 +5,14 @@
    * переключателей превращается в стену плиток. Заголовка у группы нет:
    * названия строк говорят сами за себя, а заголовки только рябили.
    */
+  import {
+    SETTINGS_FRAME_CLASS,
+    SETTINGS_GROUP_DIVIDER_CLASS,
+  } from './constants';
 </script>
 
 <template>
-  <div
-    class="divide-y divide-default/50 rounded-lg border border-default/50 bg-elevated/20"
-  >
+  <div :class="[SETTINGS_GROUP_DIVIDER_CLASS, SETTINGS_FRAME_CLASS]">
     <slot />
   </div>
 </template>

@@ -51,14 +51,34 @@ export const EFFECT_TRIGGERS_STEP_LABELS = {
     'Что эффект делает сам по ходу боя: урон каждый ход, повторный спасбросок, '
     + 'снятие после атаки или своё — «когда → спасбросок → что сделать → сколько '
     + 'раз».',
-  empty: 'Срабатываний нет.',
+  empty: 'Событий нет. Добавьте готовое ниже.',
   addTitle: 'Добавить',
+  /** Фраза строки, о которой сводке сказать нечего и события которой нет в списке */
+  rowFallback: 'Срабатывание',
   chargesToggle: 'Заряды',
+  chargesMax: 'Сколько зарядов',
   chargesToggleHint:
     'Сколько раз срабатывания эффекта сработают всего. Каждое сработавшее '
     + 'тратит заряд; зарядов не осталось — эффект молчит. Считаются только у '
     + 'эффекта, который лежит на существе: у ауры и зоны своего экземпляра нет.',
   chargesEndsWhenEmpty: 'Последний заряд снимает эффект',
+} as const;
+
+/** Поворот стрелки у раскрытой строки события: вниз вместо «вправо» */
+export const EFFECT_TRIGGER_ROW_EXPANDED_CLASS = 'rotate-90';
+
+/** Заголовки разделов раскрытой строки события */
+export const EFFECT_TRIGGER_SECTION_LABELS = {
+  when: 'Когда и кому',
+  limits: 'Шанс, предел и цена',
+} as const;
+
+/** Значки разделов раскрытой строки события */
+export const EFFECT_TRIGGER_SECTION_ICONS = {
+  when: 'tabler:clock-bolt',
+  save: 'tabler:shield-half',
+  actions: 'tabler:wand',
+  limits: 'tabler:adjustments-horizontal',
 } as const;
 
 /** Подписи строки срабатывания */

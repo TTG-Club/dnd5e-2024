@@ -22,8 +22,8 @@
   } from '../effectFormOptions';
 
   const props = defineProps<{
-    /** Подпись поля */
-    label: string;
+    /** Подпись поля; нет — подпись даёт строка настройки вокруг поля */
+    label?: string;
     /** Пояснение под подписью */
     description?: string;
     /** Можно ли «Авто»: у Сл есть источник */

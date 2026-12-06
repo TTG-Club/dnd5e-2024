@@ -1,6 +1,6 @@
 <!--
-  Шаг «Длительность»: сколько держится эффект. Повторный спасбросок и снятие
-  после атаки — строки списка «Срабатывания».
+  Вкладка «Срок»: сколько держится эффект. Повторный спасбросок и снятие
+  после атаки — строки списка на вкладке «События».
 -->
 <script setup lang="ts">
   import type {
@@ -13,6 +13,11 @@
 
   import { computed } from 'vue';
 
+  import {
+    SegmentedChoice,
+    SettingsGroup,
+    SettingsRow,
+  } from '../../entity-settings';
   import { EFFECT_DURATION_STEP_LABELS } from '../constants';
   import {
     durationHint,
@@ -137,30 +142,16 @@
 </script>
 
 <template>
-  <div
-    v-if="layout.showDuration"
-    class="flex flex-col gap-1.5"
-  >
-    <span class="text-xs font-medium text-default">
-      {{ EFFECT_DURATION_STEP_LABELS.durationTitle }}
-    </span>
-
-    <div class="flex flex-wrap items-center gap-2">
-      <USelect
-        v-model="durationType"
-        :items="EFFECT_DURATION_TYPE_OPTIONS"
-        value-key="value"
-        size="sm"
-        class="w-48"
-        :portal="false"
-      />
-
+  <SettingsGroup v-if="layout.showDuration">
+    <SettingsRow
+      :label="EFFECT_DURATION_STEP_LABELS.durationTitle"
+      :hint="durationDescription"
+    >
       <UInputNumber
         v-if="showsDurationNumber"
         v-model="durationValue"
         :min="0"
         :placeholder="EFFECT_DURATION_STEP_LABELS.valuePlaceholder"
-        size="sm"
         class="w-28"
       />
 
@@ -168,62 +159,58 @@
         v-if="showsDurationFormula"
         v-model="durationFormula"
         :placeholder="EFFECT_DURATION_STEP_LABELS.formulaPlaceholder"
-        size="sm"
         class="w-40"
       />
 
-      <USwitch
-        v-if="hasDurationValue"
-        v-model="useDurationFormula"
-        :label="EFFECT_DURATION_STEP_LABELS.formulaToggle"
-        size="sm"
+      <USelect
+        v-model="durationType"
+        :items="EFFECT_DURATION_TYPE_OPTIONS"
+        value-key="value"
+        class="w-48"
+        :portal="false"
       />
+    </SettingsRow>
 
-      <template v-if="isTurnDuration">
-        <USelect
+    <SettingsRow
+      v-if="hasDurationValue"
+      :label="EFFECT_DURATION_STEP_LABELS.formulaToggle"
+      :hint="EFFECT_DURATION_STEP_LABELS.formulaToggleHint"
+    >
+      <USwitch v-model="useDurationFormula" />
+    </SettingsRow>
+
+    <template v-if="isTurnDuration">
+      <SettingsRow :label="EFFECT_DURATION_STEP_LABELS.turnTiming">
+        <SegmentedChoice
           v-model="turnTiming"
-          :items="EFFECT_TURN_TIMING_OPTIONS"
-          value-key="value"
-          size="sm"
-          class="w-40"
-          :portal="false"
+          :options="EFFECT_TURN_TIMING_OPTIONS"
         />
+      </SettingsRow>
 
+      <SettingsRow :label="EFFECT_DURATION_STEP_LABELS.turnAnchor">
         <USelect
           v-model="turnAnchor"
           :items="EFFECT_TURN_ANCHOR_OPTIONS"
           value-key="value"
-          size="sm"
-          class="w-48"
+          class="w-56"
           :portal="false"
         />
+      </SettingsRow>
 
-        <UTooltip
-          v-if="turnTiming === 'end'"
-          :text="EFFECT_DURATION_STEP_LABELS.turnCurrentHint"
-        >
-          <USwitch
-            v-model="turnCurrent"
-            :label="EFFECT_DURATION_STEP_LABELS.turnCurrent"
-            size="sm"
-          />
-        </UTooltip>
-      </template>
-    </div>
+      <SettingsRow
+        v-if="turnTiming === 'end'"
+        :label="EFFECT_DURATION_STEP_LABELS.turnCurrent"
+        :hint="EFFECT_DURATION_STEP_LABELS.turnCurrentHint"
+      >
+        <USwitch v-model="turnCurrent" />
+      </SettingsRow>
+    </template>
 
-    <UTooltip :text="EFFECT_DURATION_STEP_LABELS.stackableHint">
-      <USwitch
-        v-model="stackable"
-        :label="EFFECT_DURATION_STEP_LABELS.stackable"
-        size="sm"
-      />
-    </UTooltip>
-
-    <p class="text-xs text-muted">
-      {{ durationDescription }}
-      <template v-if="showsDurationFormula">
-        {{ EFFECT_DURATION_STEP_LABELS.formulaToggleHint }}
-      </template>
-    </p>
-  </div>
+    <SettingsRow
+      :label="EFFECT_DURATION_STEP_LABELS.stackable"
+      :hint="EFFECT_DURATION_STEP_LABELS.stackableHint"
+    >
+      <USwitch v-model="stackable" />
+    </SettingsRow>
+  </SettingsGroup>
 </template>

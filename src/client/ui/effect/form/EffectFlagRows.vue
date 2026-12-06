@@ -146,7 +146,7 @@
 <template>
   <div class="flex flex-col gap-2">
     <div class="flex items-center justify-between gap-2">
-      <span class="text-xs font-medium text-default">
+      <span class="text-sm text-toned">
         {{ EFFECT_MODIFIERS_STEP_LABELS.flagsTitle }}
       </span>
 

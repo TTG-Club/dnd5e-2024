@@ -45,6 +45,16 @@ export const SEGMENT_FLOW_CLASS = 'flex flex-wrap gap-1';
 export const SEGMENT_GRID_CLASS =
   'grid w-full grid-cols-3 gap-1 @md:grid-cols-6';
 
+/**
+ * Рамка группы настроек. Одна на группу строк, блок вкладки и карточку списка:
+ * окна системы должны читаться одним столбцом одинаковых блоков
+ */
+export const SETTINGS_FRAME_CLASS =
+  'rounded-lg border border-default/50 bg-elevated/20';
+
+/** Разделители между строками внутри рамки группы настроек */
+export const SETTINGS_GROUP_DIVIDER_CLASS = 'divide-y divide-default/50';
+
 /** Вкладка окна настроек: подпись, значок и имя слота с содержимым */
 export interface EntitySettingsTab {
   label: string;

@@ -6503,7 +6503,11 @@ export const WEAPON_FORM_LABELS = {
  * не хватало только потолка высоты.
  */
 export const SCROLLABLE_DROPDOWN_UI = {
-  content: 'max-h-[70vh]',
+  // Потолок — меньшее из 70% экрана и места, которое осталось до края экрана
+  // с той стороны, куда меню открылось: длинное меню у кнопки внизу окна
+  // иначе уезжало верхом за экран, и первые пункты было не достать
+  content:
+    'max-h-[min(70vh,var(--reka-dropdown-menu-content-available-height))]',
   viewport: 'overflow-y-auto',
 } as const;
 

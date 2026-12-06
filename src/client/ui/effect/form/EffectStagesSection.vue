@@ -20,6 +20,7 @@
   import { EFFECT_STAGES_SECTION_LABELS } from '../constants';
   import EffectChangeRows from './EffectChangeRows.vue';
   import EffectFlagRows from './EffectFlagRows.vue';
+  import EffectFormBlock from './EffectFormBlock.vue';
 
   defineProps<{
     /** Показывать приоритет у всех модификаторов */
@@ -117,21 +118,28 @@
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
-    <div>
-      <span class="text-xs font-medium text-default">
-        {{ EFFECT_STAGES_SECTION_LABELS.title }}
-      </span>
-
-      <p class="text-xs text-muted">
-        {{ EFFECT_STAGES_SECTION_LABELS.hint }}
-      </p>
-    </div>
+  <EffectFormBlock
+    :title="EFFECT_STAGES_SECTION_LABELS.title"
+    :hint="EFFECT_STAGES_SECTION_LABELS.hint"
+  >
+    <template
+      v-if="canAddStage"
+      #actions
+    >
+      <UButton
+        color="primary"
+        variant="ghost"
+        size="xs"
+        icon="tabler:plus"
+        :label="EFFECT_STAGES_SECTION_LABELS.add"
+        @click.left.exact.prevent="addStage"
+      />
+    </template>
 
     <div
       v-for="(stage, index) in stages"
       :key="index"
-      class="flex flex-col gap-2 rounded-md border border-default p-2"
+      class="flex flex-col gap-3 rounded-md border border-default/50 p-3"
     >
       <div class="flex items-end gap-2">
         <UFormField
@@ -140,7 +148,6 @@
         >
           <UInput
             :model-value="stage.label"
-            size="sm"
             class="w-full"
             @update:model-value="updateStageLabel(index, $event)"
           />
@@ -149,9 +156,9 @@
         <UButton
           color="error"
           variant="ghost"
-          size="xs"
-          icon="tabler:x"
+          icon="tabler:trash"
           :title="EFFECT_STAGES_SECTION_LABELS.remove"
+          :aria-label="EFFECT_STAGES_SECTION_LABELS.remove"
           @click.left.exact.prevent="removeStage(index)"
         />
       </div>
@@ -167,16 +174,5 @@
         @update:flags="updateStage(index, { flags: $event })"
       />
     </div>
-
-    <UButton
-      v-if="canAddStage"
-      color="primary"
-      variant="soft"
-      size="xs"
-      icon="tabler:plus"
-      class="w-fit"
-      :label="EFFECT_STAGES_SECTION_LABELS.add"
-      @click.left.exact.prevent="addStage"
-    />
-  </div>
+  </EffectFormBlock>
 </template>

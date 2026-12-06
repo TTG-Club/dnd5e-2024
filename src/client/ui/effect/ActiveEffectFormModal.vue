@@ -1,22 +1,27 @@
 <!--
-  Окно активного эффекта: одна страница по шагам с живой сводкой сверху.
+  Окно активного эффекта: шапка с живой сводкой и вкладки. Шапка и ряд вкладок
+  стоят на месте, листается только содержимое вкладки; отметки на вкладках
+  показывают, что уже настроено.
 
-  Какие шаги и поля показать, решает движок по МЕСТУ окна (`context`) и текущей
-  настройке эффекта (`resolveEffectFormLayout`): у пассивной черты нет
+  Какие вкладки и поля показать, решает движок по МЕСТУ окна (`context`) и
+  текущей настройке эффекта (`resolveEffectFormLayout`): у пассивной черты нет
   спасброска, у зоны «пока внутри» — урона при срабатывании, у действия
   существа — выбора «на себя». Старое ядро места не передаёт — тогда оно
   выводится из прежних пропов, а без них окно показывает всё, как раньше.
 
-  Черновик заменяется целиком на каждое изменение: шаги получают эффект и
+  Черновик заменяется целиком на каждое изменение: вкладки получают эффект и
   отдают новый объект, ничего не меняя на месте.
 -->
 <script setup lang="ts">
+  import type { TabsItem } from '@nuxt/ui';
+
   import type {
     ActiveEffect,
     EffectFormContext,
-    EffectFormStep as EffectFormStepKey,
     InertEffectField,
   } from '@vtt/shared/system/dnd.js';
+
+  import type { EffectFormTabKey } from './effectFormTabs';
 
   import { computed, ref, shallowRef, watch } from 'vue';
 
@@ -40,32 +45,61 @@
     ACTIVE_EFFECT_DEFAULTS,
     MODAL_BUTTON_LABELS,
   } from '../actor/constants';
+  import { ENTITY_SETTINGS_COLUMN_CLASS } from '../entity-settings';
+  import SystemTabs from '../tabs/SystemTabs.vue';
   import {
     ACTIVE_EFFECT_FORM_LABELS,
     ACTIVE_EFFECT_FORM_MODAL_SIZE,
-    EFFECT_FORM_STEP_ICONS,
-    EFFECT_FORM_STEP_TITLES,
+    EFFECT_FORM_TAB_BODY_CLASS,
+    EFFECT_FORM_TAB_MARK_LABELS,
     EFFECT_MODIFIERS_STEP_TITLES,
   } from './constants';
   import {
-    EffectAdvancedSection,
+    EFFECT_FORM_FALLBACK_TAB,
+    hasEffectApplicationSettings,
+    hasEffectDeliveryChoice,
+    isEffectAuraTab,
+    listEffectFormTabs,
+    listEffectFormTabWarnings,
+    listSecondaryEffectFormTabs,
+    readEffectFormTabCount,
+    resolveEffectFormTabAppearance,
+    resolveEffectFormTabMarks,
+    resolveInitialEffectFormTab,
+  } from './effectFormTabs';
+  import {
     EffectCastRuleSection,
     EffectDamageStep,
+    EffectDeliveryChoice,
     EffectDescriptionSection,
     EffectDurationStep,
     EffectEscapeSection,
-    EffectFormStep,
-    EffectHeaderFields,
+    EffectFormHeader,
     EffectInertFieldsNotice,
     EffectLightSection,
     EffectModifiersStep,
     EffectSaveOverrideSection,
     EffectSaveStep,
-    EffectScenarioSummary,
     EffectStagesSection,
     EffectTriggersStep,
     EffectTriggerStep,
   } from './form';
+  import {
+    ACTIVE_EFFECT_FORM_MODAL_UI,
+    EFFECT_FORM_TABS_UI,
+  } from './form/effectFormUi';
+
+  /** Вкладка окна: имя слота с содержимым и отметки рядом с подписью */
+  interface EffectFormTabItem extends TabsItem {
+    value: EffectFormTabKey;
+    slot: EffectFormTabKey;
+    /** Сколько записей в списке вкладки; `null` — числа у отметки нет */
+    count: number | null;
+    /** Раздел вкладки включён или заполнен */
+    isFilled: boolean;
+    /** На вкладке есть настройка, которая в этом месте не работает */
+    warning: boolean;
+  }
 
   interface Props {
     open: boolean;
@@ -77,7 +111,8 @@
     savedSize?: { width: number; height: number };
     onSave?: (effect: ActiveEffect) => void;
     /**
-     * Место окна: задаёт, какие шаги и поля показать. Не задано — общее окно.
+     * Место окна: задаёт, какие вкладки и поля показать. Не задано — общее
+     * окно.
      */
     context?: EffectFormContext;
     /**
@@ -167,11 +202,32 @@
    */
   const formKey = ref(0);
 
-  /** Раскрыто ли описание: заполненное видно сразу */
-  const isDescriptionOpen = ref(false);
+  /** Открытая вкладка */
+  const activeTab = ref<EffectFormTabKey>(EFFECT_FORM_FALLBACK_TAB);
 
   /** Показывать приоритет у всех модификаторов */
   const showPriorityField = ref(false);
+
+  const layout = computed(() =>
+    resolveEffectFormLayout(context.value, draft.value, {
+      zoneAvailable: props.zoneAvailable,
+    }),
+  );
+
+  const steps = computed(() => listEffectFormSteps(layout.value));
+
+  /** Над вкладками есть главные выборы: как действует, на кого и когда */
+  const showDeliveryChoice = computed(() =>
+    hasEffectDeliveryChoice(layout.value),
+  );
+
+  /** Вкладки, которые есть смысл показать в этом месте */
+  const tabKeys = computed(() =>
+    listEffectFormTabs(
+      steps.value,
+      hasEffectApplicationSettings(layout.value, draft.value),
+    ),
+  );
 
   watch(
     () => props.open,
@@ -181,20 +237,30 @@
       }
 
       draft.value = createDraft();
-      isDescriptionOpen.value = draft.value.description.trim() !== '';
       showPriorityField.value = false;
       formKey.value += 1;
+
+      // Каждое открытие начинается с начала: вкладка прошлого эффекта новому
+      // ничего не говорит
+      activeTab.value =
+        resolveInitialEffectFormTab(
+          tabKeys.value,
+          listSecondaryEffectFormTabs(layout.value, draft.value),
+        ) ?? EFFECT_FORM_FALLBACK_TAB;
     },
     { immediate: true },
   );
 
-  const layout = computed(() =>
-    resolveEffectFormLayout(context.value, draft.value, {
-      zoneAvailable: props.zoneAvailable,
-    }),
-  );
+  // Открытая вкладка пропадает, когда её раздел перестаёт работать: сменили
+  // доставку или момент срабатывания. Цикла нет: первая вкладка списка в нём
+  // всегда есть, и повторный вызов ничего не меняет.
+  watch(tabKeys, (keys) => {
+    const [firstTab] = keys;
 
-  const steps = computed(() => listEffectFormSteps(layout.value));
+    if (firstTab && !keys.includes(activeTab.value)) {
+      activeTab.value = firstTab;
+    }
+  });
 
   const scenario = computed(() =>
     describeEffectScenario(draft.value, context.value, measure.value),
@@ -208,9 +274,39 @@
     () => EFFECT_MODIFIERS_STEP_TITLES[layout.value.delivery],
   );
 
+  /** На вкладке `save` остался только урон: спасброска в этом месте нет */
+  const isDamageOnlyTab = computed(
+    () => !steps.value.includes('save') && steps.value.includes('damage'),
+  );
+
+  const tabItems = computed<EffectFormTabItem[]>(() => {
+    const marks = resolveEffectFormTabMarks(draft.value);
+    const warnings = listEffectFormTabWarnings(inertFields.value);
+
+    const isAuraTab = isEffectAuraTab(layout.value, draft.value);
+
+    return tabKeys.value.map((tab) => {
+      const appearance = resolveEffectFormTabAppearance(
+        tab,
+        isDamageOnlyTab.value,
+        isAuraTab,
+      );
+
+      return {
+        value: tab,
+        slot: tab,
+        label: appearance.label,
+        icon: appearance.icon,
+        count: readEffectFormTabCount(marks[tab]),
+        isFilled: marks[tab] === true,
+        warning: warnings.has(tab),
+      };
+    });
+  });
+
   const title = computed(() =>
     props.effect
-      ? `${ACTIVE_EFFECT_FORM_LABELS.editTitlePrefix}${props.effect.name}`
+      ? ACTIVE_EFFECT_FORM_LABELS.editTitle
       : ACTIVE_EFFECT_FORM_LABELS.createTitle,
   );
 
@@ -224,23 +320,16 @@
   });
 
   /**
-   * Показан ли шаг.
+   * Открывает вкладку.
    *
-   * @param step - шаг
-   * @returns `true`, если шаг есть в раскладке
+   * @param value - значение вкладки из ряда
    */
-  function isStepShown(step: EffectFormStepKey): boolean {
-    return steps.value.includes(step);
-  }
+  function selectTab(value: string | number): void {
+    const tab = tabKeys.value.find((key) => key === value);
 
-  /**
-   * Номер шага среди показанных.
-   *
-   * @param step - шаг
-   * @returns номер с единицы
-   */
-  function stepNumber(step: EffectFormStepKey): number {
-    return steps.value.indexOf(step) + 1;
+    if (tab) {
+      activeTab.value = tab;
+    }
   }
 
   /**
@@ -288,32 +377,39 @@
     :resizable="true"
     :blocking="false"
     :initial-width="ACTIVE_EFFECT_FORM_MODAL_SIZE.width"
+    :initial-height="ACTIVE_EFFECT_FORM_MODAL_SIZE.height"
     :min-width="ACTIVE_EFFECT_FORM_MODAL_SIZE.minWidth"
     :min-height="ACTIVE_EFFECT_FORM_MODAL_SIZE.minHeight"
     :z-index="props.zIndex"
     :title="title"
     :saved-position="savedPosition"
     :saved-size="savedSize"
+    :ui="ACTIVE_EFFECT_FORM_MODAL_UI"
     @bring-to-front="emit('bring-to-front')"
   >
     <template #body>
       <div
         :key="formKey"
-        class="flex flex-col gap-3 px-1 pb-1"
+        :class="ENTITY_SETTINGS_COLUMN_CLASS"
       >
-        <EffectHeaderFields
+        <EffectFormHeader
           v-model:effect="draft"
+          :scenario="scenario"
           :show-status-toggle="layout.showStatusToggle"
         />
 
-        <!-- Прокручивается тело окна целиком: сводка держится сверху, чтобы
-             правка любого шага была видна в ней сразу -->
-        <div class="sticky -top-2 z-10 bg-default pt-2 pb-1">
-          <EffectScenarioSummary :scenario="scenario" />
-        </div>
+        <!-- Главные выборы стоят над вкладками: от них зависит, какие
+             вкладки есть, и менять их приходится, глядя на остальное окно -->
+        <EffectDeliveryChoice
+          v-if="showDeliveryChoice"
+          v-model:effect="draft"
+          class="mb-4 shrink-0"
+          :layout="layout"
+        />
 
         <EffectInertFieldsNotice
           v-if="inertFields.length > 0"
+          class="mb-4 max-h-40 shrink-0 overflow-y-auto"
           :fields="inertFields"
           :effect="draft"
           :layout="layout"
@@ -321,125 +417,137 @@
           @remove-trigger="removeInertTrigger"
         />
 
-        <div class="flex flex-col gap-3">
-          <EffectFormStep
-            v-if="isStepShown('trigger')"
-            :step-number="stepNumber('trigger')"
-            :title="EFFECT_FORM_STEP_TITLES.trigger"
-            :icon="EFFECT_FORM_STEP_ICONS.trigger"
-          >
-            <EffectTriggerStep
-              v-model:effect="draft"
-              :layout="layout"
-            />
-          </EffectFormStep>
-
-          <EffectFormStep
-            v-if="isStepShown('save')"
-            :step-number="stepNumber('save')"
-            :title="EFFECT_FORM_STEP_TITLES.save"
-            :icon="EFFECT_FORM_STEP_ICONS.save"
-          >
-            <EffectSaveStep
-              v-model:effect="draft"
-              :layout="layout"
-              :source-save-dc="sourceSaveDc"
-            />
-          </EffectFormStep>
-
-          <EffectFormStep
-            v-if="isStepShown('damage')"
-            :step-number="stepNumber('damage')"
-            :title="EFFECT_FORM_STEP_TITLES.damage"
-            :icon="EFFECT_FORM_STEP_ICONS.damage"
-          >
-            <EffectDamageStep
-              v-model:effect="draft"
-              :layout="layout"
-            />
-          </EffectFormStep>
-
-          <EffectFormStep
-            v-if="isStepShown('modifiers')"
-            :step-number="stepNumber('modifiers')"
-            :title="modifiersTitle"
-            :icon="EFFECT_FORM_STEP_ICONS.modifiers"
-          >
-            <EffectModifiersStep
-              v-model:effect="draft"
-              :layout="layout"
-              :show-priority-field="showPriorityField"
+        <!-- Вкладки не размонтируются при переключении: раскрытые строки и
+             открытые библиотеки остаются как были, когда на вкладку
+             возвращаются -->
+        <SystemTabs
+          :model-value="activeTab"
+          :items="tabItems"
+          :unmount-on-hide="false"
+          :class="ENTITY_SETTINGS_COLUMN_CLASS"
+          :ui="EFFECT_FORM_TABS_UI"
+          @update:model-value="selectTab"
+        >
+          <template #trailing="{ item }">
+            <UIcon
+              v-if="item.warning"
+              name="tabler:alert-triangle"
+              class="size-3.5 shrink-0 text-warning"
+              :title="EFFECT_FORM_TAB_MARK_LABELS.warning"
             />
 
-            <EffectStagesSection
-              v-if="layout.showStages"
-              v-model:effect="draft"
-              :show-priority-field="showPriorityField"
+            <span
+              v-else-if="item.count !== null"
+              class="shrink-0 rounded-full bg-primary/15 px-1.5 font-sans text-xs leading-4 font-medium tracking-normal text-primary"
+            >
+              {{ item.count }}
+            </span>
+
+            <span
+              v-else-if="item.isFilled"
+              class="size-1.5 shrink-0 rounded-full bg-primary"
+              :title="EFFECT_FORM_TAB_MARK_LABELS.filled"
             />
+          </template>
 
-            <EffectSaveOverrideSection
-              v-if="layout.showSaveOverride"
-              v-model:effect="draft"
-            />
+          <template #application>
+            <div :class="EFFECT_FORM_TAB_BODY_CLASS">
+              <EffectTriggerStep
+                v-model:effect="draft"
+                :layout="layout"
+              />
+            </div>
+          </template>
 
-            <EffectCastRuleSection
-              v-model:effect="draft"
-              :layout="layout"
-              :source-save-dc="sourceSaveDc"
-            />
+          <template #save>
+            <div :class="EFFECT_FORM_TAB_BODY_CLASS">
+              <EffectSaveStep
+                v-model:effect="draft"
+                :layout="layout"
+                :source-save-dc="sourceSaveDc"
+              />
 
-            <EffectLightSection v-model:effect="draft" />
-          </EffectFormStep>
+              <EffectDamageStep
+                v-model:effect="draft"
+                :layout="layout"
+              />
+            </div>
+          </template>
 
-          <EffectFormStep
-            v-if="isStepShown('duration')"
-            :step-number="stepNumber('duration')"
-            :title="EFFECT_FORM_STEP_TITLES.duration"
-            :icon="EFFECT_FORM_STEP_ICONS.duration"
-          >
-            <EffectDurationStep
-              v-model:effect="draft"
-              :layout="layout"
-            />
+          <template #changes>
+            <div :class="EFFECT_FORM_TAB_BODY_CLASS">
+              <EffectModifiersStep
+                v-model:effect="draft"
+                v-model:show-priority-field="showPriorityField"
+                :layout="layout"
+                :title="modifiersTitle"
+              >
+                <template #sections>
+                  <EffectStagesSection
+                    v-if="layout.showStages"
+                    v-model:effect="draft"
+                    :show-priority-field="showPriorityField"
+                  />
 
-            <EffectEscapeSection
-              v-if="layout.showEscape"
-              v-model:effect="draft"
-              :layout="layout"
-              :source-save-dc="sourceSaveDc"
-            />
-          </EffectFormStep>
+                  <EffectLightSection v-model:effect="draft" />
 
-          <EffectFormStep
-            v-if="isStepShown('triggers')"
-            :step-number="stepNumber('triggers')"
-            :title="EFFECT_FORM_STEP_TITLES.triggers"
-            :icon="EFFECT_FORM_STEP_ICONS.triggers"
-          >
-            <EffectTriggersStep
-              v-model:effect="draft"
-              :layout="layout"
-              :source-save-dc="sourceSaveDc"
-            />
-          </EffectFormStep>
+                  <EffectSaveOverrideSection
+                    v-if="layout.showSaveOverride"
+                    v-model:effect="draft"
+                  />
 
-          <EffectDescriptionSection
-            v-model:description="description"
-            v-model:open="isDescriptionOpen"
-            :scenario="scenario"
-          />
+                  <EffectCastRuleSection
+                    v-model:effect="draft"
+                    :layout="layout"
+                    :source-save-dc="sourceSaveDc"
+                  />
+                </template>
+              </EffectModifiersStep>
+            </div>
+          </template>
 
-          <EffectAdvancedSection
-            v-model:show-priority-field="showPriorityField"
-          />
-        </div>
+          <template #duration>
+            <div :class="EFFECT_FORM_TAB_BODY_CLASS">
+              <EffectDurationStep
+                v-model:effect="draft"
+                :layout="layout"
+              />
+
+              <EffectEscapeSection
+                v-if="layout.showEscape"
+                v-model:effect="draft"
+                :layout="layout"
+                :source-save-dc="sourceSaveDc"
+              />
+            </div>
+          </template>
+
+          <template #events>
+            <div :class="EFFECT_FORM_TAB_BODY_CLASS">
+              <EffectTriggersStep
+                v-model:effect="draft"
+                :layout="layout"
+                :source-save-dc="sourceSaveDc"
+              />
+            </div>
+          </template>
+
+          <template #description>
+            <div :class="EFFECT_FORM_TAB_BODY_CLASS">
+              <EffectDescriptionSection
+                v-model:description="description"
+                :scenario="scenario"
+              />
+            </div>
+          </template>
+        </SystemTabs>
       </div>
     </template>
 
     <template #footer>
-      <div class="flex w-full items-center justify-end gap-3">
+      <div class="flex w-full items-center justify-end gap-2">
         <UButton
-          variant="ghost"
+          variant="soft"
           color="neutral"
           :label="MODAL_BUTTON_LABELS.cancel"
           @click.left.exact.prevent="handleClose"

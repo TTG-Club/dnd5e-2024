@@ -21,6 +21,7 @@
     layoutAcceptsSourceSaveDc,
   } from '@vtt/shared/system/dnd.js';
 
+  import { SettingsGroup, SettingsRow } from '../../entity-settings';
   import {
     EFFECT_ESCAPE_SECTION_LABELS,
     EFFECT_SOURCE_DC_LABELS,
@@ -60,20 +61,25 @@
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
-    <USwitch
-      v-model="hasEscape"
+  <SettingsGroup>
+    <SettingsRow
       :label="EFFECT_ESCAPE_SECTION_LABELS.toggle"
-      :description="EFFECT_ESCAPE_SECTION_LABELS.hint"
-    />
+      :hint="EFFECT_ESCAPE_SECTION_LABELS.hint"
+    >
+      <USwitch v-model="hasEscape" />
+    </SettingsRow>
 
-    <EffectEscapeFields
+    <div
       v-if="effect.escape"
-      :model-value="effect.escape"
-      :auto-dc-allowed="autoDcAllowed"
-      :auto-label="EFFECT_SOURCE_DC_LABELS[layout.context]"
-      :source-save-dc="sourceSaveDc"
-      @update:model-value="updateEscape"
-    />
-  </div>
+      class="px-4 py-3"
+    >
+      <EffectEscapeFields
+        :model-value="effect.escape"
+        :auto-dc-allowed="autoDcAllowed"
+        :auto-label="EFFECT_SOURCE_DC_LABELS[layout.context]"
+        :source-save-dc="sourceSaveDc"
+        @update:model-value="updateEscape"
+      />
+    </div>
+  </SettingsGroup>
 </template>

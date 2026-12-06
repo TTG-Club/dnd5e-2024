@@ -1,7 +1,9 @@
 <!--
-  Шаг «Когда срабатывает»: постоянно ли действует эффект или его применяют,
-  на кого ложится эффект (носитель, цель, аура), момент срабатывания зоны или
-  ауры и настройки ауры.
+  Вкладка «Применение»: подробности главных выборов над вкладками
+  (`EffectDeliveryChoice`) — чем платят за применение, на каком расстоянии и
+  по какой области, радиус и цели ауры, цена ресурсом, условие наложения и
+  вариант. Сворачивать здесь нечего: главные выборы ушли наверх, и вкладка
+  короткая.
 -->
 <script setup lang="ts">
   import type {
@@ -28,16 +30,17 @@
     MAX_EFFECT_USE_AREA_SIZE,
     MIN_ACTIVATION_RANGE,
     useAreaHasWidth,
-    writeEffectDelivery,
-    writeEffectTrigger,
   } from '@vtt/shared/system/dnd.js';
 
   import { useWorldDistance } from '../../../composables/worldDistance';
-  import FieldHint from '../../actor/FieldHint.vue';
   import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import {
+    SegmentedChoice,
+    SettingsGroup,
+    SettingsRow,
+  } from '../../entity-settings';
+  import {
     DEFAULT_USE_AREA_SIZE,
-    EFFECT_ACTIVATION_CHOICE_HINTS,
     EFFECT_ACTIVATION_COST_OPTIONS,
     EFFECT_ACTIVATION_COUNTER_LABELS,
     EFFECT_ACTIVATION_EXTRA_LABELS,
@@ -46,23 +49,17 @@
     EFFECT_AURA_RADIUS_STEP,
     EFFECT_LANDING_CONDITION_LABELS,
     EFFECT_NO_KNOWN_TAGS,
-    EFFECT_PERMANENT_ACTIVATION,
-    EFFECT_TRIGGER_HINTS,
     EFFECT_USE_AREA_OPTIONS,
     EFFECT_VARIANT_LABELS,
     NO_ACTIVATION_COST,
     NO_USE_AREA,
   } from '../constants';
   import {
-    buildActivationOptions,
-    buildDeliveryOptions,
-    buildTriggerOptions,
-    describeDeliveryHint,
     EFFECT_AURA_TARGET_OPTIONS,
     EFFECT_VARIANT_PICK_OPTIONS,
-    findTrigger,
   } from '../effectFormOptions';
   import { EFFECT_PAY_FIELD_LABELS } from '../payLabels';
+  import EffectFormBlock from './EffectFormBlock.vue';
   import EffectPayFields from './EffectPayFields.vue';
   import EffectTriggerConditionPicker from './EffectTriggerConditionPicker.vue';
 
@@ -79,39 +76,6 @@
   );
 
   const effect = defineModel<ActiveEffect>('effect', { required: true });
-
-  const activationOptions = computed(() =>
-    buildActivationOptions(props.layout),
-  );
-
-  const activationChoice = computed(
-    () => effect.value.activation?.mode ?? EFFECT_PERMANENT_ACTIVATION,
-  );
-
-  /**
-   * Меняет способ действия эффекта: «Постоянно» убирает применение, способ
-   * применения сохраняет уже заданный ресурс.
-   *
-   * @param value - значение переключателя
-   */
-  function selectActivation(value: string | number): void {
-    if (value === EFFECT_PERMANENT_ACTIVATION) {
-      effect.value = { ...effect.value, activation: undefined };
-
-      return;
-    }
-
-    const mode = props.layout.activationModes.find(
-      (option) => option === value,
-    );
-
-    if (mode) {
-      effect.value = {
-        ...effect.value,
-        activation: { ...effect.value.activation, mode },
-      };
-    }
-  }
 
   /**
    * Меняет ресурс применения.
@@ -236,46 +200,6 @@
     },
   });
 
-  const deliveryOptions = computed(() => buildDeliveryOptions(props.layout));
-
-  const triggerOptions = computed(() =>
-    buildTriggerOptions(props.layout.delivery),
-  );
-
-  /** Выбор доставки нужен, только если вариантов больше одного */
-  const showDeliveryChoice = computed(() => deliveryOptions.value.length > 1);
-
-  /** Пояснение под выбором доставки: у зоны заклинания и применения своё */
-  const deliveryHint = computed(() => describeDeliveryHint(props.layout));
-
-  /**
-   * Меняет доставку эффекта.
-   *
-   * @param value - значение переключателя
-   */
-  function selectDelivery(value: string | number): void {
-    const delivery = props.layout.deliveryOptions.find(
-      (option) => option === value,
-    );
-
-    if (delivery) {
-      effect.value = writeEffectDelivery(effect.value, delivery);
-    }
-  }
-
-  /**
-   * Меняет момент срабатывания зоны или ауры.
-   *
-   * @param value - значение переключателя
-   */
-  function selectTrigger(value: string | number): void {
-    const trigger = findTrigger(value);
-
-    if (trigger) {
-      effect.value = writeEffectTrigger(effect.value, trigger);
-    }
-  }
-
   /**
    * Меняет поле ауры.
    *
@@ -389,370 +313,229 @@
     set: (visible: boolean | 'indeterminate') =>
       updateAura({ visible: visible === true }),
   });
+
+  /** Настройки ауры показаны: доставка — аура, и у эффекта она задана */
+  const showAuraSettings = computed(
+    () => props.layout.showAuraSettings && effect.value.aura !== undefined,
+  );
+
+  /** У применения есть настройки: ресурс листа либо само применение */
+  const showActivationGroup = computed(
+    () =>
+      props.layout.activationModes.length > 0
+      && (props.layout.showActivationCounter
+        || effect.value.activation !== undefined),
+  );
 </script>
 
 <template>
-  <div
-    v-if="activationOptions.length > 0"
-    class="flex flex-col gap-1.5"
-  >
-    <UTabs
-      :model-value="activationChoice"
-      :items="activationOptions"
-      :content="false"
-      size="xs"
-      color="primary"
-      class="w-fit"
-      @update:model-value="selectActivation"
-    />
-
-    <p class="text-xs text-muted">
-      {{ EFFECT_ACTIVATION_CHOICE_HINTS[activationChoice] }}
-    </p>
-
-    <div
-      v-if="layout.showActivationCounter"
-      class="flex flex-wrap items-end gap-2"
-    >
-      <!-- Подсказка под значком: строкой под полем она выталкивала поле
-        вверх, и оно не стояло в ряд с «Сколько» -->
-      <UFormField class="w-72">
-        <template #label>
-          <span class="flex items-center gap-1">
-            {{ EFFECT_ACTIVATION_COUNTER_LABELS.counter }}
-
-            <FieldHint :text="EFFECT_ACTIVATION_COUNTER_LABELS.hint" />
-          </span>
-        </template>
-
+  <SettingsGroup v-if="showActivationGroup">
+    <template v-if="layout.showActivationCounter">
+      <SettingsRow
+        :label="EFFECT_ACTIVATION_COUNTER_LABELS.counter"
+        :hint="EFFECT_ACTIVATION_COUNTER_LABELS.hint"
+      >
         <UInput
           v-model="activationCounter"
           :placeholder="EFFECT_ACTIVATION_COUNTER_LABELS.counterPlaceholder"
-          size="sm"
-          class="w-full"
+          class="w-64"
         />
-      </UFormField>
+      </SettingsRow>
 
-      <UFormField
+      <SettingsRow
         v-if="activationCounter"
         :label="EFFECT_ACTIVATION_COUNTER_LABELS.amount"
-        class="w-24"
       >
         <UInputNumber
           v-model="activationAmount"
           :min="DEFAULT_ACTIVATION_AMOUNT"
-          size="sm"
-          class="w-full"
+          class="w-28"
         />
-      </UFormField>
+      </SettingsRow>
 
-      <UFormField
+      <SettingsRow
         v-if="showActivationExclusive"
-        class="w-56"
+        :label="EFFECT_ACTIVATION_COUNTER_LABELS.exclusive"
+        :hint="EFFECT_ACTIVATION_COUNTER_LABELS.exclusiveHint"
       >
-        <template #label>
-          <span class="flex items-center gap-1">
-            {{ EFFECT_ACTIVATION_COUNTER_LABELS.exclusive }}
-
-            <FieldHint :text="EFFECT_ACTIVATION_COUNTER_LABELS.exclusiveHint" />
-          </span>
-        </template>
-
         <UInput
           v-model="activationExclusive"
           :placeholder="EFFECT_ACTIVATION_COUNTER_LABELS.exclusivePlaceholder"
-          size="sm"
-          class="w-full"
+          class="w-64"
         />
-      </UFormField>
-    </div>
+      </SettingsRow>
+    </template>
 
-    <div
-      v-if="effect.activation"
-      class="flex flex-wrap items-end gap-2"
-    >
-      <UFormField class="w-48">
-        <template #label>
-          <span class="flex items-center gap-1">
-            {{ EFFECT_ACTIVATION_EXTRA_LABELS.cost }}
-
-            <FieldHint :text="EFFECT_ACTIVATION_EXTRA_LABELS.costHint" />
-          </span>
-        </template>
-
+    <template v-if="effect.activation">
+      <SettingsRow
+        :label="EFFECT_ACTIVATION_EXTRA_LABELS.cost"
+        :hint="EFFECT_ACTIVATION_EXTRA_LABELS.costHint"
+      >
         <USelect
           v-model="activationCost"
           :items="EFFECT_ACTIVATION_COST_OPTIONS"
           value-key="value"
-          size="sm"
-          class="w-full"
+          class="w-56"
           :portal="false"
         />
-      </UFormField>
-
-      <UFormField
-        v-if="layout.showActivationRange"
-        class="w-40"
-      >
-        <template #label>
-          <span class="flex items-center gap-1">
-            {{ localizeLabel(EFFECT_ACTIVATION_RANGE_LABELS.range) }}
-
-            <FieldHint :text="activationRangeHint" />
-          </span>
-        </template>
-
-        <WorldDistanceInput
-          v-model="activationRange"
-          :min="MIN_ACTIVATION_RANGE"
-          :placeholder="EFFECT_ACTIVATION_RANGE_LABELS.placeholder"
-          size="sm"
-          class="w-full"
-          @clear="clearActivationRange"
-        />
-      </UFormField>
+      </SettingsRow>
 
       <template v-if="layout.showActivationRange">
-        <UFormField class="w-44">
-          <template #label>
-            <span class="flex items-center gap-1">
-              {{ EFFECT_ACTIVATION_EXTRA_LABELS.area }}
+        <SettingsRow
+          :label="localizeLabel(EFFECT_ACTIVATION_RANGE_LABELS.range)"
+          :hint="activationRangeHint"
+        >
+          <WorldDistanceInput
+            v-model="activationRange"
+            :min="MIN_ACTIVATION_RANGE"
+            :placeholder="EFFECT_ACTIVATION_RANGE_LABELS.placeholder"
+            class="w-36"
+            @clear="clearActivationRange"
+          />
+        </SettingsRow>
 
-              <FieldHint :text="EFFECT_ACTIVATION_EXTRA_LABELS.areaHint" />
-            </span>
-          </template>
-
+        <SettingsRow
+          :label="EFFECT_ACTIVATION_EXTRA_LABELS.area"
+          :hint="EFFECT_ACTIVATION_EXTRA_LABELS.areaHint"
+        >
           <USelect
             v-model="activationAreaShape"
             :items="EFFECT_USE_AREA_OPTIONS"
             value-key="value"
-            size="sm"
-            class="w-full"
+            class="w-56"
             :portal="false"
           />
-        </UFormField>
+        </SettingsRow>
 
-        <UFormField
+        <SettingsRow
           v-if="effect.activation.area"
           :label="localizeLabel(EFFECT_ACTIVATION_EXTRA_LABELS.areaSize)"
-          class="w-28"
         >
           <WorldDistanceInput
             v-model="activationAreaSize"
             :min="1"
             :max="MAX_EFFECT_USE_AREA_SIZE"
-            size="sm"
-            class="w-full"
+            class="w-36"
           />
-        </UFormField>
+        </SettingsRow>
 
-        <UFormField
+        <SettingsRow
           v-if="activationAreaHasWidth"
           :label="localizeLabel(EFFECT_ACTIVATION_EXTRA_LABELS.areaWidth)"
-          class="w-28"
         >
           <WorldDistanceInput
             v-model="activationAreaWidth"
             :min="1"
             :max="MAX_EFFECT_USE_AREA_SIZE"
-            size="sm"
-            class="w-full"
+            class="w-36"
           />
-        </UFormField>
+        </SettingsRow>
 
-        <div class="flex items-center gap-1 pb-1.5">
-          <USwitch
-            v-model="activationConcentration"
-            :label="EFFECT_ACTIVATION_EXTRA_LABELS.concentration"
-            size="sm"
-          />
-
-          <FieldHint :text="EFFECT_ACTIVATION_EXTRA_LABELS.concentrationHint" />
-        </div>
+        <SettingsRow
+          :label="EFFECT_ACTIVATION_EXTRA_LABELS.concentration"
+          :hint="EFFECT_ACTIVATION_EXTRA_LABELS.concentrationHint"
+        >
+          <USwitch v-model="activationConcentration" />
+        </SettingsRow>
       </template>
-    </div>
-  </div>
+    </template>
+  </SettingsGroup>
 
-  <!-- Цена ресурсом: у заклинания это цена каста сверх ячейки, у применения и
-    переключателя — цена кнопки -->
-  <EffectPayFields
-    v-if="layout.showPay"
-    v-model="pay"
-    :hint="EFFECT_PAY_FIELD_LABELS.hintEffect"
-  />
-
-  <div
-    v-if="showDeliveryChoice"
-    class="flex flex-col gap-1.5"
-  >
-    <UTabs
-      :model-value="layout.delivery"
-      :items="deliveryOptions"
-      :content="false"
-      size="xs"
-      color="primary"
-      class="w-fit"
-      @update:model-value="selectDelivery"
-    />
-
-    <p class="text-xs text-muted">
-      {{ deliveryHint }}
-    </p>
-  </div>
-
-  <div
-    v-if="layout.showTrigger"
-    class="flex flex-col gap-1.5"
-  >
-    <UTabs
-      :model-value="layout.trigger"
-      :items="triggerOptions"
-      :content="false"
-      size="xs"
-      color="primary"
-      class="w-fit"
-      @update:model-value="selectTrigger"
-    />
-
-    <p class="text-xs text-muted">
-      {{ EFFECT_TRIGGER_HINTS[layout.trigger] }}
-    </p>
-  </div>
-
-  <div
-    v-if="layout.showAuraSettings && effect.aura"
-    class="flex flex-wrap items-end gap-3 rounded-md border border-magic-border/50 bg-magic-subtle/20 px-3 py-2"
-  >
-    <UFormField
-      :label="localizeLabel(EFFECT_AURA_LABELS.radius)"
-      class="w-32"
-    >
+  <SettingsGroup v-if="showAuraSettings">
+    <SettingsRow :label="localizeLabel(EFFECT_AURA_LABELS.radius)">
       <WorldDistanceInput
         v-model="auraRadius"
         :min="0"
         :step="EFFECT_AURA_RADIUS_STEP"
-        size="sm"
-        class="w-full"
+        class="w-36"
       />
-    </UFormField>
+    </SettingsRow>
 
-    <UFormField class="w-72">
-      <template #label>
-        <span class="flex items-center gap-1">
-          {{ EFFECT_AURA_LABELS.radiusFormula }}
+    <SettingsRow :label="EFFECT_AURA_LABELS.target">
+      <SegmentedChoice
+        v-model="auraTarget"
+        :options="EFFECT_AURA_TARGET_OPTIONS"
+      />
+    </SettingsRow>
 
-          <FieldHint :text="EFFECT_AURA_LABELS.radiusFormulaHint" />
-        </span>
-      </template>
+    <SettingsRow :label="EFFECT_AURA_LABELS.applyToSelf">
+      <USwitch v-model="auraApplyToSelf" />
+    </SettingsRow>
 
+    <SettingsRow :label="EFFECT_AURA_LABELS.visible">
+      <USwitch v-model="auraVisible" />
+    </SettingsRow>
+
+    <SettingsRow
+      :label="EFFECT_AURA_LABELS.radiusFormula"
+      :hint="EFFECT_AURA_LABELS.radiusFormulaHint"
+    >
       <UInput
         v-model="auraRadiusFormula"
         :placeholder="EFFECT_AURA_LABELS.radiusFormulaPlaceholder"
-        size="sm"
-        class="w-full"
+        class="w-72"
       />
-    </UFormField>
+    </SettingsRow>
 
-    <UFormField
-      :label="EFFECT_AURA_LABELS.target"
-      class="w-48"
-    >
-      <USelect
-        v-model="auraTarget"
-        :items="EFFECT_AURA_TARGET_OPTIONS"
-        value-key="value"
-        size="sm"
-        class="w-full"
-        :portal="false"
-      />
-    </UFormField>
+    <SettingsRow :label="EFFECT_AURA_LABELS.whileCapable">
+      <USwitch v-model="auraWhileCapable" />
+    </SettingsRow>
+  </SettingsGroup>
 
-    <div class="flex h-8 items-center gap-4">
-      <UCheckbox
-        v-model="auraApplyToSelf"
-        :label="EFFECT_AURA_LABELS.applyToSelf"
-      />
+  <!-- Цена ресурсом: у заклинания это цена каста сверх ячейки, у применения и
+    переключателя — цена кнопки -->
+  <EffectFormBlock v-if="layout.showPay">
+    <EffectPayFields
+      v-model="pay"
+      :hint="EFFECT_PAY_FIELD_LABELS.hintEffect"
+    />
+  </EffectFormBlock>
 
-      <UCheckbox
-        v-model="auraVisible"
-        :label="EFFECT_AURA_LABELS.visible"
-      />
-
-      <UCheckbox
-        v-model="auraWhileCapable"
-        :label="EFFECT_AURA_LABELS.whileCapable"
-      />
-    </div>
-  </div>
-
-  <div
-    v-if="layout.showLandingCondition"
-    class="flex flex-col gap-1"
-  >
+  <EffectFormBlock v-if="layout.showLandingCondition">
     <EffectTriggerConditionPicker
       v-model:condition="landingCondition"
       event="applied"
       :known-tags="EFFECT_NO_KNOWN_TAGS"
       :title="EFFECT_LANDING_CONDITION_LABELS.title"
+      :hint="EFFECT_LANDING_CONDITION_LABELS.hint"
       :empty-text="EFFECT_LANDING_CONDITION_LABELS.always"
     />
+  </EffectFormBlock>
 
-    <p class="text-xs text-muted">
-      {{ EFFECT_LANDING_CONDITION_LABELS.hint }}
-    </p>
-  </div>
-
-  <div
-    v-if="layout.showVariant"
-    class="flex flex-col gap-2"
-  >
-    <USwitch
-      v-model="hasVariant"
+  <SettingsGroup v-if="layout.showVariant">
+    <SettingsRow
       :label="EFFECT_VARIANT_LABELS.toggle"
-      :description="EFFECT_VARIANT_LABELS.toggleHint"
-    />
-
-    <div
-      v-if="effect.variant"
-      class="flex flex-wrap items-end gap-2"
+      :hint="EFFECT_VARIANT_LABELS.toggleHint"
     >
-      <UFormField
-        :label="EFFECT_VARIANT_LABELS.group"
-        class="w-40"
-      >
+      <USwitch v-model="hasVariant" />
+    </SettingsRow>
+
+    <template v-if="effect.variant">
+      <SettingsRow :label="EFFECT_VARIANT_LABELS.group">
         <UInput
           :model-value="effect.variant.group"
-          size="sm"
-          class="w-full"
+          class="w-56"
           @update:model-value="updateVariant({ group: $event })"
         />
-      </UFormField>
+      </SettingsRow>
 
-      <UFormField
-        :label="EFFECT_VARIANT_LABELS.label"
-        class="w-56"
-      >
+      <SettingsRow :label="EFFECT_VARIANT_LABELS.label">
         <UInput
           :model-value="effect.variant.label"
-          size="sm"
-          class="w-full"
+          class="w-56"
           @update:model-value="updateVariant({ label: $event })"
         />
-      </UFormField>
+      </SettingsRow>
 
-      <UFormField
-        :label="EFFECT_VARIANT_LABELS.pick"
-        class="w-48"
-      >
+      <SettingsRow :label="EFFECT_VARIANT_LABELS.pick">
         <USelect
           v-model="variantPick"
           :items="EFFECT_VARIANT_PICK_OPTIONS"
           value-key="value"
-          size="sm"
-          class="w-full"
+          class="w-56"
           :portal="false"
         />
-      </UFormField>
-    </div>
-  </div>
+      </SettingsRow>
+    </template>
+  </SettingsGroup>
 </template>

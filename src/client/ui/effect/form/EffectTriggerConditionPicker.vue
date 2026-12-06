@@ -39,6 +39,7 @@
   import { useWorldDistance } from '../../../composables/worldDistance';
   import { useSystemDataStore } from '../../../stores/systemDataStore';
   import { SCROLLABLE_DROPDOWN_UI } from '../../actor/constants';
+  import FieldHint from '../../actor/FieldHint.vue';
   import WorldDistanceInput from '../../actor/WorldDistanceInput.vue';
   import {
     ATTACK_KIND_OPTIONS,
@@ -64,6 +65,8 @@
     knownTags: readonly string[];
     /** Заголовок; нет — «Условие» */
     title?: string;
+    /** Пояснение к условию под значком у заголовка */
+    hint?: string;
     /** Текст без условия; нет — «срабатывает всегда» */
     emptyText?: string;
   }>();
@@ -356,32 +359,59 @@
 </script>
 
 <template>
-  <div class="flex flex-col gap-1.5">
-    <span class="text-xs font-medium text-default">
-      {{ title ?? EFFECT_TRIGGER_CONDITION_LABELS.title }}
-    </span>
+  <div class="flex flex-col gap-2">
+    <!-- Строка как у настройки: название слева, «без условия» и кнопка
+         справа. Условия ложатся строками ниже -->
+    <div class="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5">
+      <div class="flex min-w-0 items-center gap-1.5">
+        <span class="text-sm text-toned">
+          {{ title ?? EFFECT_TRIGGER_CONDITION_LABELS.title }}
+        </span>
 
-    <p
-      v-if="rows.length === 0"
-      class="text-xs text-muted"
-    >
-      {{ emptyText ?? EFFECT_TRIGGER_CONDITION_LABELS.always }}
-    </p>
+        <FieldHint
+          v-if="hint"
+          :text="hint"
+        />
+      </div>
+
+      <div class="ml-auto flex min-w-0 items-center gap-3">
+        <span
+          v-if="rows.length === 0"
+          class="text-sm text-dimmed"
+        >
+          {{ emptyText ?? EFFECT_TRIGGER_CONDITION_LABELS.always }}
+        </span>
+
+        <UDropdownMenu
+          :items="addItems"
+          :content="{ align: 'end' }"
+          :ui="SCROLLABLE_DROPDOWN_UI"
+        >
+          <UButton
+            color="primary"
+            variant="soft"
+            icon="tabler:filter-plus"
+            class="shrink-0"
+            :label="EFFECT_TRIGGER_CONDITION_LABELS.add"
+          />
+        </UDropdownMenu>
+      </div>
+    </div>
 
     <div
       v-for="(row, index) in rows"
       :key="row.key"
-      class="flex flex-wrap items-center gap-2"
+      class="flex flex-wrap items-center gap-2 rounded-md border border-default/50 bg-elevated/40 px-3 py-2"
     >
       <span
         v-if="index > 0"
-        class="text-xs text-muted"
+        class="text-sm text-muted"
       >
         {{ EFFECT_TRIGGER_CONDITION_LABELS.and }}
       </span>
 
       <span
-        class="text-xs text-default"
+        class="text-sm text-default"
         :title="row.title"
       >
         {{ row.text }}
@@ -394,7 +424,6 @@
         :items="CREATURE_CATEGORY_OPTIONS"
         value-key="value"
         multiple
-        size="xs"
         class="w-56"
         :portal="false"
         @update:model-value="updatePartTypes(index, $event)"
@@ -405,7 +434,6 @@
         :model-value="row.part.value"
         :items="valueItemsOf(row.part)"
         value-key="value"
-        size="xs"
         class="w-44"
         :portal="false"
         @update:model-value="updatePartValue(index, $event)"
@@ -418,7 +446,6 @@
         "
         :model-value="Number(row.part.value)"
         :min="0"
-        size="xs"
         class="w-28"
         @update:model-value="updatePartNumber(index, $event)"
       />
@@ -427,7 +454,6 @@
         v-else-if="row.part && isNumberPart(row.part)"
         :model-value="Number(row.part.value)"
         :min="0"
-        size="xs"
         class="w-28"
         @update:model-value="updatePartNumber(index, $event)"
       />
@@ -435,7 +461,6 @@
       <UInput
         v-else-if="row.part && isTextPart(row.part)"
         :model-value="row.part.value"
-        size="xs"
         class="w-44"
         @update:model-value="updatePartText(index, $event)"
       />
@@ -443,7 +468,6 @@
       <template v-else-if="row.part && isTagPart(row.part)">
         <UInput
           :model-value="row.part.value"
-          size="xs"
           class="w-40"
           @update:model-value="updatePartTag(index, $event)"
         />
@@ -453,7 +477,6 @@
           :key="tag"
           color="neutral"
           variant="soft"
-          size="xs"
           :label="tag"
           :title="EFFECT_TRIGGER_CONDITION_LABELS.knownTags"
           @click.left.exact.prevent="updatePartValue(index, tag)"
@@ -461,14 +484,13 @@
       </template>
 
       <template v-if="row.part && triggerConditionHasAmount(row.part.kind)">
-        <span class="text-xs text-muted">
+        <span class="text-sm text-muted">
           {{ EFFECT_TRIGGER_CONDITION_LABELS.amount }}
         </span>
 
         <UInputNumber
           :model-value="row.part.amount"
           :min="MIN_TAG_COUNT_THRESHOLD"
-          size="xs"
           class="w-24"
           @update:model-value="updatePartAmount(index, $event)"
         />
@@ -477,26 +499,12 @@
       <UButton
         color="neutral"
         variant="ghost"
-        size="xs"
         icon="tabler:x"
+        class="ml-auto"
         :title="EFFECT_TRIGGER_CONDITION_LABELS.remove"
+        :aria-label="EFFECT_TRIGGER_CONDITION_LABELS.remove"
         @click.left.exact.prevent="removePart(index)"
       />
     </div>
-
-    <UDropdownMenu
-      :items="addItems"
-      :content="{ align: 'start' }"
-      :ui="SCROLLABLE_DROPDOWN_UI"
-    >
-      <UButton
-        color="primary"
-        variant="soft"
-        size="xs"
-        icon="tabler:filter-plus"
-        class="w-fit"
-        :label="EFFECT_TRIGGER_CONDITION_LABELS.add"
-      />
-    </UDropdownMenu>
   </div>
 </template>
