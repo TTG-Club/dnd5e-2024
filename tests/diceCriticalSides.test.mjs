@@ -63,6 +63,7 @@ async function registerOnStubApi() {
       promptRequestedRoll: noop,
       promptGmRollRequest: noop,
       DND_GROUP_RESTS: [],
+      DND_AREA_EFFECT_TEMPLATES: [],
       registerDnd5eModals: noop,
       registerDnd5eContentModules: noop,
       registerSystemDataSync: noop,
