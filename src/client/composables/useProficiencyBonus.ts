@@ -20,9 +20,11 @@ import type {
 import { computed, toValue } from 'vue';
 
 import {
+  getCustomBonusDisplayLabel,
   getCustomBonusValue,
   getProficiencyBonusBreakdown,
   parseProficiencySettings,
+  withCustomBonusScope,
 } from '@vtt/shared/system/dnd.js';
 
 import {
@@ -106,15 +108,21 @@ export function useProficiencyBonus(
     const parts = [`${baseTitle}: ${formatSignedNumber(breakdown.value.base)}`];
 
     for (const bonus of settings.value?.bonuses ?? []) {
-      const label = bonus.label.trim() || CUSTOM_BONUS_LABELS.unnamed;
+      const label = getCustomBonusDisplayLabel(
+        bonus,
+        CUSTOM_BONUS_LABELS.unnamed,
+      );
 
       parts.push(
         `${label} ${formatSignedNumber(
           getCustomBonusValue(
-            {
-              abilityMods: toValue(source.abilityMods),
-              proficiencyBonus: breakdown.value.base,
-            },
+            withCustomBonusScope(
+              {
+                abilityMods: toValue(source.abilityMods),
+                proficiencyBonus: breakdown.value.base,
+              },
+              'proficiency',
+            ),
             bonus,
           ),
         )}`,

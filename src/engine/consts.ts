@@ -193,6 +193,8 @@ export const ABILITY_OPTIONS: ReadonlyArray<{
 export const FORMULA_VARIABLE_LABELS: Readonly<Record<string, string>> = {
   '@hitDice.left': 'непотраченные кости хитов',
   '@hp.temp': 'текущие временные хиты',
+  '@hp.value': 'текущие хиты',
+  '@hp.max': 'максимум хитов',
   '@mod.spell': 'мод. закл. характеристики',
   '@mod.str': 'мод. Силы',
   '@mod.dex': 'мод. Ловкости',

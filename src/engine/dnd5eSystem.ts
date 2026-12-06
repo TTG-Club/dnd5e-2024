@@ -1322,6 +1322,11 @@ function settleAttackRollEvent(
       ...(event.landed === undefined ? {} : { landed: event.landed }),
       ...(event.critical === true ? { critical: true } : {}),
       ...(event.sneakAttack === true ? { sneakAttack: true } : {}),
+      // Вид атаки, её характеристика и удар из запаса — от клиента: без них
+      // «при попадании безоружным ударом» на сервере не выполнялось бы никогда
+      ...(event.kinds ? { kinds: event.kinds } : {}),
+      ...(event.ability ? { ability: event.ability } : {}),
+      ...(event.flurry === true ? { flurry: true } : {}),
     });
 
     const subject = outcomeOf(side.subject);
@@ -1940,7 +1945,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.12.15';
+  readonly version = '0.12.16';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;

@@ -108,6 +108,15 @@ export const ACTION_RESTRICTION_FLAGS = {
   noConcentration: 'concentration.blocked',
 } as const satisfies Record<string, EffectFlagKey>;
 
+/**
+ * Флаг «безоружный удар бонусным действием в свой ход» («Боевые искусства»
+ * монаха). Не запрет, а разрешение: удар кулаком спрашивает, действием или
+ * бонусным действием он идёт (`planWeaponAttack`), а трата бонусного
+ * действия у носителя с флагом пишется в счётчики хода — иначе не узнать,
+ * свободно ли оно.
+ */
+export const UNARMED_BONUS_ACTION_FLAG: EffectFlagKey = 'unarmed.bonusAction';
+
 /** Запрет колдовства: что запрещено и чем */
 type SpellcastingRestriction =
   'all' | 'verbal' | 'concentration' | 'magicAction';
@@ -231,6 +240,13 @@ const BONUS_ACTION_COST: TurnSpendCost = 'bonus';
 
 /** Ключ счётчика атак действием «Атака» за ход */
 const ATTACK_SPEND_KEY = 'turnSpend|attack';
+
+/**
+ * Ключ счётчика ударов из запаса бесплатных ударов за ход («Шквал ударов»):
+ * запас минус потраченное — сколько ударов ещё не стоят хода. Счётчик хода
+ * обнуляет сервер в конце хода, сам запас лежит на эффекте до конца хода
+ */
+const FREE_STRIKE_SPEND_KEY = 'turnSpend|freeStrike';
 
 /** Трата, которой совершается действие «Атака» */
 const ATTACK_ACTION_COST: RestrictedActionCost = 'action';
@@ -405,12 +421,15 @@ export function recordActionSpend(
   const oneAttack = flags.has(ACTION_RESTRICTION_FLAGS.oneAttackPerAction);
 
   // Под «одной атакой за ход» бонусное действие тоже считают: второй удар
-  // объявляют бонусным действием, и оно у бьющего одно на ход
+  // объявляют бонусным действием, и оно у бьющего одно на ход. Носителю
+  // безоружного удара бонусным действием трата бонусного нужна тоже: по ней
+  // решается, спрашивать ли цену удара
   const countsCost =
     EXCLUSIVE_SPEND_RULES.some(
       (rule) => flags.has(rule.flag) && rule.costs.includes(cost),
     )
-    || (oneAttack && cost === BONUS_ACTION_COST);
+    || (oneAttack && cost === BONUS_ACTION_COST)
+    || (flags.has(UNARMED_BONUS_ACTION_FLAG) && cost === BONUS_ACTION_COST);
 
   const keys = [
     ...(countsCost ? [TURN_SPEND_KEYS[cost]] : []),
@@ -851,6 +870,22 @@ export interface WeaponAttackPlan {
    * ход», а бонусное действие у бьющего есть
    */
   canDeclareBonus: boolean;
+  /**
+   * Безоружный удар носителя с {@link UNARMED_BONUS_ACTION_FLAG}: бонусное
+   * действие свободно — спросить, чем бить. Нет — спрашивать не о чем
+   */
+  askActionOrBonus?: boolean;
+  /**
+   * Безоружный удар из запаса бесплатных ударов («Шквал ударов»): хода не
+   * тратит и цену не спрашивает, тратит единицу запаса
+   */
+  freeStrike?: true;
+}
+
+/** Что ещё известно об ударе */
+export interface WeaponAttackPlanOptions {
+  /** Удар — безоружный: его можно бить бонусным действием по флагу */
+  unarmed?: boolean;
 }
 
 /**
@@ -862,19 +897,53 @@ export interface WeaponAttackPlan {
  * без оружия монаха) — отличить такой удар от действия «Атака» сама система
  * не может.
  *
+ * Безоружный удар носителя с {@link UNARMED_BONUS_ACTION_FLAG} в свой ход
+ * идёт и бонусным действием: пока бонусное свободно, бьющего спрашивают,
+ * чем он бьёт. Спрашивают и после первой атаки действием: атак внутри
+ * действия система не считает, и удар «Дополнительной атаки» от удара
+ * бонусным действием отличает только сам бьющий. Иначе — как у любого удара.
+ *
  * @param entity - кто бьёт
  * @param isOwnTurn - идёт ли его ход; вне боя хода нет — считается своим
  * @param ambientEffects - ауры чужих токенов, накрывающие его
+ * @param options - безоружный ли удар
  * @returns трата, причина запрета и можно ли объявить бонусное действие
  */
 export function planWeaponAttack(
   entity: DnDSceneEntity,
   isOwnTurn: boolean,
   ambientEffects: readonly ActiveEffect[] = [],
+  options: WeaponAttackPlanOptions = {},
 ): WeaponAttackPlan {
   const blocks = resolveEntityActionBlocks(entity, ambientEffects);
   const cost = resolveAttackCost(WEAPON_ATTACK_COST, isOwnTurn);
   const blocked = findAttackBlock(blocks, cost);
+
+  // Флаги строками: ключ состояния недееспособности — тот же, что у флага
+  const flags: ReadonlySet<string> = resolveActorStats(
+    entity,
+    ambientEffects,
+  ).activeFlags;
+
+  // Удар из запаса «Шквала ударов» — не действие «Атака»: ни цены, ни
+  // вопроса, ни правил «одной атаки»; недееспособный не бьёт и так
+  if (
+    options.unarmed === true
+    && isOwnTurn
+    && !flags.has(INCAPACITATED_CONDITION_KEY)
+    && resolveUnarmedFreeStrikesLeft(entity, ambientEffects) > 0
+  ) {
+    return { cost, blocked: null, canDeclareBonus: false, freeStrike: true };
+  }
+
+  if (
+    options.unarmed === true
+    && isOwnTurn
+    && blocked === null
+    && canStrikeUnarmedAsBonus(entity, blocks, ambientEffects)
+  ) {
+    return { cost, blocked, canDeclareBonus: false, askActionOrBonus: true };
+  }
 
   return {
     cost,
@@ -889,6 +958,75 @@ export function planWeaponAttack(
         TURN_SPEND_KEYS[BONUS_ACTION_COST],
       ),
   };
+}
+
+/**
+ * Сколько бесплатных безоружных ударов у носителя осталось в этом ходу:
+ * запас эффектов ({@link UNARMED_FREE_STRIKES_KEY}) минус удары, уже взятые
+ * из него в этом ходу.
+ *
+ * @param entity - кто бьёт
+ * @param ambientEffects - ауры чужих токенов, накрывающие его
+ * @returns число ударов; запаса нет — 0
+ */
+export function resolveUnarmedFreeStrikesLeft(
+  entity: DnDSceneEntity,
+  ambientEffects: readonly ActiveEffect[] = [],
+): number {
+  const pool = Math.trunc(
+    resolveActorStats(entity, ambientEffects).unarmedFreeStrikes,
+  );
+
+  if (pool <= 0) {
+    return 0;
+  }
+
+  const used = readTriggerUsage(entity)[FREE_STRIKE_SPEND_KEY]?.used ?? 0;
+
+  return Math.max(0, pool - used);
+}
+
+/**
+ * Счётчики носителя после удара из запаса бесплатных ударов — для записи
+ * боевым каналом.
+ *
+ * @param entity - кто ударил
+ * @returns новые счётчики
+ */
+export function recordUnarmedFreeStrike(
+  entity: DnDSceneEntity,
+): EffectTriggerUsageLedger {
+  const ledger = { ...readTriggerUsage(entity) };
+
+  ledger[FREE_STRIKE_SPEND_KEY] = {
+    used: (ledger[FREE_STRIKE_SPEND_KEY]?.used ?? 0) + 1,
+    per: 'turn',
+  };
+
+  return ledger;
+}
+
+/**
+ * Может ли безоружный удар идти бонусным действием: у бьющего есть флаг, а
+ * бонусное действие не потрачено и не запрещено.
+ *
+ * @param entity - кто бьёт
+ * @param blocks - его запреты
+ * @param ambientEffects - ауры чужих токенов, накрывающие его
+ * @returns `true`, если удар можно сделать бонусным действием
+ */
+function canStrikeUnarmedAsBonus(
+  entity: DnDSceneEntity,
+  blocks: EntityActionBlocks,
+  ambientEffects: readonly ActiveEffect[],
+): boolean {
+  const flags = resolveActorStats(entity, ambientEffects).activeFlags;
+
+  return (
+    flags.has(UNARMED_BONUS_ACTION_FLAG)
+    && findAttackBlock(blocks, WEAPON_DECLARED_ATTACK_COST) === null
+    && !wasSpent(readTriggerUsage(entity), TURN_SPEND_KEYS[BONUS_ACTION_COST])
+  );
 }
 
 /**

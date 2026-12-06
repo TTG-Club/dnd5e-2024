@@ -65,6 +65,7 @@ import {
   createEmptyFeatGrants,
   featDataToGrants,
   listGrantedSpellGroup,
+  readGroupAbilities,
 } from '../feat/featEditorTypes';
 
 // ── Колонки таблицы прогрессии ───────────────────────────────
@@ -648,15 +649,15 @@ function recordGrantedSpellGroups(
    */
   const push = (spellId: string, level: number): void => {
     const meta = metaBySpellId.get(spellId);
-    const ability = meta?.spellcastingAbility;
+    const abilities = meta ? readGroupAbilities(meta) : [];
     const prepared = meta?.alwaysPrepared ?? false;
-    const key = `${level}:${ability ?? ''}:${prepared}`;
+    const key = `${level}:${abilities.join(',')}:${prepared}`;
 
     let group = byKey.get(key);
 
     if (!group) {
       group = listGrantedSpellGroup([], level > 1 ? level : undefined);
-      group.spellcastingAbility = ability;
+      group.spellcastingAbilities = abilities;
       group.alwaysPrepared = prepared;
       byKey.set(key, group);
       groups.push(group);

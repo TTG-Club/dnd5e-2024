@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import type { ChatBadge } from '@vtt/shared';
   import type {
+    AbilityType,
     AttackHitConsequences,
     AttackRollMode,
     AttackRollModeReasons,
@@ -73,6 +74,7 @@
     previewDamageConsequences,
     raiseDiceToMinimum,
     readDamageApplyResult,
+    rerollLowDice,
     resolveAttackLanded,
     rollRandomDamageTypeChoices,
     SAVE_TYPE_LABELS,
@@ -115,6 +117,9 @@
     ROLL_ACTION_ID_PREFIX,
     ROLL_MODE_REASON_STYLES,
     ROLL_SWITCH_BUTTON_STYLES,
+    ROLL_SWITCH_GRID_CLASSES,
+    ROLL_SWITCH_TRIPLE_COUNT,
+    SINGLE_DIE_PREFIX,
     SPELL_LEVEL_SUFFIX,
     WILLING_SAVE_TOTAL,
   } from './constants';
@@ -204,6 +209,21 @@
     critThreshold?: number;
     /** Тип входящей атаки для расчёта условных бонусов к AC цели (melee/ranged/spell) */
     incomingAttackType?: IncomingAttackContext['attackType'];
+    /**
+     * Бьют безоружным ударом: условия срабатываний видят атаку
+     * «безоружной», а не «оружием»
+     */
+    unarmedAttack?: boolean;
+    /**
+     * Характеристика, которой считается атака: условие срабатываний «атака
+     * Силой». Нет — неизвестна, и такие части условия не выполняются
+     */
+    attackAbility?: AbilityType;
+    /**
+     * Удар из запаса бесплатных ударов («Шквал ударов»): условие «удар из
+     * запаса» у бонусов и срабатываний
+     */
+    flurryStrike?: boolean;
     autoFail?: boolean;
     /**
      * Спасбросок можно не бросать: цель согласна. Кнопка есть у спасброска
@@ -385,6 +405,9 @@
     evaluateBonusRollFormulas: undefined,
     evaluateProjectileBonusRollFormulas: undefined,
     incomingAttackType: undefined,
+    unarmedAttack: false,
+    attackAbility: undefined,
+    flurryStrike: false,
     damageType: undefined,
     spellLevel: undefined,
     availableSpellLevels: () => [],
@@ -456,6 +479,10 @@
   const rollSwitchRows = computed(() =>
     (props.rollSwitches ?? []).map((rollSwitch) => ({
       ...rollSwitch,
+      gridClass:
+        rollSwitch.options.length === ROLL_SWITCH_TRIPLE_COUNT
+          ? ROLL_SWITCH_GRID_CLASSES.triple
+          : ROLL_SWITCH_GRID_CLASSES.pair,
       options: rollSwitch.options.map((option) => ({
         ...option,
         ...(option.value === rollSwitch.value
@@ -1419,6 +1446,9 @@
           projectile,
           rollMode: attackRollMode.value,
           attackType: props.incomingAttackType,
+          unarmed: props.unarmedAttack,
+          ability: props.attackAbility,
+          flurry: props.flurryStrike,
         })
       : undefined;
   }
@@ -1445,6 +1475,12 @@
         landed,
         critical,
         sneakAttack,
+        {
+          attackType: props.incomingAttackType,
+          unarmed: props.unarmedAttack,
+          ability: props.attackAbility,
+          flurry: props.flurryStrike,
+        },
       );
     }
   }
@@ -2161,6 +2197,16 @@
   }
 
   /**
+   * Одна кость грани — для переброса низких костей.
+   *
+   * @param sides - грань
+   * @returns выпавшее значение
+   */
+  function rollSingleDie(sides: number): number {
+    return diceRollerStore.parseAndRoll(`${SINGLE_DIE_PREFIX}${sides}`).total;
+  }
+
+  /**
    * Катает части ПО ОЧЕРЕДИ (каждая — отдельная 3D-анимация фоном), собирает
    * разбивку и отдаёт её в `onRollParts`. Сам урон в чат не пишет — итоговое
    * сообщение формирует оркестратор (одно сообщение со всеми частями).
@@ -2222,11 +2268,20 @@
         await diceRollerStore.waitForNextAnimation();
       }
 
+      // Переброс низких костей («Драчун в таверне»): один раз, новое значение
+      // обязательно. Роллер такой записи не знает — окно перебрасывает само
+      const rerolled = rerollLowDice(
+        rollData.total,
+        rollData.dice,
+        part.rerollAtMost,
+        rollSingleDie,
+      );
+
       // «1 или 2 считайте за 3»: роллер такой записи не знает — кости
       // поднимаются после броска, итог растёт на разницу
       const dice = raiseDiceToMinimum(
-        rollData.total,
-        rollData.dice.flatMap((group) => group.values),
+        rerolled.amount,
+        rerolled.values,
         part.minDie,
       );
 
@@ -2563,7 +2618,8 @@
             <div
               role="group"
               :aria-label="rollSwitch.label"
-              class="grid grid-cols-2 gap-1 rounded-lg bg-elevated p-1"
+              class="grid gap-1 rounded-lg bg-elevated p-1"
+              :class="rollSwitch.gridClass"
             >
               <UButton
                 v-for="option in rollSwitch.options"

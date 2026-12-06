@@ -26,6 +26,7 @@
   import { Z_INDEX } from '@/shared_ui/consts';
   import {
     ABILITY_OPTIONS,
+    getCustomBonusLevels,
     getSpellAttackBreakdown,
     getSpellSaveDCBreakdown,
     parseSpellcastingSettings,
@@ -37,6 +38,7 @@
     toStoredSpellcastingSettings,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import {
     BONUS_INPUT_FORMAT_OPTIONS,
     FORM_FIELD_LABELS,
@@ -44,6 +46,7 @@
     SPELLCASTING_SETTINGS_LABELS,
   } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
+  import CustomBonusSaveError from './CustomBonusSaveError.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
 
   interface Props {
@@ -232,6 +235,7 @@
   const bonusContext = computed<DnDCustomBonusContext>(() => ({
     abilityMods: props.abilityMods,
     proficiencyBonus: props.proficiencyBonus,
+    ...getCustomBonusLevels(actorRef.value),
   }));
 
   /**
@@ -379,8 +383,18 @@
     );
   }
 
+  /** Запрет «Применить», пока формула своего бонуса не разбирается */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    form.saveDC.bonuses,
+    form.attack.bonuses,
+  ]);
+
   /** Сохраняет настройку заклинательства и закрывает окно */
   function applySettings(): void {
+    if (isSaveBlocked.value) {
+      return;
+    }
+
     emit('update:actor', {
       system: {
         ...actorRef.value.system,
@@ -471,6 +485,7 @@
 
           <CustomBonusRows
             v-model="section.draft.bonuses"
+            scope="spellcasting"
             :context="bonusContext"
           />
         </div>
@@ -543,6 +558,8 @@
           {{ SPELLCASTING_SETTINGS_LABELS.bonusesHint }}
         </p>
 
+        <CustomBonusSaveError :error="saveError" />
+
         <!-- Кнопки -->
         <div class="flex justify-end gap-2 pt-2">
           <UButton
@@ -557,6 +574,7 @@
           <UButton
             color="primary"
             size="sm"
+            :disabled="isSaveBlocked"
             @click.left.exact.prevent="applySettings"
           >
             {{ MODAL_BUTTON_LABELS.apply }}

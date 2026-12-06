@@ -8,11 +8,13 @@
 import type { SourceDefinition } from '@vtt/shared';
 
 import type { ActiveEffect } from './activeEffectTypes.js';
+import type { DnDCustomBonusLevels } from './customBonuses.js';
+import type { DnDSceneEntity } from './dndEntities.js';
 import type { FeatData, FeatGrantedClassSpells } from './featTypes.js';
 import type { AbilityType, ArmorCategory, SkillType } from './rulesConcepts.js';
 import type { StartingEquipmentOption } from './startingEquipment.js';
 
-import { isRecord } from '@vtt/shared';
+import { isActorEntity, isRecord } from '@vtt/shared';
 
 // ── Литеральные типы ─────────────────────────────────────────
 
@@ -1340,6 +1342,37 @@ export function getClassLevels(
   }
 
   return levels;
+}
+
+/**
+ * Уровни персонажа для своих бонусов: общий уровень и классы с уровнями.
+ * Читаются прямо из классов листа — от бонусов они не зависят и известны в
+ * любом окне. У существа уровней нет: источники «Уровень» там не
+ * предлагаются.
+ *
+ * Живёт рядом с {@link getTotalLevel}, а не в модуле своих бонусов: её зовёт
+ * пайплайн, и лишний импорт тяжёлого модуля менял бы порядок сборки движка.
+ *
+ * @param entity - персонаж или существо
+ * @returns уровни персонажа; у существа — пустая запись
+ */
+export function getCustomBonusLevels(
+  entity: DnDSceneEntity,
+): DnDCustomBonusLevels {
+  if (!isActorEntity(entity)) {
+    return {};
+  }
+
+  const classes = entity.system.classes ?? [];
+
+  return {
+    level: getTotalLevel(classes),
+    classes: classes.map((entry) => ({
+      key: entry.classKey,
+      label: entry.className,
+      level: entry.level,
+    })),
+  };
 }
 
 /**

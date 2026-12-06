@@ -42,6 +42,7 @@ import {
   getCreatureProficiencyBonus,
   getWeaponDamageParts,
 } from './calculations.js';
+import { getCustomBonusLevels } from './classTypes.js';
 import { getConditionEntry } from './conditionTemplates.js';
 import {
   CREATURE_TYPE_LABELS,
@@ -467,10 +468,12 @@ export function calculateSpellAttackModifier(
     ? {
         abilityMods: resolvedStats.abilityMods,
         proficiencyBonus: resolvedStats.proficiencyBonus,
+        ...getCustomBonusLevels(actor),
       }
     : {
         abilityMods: getActorAbilityModifiers(actor),
         proficiencyBonus: getActorProficiencyBonus(actor),
+        ...getCustomBonusLevels(actor),
       };
 
   // Характеристика здесь всегда есть (без своей берётся классовая), поэтому

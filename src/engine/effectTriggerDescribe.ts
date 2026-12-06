@@ -404,6 +404,7 @@ const TRIGGER_CONDITION_PHRASES: Record<
   otherCreatureTypeNot: (value) =>
     `другая сторона — ${describeCreatureTypeNot(value)}`,
   otherMarkedBySelf: () => 'другая сторона помечена носителем',
+  otherGrappledBySelf: () => 'другая сторона схвачена носителем',
   selfHpAtMost: (value) => `у носителя не больше ${value} хитов`,
   selfHpAtLeast: (value) => `у носителя не меньше ${value} хитов`,
   selfHpMaxAtMost: (value) => `максимум хитов носителя не больше ${value}`,
@@ -447,6 +448,7 @@ const TRIGGER_CONDITION_PHRASES: Record<
   attackLanded: () => 'атака попала',
   attackMissed: () => 'атака промахнулась',
   attackSneakAttack: () => 'урон нанесён Скрытой атакой',
+  attackFlurry: () => 'удар из запаса «Шквала ударов»',
   combatRoundIs: (value) => `на ${value}-м раунде боя`,
   combatRoundAtLeast: (value) => `с ${value}-го раунда боя`,
   movementOwn: () => 'носитель шёл сам',

@@ -17,6 +17,7 @@
     toStoredCustomBonus,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import {
     ARMOR_CALCULATION_LABELS,
     ARMOR_CALCULATION_OPTIONS,
@@ -26,6 +27,7 @@
     SHEET_TILE_LABELS,
   } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
+  import CustomBonusSaveError from './CustomBonusSaveError.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
 
   interface Props {
@@ -236,10 +238,19 @@
     return lines.join('\n');
   });
 
+  /** Запрет «Применить», пока формула своего бонуса не разбирается */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    draftBonuses.value,
+  ]);
+
   /**
    * Применяет изменения класса доспеха
    */
   function applyArmorClass() {
+    if (isSaveBlocked.value) {
+      return;
+    }
+
     emit('apply', {
       armorClass: { ...editArmorClass },
       bonuses: draftBonuses.value.map(toStoredCustomBonus),
@@ -420,6 +431,7 @@
 
           <CustomBonusRows
             v-model="draftBonuses"
+            scope="armorClass"
             :context="context"
           />
 
@@ -427,6 +439,8 @@
             {{ ARMOR_CLASS_SETTINGS_LABELS.bonusesHint }}
           </p>
         </div>
+
+        <CustomBonusSaveError :error="saveError" />
 
         <!-- Кнопки -->
         <div class="flex justify-end gap-2 pt-2">
@@ -442,6 +456,7 @@
           <UButton
             color="primary"
             size="sm"
+            :disabled="isSaveBlocked"
             @click.left.exact.prevent="applyArmorClass"
           >
             {{ MODAL_BUTTON_LABELS.apply }}

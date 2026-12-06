@@ -18,6 +18,7 @@ import type {
   ClassFeatureChoiceReplacement,
   CounterRecoveryChoice,
   CounterRestKey,
+  DnDCustomBonusSourceKind,
   GmApprovalVerdict,
   HitDie,
   PersonalityTextFieldKey,
@@ -493,6 +494,9 @@ export const ABILITY_LABEL_GEAR_SPACE = 18;
  * существа: окно броска у них одно, и вразнобой кнопка читалась бы как разная.
  */
 export const DICE_ROLL_DEFAULT_BUTTON = 'Бросить';
+
+/** Формула одной кости для переброса: дальше идёт грань («1d6») */
+export const SINGLE_DIE_PREFIX = '1d';
 
 /** Надпись на кнопке броска урона — она одна у заклинаний и действий */
 export const SPELL_DAMAGE_ROLL_BUTTON = 'Бросить урон';
@@ -1159,8 +1163,13 @@ export const FILTER_CHIP_SELECTED_CLASS =
 /** Подписи строк своего бонуса — они одни у всех настроек листа */
 export const CUSTOM_BONUS_LABELS: Record<
   | 'source'
-  | 'flatSource'
-  | 'proficiencySource'
+  | 'option'
+  | 'formula'
+  | 'formulaPlaceholder'
+  | 'formulaFunctions'
+  | 'inactive'
+  | 'inactiveSource'
+  | 'inactiveValue'
   | 'labelPlaceholder'
   | 'add'
   | 'remove'
@@ -1168,12 +1177,41 @@ export const CUSTOM_BONUS_LABELS: Record<
   string
 > = {
   source: 'Источник бонуса',
-  flatSource: 'Своё число',
-  proficiencySource: 'Бонус мастерства',
+  option: 'Что именно берётся',
+  formula: 'Формула бонуса',
+  formulaPlaceholder: 'Например, floor(@level / 2)',
+  formulaFunctions:
+    'Можно + − * / и скобки, min(a, b), max(a, b), floor(x), ceil(x), '
+    + 'abs(x), steps(x, порог, …). Дробь округляется вниз.',
+  inactive:
+    'Здесь этот бонус не действует и считается нулём: его число в этом окне '
+    + 'ещё не известно.',
+  inactiveSource: 'не действует здесь',
+  /** Вклад недействующего бонуса: числа нет, а не ноль */
+  inactiveValue: '—',
   labelPlaceholder: 'Откуда бонус',
   add: 'Добавить бонус',
   remove: 'Удалить бонус',
   unnamed: 'Свой бонус',
+};
+
+/**
+ * Токены формулы своего бонуса по источникам — подсказка поля формулы.
+ * Показываются только токены источников, доступных в окне.
+ */
+export const CUSTOM_BONUS_FORMULA_TOKEN_HINTS: Readonly<
+  Record<Exclude<DnDCustomBonusSourceKind, 'flat' | 'formula'>, string>
+> = {
+  ability: '@mod.str … @mod.cha — модификатор характеристики',
+  proficiency: '@prof — бонус мастерства',
+  level: '@level — уровень персонажа',
+  classLevel:
+    '@classLevel.<класс> — уровень в классе (@classLevel.fighter; дефис '
+    + 'в ключе пишется как _)',
+  hitPoints:
+    '@hp.value, @hp.max, @hp.temp — текущие, максимальные и '
+    + 'временные хиты',
+  skill: '@skill.<навык> — итог навыка (@skill.athletics, @skill.stealth)',
 };
 
 /** Подписи настройки бонуса мастерства */
@@ -3081,8 +3119,9 @@ export const GRANTED_SPELL_GROUPS_LABELS = {
   ability: 'Характеристика',
   abilityHint:
     'От какой характеристики считаются Сл и атака ЭТИХ заклинаний. Пусто — от '
-    + 'класса, чья это магия. У группы, а не у записи целиком: один набор '
-    + 'заклинаний может считаться от одной характеристики, другой — от другой.',
+    + 'класса, чья это магия; одна — от неё; несколько — игрок выберет одну из '
+    + 'них при взятии. У группы, а не у записи целиком: один набор заклинаний '
+    + 'может считаться от одной характеристики, другой — от другой.',
   abilityPlaceholder: 'От класса',
   alwaysPrepared: 'Подготавливать не нужно',
   fromSlots: 'Открывается, когда есть ячейка круга заклинания',
@@ -4225,6 +4264,18 @@ export const ROLL_SWITCH_BUTTON_STYLES = {
   idle: { color: 'neutral', variant: 'ghost' },
 } as const;
 
+/**
+ * Сетка кнопок переключателя окна броска: по две в ряд, а три пункта
+ * («Урон / Захват / Толчок») — в один ряд, без висящей третьей кнопки
+ */
+export const ROLL_SWITCH_GRID_CLASSES = {
+  pair: 'grid-cols-2',
+  triple: 'grid-cols-3',
+} as const;
+
+/** Сколько пунктов переключателя встают в один ряд по три */
+export const ROLL_SWITCH_TRIPLE_COUNT = 3;
+
 /** Префикс окна распределения снарядов, привязанного к сессии карты. */
 export const PROJECTILE_MODAL_KEY_PREFIX = 'projectile';
 
@@ -4773,8 +4824,8 @@ export const SPELLCASTING_SETTINGS_LABELS = {
   /** Расчёт по правилам в описании галки: между частями идёт само число */
   ruleValuePrefix: 'По правилам: ',
   bonusesHint:
-    'Свой бонус берётся от характеристики, от бонуса мастерства либо задаётся '
-    + 'числом — и ложится поверх основы.',
+    'Свой бонус берётся от характеристики, от бонуса мастерства, от уровня, '
+    + 'задаётся числом или формулой — и ложится поверх основы.',
   /** Числа у листа нет: ни характеристики заклинаний, ни своего значения */
   none: '—',
 } as const;
@@ -5140,6 +5191,71 @@ export const ACTOR_EQUIPMENT_TAB_LABELS = {
   buy: 'Купить',
   /** Цена в строке окна у записи без цены */
   noCost: '—',
+} as const;
+
+/**
+ * Подписи безоружного удара: строка вкладки снаряжения
+ * (`UnarmedStrikeRow`) и окно его настройки (`UnarmedStrikeModal`).
+ * Название удара — `UNARMED_STRIKE_NAME` движка: оно же в чате и окне броска.
+ */
+export const UNARMED_STRIKE_LABELS = {
+  /** Подпись под названием в строке листа */
+  subtitle: 'Рукопашная атака без оружия',
+  /** Шестерёнка строки и подпись для скринридера */
+  settings: 'Настроить безоружный удар',
+  /** Итог атаки в шапке окна: дальше идёт бонус со знаком */
+  attackSummaryPrefix: 'Атака ',
+  /** Итог урона в шапке окна: дальше идут формула и тип урона */
+  damageSummaryPrefix: 'Урон ',
+  /** Разделитель итогов атаки и урона в шапке окна */
+  summarySeparator: ' · ',
+  /** Итог Сл захвата и толчка в шапке окна: дальше идёт число */
+  maneuverSummaryPrefix: 'Захват и толчок Сл ',
+  maneuverTitle: 'Захват и толчок',
+  maneuverHint:
+    'Варианты удара без броска атаки: цель совершает спасбросок Силы или '
+    + 'Ловкости (берётся лучший) против 8 + модификатор характеристики удара '
+    + '+ бонус мастерства. Характеристика — та же, что у атаки удара.',
+  maneuverDc: 'Сл спасброска цели',
+  attackTitle: 'Атака',
+  damageTitle: 'Урон',
+  attackHint:
+    'По правилам: модификатор Силы и бонус мастерства — владение безоружным '
+    + 'ударом есть всегда. Ниже — каждое слагаемое итога.',
+  damageHint:
+    'По правилам: 1 + модификатор Силы, дробящий урон. Ниже — каждое '
+    + 'слагаемое прибавки к урону.',
+  /** Строка итога под разбором */
+  total: 'Итого',
+  /** Разбор пуст: у слагаемого нет ни одной строки */
+  noParts: 'Слагаемых нет',
+  attackBonusesTitle: 'Свои бонусы к атаке',
+  damageBonusesTitle: 'Свои бонусы к урону',
+  bonusesHint:
+    'Свой бонус берётся от характеристики, бонуса мастерства, навыка, хитов, '
+    + 'уровня, задаётся числом или формулой. Пометка бонуса видна в разборе и '
+    + 'в подсказке плитки.',
+} as const;
+
+/** Подписи окна захвата и толчка безоружным ударом */
+export const UNARMED_MANEUVER_WINDOW_LABELS = {
+  /** Заголовок: «Безоружный удар: захват · Сл 13» */
+  title: (strikeName: string, maneuver: string, dc: number): string =>
+    `${strikeName}: ${maneuver.toLowerCase()} · Сл ${dc}`,
+  /** Подпись броска в чате: «Безоружный удар: Захват» */
+  rollLabel: (strikeName: string, maneuver: string): string =>
+    `${strikeName}: ${maneuver}`,
+  /** Кнопка приёма: броска нет, кнопка подтверждает приём */
+  button: {
+    grapple: 'Схватить',
+    shove: 'Толкнуть',
+  },
+} as const;
+
+/** Нижние границы размера окна настройки безоружного удара */
+export const UNARMED_STRIKE_MODAL_SIZE = {
+  minWidth: 520,
+  minHeight: 480,
 } as const;
 
 /**

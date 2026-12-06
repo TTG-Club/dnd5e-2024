@@ -41,6 +41,7 @@
     findSpellCastBlock,
     findSubclassDefinition,
     getClassPreparedValue,
+    getCustomBonusLevels,
     getPactSlotInfo,
     getPreparedLimitBreakdown,
     getSpellAttackBreakdown,
@@ -190,6 +191,7 @@
   const spellcastingBonusContext = computed<DnDCustomBonusContext>(() => ({
     abilityMods: resolvedStats.value.abilityMods,
     proficiencyBonus: resolvedStats.value.proficiencyBonus,
+    ...getCustomBonusLevels(props.actor),
   }));
 
   /**

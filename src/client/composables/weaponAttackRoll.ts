@@ -27,15 +27,20 @@ import { useChatStore } from '@/stores/chatStore';
 import { useTargetStore } from '@/stores/targetStore';
 import { useWorldStore } from '@/stores/worldStore';
 import {
+  buildWeaponRollContext,
   calculateWeaponAttackModifier,
   checkRange,
   evaluateConditionalBonuses,
   getAttackBonusKey,
   getAttackFlagCategory,
   getDamageBonusKey,
+  getWeaponDamageParts,
   getWeaponPrimaryDamageType,
   isSaveAbility,
   isTargetAtFullHp,
+  isUnarmedManeuver,
+  isUnarmedStrikeWeapon,
+  resolveWeaponAttackAbility,
   resolveWeaponSaveDc,
   withLoadedAmmunition,
 } from '@vtt/shared/system/dnd.js';
@@ -48,6 +53,7 @@ import {
 } from '../ui/actor/constants';
 import {
   recordEntityActionSpend,
+  recordEntityFreeStrike,
   runWithWeaponAttackCost,
 } from './actionSpend';
 import { runWeaponAttackChoices, withAttackKindNote } from './attackKindChoice';
@@ -66,6 +72,7 @@ import { resolveCombatRound } from './encounterTurn';
 import { refuseWhilePaused } from './pauseLock';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
 import { refuseWhileSheetEditing } from './sheetEditLock';
+import { openUnarmedManeuverWindow } from './unarmedManeuverRoll';
 import { useBonusDamageParts } from './useBonusDamageParts';
 import {
   buildEntityFormulaContext,
@@ -194,7 +201,10 @@ export function startWeaponAttack(
     attacker,
     sourceWeapon.name,
     port.refuse,
-    (attackCost) => {
+    (attackCost, strike) => {
+      // Удар из запаса «Шквала ударов»: хода не тратит, тратит единицу запаса
+      const freeStrike = strike?.freeStrike === true;
+
       // Стрелковое оружие стреляет боеприпасом, если лист их ведёт: без него
       // атаки нет, его бонус и эффекты идут в бросок
       const shot = prepareAmmunitionShot(attacker, sourceWeapon);
@@ -227,24 +237,53 @@ export function startWeaponAttack(
             return;
           }
 
+          // Боеприпас и действие хода тратятся, когда бросок пошёл, а не при
+          // открытии окна
+          const commit = (): boolean => {
+            if (ammunitionId) {
+              port.spendAmmunition(ammunitionId);
+            }
+
+            if (freeStrike) {
+              recordEntityFreeStrike(attacker.id);
+            } else {
+              recordEntityActionSpend(attacker.id, attackCost, true);
+            }
+
+            return true;
+          };
+
+          // Захват и толчок: броска атаки нет, цена хода та же, что у удара
+          const { unarmedMode } = attackChoice;
+
+          if (unarmedMode && isUnarmedManeuver(unarmedMode)) {
+            openUnarmedManeuverWindow(weapon, attacker, port, {
+              maneuver: unarmedMode,
+              shoveOutcome: attackChoice.shoveOutcome,
+              attackChoice,
+              commit,
+              // Эффект приёма ложится тем же разбором, что удар оружием
+              apply: (spell, dc) =>
+                applyWeaponAttackParts(attacker.id, spell, [], dc),
+            });
+
+            return;
+          }
+
           openWeaponAttackRoll(weapon, attacker, port, {
             isDisadvantage: Boolean(rangeCheck?.disadvantage),
             attackChoice,
-            // Боеприпас и действие хода тратятся, когда бросок пошёл, а не при
-            // открытии окна
-            commit: () => {
-              if (ammunitionId) {
-                port.spendAmmunition(ammunitionId);
-              }
-
-              recordEntityActionSpend(attacker.id, attackCost, true);
-
-              return true;
-            },
+            commit,
+            ...(freeStrike ? { flurryStrike: true } : {}),
           });
         },
+        {},
+        // Приёмы «Захват» и «Толчок» — у безоружного удара с броском атаки
+        { maneuvers: true },
       );
     },
+    // Безоружный удар носителя «Боевых искусств» идёт и бонусным действием
+    { unarmed: isUnarmedStrikeWeapon(sourceWeapon) },
   );
 }
 
@@ -314,6 +353,8 @@ export function startWeaponDamageRoll(
  *   выбранной цели ложится как попадание
  * @param options.attackChoice - выбор перед атакой: вид атаки для подписи
  *   броска и переключатели вида и хвата в окне; нет — выбирать не из чего
+ * @param options.flurryStrike - удар из запаса бесплатных ударов («Шквал
+ *   ударов»): условие «удар из запаса» у бонусов и срабатываний
  */
 export function openWeaponAttackRoll(
   weapon: DnDGameItem,
@@ -324,6 +365,7 @@ export function openWeaponAttackRoll(
     commit?: () => boolean;
     damageOnly?: boolean;
     attackChoice?: AttackChoiceView;
+    flurryStrike?: boolean;
   },
 ): void {
   const resolvedStats = resolveEntityStats(attacker);
@@ -383,11 +425,12 @@ export function openWeaponAttackRoll(
   });
 
   // Тип урона на выбор спрашивает окно броска: части урона решает оно само,
-  // а эффекты оружия на цель получают тот же тип здесь
+  // а эффекты оружия на цель получают тот же тип здесь. Вопрос — по частям
+  // урона с заменами эффектов: тип на выбор «Усиленных ударов» лежит в них
   let weaponSpell = weaponPartsSetup.pseudoSpell;
 
   const damageTypeChoice = requestDamageTypeChoiceFor(
-    weapon,
+    { ...weapon, damageParts: getWeaponDamageParts(weapon, resolvedStats) },
     weaponPartsSetup.pseudoSpell,
     (chosen) => {
       weaponSpell = chosen;
@@ -416,6 +459,10 @@ export function openWeaponAttackRoll(
               useWorldEntities().findCurrentDndEntity(attacker.id)
               ?? port.readAttacker(),
             attackKey,
+            {
+              ...buildWeaponRollContext(weapon),
+              ...(options.flurryStrike ? { flurryStrike: true } : {}),
+            },
           )
         : undefined,
       initialRollMode: weaponAttackRoll.mode,
@@ -427,6 +474,16 @@ export function openWeaponAttackRoll(
         resolvedStats.critThreshold,
       ),
       incomingAttackType,
+      // Безоружный удар — не оружие: срабатывания видят вид «безоружная»
+      unarmedAttack: isUnarmedStrikeWeapon(weapon),
+      // Удар из запаса «Шквала ударов» — для условия «удар из запаса»
+      flurryStrike: options.flurryStrike === true,
+      // Характеристика атаки — для условия срабатываний «атака Силой»
+      attackAbility: resolveWeaponAttackAbility(
+        attacker,
+        weapon,
+        resolvedStats,
+      ),
       evaluateConditionalBonuses: (modalContext: BonusPartsRollContext) => {
         // Хиты цели читаются в момент броска — для условий target.hp.*
         // («Убийца»); предмет броска — для «только этим предметом»
@@ -434,11 +491,10 @@ export function openWeaponAttackRoll(
           ...modalContext,
           target: buildTargetHpContext(undefined, attacker.id),
           combatRound: resolveCombatRound(),
-          itemId: weapon.id,
-          // Свойства оружия — для условия «метательным оружием», дальность
-          // самого оружия — для «дальнобойного оружия»
-          weaponProperties: weapon.weaponProperties ?? [],
-          weaponRangeType: weapon.sourceRangeType ?? weapon.rangeType,
+          // Предмет, свойства и дальность оружия, признак безоружного удара —
+          // для «метательным оружием», «дальнобойного» и «безоружной атаки»
+          ...buildWeaponRollContext(weapon),
+          ...(options.flurryStrike ? { flurryStrike: true } : {}),
         };
 
         // Условный бонус может быть формулой (`@prof`, `@mod.dex`) — от

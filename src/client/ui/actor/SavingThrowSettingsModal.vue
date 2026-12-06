@@ -18,6 +18,7 @@
     AbilityType,
     DnDCustomBonus,
     DnDCustomBonusContext,
+    DnDCustomBonusLevels,
     DnDSavingThrowSettings,
   } from '@vtt/shared/system/dnd.js';
 
@@ -35,11 +36,13 @@
     toStoredSavingThrowSettings,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import {
     MODAL_BUTTON_LABELS,
     SAVING_THROW_SETTINGS_LABELS,
   } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
+  import CustomBonusSaveError from './CustomBonusSaveError.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
 
   interface Props {
@@ -52,11 +55,19 @@
     abilityMods: Record<AbilityType, number>;
     /** Бонус мастерства с учётом эффектов */
     proficiencyBonus: number;
+    /**
+     * Уровни персонажа для источников «Уровень» своих бонусов; у существа
+     * их нет — и источников таких в окне нет
+     */
+    levels?: DnDCustomBonusLevels;
     /** Итоговые спасброски листа — из них берётся вклад активных эффектов */
     saves: Partial<Record<AbilityType, number>>;
   }
 
-  const props = withDefaults(defineProps<Props>(), { settings: undefined });
+  const props = withDefaults(defineProps<Props>(), {
+    settings: undefined,
+    levels: undefined,
+  });
 
   const emit = defineEmits<{
     'update:open': [value: boolean];
@@ -84,6 +95,7 @@
   const bonusContext = computed<DnDCustomBonusContext>(() => ({
     abilityMods: props.abilityMods,
     proficiencyBonus: props.proficiencyBonus,
+    ...props.levels,
   }));
 
   const isOpen = computed({
@@ -214,8 +226,18 @@
     ];
   }
 
+  /** Запрет «Применить», пока формула своего бонуса не разбирается */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    draftCommon.value,
+    ...draftSaves.value.map((draft) => draft.bonuses),
+  ]);
+
   /** Отдаёт настройку наверх и закрывает окно */
   function applySettings(): void {
+    if (isSaveBlocked.value) {
+      return;
+    }
+
     const saves: DnDSavingThrowSettings['saves'] = {};
 
     for (const draft of draftSaves.value) {
@@ -267,6 +289,7 @@
 
           <CustomBonusRows
             v-model="draftCommon"
+            scope="savingThrow"
             :context="bonusContext"
           />
 
@@ -352,11 +375,14 @@
           <CustomBonusRows
             v-if="row.draft.bonuses.length > 0"
             v-model="row.draft.bonuses"
+            scope="savingThrow"
             :context="bonusContext"
             :with-add="false"
             class="border-l-2 border-primary/40 pl-2"
           />
         </div>
+
+        <CustomBonusSaveError :error="saveError" />
 
         <!-- Кнопки -->
         <div class="flex justify-end gap-2 pt-1">
@@ -372,6 +398,7 @@
           <UButton
             color="primary"
             size="sm"
+            :disabled="isSaveBlocked"
             @click.left.exact.prevent="applySettings"
           >
             {{ MODAL_BUTTON_LABELS.apply }}

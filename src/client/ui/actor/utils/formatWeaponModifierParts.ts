@@ -11,6 +11,19 @@ import type { WeaponModifierPart } from '@vtt/shared/system/dnd.js';
 import { formatSignedNumber } from './formatSignedNumber';
 
 /**
+ * Подпись слагаемого без числа: источник и пояснение в скобках. Нужна там,
+ * где число стоит отдельной колонкой (разбор в окне настройки удара).
+ *
+ * @param part - слагаемое разбора
+ * @returns подпись вида «Бонус мастерства» / «Бонус мастерства (нет владения)»
+ */
+export function formatWeaponModifierPartLabel(
+  part: WeaponModifierPart,
+): string {
+  return part.note ? `${part.label} (${part.note})` : part.label;
+}
+
+/**
  * Одно слагаемое строкой: подпись, вклад со знаком и пояснение в скобках.
  *
  * @param part - слагаемое разбора

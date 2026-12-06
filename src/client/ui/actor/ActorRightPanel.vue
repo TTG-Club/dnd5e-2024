@@ -21,7 +21,9 @@
     calculateAbilityModifier,
     getActorAbilityModifiers,
     getActorProficiencyBonus,
+    getCustomBonusDisplayLabel,
     getCustomBonusesValue,
+    getCustomBonusLevels,
     getCustomBonusValue,
     resolveAbilityCheckModifier,
     resolveAbilityCheckRollMode,
@@ -89,6 +91,7 @@
       resolvedStats.value?.abilityBonusContext ?? {
         abilityMods: getActorAbilityModifiers(props.actor),
         proficiencyBonus: getActorProficiencyBonus(props.actor),
+        ...getCustomBonusLevels(props.actor),
       },
   );
 
@@ -199,7 +202,7 @@
 
       if (value !== 0) {
         sources.push({
-          name: bonus.label.trim() || CUSTOM_BONUS_LABELS.unnamed,
+          name: getCustomBonusDisplayLabel(bonus, CUSTOM_BONUS_LABELS.unnamed),
           value,
         });
       }

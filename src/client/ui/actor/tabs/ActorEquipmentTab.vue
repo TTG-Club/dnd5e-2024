@@ -8,6 +8,7 @@
     DnDCurrency,
     DnDGameItem,
     DnDSceneEntity,
+    DnDUnarmedStrikeSettings,
     Spell,
   } from '@vtt/shared/system/dnd.js';
 
@@ -27,6 +28,7 @@
   import { useChatStore } from '@/stores/chatStore';
   import { useHotbarStore } from '@/stores/hotbarStore';
   import {
+    buildEntityUnarmedStrike,
     calculateWeaponAttackModifier,
     calculateWeaponDamageModifier,
     canSpendItemUses,
@@ -124,6 +126,8 @@
   import CurrencyModal from '../CurrencyModal.vue';
   import EquipmentPurchaseModal from '../EquipmentPurchaseModal.vue';
   import SheetStatTile from '../SheetStatTile.vue';
+  import UnarmedStrikeModal from '../UnarmedStrikeModal.vue';
+  import UnarmedStrikeRow from '../UnarmedStrikeRow.vue';
   import { extractSpellFromGameItem } from '../utils/extractSpellFromGameItem';
   import {
     formatMeleeOrRangedDistances,
@@ -152,6 +156,10 @@
     'update:equipment': [equipment: DnDGameItem[]];
     'update:currency': [currency: DnDCurrency];
     'update:carrying-capacity': [capacity: DnDCarryingCapacity];
+    /** Настройка безоружного удара; `undefined` — удар по правилам */
+    'update:unarmed-strike-settings': [
+      settings: DnDUnarmedStrikeSettings | undefined,
+    ];
     'immediate-save': [];
   }>();
 
@@ -184,6 +192,12 @@
      * инвентарь пополняют только перетаскиванием (быстрое окно), её нет
      */
     showAddButton?: boolean;
+    /**
+     * Показывать строку безоружного удара над оружием. Только у листа
+     * персонажа: у существа удары — его действия статблока, а быстрое окно
+     * снаряжения про инвентарь, не про бой
+     */
+    showUnarmedStrike?: boolean;
   }
 
   /**
@@ -1221,6 +1235,82 @@
   }
 
   /**
+   * Плитки атаки и урона оружия — общие у строки предмета и строки
+   * безоружного удара: обе катятся по нажатию.
+   *
+   * @param weapon - оружие (уже с заряженным боеприпасом)
+   * @returns плитки атаки и урона
+   */
+  function getWeaponCombatStats(weapon: DnDGameItem): SheetRowStat[] {
+    return [
+      {
+        key: 'attack',
+        label: EQUIPMENT_STAT_LABELS.attack,
+        value: getWeaponAttackBonusLabel(weapon),
+        tooltip: weaponAttackHint(weapon),
+        accent: true,
+        rollable: true,
+      },
+      {
+        key: SHEET_ROW_DAMAGE_STAT_KEY,
+        label: EQUIPMENT_STAT_LABELS.damage,
+        value: weaponDamageFormulaLabel(weapon),
+        accent: true,
+        rollable: true,
+        ...weaponDamageStatExtras(weapon),
+      },
+    ];
+  }
+
+  // --- Безоружный удар ---
+
+  /**
+   * Безоружный удар листа — тем же входом движка, что у полки действий: с
+   * настройкой из черновика листа, поэтому правка видна до «Сохранить»
+   */
+  const unarmedStrike = computed(() => buildEntityUnarmedStrike(props.entity));
+
+  /** Плитки атаки и урона строки удара */
+  const unarmedStrikeStats = computed(() =>
+    getWeaponCombatStats(unarmedStrike.value),
+  );
+
+  const isUnarmedStrikeModalOpen = ref(false);
+
+  function openUnarmedStrikeModal(): void {
+    isUnarmedStrikeModalOpen.value = true;
+  }
+
+  /** Удар с плитки «Атака» — тем же путём, что удар оружием листа */
+  function rollUnarmedStrike(): void {
+    openRollModal(unarmedStrike.value);
+  }
+
+  /** Только урон удара — плитка «Урон» */
+  function rollUnarmedStrikeDamage(): void {
+    rollWeaponDamage(unarmedStrike.value);
+  }
+
+  /**
+   * Отдаёт настройку удара хозяину листа — так же, как грузоподъёмность: в
+   * режиме правки она копится в черновике до «Сохранить», вне его пишется
+   * сразу.
+   *
+   * @param settings - настройка из окна; `undefined` — удар по правилам
+   */
+  function applyUnarmedStrikeSettings(
+    settings: DnDUnarmedStrikeSettings | undefined,
+  ): void {
+    if (props.isReadOnly) {
+      return;
+    }
+
+    emit('update:unarmed-strike-settings', settings);
+
+    triggerSaveIfNotEdit();
+  }
+
+  /**
    * Плитки параметров строки: боевой параметр предмета (атака и урон оружия,
    * КД доспеха, бонус инструмента), затем цена и вес.
    *
@@ -1234,25 +1324,8 @@
 
     if (item.type === 'weapon' && item.damageParts?.length) {
       // Числа — как у выстрела: бонус заряженного боеприпаса в счёте
-      const weapon = withLoadedAmmunition(inventory.value, item);
-
       stats.push(
-        {
-          key: 'attack',
-          label: EQUIPMENT_STAT_LABELS.attack,
-          value: getWeaponAttackBonusLabel(weapon),
-          tooltip: weaponAttackHint(weapon),
-          accent: true,
-          rollable: true,
-        },
-        {
-          key: SHEET_ROW_DAMAGE_STAT_KEY,
-          label: EQUIPMENT_STAT_LABELS.damage,
-          value: weaponDamageFormulaLabel(weapon),
-          accent: true,
-          rollable: true,
-          ...weaponDamageStatExtras(weapon),
-        },
+        ...getWeaponCombatStats(withLoadedAmmunition(inventory.value, item)),
       );
     } else if (item.type === 'equipment' && item.baseArmorAC) {
       // Щит прибавляет к классу доспеха, а не задаёт его — и показан прибавкой
@@ -1643,6 +1716,17 @@
     -->
     <slot name="note" />
 
+    <!-- Безоружный удар — над оружием и при пустом инвентаре тоже: он есть
+      у каждого персонажа, в инвентаре его нет -->
+    <UnarmedStrikeRow
+      v-if="showUnarmedStrike"
+      :stats="unarmedStrikeStats"
+      :can-configure="!isReadOnly"
+      @roll="rollUnarmedStrike"
+      @roll-damage="rollUnarmedStrikeDamage"
+      @configure="openUnarmedStrikeModal"
+    />
+
     <!-- Индикатор пустого списка -->
     <div
       v-if="inventory.length === 0"
@@ -1733,6 +1817,15 @@
     :strength="strength"
     :actor-size="actorSize"
     @apply="applyCarryingCapacity"
+  />
+
+  <!-- Настройка безоружного удара: разбор и свои бонусы -->
+  <UnarmedStrikeModal
+    v-if="showUnarmedStrike"
+    v-model:open="isUnarmedStrikeModalOpen"
+    :entity="entity"
+    :stats="resolvedStats"
+    @apply="applyUnarmedStrikeSettings"
   />
 
   <!-- Модалка редактирования кошелька -->

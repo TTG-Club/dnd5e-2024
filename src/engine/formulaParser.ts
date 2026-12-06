@@ -20,9 +20,9 @@
  * - Отклоняет любой невалидный ввод
  */
 
-import type { AbilityType, MovementType } from './types.js';
+import type { AbilityType, MovementType, SkillType } from './types.js';
 
-import { isActorEntity } from '@vtt/shared';
+import { isActorEntity, isRecord } from '@vtt/shared';
 
 import { calculateProficiencyBonus } from './calculations.js';
 import { getClassLevels, getTotalLevel } from './classTypes.js';
@@ -30,6 +30,7 @@ import {
   ABILITY_KEYS,
   isCreatureCategory,
   isMovementType,
+  isSkillType,
   MOVEMENT_KEYS,
 } from './consts.js';
 import {
@@ -130,6 +131,22 @@ export interface FormulaContext {
    */
   tempHp?: number;
   /**
+   * Текущие и максимальные хиты — токены `@hp.value` и `@hp.max`. Лист
+   * эффектов берёт их из записи листа (максимум — без прибавок эффектов:
+   * эффект на максимум хитов, читающий итоговый максимум, зависел бы от
+   * себя); свои бонусы оружия — итоговые. Не заданы — токены считаются
+   * ошибкой: хитов у формулы здесь нет.
+   */
+  hitPoints?: { value: number; max: number };
+  /**
+   * Итоговые бонусы навыков — токен `@skill.<навык>`. Итоги навыков пайплайн
+   * считает в самом конце, поэтому их знают только формулы, которые
+   * считаются после него (свои бонусы атаки и урона оружия). Не заданы —
+   * токен считается ошибкой: формула, читающая навык раньше его итога,
+   * получила бы неверное число.
+   */
+  skills?: Readonly<Partial<Record<SkillType, number>>>;
+  /**
    * Сколько отметок каждого ключа лежит на сущности — токен `@tag.<ключ>`:
    * «1к8 за каждую Точку давления» — `(@tag.pressure)к8`. Ключ в токене —
    * латиницей, цифрами и `_`.
@@ -142,6 +159,28 @@ export const HIT_DICE_LEFT_VARIABLE = 'hitDice.left';
 
 /** Переменная текущих временных хитов */
 export const TEMP_HP_VARIABLE = 'hp.temp';
+
+/** Переменная текущих хитов */
+export const HIT_POINTS_VALUE_VARIABLE = 'hp.value';
+
+/** Переменная максимальных хитов */
+export const HIT_POINTS_MAX_VARIABLE = 'hp.max';
+
+/** Переменная бонуса мастерства */
+export const PROFICIENCY_VARIABLE = 'prof';
+
+/** Переменная общего уровня персонажа */
+export const LEVEL_VARIABLE = 'level';
+
+/** Начало переменной итогового бонуса навыка: дальше — ключ навыка */
+export const SKILL_TOTAL_VARIABLE = 'skill';
+
+/**
+ * Начало переменной уровня в своём классе. Одна, без ключа, — уровень в
+ * классе умения; с ключом (`@classLevel.fighter`) — уровень в названном
+ * классе.
+ */
+export const CLASS_LEVEL_VARIABLE = 'classLevel';
 
 /** Начало переменной числа отметок: дальше — ключ отметки */
 export const TAG_COUNT_VARIABLE = 'tag';
@@ -643,15 +682,15 @@ function resolveVariable(
   if (parts.length === 1) {
     const simpleKey = parts[0];
 
-    if (simpleKey === 'prof') {
+    if (simpleKey === PROFICIENCY_VARIABLE) {
       return context.prof;
     }
 
-    if (simpleKey === 'level') {
+    if (simpleKey === LEVEL_VARIABLE) {
       return context.level;
     }
 
-    if (simpleKey === 'classLevel') {
+    if (simpleKey === CLASS_LEVEL_VARIABLE) {
       return context.classLevel ?? context.level;
     }
 
@@ -740,6 +779,45 @@ function resolveVariable(
   // Текущие временные хиты
   if (variablePath === TEMP_HP_VARIABLE) {
     return context.tempHp ?? 0;
+  }
+
+  // Текущие и максимальные хиты
+  if (
+    variablePath === HIT_POINTS_VALUE_VARIABLE
+    || variablePath === HIT_POINTS_MAX_VARIABLE
+  ) {
+    if (!context.hitPoints) {
+      throw new FormulaError(`@${variablePath}: хиты здесь неизвестны`);
+    }
+
+    return variablePath === HIT_POINTS_VALUE_VARIABLE
+      ? context.hitPoints.value
+      : context.hitPoints.max;
+  }
+
+  // Итоговый бонус навыка: @skill.athletics
+  if (parts[0] === SKILL_TOTAL_VARIABLE && parts.length === 2) {
+    const skillKey = parts[1];
+
+    if (!isSkillType(skillKey)) {
+      throw new FormulaError(`Неизвестный навык: @${variablePath}`);
+    }
+
+    const total = context.skills?.[skillKey];
+
+    if (total === undefined) {
+      throw new FormulaError(
+        `@${variablePath}: итог навыка здесь ещё не посчитан`,
+      );
+    }
+
+    return total;
+  }
+
+  // Уровень в названном классе: @classLevel.fighter. Класса у листа нет —
+  // уровень в нём ноль, а не ошибка: класс могли убрать из листа
+  if (parts[0] === CLASS_LEVEL_VARIABLE && parts.length === 2) {
+    return findClassLevelByFormulaKey(context.classLevels, parts[1]);
   }
 
   // Число отметок на сущности: отметки нет — ноль, а не ошибка
@@ -926,6 +1004,42 @@ function countReachedSteps(args: number[]): number {
 
 // ── Вспомогательные функции ───────────────────────────────────
 
+/** Всё, что в ключе класса не буква, не цифра и не `_` (дефис, пробел) */
+const NON_FORMULA_KEY_CHAR_PATTERN = /\W/g;
+
+/**
+ * Ключ класса, каким его пишут в токене `@classLevel.<ключ>`. Имя переменной
+ * формулы состоит из букв, цифр и `_`, а дефис в нём читался бы минусом: у
+ * `psi-warrior` токен — `@classLevel.psi_warrior`.
+ *
+ * @param classKey - ключ класса листа
+ * @returns ключ для токена формулы
+ */
+export function toFormulaClassKey(classKey: string): string {
+  return classKey.replace(NON_FORMULA_KEY_CHAR_PATTERN, '_');
+}
+
+/**
+ * Уровень в классе по ключу из токена: ключ сверяется в записи формулы
+ * ({@link toFormulaClassKey}), поэтому находится и класс с дефисом в ключе.
+ *
+ * @param classLevels - уровни листа по классам
+ * @param formulaKey - ключ класса из токена
+ * @returns уровень; класса нет — ноль
+ */
+function findClassLevelByFormulaKey(
+  classLevels: ReadonlyMap<string, number> | undefined,
+  formulaKey: string,
+): number {
+  for (const [classKey, level] of classLevels ?? []) {
+    if (toFormulaClassKey(classKey) === formulaKey) {
+      return level;
+    }
+  }
+
+  return 0;
+}
+
 /** Проверяет, является ли символ буквой */
 function isAlpha(char: string): boolean {
   return (
@@ -1062,6 +1176,7 @@ export function buildFormulaContext(
     movement: readMovement(actor),
     hitDiceLeft: countHitDiceLeft(actor),
     tempHp: readTempHp(actor),
+    ...withHitPoints(readHitPoints(actor)),
     tags: countTags(actor),
   };
 }
@@ -1141,6 +1256,56 @@ function readTempHp(
   const temp = actor.system.hitPoints?.temp;
 
   return typeof temp === 'number' ? Math.max(0, temp) : 0;
+}
+
+/**
+ * Число из записи листа: поле может отсутствовать — запись приходит из мира.
+ *
+ * @param value - произвольное значение поля
+ * @returns число; не число — `undefined`
+ */
+function readFiniteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/**
+ * Текущие и максимальные хиты по записи листа. Максимум — без прибавок
+ * эффектов: формулу эффекта на максимум хитов он читает до них, и круга нет.
+ * У существа без своих чисел — запас статблока (`average`), как его читает
+ * `hitPoints.ts`.
+ *
+ * @param actor - персонаж или существо
+ * @returns текущие и максимальные хиты; записи хитов нет — `undefined`
+ */
+function readHitPoints(
+  actor:
+    | import('./dndEntities.js').DnDActor
+    | import('./dndEntities.js').DnDCreature,
+): { value: number; max: number } | undefined {
+  const hitPoints: unknown = actor.system.hitPoints;
+
+  if (!isRecord(hitPoints)) {
+    return undefined;
+  }
+
+  const max =
+    readFiniteNumber(hitPoints.max) ?? readFiniteNumber(hitPoints.average) ?? 0;
+
+  return { value: readFiniteNumber(hitPoints.current) ?? max, max };
+}
+
+/**
+ * Поле хитов контекста формул, если хиты известны.
+ *
+ * @param hitPoints - хиты записи листа
+ * @returns часть контекста с хитами либо пустая
+ */
+function withHitPoints(
+  hitPoints: { value: number; max: number } | undefined,
+): Pick<FormulaContext, 'hitPoints'> {
+  return hitPoints ? { hitPoints } : {};
 }
 
 /**
@@ -1352,6 +1517,33 @@ export function validateFormula(formula: string): FormulaValidationResult {
         : 'Невалидная формула';
 
     return { valid: false, error: errorMessage };
+  }
+}
+
+/**
+ * @-переменные формулы — пути без `@` в порядке записи. Формулу сперва
+ * разбирают целиком: у неверной переменных нет.
+ *
+ * @param formula - строка формулы
+ * @returns пути переменных; формула с ошибкой — `undefined`
+ */
+export function listFormulaVariables(formula: string): string[] | undefined {
+  const trimmed = formula.trim();
+
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+
+  try {
+    const tokens = tokenize(trimmed);
+
+    parse(tokens);
+
+    return tokens
+      .filter((token) => token.type === 'variable')
+      .map((token) => token.value);
+  } catch {
+    return undefined;
   }
 }
 

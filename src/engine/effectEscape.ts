@@ -40,6 +40,7 @@ import {
   SOURCE_SAVE_DC,
 } from './activeEffectTypes.js';
 import { combineRollMode } from './attackUtils.js';
+import { GRAPPLED_CONDITION_KEY } from './conditionKeys.js';
 import { buildConditionActiveEffect } from './conditionTemplates.js';
 import { SKILLS_LABELS } from './consts.js';
 import { resolveSaveDc } from './effectSaveDcOwner.js';
@@ -76,9 +77,6 @@ export const EFFECT_ESCAPE_ROLL_MODE_LABELS: Record<
   advantage: 'С преимуществом',
   disadvantage: 'С помехой',
 };
-
-/** Состояние захвата: к нему относятся флаги «вырваться из захвата» */
-const GRAPPLED_CONDITION_KEY = 'grappled';
 
 /** Флаги вырывающегося: любая проверка «вырваться» и только из захвата */
 const ESCAPER_ROLL_FLAGS: Record<

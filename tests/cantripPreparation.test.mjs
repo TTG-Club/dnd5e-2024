@@ -423,7 +423,7 @@ it('the wizard reopens lists by the class table and counts picks against the fre
   // Предел класса до уровня и после — из одной и той же таблицы записи класса
   assert.match(
     wizard,
-    /\{\s*before: classPreparedValue\(actor\.value, classDef\),\s*after: classPreparedValue\(pendingActor\.value, classDef\),\s*\},\s*\);/u,
+    /\{\s*before: classPreparedValue\(actor\.value, classDef\),\s*after: classPreparedValue\(pendingActor\.value, classDef\),\s*\},/u,
   );
 
   // Свободные места — предел листа без уже подготовленного

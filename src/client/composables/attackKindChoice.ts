@@ -20,6 +20,8 @@ import type {
   CreatureAction,
   DnDGameItem,
   SceneDistanceScale,
+  ShoveOutcome,
+  UnarmedStrikeMode,
   WeaponGrip,
 } from '@vtt/shared/system/dnd.js';
 
@@ -29,13 +31,23 @@ import type { SceneTokenDistance } from './useSceneRangeCheck';
 import { useTargetStore } from '@/stores/targetStore';
 import {
   ATTACK_KINDS,
+  DEFAULT_SHOVE_OUTCOME,
+  DEFAULT_UNARMED_STRIKE_MODE,
   getWeaponGrip,
+  isShoveOutcome,
+  isUnarmedManeuver,
+  isUnarmedStrikeMode,
+  isUnarmedStrikeWeapon,
   listCreatureActionAttackKinds,
   listReachableCreatureActionAttackKinds,
   listReachableWeaponAttackKinds,
   listWeaponAttackKinds,
   listWeaponGrips,
   setWeaponGrip,
+  SHOVE_OUTCOME_LABELS,
+  SHOVE_OUTCOMES,
+  UNARMED_STRIKE_MODE_LABELS,
+  UNARMED_STRIKE_MODES,
   WEAPON_GRIPS,
   withCreatureActionAttackKind,
   withMeleeReachBonus,
@@ -54,6 +66,7 @@ import {
 } from '../ui/creature/constants';
 import {
   ATTACK_KIND_PROMPT_LABELS,
+  UNARMED_STRIKE_MODE_PROMPT_LABELS,
   WEAPON_GRIP_PROMPT_LABELS,
 } from '../ui/effect/constants';
 import { runWithEffectVariants } from './effectVariantChoice';
@@ -67,6 +80,16 @@ export interface AttackChoicePreset {
   kind?: AttackKind;
   /** Хват; нет — тот, что запомнен на оружии */
   grip?: WeaponGrip;
+  /** Вариант безоружного удара; нет — урон */
+  unarmedMode?: UnarmedStrikeMode;
+  /** Исход толчка; нет — «Сбить с ног» */
+  shoveOutcome?: ShoveOutcome;
+  /**
+   * Выбор сменил устройство окна (урон ↔ захват или толчок). Свойства окна при
+   * обновлении на месте только сливаются, и окно приёма унаследовало бы бросок
+   * атаки и урон — поэтому прежнее окно закрывается и открывается новое
+   */
+  replaceWindow?: boolean;
 }
 
 /** Что из выбора видит окно броска */
@@ -80,6 +103,19 @@ export interface AttackChoiceView {
    * его на месте, а не закрывает и открывает заново
    */
   inPlace: boolean;
+  /** Вариант безоружного удара; нет — удар не безоружный или урон */
+  unarmedMode?: UnarmedStrikeMode;
+  /** Исход толчка — у варианта «Толчок» */
+  shoveOutcome?: ShoveOutcome;
+}
+
+/** Что ещё спрашивать перед атакой оружием */
+export interface WeaponAttackChoiceOptions {
+  /**
+   * Предлагать у безоружного удара «Захват» и «Толчок». Только у удара с
+   * броском атаки: «только урон» приёмов не знает
+   */
+  maneuvers?: boolean;
 }
 
 /** Переключатель окна без обработчика: что показать и что выбрано */
@@ -116,9 +152,18 @@ interface WeaponGripResolution {
   rollSwitch?: RollSwitchState;
 }
 
+/** Вариант безоружного удара, исход толчка и переключатели окна */
+interface UnarmedModeResolution {
+  mode?: UnarmedStrikeMode;
+  shoveOutcome?: ShoveOutcome;
+  rollSwitches: RollSwitchState[];
+}
+
 /** Ключи переключателей окна: по ним выбор возвращается в {@link AttackChoicePreset} */
 const ATTACK_KIND_SWITCH_KEY = 'kind';
 const WEAPON_GRIP_SWITCH_KEY = 'grip';
+const UNARMED_MODE_SWITCH_KEY = 'unarmedMode';
+const SHOVE_OUTCOME_SWITCH_KEY = 'shoveOutcome';
 
 /**
  * Расстояние от атакующего до выбранной цели на сцене.
@@ -250,6 +295,65 @@ function resolveWeaponGrip(
 }
 
 /**
+ * Решает вариант безоружного удара: «Урон», «Захват» или «Толчок» — и у
+ * толчка его исход. Пока бьющий не выбрал, удар идёт уроном: самый частый
+ * вариант не стоит лишнего щелчка. У оружия и у броска «только урон» выбора
+ * нет.
+ *
+ * @param weapon - оружие удара
+ * @param preset - что выбрано в окне броска
+ * @param offered - спрашивать ли приёмы на этом пути
+ * @returns вариант, исход толчка и переключатели окна
+ */
+function resolveUnarmedMode(
+  weapon: DnDGameItem,
+  preset: AttackChoicePreset,
+  offered: boolean,
+): UnarmedModeResolution {
+  if (!offered || !isUnarmedStrikeWeapon(weapon)) {
+    return { rollSwitches: [] };
+  }
+
+  const mode = preset.unarmedMode ?? DEFAULT_UNARMED_STRIKE_MODE;
+
+  const modeSwitch: RollSwitchState = {
+    key: UNARMED_MODE_SWITCH_KEY,
+    label: UNARMED_STRIKE_MODE_PROMPT_LABELS.group,
+    value: mode,
+    options: UNARMED_STRIKE_MODES.map((candidate) => ({
+      value: candidate,
+      label: UNARMED_STRIKE_MODE_LABELS[candidate],
+      disabled: false,
+    })),
+    hint: UNARMED_STRIKE_MODE_PROMPT_LABELS.hints[mode],
+  };
+
+  if (mode !== 'shove') {
+    return { mode, rollSwitches: [modeSwitch] };
+  }
+
+  const shoveOutcome = preset.shoveOutcome ?? DEFAULT_SHOVE_OUTCOME;
+
+  return {
+    mode,
+    shoveOutcome,
+    rollSwitches: [
+      modeSwitch,
+      {
+        key: SHOVE_OUTCOME_SWITCH_KEY,
+        label: UNARMED_STRIKE_MODE_PROMPT_LABELS.shoveGroup,
+        value: shoveOutcome,
+        options: SHOVE_OUTCOMES.map((candidate) => ({
+          value: candidate,
+          label: SHOVE_OUTCOME_LABELS[candidate],
+          disabled: false,
+        })),
+      },
+    ],
+  };
+}
+
+/**
  * Выбор бросающего после щелчка по переключателю окна. Незнакомое значение
  * выбор не меняет.
  *
@@ -263,15 +367,38 @@ function withSwitchValue(
   switchKey: string,
   value: string,
 ): AttackChoicePreset {
+  // Сам щелчок окна не заменяет — только смена варианта удара ниже
+  const current: AttackChoicePreset = { ...preset, replaceWindow: false };
+
   if (switchKey === ATTACK_KIND_SWITCH_KEY) {
     const kind = ATTACK_KINDS.find((candidate) => candidate === value);
 
-    return kind ? { ...preset, kind } : preset;
+    return kind ? { ...current, kind } : current;
+  }
+
+  if (switchKey === UNARMED_MODE_SWITCH_KEY) {
+    if (!isUnarmedStrikeMode(value)) {
+      return current;
+    }
+
+    const previous = preset.unarmedMode ?? DEFAULT_UNARMED_STRIKE_MODE;
+
+    // Урон и приём — окна разного устройства; захват и толчок — одного
+    const crossesRoll =
+      isUnarmedManeuver(previous) !== isUnarmedManeuver(value);
+
+    return { ...current, unarmedMode: value, replaceWindow: crossesRoll };
+  }
+
+  if (switchKey === SHOVE_OUTCOME_SWITCH_KEY) {
+    return isShoveOutcome(value)
+      ? { ...current, shoveOutcome: value }
+      : current;
   }
 
   const grip = WEAPON_GRIPS.find((candidate) => candidate === value);
 
-  return grip ? { ...preset, grip } : preset;
+  return grip ? { ...current, grip } : current;
 }
 
 /**
@@ -290,10 +417,16 @@ function buildAttackChoiceView(
   preset: AttackChoicePreset,
   reopen: (next: AttackChoicePreset) => void,
 ): AttackChoiceView {
+  // Выбор руками бывает только из окна броска: первое открытие идёт без него
+  const chosenInWindow =
+    preset.kind !== undefined
+    || preset.grip !== undefined
+    || preset.unarmedMode !== undefined
+    || preset.shoveOutcome !== undefined;
+
   return {
     ...(note ? { note } : {}),
-    // Выбор руками бывает только из окна броска: первое открытие идёт без него
-    inPlace: preset.kind !== undefined || preset.grip !== undefined,
+    inPlace: chosenInWindow && preset.replaceWindow !== true,
     rollSwitches: states.flatMap((state) =>
       state
         ? [
@@ -357,12 +490,14 @@ function withAttackerReach<Source extends { reach?: number }>(
  * @param proceed - продолжение с оружием выбранного вида и хвата и выбором для
  *   окна броска; переключатель окна зовёт его снова — с новым выбором
  * @param preset - что уже выбрано в окне броска
+ * @param options - что ещё спрашивать: приёмы безоружного удара
  */
 export function runWeaponAttackChoices(
   sourceWeapon: DnDGameItem,
   attackerId: string | undefined,
   proceed: (chosen: DnDGameItem, attackChoice: AttackChoiceView) => void,
   preset: AttackChoicePreset = {},
+  options: WeaponAttackChoiceOptions = {},
 ): void {
   const weapon = withAttackerReach(sourceWeapon, attackerId);
 
@@ -391,12 +526,31 @@ export function runWeaponAttackChoices(
     );
   }
 
-  const attackChoice = buildAttackChoiceView(
-    kindResolution.note,
-    [kindResolution.rollSwitch, gripResolution.rollSwitch],
+  const unarmedResolution = resolveUnarmedMode(
+    gripResolution.chosen,
     preset,
-    (next) => runWeaponAttackChoices(sourceWeapon, attackerId, proceed, next),
+    options.maneuvers === true,
   );
+
+  const choiceView = buildAttackChoiceView(
+    kindResolution.note,
+    [
+      kindResolution.rollSwitch,
+      gripResolution.rollSwitch,
+      ...unarmedResolution.rollSwitches,
+    ],
+    preset,
+    (next) =>
+      runWeaponAttackChoices(sourceWeapon, attackerId, proceed, next, options),
+  );
+
+  const attackChoice: AttackChoiceView = {
+    ...choiceView,
+    ...(unarmedResolution.mode ? { unarmedMode: unarmedResolution.mode } : {}),
+    ...(unarmedResolution.shoveOutcome
+      ? { shoveOutcome: unarmedResolution.shoveOutcome }
+      : {}),
+  };
 
   runWithEffectVariants(gripResolution.chosen, (ready) =>
     proceed(ready, attackChoice),

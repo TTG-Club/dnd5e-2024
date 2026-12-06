@@ -13,17 +13,18 @@
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
   import {
     ABILITY_OPTIONS,
+    buildWeaponCustomBonusContext,
     describeWeaponAttack,
     describeWeaponDamage,
     describeWeaponDamageDisplay,
     getActorAbilityModifiers,
-    getEntityProficiencyBonus,
     isThrowableMeleeWeapon,
     sumWeaponModifierParts,
     withWeaponAttackKind,
   } from '@vtt/shared/system/dnd.js';
 
   import { formatDamageTileFormula } from '../../composables/damageTypeChoice';
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import { useResolvedStats } from '../../composables/useResolvedStats';
   import {
     DAMAGE_ABILITY_INHERIT,
@@ -45,6 +46,7 @@
     WINDOW_TAB_CONTENT_CLASS,
   } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
+  import CustomBonusSaveError from './CustomBonusSaveError.vue';
   import DamagePartsEditor from './DamagePartsEditor.vue';
   import FormSection from './FormSection.vue';
   import ItemActiveWhenCarriedField from './ItemActiveWhenCarriedField.vue';
@@ -173,15 +175,18 @@
    */
   const draftWeapon = computed(() => buildWeapon());
 
-  /** Числа листа, от которых считается вклад своих бонусов */
-  const bonusContext = computed<DnDCustomBonusContext>(
-    () =>
-      resolvedStats.value?.abilityBonusContext ?? {
-        abilityMods: getActorAbilityModifiers(props.actor),
-        proficiencyBonus: props.actor
-          ? getEntityProficiencyBonus(props.actor)
-          : 0,
-      },
+  /**
+   * Числа листа, от которых считается вклад своих бонусов, — те же, что у
+   * разбора оружия на листе и в броске. Без владельца источников, кроме
+   * числа и характеристик, нет: считать навык или хиты не у кого.
+   */
+  const bonusContext = computed<DnDCustomBonusContext>(() =>
+    props.actor
+      ? buildWeaponCustomBonusContext(props.actor, resolvedStats.value)
+      : {
+          abilityMods: getActorAbilityModifiers(props.actor),
+          proficiencyBonus: 0,
+        },
   );
 
   /**
@@ -351,9 +356,25 @@
     damageParts.value.some((part) => /@mod\./i.test(part.formula)),
   );
 
+  /**
+   * Запрет «Сохранить», пока формула своего бонуса атаки или урона не
+   * разбирается. Бонусы стоят на вкладке «Бой», поэтому причина видна над
+   * кнопками, с какой вкладки ни сохраняй.
+   */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    attackCustomBonuses.value,
+    damageCustomBonuses.value,
+  ]);
+
+  /** «Сохранить» гаснет: нет названия, токен в уроне или ошибка в бонусах */
+  const isSaveDisabled = computed(
+    () =>
+      !name.value.trim() || damageFormulaInvalid.value || isSaveBlocked.value,
+  );
+
   /** Сохраняет форму */
   function handleSave(): void {
-    if (damageFormulaInvalid.value) {
+    if (damageFormulaInvalid.value || isSaveBlocked.value) {
       return;
     }
 
@@ -757,6 +778,7 @@
 
                 <CustomBonusRows
                   v-model="attackCustomBonuses"
+                  scope="weapon"
                   :context="bonusContext"
                 />
 
@@ -849,6 +871,7 @@
 
                   <CustomBonusRows
                     v-model="damageCustomBonuses"
+                    scope="weapon"
                     :context="bonusContext"
                   />
                 </div>
@@ -1043,6 +1066,11 @@
     </template>
 
     <template #footer>
+      <CustomBonusSaveError
+        :error="saveError"
+        class="mb-2"
+      />
+
       <div class="flex justify-end gap-3">
         <UButton
           :label="MODAL_BUTTON_LABELS.cancel"
@@ -1054,7 +1082,7 @@
         <UButton
           :label="item ? MODAL_BUTTON_LABELS.save : MODAL_BUTTON_LABELS.create"
           color="primary"
-          :disabled="!name.trim() || damageFormulaInvalid"
+          :disabled="isSaveDisabled"
           @click.left.exact.prevent="handleSave"
         />
       </div>

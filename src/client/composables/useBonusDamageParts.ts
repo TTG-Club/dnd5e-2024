@@ -14,6 +14,7 @@ import type {
   FormulaContext,
   ResolvedActorStats,
   RollContext,
+  RollWeapon,
   SneakAttackDoubleSave,
   SneakAttackOption,
   Spell,
@@ -40,9 +41,12 @@ import {
   buildCarrierContext,
   buildPseudoSpell,
   buildSneakAttackOptionTargetEffect,
+  buildWeaponRollContext,
   calculateWeaponDamageModifier,
   collectBonusDamageFormulas,
   countFormulaDice,
+  DAMAGE_DICE_MIN_DIE_KEY,
+  DAMAGE_DICE_REROLL_KEY,
   entityHasDamageStatus,
   entityHasWeaponMastery,
   getCreatureSpellMod,
@@ -56,6 +60,7 @@ import {
   isDndSceneEntity,
   isUseActivatedEffect,
   listEnabledEffects,
+  listEntityGrapplers,
   listEntityMarkSources,
   listSneakAttackOptions,
   passesLandingCondition,
@@ -74,6 +79,7 @@ import {
   resolveSneakAttackDoubleSave,
   resolveSneakAttackMinDie,
   resolveSpellDamageFormula,
+  resolveWeaponDiceThreshold,
   SNEAK_ATTACK_LABEL,
   substituteFormulaVariables,
   sumSneakAttackOptionCost,
@@ -206,10 +212,7 @@ type BonusPartsEvaluator = (
 ) => SpellDamagePartInput[];
 
 /** Оружие броска — то, что читают условия и ключи «только этим предметом» */
-type BonusPartsWeapon = Pick<
-  DnDGameItem,
-  'id' | 'weaponProperties' | 'rangeType' | 'sourceRangeType'
->;
+type BonusPartsWeapon = RollWeapon;
 
 /** Приём Хитрого удара в окне атаки */
 export interface SneakAttackOptionPreview {
@@ -450,6 +453,41 @@ export function hasSpellBonusDamage(effects: readonly ActiveEffect[]): boolean {
   return hasBonusDamageFormulas(effects, 'damage.spell');
 }
 
+/** Правила костей самого оружия: переброс и наименьшее значение */
+interface WeaponDiceRules {
+  rerollAtMost?: number;
+  minDie?: number;
+}
+
+/**
+ * Части урона оружия с правилами его костей. Лечение и вычеты не трогаются:
+ * правила — о костях урона.
+ *
+ * @param parts - части урона оружия
+ * @param rules - переброс и наименьшее значение; нет — части как есть
+ * @returns части с правилами костей
+ */
+function withWeaponDiceRules(
+  parts: SpellDamagePartInput[],
+  rules: WeaponDiceRules,
+): SpellDamagePartInput[] {
+  if (rules.rerollAtMost === undefined && rules.minDie === undefined) {
+    return parts;
+  }
+
+  return parts.map((part) =>
+    part.isHealing
+      ? part
+      : {
+          ...part,
+          ...(rules.rerollAtMost === undefined
+            ? {}
+            : { rerollAtMost: rules.rerollAtMost }),
+          ...(rules.minDie === undefined ? {} : { minDie: rules.minDie }),
+        },
+  );
+}
+
 /**
  * Собирает плоский бонус урона заклинаниями отдельной бонус-частью каста.
  *
@@ -506,6 +544,7 @@ export function useBonusDamageParts() {
         creatureType?: CreatureCategory;
         extraCreatureTypes: CreatureCategory[];
         markedBy: string[];
+        grappledBy: string[];
         entityId: string;
         adjacentAllies?: readonly AdjacentAllyState[];
         hasActed?: boolean;
@@ -539,6 +578,8 @@ export function useBonusDamageParts() {
       extraCreatureTypes: resolveEntityExtraCreatureTypes(entity),
       // Кто пометил цель — для условия «цель помечена мной» (Метка охотника)
       markedBy: listEntityMarkSources(entity),
+      // Кто держит цель в захвате — для «цель схвачена мной» (Борец)
+      grappledBy: listEntityGrapplers(entity),
       // Ходила ли цель в этом бою — для «Ликвидации» Убийцы
       hasActed: hasEntityActedInCombat(entity.id),
     };
@@ -813,14 +854,9 @@ export function useBonusDamageParts() {
       self: carrier,
       // Предмет броска: по нему работает «только этим предметом», по его
       // свойствам — условие «метательным оружием», по его дальности —
-      // «дальнобойное оружие» (самого оружия, а не вида атаки)
-      ...(weapon === undefined
-        ? {}
-        : {
-            itemId: weapon.id,
-            weaponProperties: weapon.weaponProperties ?? [],
-            weaponRangeType: weapon.sourceRangeType ?? weapon.rangeType,
-          }),
+      // «дальнобойное оружие» (самого оружия, а не вида атаки), по виду —
+      // «безоружная атака»
+      ...(weapon === undefined ? {} : buildWeaponRollContext(weapon)),
     };
 
     return { rollContext, targetHp };
@@ -958,9 +994,37 @@ export function useBonusDamageParts() {
       resolvedStats,
     );
 
-    const baseParts = withFlatDamageBonus(resolvedParts, flatDamageMod);
-
     const formulaContext = buildEntityFormulaContext(actor, resolvedStats);
+
+    // Переброс и наименьшее значение костей самого оружия («Драчун в
+    // таверне», «Сражение большим оружием»): условие строки — по оружию и
+    // носителю, в момент открытия окна
+    const diceRollContext: RollContext = {
+      hasAdvantage: false,
+      hasDisadvantage: false,
+      ...buildWeaponRollContext(weapon),
+      self: buildCarrierContext(actor),
+    };
+
+    const diceRules = {
+      rerollAtMost: resolveWeaponDiceThreshold(
+        effects,
+        DAMAGE_DICE_REROLL_KEY,
+        diceRollContext,
+        formulaContext,
+      ),
+      minDie: resolveWeaponDiceThreshold(
+        effects,
+        DAMAGE_DICE_MIN_DIE_KEY,
+        diceRollContext,
+        formulaContext,
+      ),
+    };
+
+    const baseParts = withWeaponDiceRules(
+      withFlatDamageBonus(resolvedParts, flatDamageMod),
+      diceRules,
+    );
 
     // Контекст тот же, что у основной формулы урона: @mod.<abil>, @prof,
     // @level (@mod.spell у оружия недоступен — нет контекста заклинания)

@@ -120,6 +120,8 @@ describe('вычет кости из урона', () => {
       isDeductionFormula: engine.isDeductionFormula,
       toRollerFormula: engine.toRollerFormula,
       raiseDiceToMinimum: engine.raiseDiceToMinimum,
+      rerollLowDice: engine.rerollLowDice,
+      rollSingleDie: () => 1,
       rollOnRollParts: { value: (parts) => applied.push(...parts) },
     };
 

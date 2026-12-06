@@ -79,6 +79,18 @@ export const ACTION_SHELF_BUTTONS = {
   /** Значок, если ядро не приняло набор значков системы */
   attackFallbackIcon: 'tabler:sword',
   attackHotkey: 'KeyQ',
+  /**
+   * Подсказка «Безоружной атаки» — одной строкой: ядро схлопывает переносы.
+   * Числа уже подписи: бонус атаки со знаком, урон формулой плитки, Сл
+   * захвата и толчка
+   */
+  attackTooltip: (
+    attack: string,
+    damage: string,
+    damageType: string,
+    maneuverDc: string,
+  ): string =>
+    `Атака ${attack} · ${`${damage} ${damageType}`.trim()} · Захват и толчок Сл ${maneuverDc}`,
   hideId: 'hide',
   hide: 'Спрятаться',
   hideHotkey: 'KeyE',
@@ -123,8 +135,6 @@ export const ACTION_SHELF_BUTTONS = {
     `Левитация: держится в воздухе, только вверх или вниз, до ${rise} за перемещение`,
   levitateActiveTooltip:
     'Левитация: фишка поднимается и опускается на месте. Эта кнопка — опуститься',
-  /** Причина недоступной кнопки */
-  inDevelopment: 'В разработке',
   /** Причина недоступной кнопки, пока не выбран свой герой */
   noHero: 'Выберите своего героя на сцене',
 } as const;

@@ -19,6 +19,7 @@
     AbilityType,
     DnDCustomBonus,
     DnDCustomBonusContext,
+    DnDCustomBonusLevels,
     DnDSkillSettings,
     ProficiencyLevel,
     SkillType,
@@ -51,12 +52,14 @@
     toStoredSkillSettings,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import {
     MODAL_BUTTON_LABELS,
     SKILL_GROUP_LABEL_CLASS,
     SKILL_SETTINGS_LABELS,
   } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
+  import CustomBonusSaveError from './CustomBonusSaveError.vue';
   import ProficiencyIndicator from './ProficiencyIndicator.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
 
@@ -73,6 +76,11 @@
     abilityMods: Record<AbilityType, number>;
     /** Бонус мастерства с учётом эффектов */
     proficiencyBonus: number;
+    /**
+     * Уровни персонажа для источников «Уровень» своих бонусов; у существа
+     * их нет — и источников таких в окне нет
+     */
+    levels?: DnDCustomBonusLevels;
     /** Итоговые навыки листа — из них берётся вклад активных эффектов */
     skills: Partial<Record<SkillType, number>>;
     /**
@@ -84,6 +92,7 @@
 
   const props = withDefaults(defineProps<Props>(), {
     settings: undefined,
+    levels: undefined,
   });
 
   const emit = defineEmits<{
@@ -118,6 +127,7 @@
   const bonusContext = computed<DnDCustomBonusContext>(() => ({
     abilityMods: props.abilityMods,
     proficiencyBonus: props.proficiencyBonus,
+    ...props.levels,
   }));
 
   const isOpen = computed({
@@ -381,8 +391,17 @@
     draftSkills.value = draftSkills.value.filter((row) => row.id !== draft.id);
   }
 
+  /** Запрет «Применить», пока формула своего бонуса не разбирается */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    ...draftSkills.value.map((draft) => draft.bonuses),
+  ]);
+
   /** Отдаёт настройку наверх и закрывает окно */
   function applySettings(): void {
+    if (isSaveBlocked.value) {
+      return;
+    }
+
     const skills: Partial<Record<SkillType, ProficiencyLevel>> = {};
     const settingsSkills: DnDSkillSettings['skills'] = {};
     const custom: DnDSkillSettings['custom'] = [];
@@ -639,12 +658,15 @@
             <CustomBonusRows
               v-if="row.draft.bonuses.length > 0"
               v-model="row.draft.bonuses"
+              scope="skill"
               :context="bonusContext"
               :with-add="false"
               class="border-l-2 border-primary/40 pl-2"
             />
           </div>
         </template>
+
+        <CustomBonusSaveError :error="saveError" />
 
         <!-- Кнопки -->
         <div class="flex justify-end gap-2 pt-1">
@@ -660,6 +682,7 @@
           <UButton
             color="primary"
             size="sm"
+            :disabled="isSaveBlocked"
             @click.left.exact.prevent="applySettings"
           >
             {{ MODAL_BUTTON_LABELS.apply }}

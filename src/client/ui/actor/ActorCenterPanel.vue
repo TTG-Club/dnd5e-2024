@@ -25,7 +25,9 @@
     calculateAbilityModifier,
     getActorAbilityModifiers,
     getActorProficiencyBonus,
+    getCustomBonusDisplayLabel,
     getCustomBonusesValue,
+    getCustomBonusLevels,
     getCustomBonusValue,
     getCustomSkillValue,
     getDisplayMovement,
@@ -148,10 +150,14 @@
     getActorProficiencyBonus(props.actor, resolvedStats.value),
   );
 
+  /** Уровни персонажа для источников «Уровень» своих бонусов */
+  const customBonusLevels = computed(() => getCustomBonusLevels(props.actor));
+
   /** Числа листа, от которых считается вклад своих бонусов */
   const bonusContext = computed<DnDCustomBonusContext>(() => ({
     abilityMods: sheetAbilityMods.value,
     proficiencyBonus: sheetProficiencyBonus.value,
+    ...customBonusLevels.value,
   }));
 
   /** Конечные скорости передвижения (база + бонусы от эффектов) */
@@ -241,7 +247,10 @@
     }
 
     for (const customBonus of props.actor.system.initiativeBonuses ?? []) {
-      const label = customBonus.label.trim() || CUSTOM_BONUS_LABELS.unnamed;
+      const label = getCustomBonusDisplayLabel(
+        customBonus,
+        CUSTOM_BONUS_LABELS.unnamed,
+      );
 
       parts.push(
         `${label} ${formatSignedNumber(
@@ -429,7 +438,10 @@
     }
 
     for (const bonus of bonuses) {
-      const label = bonus.label.trim() || CUSTOM_BONUS_LABELS.unnamed;
+      const label = getCustomBonusDisplayLabel(
+        bonus,
+        CUSTOM_BONUS_LABELS.unnamed,
+      );
 
       parts.push(
         `${label} ${formatSignedNumber(
@@ -935,6 +947,7 @@
     :settings="actor.system.skillSettings"
     :ability-mods="sheetAbilityMods"
     :proficiency-bonus="sheetProficiencyBonus"
+    :levels="customBonusLevels"
     :skills="resolvedStats?.skills ?? {}"
     :overridden-keys="overriddenSkillKeys"
     @apply="onSkillSettingsApply"

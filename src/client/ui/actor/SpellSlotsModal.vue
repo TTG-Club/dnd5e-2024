@@ -27,8 +27,10 @@
     toStoredSpellSlotSettings,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import { MODAL_BUTTON_LABELS, SPELL_SLOTS_LABELS } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
+  import CustomBonusSaveError from './CustomBonusSaveError.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
 
   interface Props {
@@ -141,8 +143,17 @@
     setLevelBonuses(index, []);
   }
 
+  /** Запрет «Применить», пока формула своего бонуса не разбирается */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    ...draftLevels.value,
+  ]);
+
   /** Отдаёт выправленные бонусы наверх и закрывает окно */
   function applySettings(): void {
+    if (isSaveBlocked.value) {
+      return;
+    }
+
     emit('apply', toStoredSpellSlotSettings(draftSettings.value));
 
     isOpen.value = false;
@@ -234,6 +245,7 @@
             в шапке: своя кнопка «Добавить» в каждой из девяти строк шумела бы -->
           <CustomBonusRows
             v-if="row.bonuses.length > 0"
+            scope="spellSlots"
             :model-value="row.bonuses"
             :context="context"
             :with-add="false"
@@ -241,6 +253,8 @@
             @update:model-value="setLevelBonuses(row.index, $event)"
           />
         </div>
+
+        <CustomBonusSaveError :error="saveError" />
 
         <!-- Кнопки -->
         <div class="flex justify-end gap-2 pt-1">
@@ -256,6 +270,7 @@
           <UButton
             color="primary"
             size="sm"
+            :disabled="isSaveBlocked"
             @click.left.exact.prevent="applySettings"
           >
             {{ MODAL_BUTTON_LABELS.apply }}

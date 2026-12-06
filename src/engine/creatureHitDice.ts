@@ -37,6 +37,7 @@ import {
   getCustomBonusesValue,
   parseAbilityBonuses,
   parseCustomBonuses,
+  withCustomBonusScope,
 } from './customBonuses.js';
 import { findFirstDiceTerm } from './diceFormula.js';
 
@@ -246,7 +247,10 @@ export function getCreatureHitDiceBonusContext(
   const getRecordModifier = (ability: AbilityType): number =>
     calculateAbilityModifier(
       creature.system.abilities[ability]
-        + getCustomBonusesValue(baseContext, abilityBonuses[ability] ?? []),
+        + getCustomBonusesValue(
+          withCustomBonusScope(baseContext, 'abilityScore'),
+          abilityBonuses[ability] ?? [],
+        ),
     );
 
   return {
@@ -290,7 +294,10 @@ export function getCreatureHitPointsCustomBonus(
   context: DnDCustomBonusContext,
   bonuses: unknown,
 ): number {
-  return getCustomBonusesValue(context, parseCustomBonuses(bonuses));
+  return getCustomBonusesValue(
+    withCustomBonusScope(context, 'creatureHitPoints'),
+    parseCustomBonuses(bonuses),
+  );
 }
 
 /**

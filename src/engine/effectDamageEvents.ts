@@ -33,7 +33,10 @@ import type {
 } from './effectTriggerTypes.js';
 import type { SceneOffset } from './forcedMovement.js';
 import type { SceneSight } from './sceneSight.js';
-import type { TriggerEventData } from './triggerConditions.js';
+import type {
+  TriggerAttackKind,
+  TriggerEventData,
+} from './triggerConditions.js';
 import type {
   EffectSaveSpec,
   EntryEffectOptions,
@@ -43,6 +46,7 @@ import type {
   TurnHealingOutcome,
   TurnSaveOutcome,
 } from './turnEffects.js';
+import type { AbilityType } from './types.js';
 
 import { withTokenDisposition } from '@vtt/shared';
 
@@ -403,6 +407,30 @@ function requestDamageEventSave(
 type TriggerEventRun = 'skipped' | 'settled' | 'deferred';
 
 /**
+ * Срабатывание своего эффекта субъекта с ним самим как наложившим. Свой
+ * эффект (умение, черта, предмет) никто не накладывал, и наложенное им на
+ * другую сторону оставалось «ничьим»: состояние без источника, толчок без
+ * опоры. Эффект, наложенный кем-то, возвращается как есть.
+ *
+ * @param subject - субъект: на нём эффект
+ * @param source - срабатывание с источником
+ * @returns срабатывание с наложившим
+ */
+function withSubjectAsApplier(
+  subject: DnDSceneEntity,
+  source: EffectTriggerSource,
+): EffectTriggerSource {
+  if (source.effect.sourceActorId !== undefined) {
+    return source;
+  }
+
+  return {
+    ...source,
+    effect: { ...source.effect, sourceActorId: subject.id },
+  };
+}
+
+/**
  * Получатели действий срабатывания события.
  *
  * @param subject - субъект
@@ -610,14 +638,21 @@ function runTriggerEventSource(
 
   // Данные события привязываются до развилки «спросить человека или нет»:
   // после согласия срабатывание выполняется тем же, чем выполнилось бы сразу
-  const eventSource = bindEventDamageType(subject, rawSource, eventData);
+  const boundSource = bindEventDamageType(subject, rawSource, eventData);
 
+  // Получатели — по эффекту как он есть: «наложившему» у своего эффекта
+  // субъекта нет никого, и срабатывание молчит
   const recipients = resolveTriggerRecipients(
     subject,
-    eventSource,
+    boundSource,
     eventData,
     options,
   );
+
+  // Наложенное другим своим эффектом помнит наложившим самого субъекта:
+  // «Схвачен» от «Борца» держит монах — «цель схвачена мной» и «вырваться»
+  // знают, против кого
+  const eventSource = withSubjectAsApplier(subject, boundSource);
 
   // Эффект, снятый раньше в этой же серии, больше не срабатывает
   const removed =
@@ -1098,6 +1133,15 @@ export interface AttackRollEventOptions extends TriggerEventOptions {
   critical?: boolean;
   /** Кости Скрытой атаки вошли в урон этой (попавшей) атаки */
   sneakAttack?: boolean;
+  /**
+   * Вид атаки: рукопашная или дальнобойная, оружием или безоружная. Нет —
+   * вид неизвестен, и части условия о виде НЕ выполняются
+   */
+  kinds?: readonly TriggerAttackKind[];
+  /** Характеристика, которой считается атака */
+  ability?: AbilityType;
+  /** Удар из запаса бесплатных ударов («Шквал ударов») */
+  flurry?: boolean;
 }
 
 /**
@@ -1157,21 +1201,32 @@ export function settleAttackRollTriggers(
       ? attackTarget?.id
       : undefined;
 
+  const kinds = options.kinds ?? [];
+
+  // Об атаке известно хоть что-то: попала ли, чем бьют, какой
+  // характеристикой. Ничего — данных атаки у события нет вовсе
+  const attackKnown =
+    options.landed !== undefined
+    || kinds.length > 0
+    || options.ability !== undefined;
+
   const eventData: TriggerEventData = {
     other: options.other,
     roll: options.roll,
-    ...(options.landed === undefined
-      ? {}
-      : {
+    ...(attackKnown
+      ? {
           attack: {
-            kinds: [],
-            landed: options.landed,
+            kinds,
+            ...(options.landed === undefined ? {} : { landed: options.landed }),
+            ...(options.ability ? { ability: options.ability } : {}),
             ...(criticalTargetId === undefined ? {} : { criticalTargetId }),
             ...(options.landed === true && options.sneakAttack === true
               ? { sneakAttack: true }
               : {}),
+            ...(options.flurry === true ? { flurry: true } : {}),
           },
-        }),
+        }
+      : {}),
   };
 
   for (const source of listAttackRollSources(subject, role, 'server')) {

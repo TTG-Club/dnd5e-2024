@@ -190,7 +190,7 @@ calculateWeaponAttackModifier(actor, weapon, resolvedStats?)
    ├─ weapon.magicBonus (при isMagical)                    ← магический бонус
    ├─ getWeaponAmmunitionParts(weapon)                     ← боеприпас
    ├─ resolvedStats.attackBonuses[melee|ranged]            ← Active Effects
-   └─ weapon.attackCustomBonuses[]                         ← свои бонусы оружия
+   └─ weapon.attackCustomBonuses[]                         ← свои бонусы оружия (в т. ч. формулы: навык, хиты, уровни — README, § «Свои бонусы «от чего угодно»»)
 
 calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
 └─ sum(describeWeaponDamage(actor, weapon, resolvedStats))

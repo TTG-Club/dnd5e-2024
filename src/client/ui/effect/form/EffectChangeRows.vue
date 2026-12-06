@@ -38,12 +38,15 @@
     isEffectModifierSubmenu,
     isEffectTargetKey,
     isIgnoredAlternativesCondition,
+    isMultiOptionValueKey,
     isNoOpEffectChange,
     isOptionValueKey,
     isRollTimeDiceKey,
+    joinWeaponOverrideList,
     MAX_EFFECT_CHANGE_STEP,
     SNEAK_ATTACK_DAMAGE_KEY,
     SNEAK_ATTACK_DICE_KEY,
+    splitWeaponOverrideList,
     toStoredEffectChangeValue,
     validateChangeOptionValue,
     validateFormula,
@@ -231,6 +234,11 @@
           : EFFECT_CHANGE_ROW_LABELS.keyPlaceholder,
         valueError: valueError(change),
         valueOptions: getChangeValueOptions(change.key),
+        // Характеристика и тип урона оружия — несколькими пунктами: «лучшая
+        // из» и «тип на выбор»; одно значение — замена, как раньше
+        multiValue: isMultiOptionValueKey(change.key)
+          ? splitWeaponOverrideList(change.value)
+          : undefined,
         // «Вычесть» — только в форме: в данных это «Добавить» с минусом
         modeChoice: getEffectChangeModeChoice(change),
         shownValue: getEffectChangeShownValue(change),
@@ -358,6 +366,16 @@
         value: toStoredEffectChangeValue(change, String(value)),
       });
     }
+  }
+
+  /**
+   * Меняет значение-список строки: выбранные пункты через запятую.
+   *
+   * @param index - номер строки
+   * @param values - выбранные значения
+   */
+  function updateMultiValue(index: number, values: string[]): void {
+    updateChange(index, { value: joinWeaponOverrideList(values) });
   }
 
   /**
@@ -620,7 +638,23 @@
       <UFormField :error="row.valueError">
         <div class="flex flex-col gap-1">
           <UTooltip
-            v-if="row.valueOptions"
+            v-if="row.valueOptions && row.multiValue"
+            :text="EFFECT_CHANGE_ROW_LABELS.multiValue"
+          >
+            <USelect
+              :model-value="row.multiValue"
+              :items="row.valueOptions"
+              value-key="value"
+              multiple
+              size="sm"
+              class="w-full"
+              :portal="false"
+              @update:model-value="updateMultiValue(row.index, $event)"
+            />
+          </UTooltip>
+
+          <UTooltip
+            v-else-if="row.valueOptions"
             :text="EFFECT_CHANGE_ROW_LABELS.value"
           >
             <USelect

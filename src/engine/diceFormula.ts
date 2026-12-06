@@ -440,3 +440,27 @@ export function formatDiceFormula(formula: string): string {
     })
     .join('');
 }
+
+/** Кость в формуле для оценки среднего: число (может не быть), буква, грань */
+const DICE_AVERAGE_TERM_PATTERN = /(\d*)\s*([кдd])\s*(\d+)/gi;
+
+/**
+ * Средний итог костей формулы — по нему сравниваются источники: «наибольшая»
+ * Скрытая атака, большая кость безоружного удара. Числа без костей не
+ * считаются.
+ *
+ * @param formula - формула с подставленными числами
+ * @returns среднее костей
+ */
+export function estimateDiceAverage(formula: string): number {
+  let average = 0;
+
+  for (const match of formula.matchAll(DICE_AVERAGE_TERM_PATTERN)) {
+    const count = match[1] ? Number(match[1]) : 1;
+    const faces = Number(match[3]);
+
+    average += (count * (faces + 1)) / 2;
+  }
+
+  return average;
+}
