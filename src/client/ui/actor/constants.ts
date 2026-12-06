@@ -2691,6 +2691,7 @@ export const ACTOR_TOKEN_PLACEHOLDER_ICON = 'tabler:user';
 /** Подписи окна настроек, свои у листа персонажа */
 export const ACTOR_SETTINGS_LABELS = {
   title: 'Настройки персонажа',
+  entityId: 'ID персонажа',
   visibleToAllHint:
     'Игроки смогут видеть этого персонажа, но не смогут управлять им.',
   creatureType: 'Тип существа',

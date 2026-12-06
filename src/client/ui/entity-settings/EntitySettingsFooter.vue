@@ -1,10 +1,10 @@
 <script setup lang="ts">
-  /** Подвал окна настроек: ID сущности, удаление, отмена и сохранение */
+  /** Подвал окна настроек: удаление, отмена и сохранение */
   import { MODAL_BUTTON_LABELS } from '../actor/constants';
 
   defineProps<{
-    /** ID сущности мира; у сущности не из мира его нет — и удалять нечего */
-    entityId?: string;
+    /** Сущность есть в мире: у той, что ещё не из мира, удалять нечего */
+    canDelete: boolean;
     /** Править может мастер или владелец */
     canEdit: boolean;
     isSaving: boolean;
@@ -20,19 +20,11 @@
 
 <template>
   <div class="flex w-full items-center justify-between gap-3">
-    <div class="flex min-w-0 items-center gap-3">
-      <span
-        v-if="entityId"
-        class="truncate text-xs text-dimmed"
-      >
-        ID: {{ entityId }}
-      </span>
-
+    <div class="flex min-w-0 items-center">
       <UButton
-        v-if="canEdit && entityId"
+        v-if="canEdit && canDelete"
         color="error"
         variant="ghost"
-        size="xs"
         icon="tabler:trash"
         @click.left.exact.prevent="emit('remove')"
       >

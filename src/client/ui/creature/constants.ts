@@ -928,6 +928,7 @@ export const CREATURE_NO_ALIGNMENT = 'Без мировоззрения';
  */
 export const CREATURE_SETTINGS_LABELS = {
   title: 'Настройки существа',
+  entityId: 'ID существа',
   visibleToAllHint:
     'Игроки смогут видеть это существо, но не смогут управлять им '
     + '(управление — только у владельца и ГМа).',

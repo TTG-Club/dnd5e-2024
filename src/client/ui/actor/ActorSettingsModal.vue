@@ -454,6 +454,17 @@
                     :disabled="!isAdmin"
                   />
                 </SettingsRow>
+
+                <!-- ID — строкой настроек, как в окне настроек объекта
+                     приложения: в подвале он теснил кнопки -->
+                <SettingsRow
+                  v-if="actorId"
+                  :label="ACTOR_SETTINGS_LABELS.entityId"
+                >
+                  <span class="font-mono text-xs text-muted select-all">
+                    {{ actorId }}
+                  </span>
+                </SettingsRow>
               </SettingsGroup>
 
               <SettingsGroup>
@@ -561,7 +572,7 @@
 
     <template #footer>
       <EntitySettingsFooter
-        :entity-id="actorId"
+        :can-delete="Boolean(actorId)"
         :can-edit="canEditToken"
         :is-saving="isSaving"
         :has-changes="hasChanges"
