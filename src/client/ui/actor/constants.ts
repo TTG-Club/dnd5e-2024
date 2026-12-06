@@ -251,9 +251,9 @@ export const HEADER_BUTTON_SURFACE_CLASS =
   'border border-default/50 bg-elevated/60 backdrop-blur-md';
 
 /**
- * Оформление круглой кнопки в шапке окна: настройки, свернуть, закрыть. Одно на
- * лист персонажа, лист существа и окно раздела компендиума — кнопки шапки
- * означают везде одно и то же и не должны выглядеть по-разному.
+ * Оформление круглой кнопки в шапке листа: настройки, свернуть, закрыть. Одно на
+ * лист персонажа и лист существа. Подложка плотнее, чем у кнопок шапки обычного
+ * окна (`WINDOW_HEADER_BUTTON_CLASS`): под шапкой листа лежит картинка.
  */
 export const HEADER_ROUND_BUTTON_CLASS = `flex h-8 w-8 items-center justify-center rounded-full ${HEADER_BUTTON_SURFACE_CLASS} text-muted transition-colors hover:bg-accented hover:text-highlighted`;
 

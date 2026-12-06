@@ -27,6 +27,7 @@
   import ItemDetailTabs from '../actor/ItemDetailTabs.vue';
   import ItemEffectsView from '../actor/ItemEffectsView.vue';
   import { resolveRecordAttackDistances } from '../actor/utils/formatAttackDistances';
+  import { WindowHeaderButton } from '../window';
   import {
     CREATURE_ACTION_DETAIL_LABELS,
     CREATURE_ACTION_MENU_LABELS,
@@ -248,18 +249,12 @@
     @bring-to-front="emit('bring-to-front')"
   >
     <template #header-extra>
-      <UTooltip
+      <WindowHeaderButton
         v-if="showAttackButton"
-        :text="attackTooltip"
-      >
-        <UButton
-          icon="tabler:swords"
-          size="xs"
-          color="error"
-          variant="soft"
-          @click.left.exact.prevent="emit('attack')"
-        />
-      </UTooltip>
+        icon="tabler:swords"
+        :label="attackTooltip"
+        @click="emit('attack')"
+      />
     </template>
 
     <template #body>
