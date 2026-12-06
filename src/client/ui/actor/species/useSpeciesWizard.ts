@@ -30,6 +30,7 @@ import {
   buildFeatGrantEffect,
   buildTakenFeat,
   calculateProficiencyBonus,
+  collectGrantedSpellAbilityChoices,
   collectSpeciesFeatDataSources,
   collectSpeciesGrantedSpellSources,
   collectSubspecies,
@@ -581,9 +582,11 @@ export function useSpeciesWizard(
     ).map((source) => ({
       ...source,
       // Выбор с уровнем открытия выше текущего отложен до повышения уровня
-      preparedChoices: prepareFeatChoices(
-        openFeatChoicesAtLevel(source.featData.choices, totalLevel.value),
-      ),
+      preparedChoices: prepareFeatChoices([
+        ...openFeatChoicesAtLevel(source.featData.choices, totalLevel.value),
+        // Характеристика групп выдачи, где она на выбор игрока
+        ...collectGrantedSpellAbilityChoices(source.featData),
+      ]),
     }));
   });
 

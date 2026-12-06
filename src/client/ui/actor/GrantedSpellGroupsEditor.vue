@@ -97,7 +97,8 @@
    *
    * Не только три «заклинательные»: заклинание, выданное записью, может считаться
    * от любой характеристики, и урезанный набор просто нельзя было бы заполнить.
-   * Пустое значение — «от класса», и его отдаёт `clearable` селекта.
+   * Отметить можно несколько: тогда игрок выберет одну из них при взятии
+   * записи. Ни одной — «от класса»; снять все отметки и есть сброс.
    */
   const abilityOptions = ABILITY_OPTIONS.map((option) => ({
     value: option.value,
@@ -357,11 +358,11 @@
           </template>
 
           <USelectMenu
-            v-model="group.spellcastingAbility"
+            v-model="group.spellcastingAbilities"
             :items="abilityOptions"
             value-key="value"
             label-key="label"
-            clearable
+            multiple
             :placeholder="GRANTED_SPELL_GROUPS_LABELS.abilityPlaceholder"
             class="w-full"
           />

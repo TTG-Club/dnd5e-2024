@@ -15,6 +15,7 @@ import type { AbilityType } from './types.js';
 
 import { generateId } from '@vtt/shared';
 
+import { ABILITY_OPTIONS, isAbilityType } from './consts.js';
 import { countsTowardPreparedSpells } from './preparedSpells.js';
 
 // ── Типы ──────────────────────────────────────────────────────
@@ -103,6 +104,95 @@ export interface ClassSpellListRequest {
   grantKind?: SpellGrantKind;
   /** Ключ умения-источника (см. {@link GrantedSpellSource.featureKey}) */
   featureKey?: string;
+}
+
+/**
+ * Начало ключа вопроса «какая характеристика» у группы выдачи заклинаний. Ключ
+ * выдуманный, в записи его нет: под ним лист хранит ответ игрока, и по нему
+ * вопрос группы отличается от выбора характеристики самой записи — ответ ложится
+ * только на заклинания своей группы.
+ */
+export const GRANTED_SPELL_ABILITY_CHOICE_KEY_PREFIX = 'grantedSpellAbility#';
+
+/** Поля характеристики у группы выдачи: и у перечисленных, и у списка класса. */
+export interface GrantedSpellAbilityFields {
+  /** Одна характеристика группы — выбирать нечего */
+  spellcastingAbility?: AbilityType;
+  /** Характеристики на выбор игрока */
+  spellcastingAbilityOptions?: ReadonlyArray<AbilityType>;
+}
+
+/**
+ * Характеристики группы, из которых выбирает игрок, — в порядке листа и без
+ * повторов. Порядок общий, чтобы «Мудрость или Интеллект» и «Интеллект или
+ * Мудрость» были одним вопросом.
+ *
+ * @param group - группа выдачи
+ * @returns варианты выбора; пусто — характеристика задана жёстко или не задана
+ */
+export function listGrantedSpellAbilityOptions(
+  group: GrantedSpellAbilityFields,
+): AbilityType[] {
+  if (group.spellcastingAbility) {
+    return [];
+  }
+
+  const listed = new Set<string>(group.spellcastingAbilityOptions ?? []);
+
+  return ABILITY_OPTIONS.map((option) => option.value).filter((ability) =>
+    listed.has(ability),
+  );
+}
+
+/**
+ * Ключ вопроса «какая характеристика» для набора вариантов. Группы с одним и тем
+ * же набором делят ключ: это одна фраза книги, и отвечать на неё дважды незачем.
+ *
+ * @param options - варианты из {@link listGrantedSpellAbilityOptions}
+ * @returns ключ вопроса
+ */
+export function grantedSpellAbilityChoiceKey(
+  options: ReadonlyArray<AbilityType>,
+): string {
+  return `${GRANTED_SPELL_ABILITY_CHOICE_KEY_PREFIX}${options.join('-')}`;
+}
+
+/**
+ * Характеристика заклинаний группы выдачи: заданная жёстко либо названная
+ * игроком из её вариантов.
+ *
+ * Ответ вне вариантов группы не принимается: набор могли сузить уже после того,
+ * как игрок ответил. Ответа нет — `undefined`, и характеристику берут выше, у
+ * записи или класса: так считаются и персонажи, созданные до появления вопроса.
+ *
+ * @param group - группа выдачи; не задана — характеристики нет
+ * @param answers - ответы игрока: ключ выбора → значения
+ * @returns характеристика группы либо `undefined`
+ */
+export function resolveGrantedSpellGroupAbility(
+  group: GrantedSpellAbilityFields | undefined,
+  answers: Record<string, string[]> | undefined,
+): AbilityType | undefined {
+  if (!group) {
+    return undefined;
+  }
+
+  if (group.spellcastingAbility) {
+    return group.spellcastingAbility;
+  }
+
+  const options = listGrantedSpellAbilityOptions(group);
+  const [only] = options;
+
+  // Один вариант — не вопрос: сайт пишет его прежним полем, но запись, собранная
+  // иначе, не должна из-за этого остаться без характеристики
+  if (options.length === 1) {
+    return only;
+  }
+
+  const answer = answers?.[grantedSpellAbilityChoiceKey(options)]?.[0];
+
+  return isAbilityType(answer) && options.includes(answer) ? answer : undefined;
 }
 
 /** Заклинания одного пака — вход разворота списков классов. */
@@ -213,11 +303,14 @@ export interface SheetClassFeature extends LeveledFeatureWithGrantedSpells {
  *
  * @param features - все умения класса и активного подкласса
  * @param classLevel - получаемый уровень класса
+ * @param answers - ответы игрока на выборы уровня: из них берётся характеристика
+ *   группы, у которой она на выбор
  * @returns плоский список связей без дубликатов по ID заклинания
  */
 export function collectGrantedSpellSourcesForClassLevel(
   features: ReadonlyArray<LeveledFeatureWithGrantedSpells>,
   classLevel: number,
+  answers?: Record<string, string[]>,
 ): GrantedSpellSource[] {
   const sources: GrantedSpellSource[] = [];
   const seenSpellIds = new Set<string>();
@@ -263,7 +356,8 @@ export function collectGrantedSpellSourcesForClassLevel(
           group?.alwaysPrepared
           ?? feature.featData?.grantedSpellsAlwaysPrepared,
         castingAbility:
-          group?.spellcastingAbility ?? feature.featData?.spellcastingAbility,
+          resolveGrantedSpellGroupAbility(group, answers)
+          ?? feature.featData?.spellcastingAbility,
         grantKind: 'class',
       });
     }
@@ -324,6 +418,8 @@ export interface ClassSpellListOffer {
  *   учитывается
  * @param preparedLimit.before - до получения уровня
  * @param preparedLimit.after - после получения уровня
+ * @param answers - ответы игрока на выборы уровня: из них берётся характеристика
+ *   группы, у которой она на выбор
  * @returns предложения по умениям; умения без открывшихся групп пропущены
  */
 export function collectClassSpellListOffers(
@@ -331,6 +427,7 @@ export function collectClassSpellListOffers(
   classLevel: number,
   slotLevels: { before: number; after: number },
   preparedLimit?: { before: number | null; after: number | null },
+  answers?: Record<string, string[]>,
 ): ClassSpellListOffer[] {
   const offers: ClassSpellListOffer[] = [];
 
@@ -373,7 +470,7 @@ export function collectClassSpellListOffers(
         level: group.level,
         maxLevel: group.fromSlots ? slotLevels.after : group.maxLevel,
         alwaysPrepared: group.alwaysPrepared,
-        castingAbility: group.spellcastingAbility,
+        castingAbility: resolveGrantedSpellGroupAbility(group, answers),
         grantKind: 'class',
         featureKey: feature.key,
       });

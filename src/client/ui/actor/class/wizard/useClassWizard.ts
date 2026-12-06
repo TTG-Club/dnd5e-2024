@@ -59,6 +59,7 @@ import {
   collectClassSpellListOffers,
   collectFeatGrantedClassSpellRequests,
   collectFeatGrantedSpellSources,
+  collectGrantedSpellAbilityChoices,
   collectGrantedSpellSourcesForClassLevel,
   collectReferenceOptionGrants,
   COUNTER_FORMULA_TOKENS,
@@ -892,6 +893,62 @@ function featureChoiceReplacementsField(
 }
 
 /**
+ * Дары умения без выборов, до которых персонаж ещё не дорос.
+ *
+ * @param featData - дары умения из справочника
+ * @param level - уровень, который берут сейчас
+ * @returns дары с отобранными выборами
+ */
+function openedFeatData(featData: FeatData, level: number): FeatData {
+  const choices = featData.choices;
+
+  if (!choices?.length) {
+    return featData;
+  }
+
+  // Ступени роста разворачиваются в отдельные выборы со своим уровнем: дальше
+  // их отбирает то же правило, что и выбор, которому уровень задали вручную
+  return {
+    ...featData,
+    choices: expandChoiceScaling(choices).filter(
+      (choice) => !choice.requiredLevel || choice.requiredLevel <= level,
+    ),
+  };
+}
+
+/**
+ * Вопросы даров, которые задают на этом уровне: открытые выборы записи и
+ * характеристика групп выдачи заклинаний, где она на выбор игрока.
+ *
+ * Вопрос про характеристику в сами дары не кладётся: дары уходят на лист, а
+ * выбор характеристики в них означал бы «для всех заклинаний записи».
+ *
+ * @param featData - дары из справочника; у умения их может не быть
+ * @param level - уровень, который берут сейчас
+ * @param ownClassSpells - списки классов, лежащие полем самого умения, мимо
+ *   блоба даров: вопрос про характеристику собирается с обоих мест разом, чтобы
+ *   одинаковый набор не спросили дважды
+ * @returns вопросы даров в порядке показа
+ */
+function openedChoices(
+  featData: FeatData | undefined,
+  level: number,
+  ownClassSpells?: FeatData['grantedClassSpells'],
+): FeatChoice[] {
+  return [
+    ...(featData ? (openedFeatData(featData, level).choices ?? []) : []),
+    ...collectGrantedSpellAbilityChoices({
+      choices: featData?.choices,
+      grantedSpells: featData?.grantedSpells,
+      grantedClassSpells: [
+        ...(featData?.grantedClassSpells ?? []),
+        ...(ownClassSpells ?? []),
+      ],
+    }),
+  ];
+}
+
+/**
  * Состояние мастера класса: шаги взятия уровня, ответы игрока и применение
  * выбранного на лист.
  *
@@ -1722,30 +1779,6 @@ export function useClassWizard(
   });
 
   /**
-   * Дары умения без выборов, до которых персонаж ещё не дорос.
-   *
-   * @param featData - дары умения из справочника
-   * @param level - уровень, который берут сейчас
-   * @returns дары с отобранными выборами
-   */
-  function openedFeatData(featData: FeatData, level: number): FeatData {
-    const choices = featData.choices;
-
-    if (!choices?.length) {
-      return featData;
-    }
-
-    // Ступени роста разворачиваются в отдельные выборы со своим уровнем: дальше
-    // их отбирает то же правило, что и выбор, которому уровень задали вручную
-    return {
-      ...featData,
-      choices: expandChoiceScaling(choices).filter(
-        (choice) => !choice.requiredLevel || choice.requiredLevel <= level,
-      ),
-    };
-  }
-
-  /**
    * Выборы даров уровня, разложенные по строкам, которые их спрашивают.
    *
    * Разбор у каждой строки свой (`prepareFeatChoices`, порядок как у черты:
@@ -1786,7 +1819,7 @@ export function useClassWizard(
     if (level === 1 && classDef.featData) {
       push(
         `${OWN_GRANTS_ROW_PREFIX}${classDef.key}`,
-        openedFeatData(classDef.featData, level).choices,
+        openedChoices(classDef.featData, level),
       );
     }
 
@@ -1795,14 +1828,19 @@ export function useClassWizard(
     if (wizardState.subclassKey && subclassDef?.featData) {
       push(
         `${OWN_GRANTS_ROW_PREFIX}${subclassDef.key}`,
-        openedFeatData(subclassDef.featData, level).choices,
+        openedChoices(subclassDef.featData, level),
       );
     }
 
     for (const feature of levelFeatures.value) {
-      if (!feature.isInformationalOnly && feature.featData) {
-        push(feature.key, openedFeatData(feature.featData, level).choices);
+      if (feature.isInformationalOnly) {
+        continue;
       }
+
+      push(
+        feature.key,
+        openedChoices(feature.featData, level, feature.grantedClassSpells),
+      );
     }
 
     for (const source of reopenedChoiceSources.value) {
@@ -1814,7 +1852,7 @@ export function useClassWizard(
     // вопросами ниоткуда
     for (const grant of levelOptionGrants.value) {
       if (grant.featData) {
-        push(grant.featureKey, openedFeatData(grant.featData, level).choices);
+        push(grant.featureKey, openedChoices(grant.featData, level));
       }
     }
 
@@ -2540,7 +2578,11 @@ export function useClassWizard(
     // умений: «Посвящённый в магию» вместо повышения характеристик обязан
     // положить свои заговоры в книгу
     return [
-      ...collectGrantedSpellSourcesForClassLevel(allFeatures, nextLevel.value),
+      ...collectGrantedSpellSourcesForClassLevel(
+        allFeatures,
+        nextLevel.value,
+        wizardState.featDataChoices,
+      ),
       // Заклинания из блоков даров уровня — класса, подкласса, умений и
       // выбранных вариантов: и выданные без выбора, и названные самим игроком
       // («Договор Гримуара» даёт выбрать три заговора). Тем же кодом, что у
@@ -2635,6 +2677,7 @@ export function useClassWizard(
         before: classPreparedValue(actor.value, classDef),
         after: classPreparedValue(pendingActor.value, classDef),
       },
+      wizardState.featDataChoices,
     );
 
     // Список класса собирается из пака самой записи класса — как и остальная
