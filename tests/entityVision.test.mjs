@@ -109,6 +109,35 @@ describe('зрение сущности для сцены', () => {
     );
   });
 
+  it('ослеплённая сущность не видит: ответ гасит включённое в токене зрение', () => {
+    const blinded = createActor({
+      activeEffects: [createEffect('Слепота', { flags: ['vision.blinded'] })],
+    });
+
+    assert.equal(engine.resolveEntityVision(blinded).enabled, false);
+  });
+
+  it('тёмное зрение ослеплённому не помогает', () => {
+    const blinded = createActor({
+      activeEffects: [
+        owl(),
+        createEffect('Слепота', { flags: ['vision.blinded'] }),
+      ],
+    });
+
+    assert.equal(engine.resolveEntityVision(blinded).enabled, false);
+  });
+
+  it('выключенный эффект слепоты зрение не гасит', () => {
+    const recovered = createActor({
+      activeEffects: [
+        createEffect('Слепота', { flags: ['vision.blinded'], disabled: true }),
+      ],
+    });
+
+    assert.equal(engine.resolveEntityVision(recovered).enabled, undefined);
+  });
+
   it('ответ кэшируется по объекту сущности', () => {
     const actor = createActor({ activeEffects: [owl()] });
 
