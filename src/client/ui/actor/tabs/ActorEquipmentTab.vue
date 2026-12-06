@@ -137,6 +137,12 @@
   import { formatWeaponModifierParts } from '../utils/formatWeaponModifierParts';
   import { getItemIcon } from '../utils/itemIcon';
 
+  /** Заголовок группы предметов, над которым ничего нет */
+  const GROUP_HEADING_FLUSH_CLASS = 'mt-0';
+
+  /** Заголовок группы под другой группой или под строкой безоружного удара */
+  const GROUP_HEADING_SPACED_CLASS = 'mt-5';
+
   const props = defineProps<Props>();
 
   const { resolvedStats } = useResolvedStats(toRef(() => props.entity));
@@ -1277,6 +1283,20 @@
 
   const isUnarmedStrikeModalOpen = ref(false);
 
+  /**
+   * Отступ заголовка группы предметов. Первая группа прижата к верху списка,
+   * только когда над ней ничего нет: под строкой безоружного удара ей нужен
+   * тот же отступ, что и между группами, иначе заголовок липнет к строке.
+   *
+   * @param index - место группы в списке
+   * @returns класс отступа сверху
+   */
+  function getGroupHeadingClass(index: number): string {
+    return index === 0 && !props.showUnarmedStrike
+      ? GROUP_HEADING_FLUSH_CLASS
+      : GROUP_HEADING_SPACED_CLASS;
+  }
+
   function openUnarmedStrikeModal(): void {
     isUnarmedStrikeModalOpen.value = true;
   }
@@ -1750,7 +1770,7 @@
         <!-- Разделитель -->
         <h4
           class="mb-1 text-xs font-semibold tracking-wider text-muted uppercase"
-          :class="index === 0 ? 'mt-0' : 'mt-5'"
+          :class="getGroupHeadingClass(index)"
         >
           {{ group.label }}
         </h4>
