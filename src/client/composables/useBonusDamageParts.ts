@@ -4,6 +4,7 @@ import type {
   ActiveEffect,
   AdjacentAllyState,
   CarrierContext,
+  ConditionWeapon,
   CreatureAction,
   CreatureCategory,
   DnDActor,
@@ -14,7 +15,6 @@ import type {
   FormulaContext,
   ResolvedActorStats,
   RollContext,
-  RollWeapon,
   SneakAttackDoubleSave,
   SneakAttackOption,
   Spell,
@@ -212,7 +212,7 @@ type BonusPartsEvaluator = (
 ) => SpellDamagePartInput[];
 
 /** Оружие броска — то, что читают условия и ключи «только этим предметом» */
-type BonusPartsWeapon = RollWeapon;
+type BonusPartsWeapon = ConditionWeapon;
 
 /** Приём Хитрого удара в окне атаки */
 export interface SneakAttackOptionPreview {

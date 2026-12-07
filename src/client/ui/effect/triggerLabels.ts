@@ -539,6 +539,7 @@ export const EFFECT_TRIGGER_CONDITION_KIND_LABELS: Record<
   otherInDarkness: 'Другая сторона в темноте',
   otherInLight: 'Другая сторона на свету',
   spellVerbal: 'Заклинание с вербальным компонентом',
+  selfTurn: 'Идёт ход носителя (вне боя — всегда)',
 };
 
 /**

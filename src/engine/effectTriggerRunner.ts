@@ -12,7 +12,11 @@
 
 import type { EffectDuration } from '@vtt/shared';
 
-import type { ActiveEffect, EffectSaveTiming } from './activeEffectTypes.js';
+import type {
+  ActiveEffect,
+  EffectEscape,
+  EffectSaveTiming,
+} from './activeEffectTypes.js';
 import type { CreatureCategory } from './creatureTypes.js';
 import type {
   DnDEquipmentCategory,
@@ -110,6 +114,7 @@ import {
   findUnresolvedSaveDc,
   formatUnresolvedSaveDcNote,
 } from './effectSaveDcProblem.js';
+import { SOURCE_SAVE_DC } from './effectSchemaParts.js';
 import { advanceEffectStage, formatEffectStageLabel } from './effectStages.js';
 import {
   isClientAttackRollTrigger,
@@ -171,6 +176,7 @@ import {
   isTriggerConditionMet,
   listConditionCountedTags,
   resolveEventDamageTaken,
+  withActiveTurn,
   withCombatRound,
   withSceneSight,
 } from './triggerConditions.js';
@@ -1202,21 +1208,61 @@ function buildActionTag(
 }
 
 /**
+ * Выход из состояния, наложенного срабатыванием: Сл «источника» (0) без
+ * формулы становится Сл спасброска самого срабатывания — тем же числом, против
+ * которого бросали. Так «Схвачен» от «удара и захвата» несёт Сл вырывания сам,
+ * как захват приёмом, а ведущего не спрашивают. Без спасброска брать Сл
+ * неоткуда — выход остаётся как есть (у захвата его Сл называет бросающий).
+ *
+ * @param escape - выход состояния или автора
+ * @param trigger - срабатывание, которое накладывает состояние (с числами
+ *   владельца в Сл)
+ * @param entity - кто бросал спасбросок срабатывания
+ * @param eventDamage - урон события для `@damage`
+ * @returns выход с Сл
+ */
+function withTriggerSaveEscapeDc(
+  escape: EffectEscape | undefined,
+  trigger: EffectTrigger,
+  entity: DnDSceneEntity,
+  eventDamage: number | undefined,
+): EffectEscape | undefined {
+  const check = escape?.check;
+
+  if (
+    !escape
+    || !check
+    || !trigger.save
+    || check.dc !== SOURCE_SAVE_DC
+    || check.dcFormula !== undefined
+  ) {
+    return escape;
+  }
+
+  return {
+    ...escape,
+    check: { ...check, dc: resolveSaveDc(trigger.save, entity, eventDamage) },
+  };
+}
+
+/**
  * Что кладёт на субъекта действие наложения: копию эффекта, отметку или
  * состояние.
  *
  * @param entity - получатель
  * @param action - действие наложения
- * @param effect - эффект, чьё срабатывание выполняется
+ * @param source - срабатывание с эффектом, который его несёт
  * @param options - откуда пришли наложения
  * @returns длящийся эффект либо `null`, если класть нечего
  */
 function buildActionStatus(
   entity: DnDSceneEntity,
   action: StatusTriggerAction,
-  effect: ActiveEffect,
+  source: EffectTriggerSource,
   options: EntryEffectOptions,
 ): ActiveEffect | null {
+  const { effect } = source;
+
   if (action.type === 'applySelf') {
     const copy = buildEffectStatusCopy(effect, options.sourceAreaId);
 
@@ -1262,7 +1308,15 @@ function buildActionStatus(
   // Выход самого состояния (захват) уступает выходу автора, а запертому
   // состоянию не положен вовсе: его снимает только то, что наложило
   const { escape: conditionEscape, ...conditionBase } = condition;
-  const escape = action.escape ?? (action.locked ? undefined : conditionEscape);
+
+  // Сл выхода «Сл источника» (0) у срабатывания со спасброском — Сл этого
+  // спасброска: захват срабатыванием держит так же, как захват приёмом
+  const escape = withTriggerSaveEscapeDc(
+    action.escape ?? (action.locked ? undefined : conditionEscape),
+    source.trigger,
+    entity,
+    options.eventDamage,
+  );
 
   return bindStatusToSource(
     withInitializedDuration({
@@ -2131,7 +2185,7 @@ export function applyTriggerEffectActions(
       continue;
     }
 
-    const status = buildActionStatus(entity, action, source.effect, options);
+    const status = buildActionStatus(entity, action, source, options);
 
     // Иммунитет к состоянию — как при наложении атакой: срабатывание — такой
     // же путь наложения, и обходить статблок оно не должно
@@ -3492,13 +3546,16 @@ export function runAttackRollTriggers(
   options: AttackRollTriggerOptions = {},
 ): AttackRollTriggersResult {
   const eventData = withSceneSight(
-    withCombatRound(
-      {
-        other: options.other,
-        roll: options.roll,
-        ...(options.attack ? { attack: options.attack } : {}),
-      },
-      options.combatRound,
+    withActiveTurn(
+      withCombatRound(
+        {
+          other: options.other,
+          roll: options.roll,
+          ...(options.attack ? { attack: options.attack } : {}),
+        },
+        options.combatRound,
+      ),
+      options.activeTurnActorId,
     ),
     options.sight,
   );
@@ -3605,7 +3662,10 @@ export function runSpellCastTriggers(
   return runClientCarrierTriggers(
     entity,
     listSpellCastSources(entity),
-    withCombatRound({ spell: options.spell }, options.combatRound),
+    withActiveTurn(
+      withCombatRound({ spell: options.spell }, options.combatRound),
+      options.activeTurnActorId,
+    ),
     options,
   );
 }

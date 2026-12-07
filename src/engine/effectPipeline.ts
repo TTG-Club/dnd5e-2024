@@ -44,6 +44,7 @@ import type {
   MovementType,
   SkillType,
 } from './types.js';
+import type { ConditionWeapon } from './weaponConditions.js';
 
 import { isCreatureEntity, isRecord } from '@vtt/shared';
 
@@ -58,6 +59,7 @@ import {
   COMBAT_ROUND_AT_LEAST_CONDITION_PREFIX,
   COMBAT_ROUND_CONDITION_PREFIX,
   CONCENTRATION_SAVE_KEY,
+  CONDITION_AND_SEPARATOR,
   conditionHolds,
   DEATH_SAVE_KEY,
   DEFAULT_CRIT_THRESHOLD,
@@ -77,7 +79,6 @@ import {
   JUMP_COST_KEY,
   JUMP_HIGH_KEY,
   JUMP_LONG_KEY,
-  NOT_UNARMED_ATTACK_CONDITION,
   parseWeaponBaseTypeCondition,
   parseWeaponTraitCondition,
   ROLL_ADVANTAGE_CONDITION,
@@ -94,12 +95,8 @@ import {
   TARGET_IS_SOURCE_CONDITION,
   TARGET_NOT_ACTED_CONDITION,
   TARGET_NOT_SOURCE_CONDITION,
-  UNARMED_ATTACK_CONDITION,
   UNARMED_FREE_STRIKES_KEY,
-  WEAPON_CATEGORY_CONDITION_PREFIX,
   WEAPON_DAMAGE_DICE_KEY,
-  WEAPON_PROPERTY_CONDITION_PREFIX,
-  WEAPON_RANGE_CONDITION_PREFIX,
 } from './activeEffectTypes.js';
 import { isArmorProficient } from './armorProficiency.js';
 import {
@@ -195,8 +192,12 @@ import {
   parseSpellcastingSettings,
 } from './spellcastingSettings.js';
 import { findSpellcastingAbility } from './spellUtils.js';
-import { isUnarmedStrikeWeapon } from './unarmedStrike.js';
 import { resolveTokenDarkvision } from './visionUtils.js';
+import {
+  buildWeaponConditionFacts,
+  isWeaponConditionPart,
+  weaponConditionPartHolds,
+} from './weaponConditions.js';
 
 export type { IncomingAttackContext };
 
@@ -445,6 +446,7 @@ export function prepareBaseData(
     abilityDamageBonuses: { melee: {}, ranged: {} },
     weaponOverrides: [],
     effectBonusSources: [],
+    weaponConditionalBonuses: [],
     spellSaveDC: 0,
     activeFlags: new Set<EffectFlagKey>(),
     damageDefenses: {
@@ -853,6 +855,28 @@ function applyChangesPass(
       continue;
     }
 
+    // Бонус оружия с условием об оружии и листе известен без броска: каждое
+    // оружие возьмёт его в своём разборе, а бросок — из разбора
+    const weaponSheet = readWeaponSheetCondition(effect, change);
+
+    if (weaponSheet) {
+      if (
+        weaponSheet.carrierParts.every((part) =>
+          carrierConditionPartMatches(part, carrier),
+        )
+      ) {
+        recordWeaponConditionalBonus(
+          modifiedStats,
+          change,
+          effect.name,
+          weaponSheet.weaponParts,
+          formulaContext,
+        );
+      }
+
+      continue;
+    }
+
     if (skipChangeOnSheet(change, carrier)) {
       continue;
     }
@@ -894,6 +918,9 @@ function applyChangesPass(
   }
 }
 
+/** Ключ «весь наносимый урон»: подходит любому виду урона */
+export const ALL_DAMAGE_KEY = 'damage.all';
+
 /** Ключи плоских бонусов оружия, которые разбор показывает по источникам */
 type WeaponBonusKey =
   'attack.melee' | 'attack.ranged' | 'damage.melee' | 'damage.ranged';
@@ -914,6 +941,160 @@ const WEAPON_BONUS_KEYS: ReadonlySet<string> = new Set<WeaponBonusKey>([
  */
 function isWeaponBonusKey(key: string): key is WeaponBonusKey {
   return WEAPON_BONUS_KEYS.has(key);
+}
+
+/** Условие бонуса оружия, известное без броска: части об оружии и о листе */
+interface WeaponSheetCondition {
+  /** Части об оружии: каждое оружие листа сверяет их само */
+  weaponParts: string[];
+  /** Части о носителе: проверяются по листу */
+  carrierParts: string[];
+}
+
+/**
+ * Условие бонуса оружия, которое известно без броска: каждая часть — об
+ * оружии или о носителе, и хоть одна — об оружии (условие только о носителе
+ * уже считается в суммах листа). «Или» по листу не считается — такое условие
+ * остаётся броску, как и любая часть о цели, броске или ходе.
+ *
+ * Условие строки складывается с условием эффекта, если эффект «только в
+ * бросках»: «+1 к атаке» на эффекте с условием «безоружная атака» — то же,
+ * что строка с этим условием.
+ *
+ * Один ответ на лист и бросок: конвейер по нему кладёт бонус в разбор
+ * оружия, а бросок ({@link evaluateConditionalBonuses}) по нему же его
+ * пропускает — бонус не считается дважды и не теряется.
+ *
+ * @param effect - эффект строки
+ * @param change - строка
+ * @returns части условия либо `undefined`, если строка не такая
+ */
+function readWeaponSheetCondition(
+  effect: Pick<ActiveEffect, 'rollCondition'>,
+  change: EffectChange,
+): WeaponSheetCondition | undefined {
+  if (
+    (!isWeaponBonusKey(change.key) && change.key !== ALL_DAMAGE_KEY)
+    || isDiceFormulaValue(change.value)
+    || readAbilityDamageScope(change) !== undefined
+  ) {
+    return undefined;
+  }
+
+  const conditions = [
+    isRollOnlyEffect(effect) ? effect.rollCondition : undefined,
+    change.condition,
+  ].filter(
+    (condition): condition is string =>
+      condition !== undefined && condition.trim().length > 0,
+  );
+
+  if (
+    conditions.length === 0
+    || conditions.some((condition) => hasConditionAlternatives(condition))
+  ) {
+    return undefined;
+  }
+
+  const parts = conditions.flatMap(splitConditionParts);
+  const weaponParts = parts.filter(isWeaponConditionPart);
+  const carrierParts = parts.filter(isCarrierConditionPart);
+
+  return weaponParts.length > 0
+    && weaponParts.length + carrierParts.length === parts.length
+    ? { weaponParts, carrierParts }
+    : undefined;
+}
+
+/**
+ * Считается ли строка в разборе оружия на листе, а не в броске: бонус атаки
+ * или урона оружия с условием только об оружии и листе.
+ *
+ * @param effect - эффект строки
+ * @param change - строка
+ * @returns `true`, если строка уже сидит в разборе оружия
+ */
+export function isWeaponSheetChange(
+  effect: Pick<ActiveEffect, 'rollCondition'>,
+  change: EffectChange,
+): boolean {
+  return readWeaponSheetCondition(effect, change) !== undefined;
+}
+
+/** Обе ветки оружия по дальности */
+const WEAPON_RANGES: ReadonlyArray<'melee' | 'ranged'> = ['melee', 'ranged'];
+
+/**
+ * Записывает бонус оружия с условием об оружии в статы листа.
+ *
+ * @param stats - статы (клон этого расчёта)
+ * @param change - строка
+ * @param sourceName - название эффекта
+ * @param weaponConditions - части условия об оружии
+ * @param formulaContext - числа листа для формулы
+ */
+function recordWeaponConditionalBonus(
+  stats: ResolvedActorStats,
+  change: EffectChange,
+  sourceName: string,
+  weaponConditions: string[],
+  formulaContext: FormulaContext,
+): void {
+  const value = resolveChangeValue(change.value, formulaContext) ?? 0;
+
+  if (value === 0 || !Number.isFinite(value)) {
+    return;
+  }
+
+  // «Весь наносимый урон» идёт урону оружия любой дальности
+  const [kind, range] = change.key.split('.');
+
+  stats.weaponConditionalBonuses = [
+    ...(stats.weaponConditionalBonuses ?? []),
+    {
+      kind: kind === 'attack' ? 'attack' : 'damage',
+      ranges: range === 'melee' || range === 'ranged' ? [range] : WEAPON_RANGES,
+      value,
+      sourceName,
+      weaponConditions,
+    },
+  ];
+}
+
+/**
+ * Эффект «только в бросках», чьё условие — только об оружии и листе, в
+ * части бонусов оружия известен без броска. Копия для листа несёт лишь эти
+ * строки с условием эффекта, перенесённым в строку, — конвейер положит их в
+ * разбор оружия (часть о листе он проверит там же, как у любой такой
+ * строки). Флаги и прочие строки такого эффекта остаются броску.
+ *
+ * @param effect - эффект носителя
+ * @returns копия для листа либо `undefined`, если класть нечего
+ */
+function liftWeaponSheetEffect(effect: ActiveEffect): ActiveEffect | undefined {
+  if (!isRollOnlyEffect(effect) || effect.rollCondition === undefined) {
+    return undefined;
+  }
+
+  const changes = effect.changes.flatMap((change) => {
+    const condition = readWeaponSheetCondition(effect, change);
+
+    return condition
+      ? [
+          {
+            ...change,
+            condition: [
+              ...condition.weaponParts,
+              ...condition.carrierParts,
+            ].join(` ${CONDITION_AND_SEPARATOR} `),
+          },
+        ]
+      : [];
+  });
+
+  return changes.length > 0
+    ? { ...effect, rollCondition: undefined, flags: [], changes }
+    : undefined;
 }
 
 /**
@@ -1120,6 +1301,18 @@ export interface RollContext {
    */
   weaponCategory?: string;
   /**
+   * Вид оружия броска — для условия `weapon.baseType` («дубинка или боевой
+   * посох»). Не задано — бросок не оружием, условие не выполняется
+   */
+  weaponBaseType?: string;
+  /**
+   * Модификаторы броска взяты из разбора оружия на листе
+   * (`describeWeaponAttack` / `describeWeaponDamage`). В разборе уже сидят
+   * условные бонусы, чьё условие — только об оружии и листе
+   * ({@link isWeaponSheetChange}); бросок их второй раз не прибавляет
+   */
+  weaponBreakdown?: boolean;
+  /**
    * Бросок — безоружный удар: для условий `attack.unarmed === true / false`.
    * Не задано — бросок не кулаком
    */
@@ -1216,41 +1409,31 @@ function scopeRollContext(
     : { ...rollContext, effectSourceId: effect.sourceActorId };
 }
 
-/** Оружие броска — то, что о нём нужно условиям */
-export type RollWeapon = Pick<
-  DnDGameItem,
-  | 'id'
-  | 'weaponProperties'
-  | 'rangeType'
-  | 'sourceRangeType'
-  | 'baseType'
-  | 'weaponCategory'
->;
-
 /**
  * Поля контекста броска об оружии: предмет («только этим предметом»),
- * свойства («метательным оружием»), дальность самого оружия и признак
- * безоружного удара. Один сборщик на все пути удара оружием.
+ * свойства («метательным оружием»), дальность самого оружия, вид, признак
+ * безоружного удара и отметка «модификаторы — из разбора оружия». Один
+ * сборщик на все пути удара оружием.
  *
  * @param weapon - оружие броска
  * @returns поля контекста броска
  */
 export function buildWeaponRollContext(
-  weapon: RollWeapon,
+  weapon: ConditionWeapon,
 ): Pick<
   RollContext,
   | 'itemId'
   | 'weaponProperties'
   | 'weaponRangeType'
   | 'weaponCategory'
+  | 'weaponBaseType'
   | 'unarmedAttack'
+  | 'weaponBreakdown'
 > {
   return {
     itemId: weapon.id,
-    ...(weapon.weaponCategory ? { weaponCategory: weapon.weaponCategory } : {}),
-    weaponProperties: weapon.weaponProperties ?? [],
-    weaponRangeType: weapon.sourceRangeType ?? weapon.rangeType,
-    unarmedAttack: isUnarmedStrikeWeapon(weapon),
+    ...buildWeaponConditionFacts(weapon),
+    weaponBreakdown: true,
   };
 }
 
@@ -1746,12 +1929,12 @@ export function evaluateConditionPart(
     return rollContext.sneakAttack === true;
   }
 
-  if (trimmed === UNARMED_ATTACK_CONDITION) {
-    return rollContext.unarmedAttack === true;
-  }
+  // Вид удара, вид, категория, свойства и дальность оружия — тем же правилом,
+  // что в разборе оружия на листе
+  const weaponPart = weaponConditionPartHolds(trimmed, rollContext);
 
-  if (trimmed === NOT_UNARMED_ATTACK_CONDITION) {
-    return rollContext.unarmedAttack !== true;
+  if (weaponPart !== undefined) {
+    return weaponPart;
   }
 
   if (trimmed === FLURRY_STRIKE_CONDITION) {
@@ -1769,33 +1952,6 @@ export function evaluateConditionPart(
       rollContext.combatRound !== undefined
       && combatRound(rollContext.combatRound)
     );
-  }
-
-  const weaponRange = parseQuotedCondition(
-    trimmed,
-    WEAPON_RANGE_CONDITION_PREFIX,
-  );
-
-  if (weaponRange) {
-    return rollContext.weaponRangeType === weaponRange;
-  }
-
-  const weaponCategory = parseQuotedCondition(
-    trimmed,
-    WEAPON_CATEGORY_CONDITION_PREFIX,
-  );
-
-  if (weaponCategory) {
-    return rollContext.weaponCategory === weaponCategory;
-  }
-
-  const weaponProperty = parseQuotedCondition(
-    trimmed,
-    WEAPON_PROPERTY_CONDITION_PREFIX,
-  );
-
-  if (weaponProperty) {
-    return rollContext.weaponProperties?.includes(weaponProperty) ?? false;
   }
 
   // Условия по состоянию HP цели
@@ -2279,9 +2435,6 @@ function resolveConditionalValue(
   return Number.isNaN(plainValue) ? 0 : plainValue;
 }
 
-/** Ключ «весь наносимый урон»: подходит любому виду урона */
-export const ALL_DAMAGE_KEY = 'damage.all';
-
 /** Ключ урона «только этим предметом»: считается лишь у эффекта на предмете */
 export const WEAPON_DAMAGE_KEY = 'damage.weapon';
 
@@ -2408,6 +2561,10 @@ export function evaluateConditionalBonuses(
         // Бонус «при атаке Силой» уже сидит в разборе урона оружия — в броске
         // его второй раз не считаем
         || readAbilityDamageScope(change) !== undefined
+        // Бонус с условием об оружии и листе тоже уже в разборе оружия, из
+        // которого бросок оружием берёт модификатор
+        || (rollContext.weaponBreakdown === true
+          && isWeaponSheetChange(effect, change))
       ) {
         continue;
       }
@@ -4372,10 +4529,18 @@ export function resolveActorStats(
     effectAppliesOnSheet(effect, carrier),
   );
 
+  // Бонусы оружия у эффектов «только в бросках», чьё условие — об оружии и
+  // листе: известны без броска и идут в разбор оружия
+  const weaponSheetEffects = activeEffects.flatMap((effect) => {
+    const lifted = liftWeaponSheetEffect(effect);
+
+    return lifted ? [lifted] : [];
+  });
+
   // Фаза 2: применение эффектов к базовым значениям
   const modifiedStats = applyActiveEffects(
     baseStats,
-    sheetEffects,
+    [...sheetEffects, ...weaponSheetEffects],
     formulaContext,
     carrier,
   );
@@ -4474,6 +4639,7 @@ function cloneResolvedStats(stats: ResolvedActorStats): ResolvedActorStats {
     },
     weaponOverrides: [...stats.weaponOverrides],
     effectBonusSources: [...(stats.effectBonusSources ?? [])],
+    weaponConditionalBonuses: [...(stats.weaponConditionalBonuses ?? [])],
     spellSaveDC: stats.spellSaveDC,
     activeFlags: new Set(stats.activeFlags),
     damageDefenses: {

@@ -218,6 +218,7 @@ export const FORMULA_VARIABLE_LABELS: Readonly<Record<string, string>> = {
   '@speed.burrow': 'скорость копания',
   '@damage': 'урон события',
   '@spellDc': 'Сл заклинаний',
+  '@unarmedDc': 'Сл захвата и толчка',
   '@castLevel': 'круг ячейки',
   '@roll': 'сохранённый бросок',
   // Потраченное ценой ресурсом (`effectPay.ts`)

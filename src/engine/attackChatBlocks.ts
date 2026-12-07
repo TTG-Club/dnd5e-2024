@@ -115,6 +115,11 @@ export interface AttackChatBlockParams {
   result: AttackChatOutcome;
   /** Вид атаки; не задан — рукопашная */
   attackKind?: AttackChatKind;
+  /**
+   * Свой значок шапки вместо значка вида атаки: кулак безоружного удара.
+   * Не задан — значок вида атаки
+   */
+  icon?: string;
   /** Атака с помехой из-за дальней дистанции */
   isDisadvantage?: boolean;
   /** Своя пометка под шапкой («Снаряд 2/3») — вместо пометки о помехе */
@@ -172,7 +177,7 @@ export function buildAttackChatBlock(params: AttackChatBlockParams): ChatBlock {
   const badge = resolveAttackBadge(params.result);
 
   return {
-    icon: ATTACK_CHAT_ICONS[params.attackKind ?? 'melee'],
+    icon: params.icon ?? ATTACK_CHAT_ICONS[params.attackKind ?? 'melee'],
     title: params.name,
     ...buildChatTargetFields(
       params.targetName

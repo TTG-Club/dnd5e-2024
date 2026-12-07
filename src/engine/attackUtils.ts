@@ -586,6 +586,8 @@ export interface PerformAttackParams {
   critThreshold?: number;
   /** Вид атаки — от него значок в карточке чата; не задан — рукопашная */
   attackKind?: AttackChatKind;
+  /** Свой значок карточки чата (кулак безоружного удара); нет — по виду атаки */
+  attackIcon?: string;
 }
 
 /** Результат двухэтапной атаки */
@@ -640,6 +642,7 @@ export function performTwoStageAttack(
     targetEntityId: params.targetActorId,
     result: attackResult,
     attackKind: params.attackKind,
+    ...(params.attackIcon ? { icon: params.attackIcon } : {}),
     isDisadvantage: params.isDisadvantage,
   });
 

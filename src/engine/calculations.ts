@@ -7,7 +7,10 @@
 
 import type { BaseActor, BaseCreature, DistanceUnit } from '@vtt/shared';
 
-import type { ResolvedActorStats } from './activeEffectTypes.js';
+import type {
+  ResolvedActorStats,
+  WeaponConditionalBonus,
+} from './activeEffectTypes.js';
 import type { DnDCustomBonusContext } from './customBonuses.js';
 import type {
   DnDActor,
@@ -93,6 +96,7 @@ import {
   getProficiencyBonusBreakdown,
   parseProficiencySettings,
 } from './proficiencyBonus.js';
+import { weaponMatchesConditionParts } from './weaponConditions.js';
 import {
   applyWeaponOverrideToDamageParts,
   resolveWeaponOverride,
@@ -838,6 +842,8 @@ const EFFECTS_PART_KEY_SEPARATOR = ':';
  * @param sourceKeys - ключи вкладов этого числа (`attack.melee`, `damage.melee:strength`)
  * @param resolvedStats - итоговые статы — вклады по источникам
  * @param abilityBonus - бонус «при атаке характеристикой», которой бьёт оружие
+ * @param conditionalSources - бонусы с условием об этом оружии и листе
+ *   ({@link listWeaponConditionalSources}): в суммы статов они не входят
  * @returns слагаемые эффектов (пустой список — бонуса нет)
  */
 function getWeaponEffectsParts(
@@ -846,14 +852,21 @@ function getWeaponEffectsParts(
   sourceKeys: readonly string[],
   resolvedStats: ResolvedActorStats | undefined,
   abilityBonus = 0,
+  conditionalSources: readonly WeaponConditionalBonus[] = [],
 ): WeaponModifierPart[] {
   if (!bonusesByRange) {
     return [];
   }
 
+  const conditionalTotal = conditionalSources.reduce(
+    (sum, source) => sum + source.value,
+    0,
+  );
+
   const total =
     (rangeType === 'ranged' ? bonusesByRange.ranged : bonusesByRange.melee)
-    + abilityBonus;
+    + abilityBonus
+    + conditionalTotal;
 
   if (total === 0) {
     return [];
@@ -861,13 +874,16 @@ function getWeaponEffectsParts(
 
   const bySource = new Map<string, number>();
 
-  for (const source of resolvedStats?.effectBonusSources ?? []) {
-    if (sourceKeys.includes(source.key)) {
-      bySource.set(
-        source.sourceName,
-        (bySource.get(source.sourceName) ?? 0) + source.value,
-      );
-    }
+  for (const source of [
+    ...(resolvedStats?.effectBonusSources ?? []).filter((entry) =>
+      sourceKeys.includes(entry.key),
+    ),
+    ...conditionalSources,
+  ]) {
+    bySource.set(
+      source.sourceName,
+      (bySource.get(source.sourceName) ?? 0) + source.value,
+    );
   }
 
   const sourceParts: WeaponModifierPart[] = [...bySource]
@@ -900,6 +916,32 @@ function getWeaponEffectsParts(
  */
 function weaponBonusRange(weapon: DnDGameItem): 'melee' | 'ranged' {
   return weapon.rangeType === 'ranged' ? 'ranged' : 'melee';
+}
+
+/**
+ * Бонусы эффектов с условием об оружии и листе, которые достаются этому
+ * оружию: «+1 к атаке безоружным ударом», «+2 к урону не безоружной
+ * атакой». Часть условия о листе проверил конвейер, части об оружии
+ * сверяются здесь — тем же правилом, что в броске.
+ *
+ * @param resolvedStats - итоговые статы
+ * @param weapon - оружие
+ * @param kind - атака или урон
+ * @returns бонусы этого оружия
+ */
+function listWeaponConditionalSources(
+  resolvedStats: ResolvedActorStats | undefined,
+  weapon: DnDGameItem,
+  kind: WeaponConditionalBonus['kind'],
+): WeaponConditionalBonus[] {
+  const range = weaponBonusRange(weapon);
+
+  return (resolvedStats?.weaponConditionalBonuses ?? []).filter(
+    (bonus) =>
+      bonus.kind === kind
+      && bonus.ranges.includes(range)
+      && weaponMatchesConditionParts(bonus.weaponConditions, weapon),
+  );
 }
 
 /**
@@ -981,6 +1023,8 @@ export function describeWeaponAttack(
       weapon.rangeType,
       [`attack.${weaponBonusRange(weapon)}`],
       resolvedStats,
+      0,
+      listWeaponConditionalSources(resolvedStats, weapon, 'attack'),
     ),
     ...getWeaponCustomBonusParts(
       weapon.attackCustomBonuses,
@@ -1057,6 +1101,7 @@ export function describeWeaponDamage(
       ],
       resolvedStats,
       resolveAbilityDamageBonus(actor, weapon, resolvedStats),
+      listWeaponConditionalSources(resolvedStats, weapon, 'damage'),
     ),
     ...getWeaponCustomBonusParts(
       weapon.damageCustomBonuses,

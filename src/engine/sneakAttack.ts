@@ -489,12 +489,27 @@ export function resolveSneakAttackDoubleSave(
   return ability && dc !== undefined ? { ability, dc } : undefined;
 }
 
+/** Кость, которую правило поменяло после броска: что выпало и что стало */
+export interface DieAdjustment {
+  /** Как поменяли: переброс или подъём до наименьшего значения */
+  kind: 'reroll' | 'minimum';
+  /** Выпало */
+  before: number;
+  /** Стало */
+  after: number;
+}
+
 /** Брошенные кости после поднятия до наименьшего значения */
 export interface RaisedDiceRoll {
   /** Итог части */
   amount: number;
   /** Значения костей */
   values: number[];
+  /**
+   * Поменянные кости по порядку — для записи броска: игрок видит, что кость
+   * перебросили или подняли, а не только итог
+   */
+  adjustments: DieAdjustment[];
 }
 
 /**
@@ -514,7 +529,7 @@ export function raiseDiceToMinimum(
   minDie: number | undefined,
 ): RaisedDiceRoll {
   if (!minDie) {
-    return { amount, values: [...values] };
+    return { amount, values: [...values], adjustments: [] };
   }
 
   const raised = values.map((value) => Math.max(value, minDie));
@@ -524,7 +539,15 @@ export function raiseDiceToMinimum(
     0,
   );
 
-  return { amount: amount + gain, values: raised };
+  return {
+    amount: amount + gain,
+    values: raised,
+    adjustments: values.flatMap((value) =>
+      value < minDie
+        ? [{ kind: 'minimum' as const, before: value, after: minDie }]
+        : [],
+    ),
+  };
 }
 
 /**
@@ -548,14 +571,64 @@ export function rerollLowDice(
   const values = groups.flatMap((group) =>
     group.values.map((value) =>
       rerollAtMost && value <= rerollAtMost && group.sides > 1
-        ? { before: value, after: rollDie(group.sides) }
-        : { before: value, after: value },
+        ? { before: value, after: rollDie(group.sides), rerolled: true }
+        : { before: value, after: value, rerolled: false },
     ),
   );
 
   const gain = values.reduce((sum, die) => sum + die.after - die.before, 0);
 
-  return { amount: amount + gain, values: values.map((die) => die.after) };
+  return {
+    amount: amount + gain,
+    values: values.map((die) => die.after),
+    adjustments: values.flatMap((die) =>
+      die.rerolled
+        ? [{ kind: 'reroll' as const, before: die.before, after: die.after }]
+        : [],
+    ),
+  };
+}
+
+/** Подписи поменянных костей в записи броска */
+const DIE_ADJUSTMENT_LABELS: Record<DieAdjustment['kind'], string> = {
+  reroll: 'переброс',
+  minimum: 'не меньше',
+};
+
+/** Стрелка «выпало → стало» */
+const DIE_ADJUSTMENT_ARROW = ' → ';
+
+/**
+ * Пометка о поменянных костях для записи броска в окне и чате: «(переброс:
+ * 1 → 3; не меньше 3: 2 → 3)». Без поменянных костей — пусто.
+ *
+ * @param adjustments - поменянные кости
+ * @returns пометка с пробелом впереди либо пустая строка
+ */
+export function formatDieAdjustments(
+  adjustments: readonly DieAdjustment[],
+): string {
+  const groups = (['reroll', 'minimum'] as const).flatMap((kind) => {
+    const dice = adjustments.filter((die) => die.kind === kind);
+
+    if (dice.length === 0) {
+      return [];
+    }
+
+    const list = dice
+      .map((die) => `${die.before}${DIE_ADJUSTMENT_ARROW}${die.after}`)
+      .join(', ');
+
+    // У подъёма до наименьшего значения порог один на часть — он в подписи
+    const label =
+      kind === 'minimum'
+        ? `${DIE_ADJUSTMENT_LABELS.minimum} ${Math.max(...dice.map((die) => die.after))}`
+        : DIE_ADJUSTMENT_LABELS.reroll;
+
+    return [`${label}: ${list}`];
+  });
+
+  return groups.length > 0 ? ` (${groups.join('; ')})` : '';
 }
 
 /**

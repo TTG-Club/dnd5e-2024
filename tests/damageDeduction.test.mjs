@@ -122,6 +122,12 @@ describe('вычет кости из урона', () => {
       raiseDiceToMinimum: engine.raiseDiceToMinimum,
       rerollLowDice: engine.rerollLowDice,
       rollSingleDie: () => 1,
+      // Пометка о поменянных костях — как у окна: пусто, если костей нет
+      buildDiceNote: (adjustments) => {
+        const diceNote = engine.formatDieAdjustments(adjustments);
+
+        return diceNote ? { diceNote } : {};
+      },
       rollOnRollParts: { value: (parts) => applied.push(...parts) },
     };
 

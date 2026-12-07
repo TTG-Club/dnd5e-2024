@@ -114,6 +114,14 @@ export interface FormulaContext {
    */
   spellSaveDc?: number;
   /**
+   * Сл захвата и толчка безоружного удара владельца формулы — токен
+   * `@unarmedDc`: то же число, что показывают полка и окно настройки удара
+   * (8 + модификатор характеристики удара с заменами эффектов + бонус
+   * мастерства). Им пишется Сл захвата срабатыванием («Борец»: удар и
+   * захват). Заполняется там же, где `@spellDc`; вне этого токен — ошибка.
+   */
+  unarmedManeuverDc?: number;
+  /**
    * Круг ячейки каста — токен `@castLevel`: «Лунный луч» `(@castLevel)к10`,
    * «Подмога» `5 * (@castLevel - 1)`. Подставляется числом при касте
    * (`sourceFormulaBinding`) и дальше живёт в эффекте; вне каста токен —
@@ -191,8 +199,53 @@ export const EVENT_DAMAGE_VARIABLE = 'damage';
 /** Переменная Сл заклинаний владельца в формуле Сл */
 export const SPELL_SAVE_DC_VARIABLE = 'spellDc';
 
+/** Переменная Сл захвата и толчка безоружного удара владельца */
+export const UNARMED_MANEUVER_DC_VARIABLE = 'unarmedDc';
+
 /** Переменная круга ячейки каста */
 export const CAST_LEVEL_VARIABLE = 'castLevel';
+
+/**
+ * Сл владельца, которой у строки эффекта нет никогда: `@unarmedDc` знает
+ * только формула Сл, которую считают по владельцу эффекта.
+ *
+ * `@spellDc` сюда не входит: в строке эффекта ЗАКЛИНАНИЯ каст подставляет её
+ * числом (`spellCastCompletion.ts`, `spellZones.ts`), и окно, не зная, чей это
+ * эффект, назвало бы рабочую строку битой. В эффекте не от заклинания ошибку
+ * `@spellDc` по-прежнему называет расчёт.
+ */
+const OWNER_DC_VARIABLES: readonly string[] = [UNARMED_MANEUVER_DC_VARIABLE];
+
+/**
+ * Ошибка «Сл владельца вне формулы Сл» — одна на расчёт и на проверку поля.
+ *
+ * @param variable - переменная без `@`
+ * @returns текст ошибки
+ */
+function formatOwnerDcOnlyError(variable: string): string {
+  return `@${variable} есть только в Сл, которую считают по владельцу`;
+}
+
+/**
+ * Ошибка «такого навыка нет» — одна на расчёт и на проверку поля.
+ *
+ * @param variablePath - путь переменной без `@`
+ * @returns текст ошибки
+ */
+function formatUnknownSkillError(variablePath: string): string {
+  return `Неизвестный навык: @${variablePath}`;
+}
+
+/**
+ * Ошибка «итог навыка здесь ещё не посчитан» — одна на расчёт и на проверку
+ * поля.
+ *
+ * @param variablePath - путь переменной без `@`
+ * @returns текст ошибки
+ */
+function formatSkillNotReadyError(variablePath: string): string {
+  return `@${variablePath}: итог навыка здесь ещё не посчитан`;
+}
 
 /**
  * Токены формул листа. Тот же диалект понимают активные эффекты и количество
@@ -664,6 +717,7 @@ function evaluateNode(node: AstNode, context: FormulaContext): number {
  * - level → context.level
  * - classLevel → context.classLevel, иначе context.level
  * - spellDc → context.spellSaveDc (Сл заклинаний владельца)
+ * - unarmedDc → context.unarmedManeuverDc (Сл захвата и толчка владельца)
  * - castLevel → context.castLevel (круг ячейки каста)
  * - target.full / target.notFull → 1/0 по состоянию цели
  *
@@ -714,12 +768,18 @@ function resolveVariable(
 
     if (simpleKey === SPELL_SAVE_DC_VARIABLE) {
       if (context.spellSaveDc === undefined) {
-        throw new FormulaError(
-          `@${simpleKey} есть только в Сл, которую считают по владельцу`,
-        );
+        throw new FormulaError(formatOwnerDcOnlyError(simpleKey));
       }
 
       return context.spellSaveDc;
+    }
+
+    if (simpleKey === UNARMED_MANEUVER_DC_VARIABLE) {
+      if (context.unarmedManeuverDc === undefined) {
+        throw new FormulaError(formatOwnerDcOnlyError(simpleKey));
+      }
+
+      return context.unarmedManeuverDc;
     }
 
     // Короткий код характеристики @int → значение (16), парно к @mod.int (мод)
@@ -800,15 +860,13 @@ function resolveVariable(
     const skillKey = parts[1];
 
     if (!isSkillType(skillKey)) {
-      throw new FormulaError(`Неизвестный навык: @${variablePath}`);
+      throw new FormulaError(formatUnknownSkillError(variablePath));
     }
 
     const total = context.skills?.[skillKey];
 
     if (total === undefined) {
-      throw new FormulaError(
-        `@${variablePath}: итог навыка здесь ещё не посчитан`,
-      );
+      throw new FormulaError(formatSkillNotReadyError(variablePath));
     }
 
     return total;
@@ -1518,6 +1576,78 @@ export function validateFormula(formula: string): FormulaValidationResult {
 
     return { valid: false, error: errorMessage };
   }
+}
+
+/**
+ * Где формула считается. От места зависит, какие числа у неё есть:
+ * - `effectChange` — значение строки эффекта: его считает лист (и бросок) по
+ *   носителю, Сл владельца и итогов навыков у такого расчёта нет;
+ * - `ownerSaveDc` — Сл формулой по владельцу эффекта: Сл заклинаний и Сл
+ *   захвата и толчка есть, итогов навыков — нет.
+ */
+export type FormulaPlace = 'effectChange' | 'ownerSaveDc';
+
+/**
+ * Ошибка переменной, которой в этом месте нет, — тем же текстом, каким её
+ * назовёт расчёт.
+ *
+ * @param variablePath - путь переменной без `@`
+ * @param place - где считается формула
+ * @returns текст ошибки либо `undefined`, если переменная здесь есть
+ */
+function findPlaceVariableError(
+  variablePath: string,
+  place: FormulaPlace,
+): string | undefined {
+  if (place === 'effectChange' && OWNER_DC_VARIABLES.includes(variablePath)) {
+    return formatOwnerDcOnlyError(variablePath);
+  }
+
+  const [root, skillKey, ...rest] = variablePath.split('.');
+
+  // Итоги навыков пайплайн считает в самом конце: ни строка эффекта, ни Сл
+  // их не знают (их знают только свои бонусы оружия)
+  if (
+    root !== SKILL_TOTAL_VARIABLE
+    || skillKey === undefined
+    || rest.length > 0
+  ) {
+    return undefined;
+  }
+
+  return isSkillType(skillKey)
+    ? formatSkillNotReadyError(variablePath)
+    : formatUnknownSkillError(variablePath);
+}
+
+/**
+ * Ошибка формулы для своего места: синтаксис и переменные, которых там нет.
+ * Окно эффекта показывает её сразу тем же текстом, каким её назвал бы расчёт,
+ * — а не молчит до броска.
+ *
+ * @param formula - формула
+ * @param place - где она считается
+ * @returns текст ошибки либо `undefined`, если формула здесь посчитается
+ */
+export function findFormulaPlaceError(
+  formula: string,
+  place: FormulaPlace,
+): string | undefined {
+  const { error } = validateFormula(formula);
+
+  if (error) {
+    return error;
+  }
+
+  for (const variablePath of listFormulaVariables(formula) ?? []) {
+    const placeError = findPlaceVariableError(variablePath, place);
+
+    if (placeError) {
+      return placeError;
+    }
+  }
+
+  return undefined;
 }
 
 /**

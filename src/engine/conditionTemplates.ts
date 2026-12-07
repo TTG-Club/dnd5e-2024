@@ -100,6 +100,13 @@ export interface ConditionEffectTemplate {
    * своего хода. Правило состояния: правка из мира его не отменяет.
    */
   triggers?: readonly EffectTrigger[];
+  /**
+   * Состояние держит наложивший: «Схвачен» — схвачен КЕМ-ТО. Наложения от
+   * разных наложивших лежат рядом (вырваться — от каждого отдельно), повторное
+   * от того же — обновляет своё. Остальные одноимённые состояния не
+   * складываются вовсе. Правило состояния: правка из мира его не отменяет.
+   */
+  perSource?: true;
 }
 
 /**
@@ -203,6 +210,7 @@ export const CONDITION_EFFECT_TEMPLATES: Record<
     changes: [],
     flags: ['speed.zero'],
     escape: GRAPPLED_ESCAPE,
+    perSource: true,
   },
 
   // Как «Невидимый», но без `vision.invisible`: с этим флагом система называет
@@ -472,6 +480,7 @@ export function listRuntimeConditions(): RuntimeCondition[] {
             escape: canonTemplate.escape,
             consumeOn: canonTemplate.consumeOn,
             triggers: canonTemplate.triggers,
+            perSource: canonTemplate.perSource,
           },
       isCanon: true,
       isOverridden: true,
@@ -549,6 +558,17 @@ export function getConditionTemplate(
   conditionKey: ConditionRef,
 ): ConditionEffectTemplate | undefined {
   return getRuntimeCondition(conditionKey)?.template;
+}
+
+/**
+ * Держит ли состояние наложивший: наложения от разных наложивших лежат
+ * рядом, а не заменяют друг друга ({@link ConditionEffectTemplate.perSource}).
+ *
+ * @param conditionKey - ключ состояния
+ * @returns `true` у «Схвачен» и других состояний «от кого-то»
+ */
+export function isPerSourceCondition(conditionKey: ConditionRef): boolean {
+  return getConditionTemplate(conditionKey)?.perSource === true;
 }
 
 // ── Exhaustion ────────────────────────────────────────────────

@@ -462,6 +462,7 @@ const TRIGGER_CONDITION_PHRASES: Record<
   otherInDarkness: () => 'другая сторона в темноте',
   otherInLight: () => 'другая сторона на свету',
   spellVerbal: () => 'у заклинания вербальный компонент',
+  selfTurn: () => 'в ход носителя',
 };
 
 /**

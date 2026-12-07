@@ -34,8 +34,9 @@ import type { FormulaContext } from './formulaParser.js';
 import {
   evaluateFormula,
   EVENT_DAMAGE_VARIABLE,
+  findFormulaPlaceError,
   SPELL_SAVE_DC_VARIABLE,
-  validateFormula,
+  UNARMED_MANEUVER_DC_VARIABLE,
 } from './formulaParser.js';
 
 /** Сл спасброска: число и необязательная формула */
@@ -52,6 +53,9 @@ const MIN_FORMULA_SAVE_DC = 1;
 /** Токен Сл заклинаний владельца в записи формулы */
 const SPELL_SAVE_DC_TOKEN = `@${SPELL_SAVE_DC_VARIABLE}`;
 
+/** Токен Сл захвата и толчка безоружного удара владельца в записи формулы */
+const UNARMED_MANEUVER_DC_TOKEN = `@${UNARMED_MANEUVER_DC_VARIABLE}`;
+
 /** Токен урона события в записи формулы */
 export const EVENT_DAMAGE_TOKEN = `@${EVENT_DAMAGE_VARIABLE}`;
 
@@ -64,6 +68,19 @@ export const EVENT_DAMAGE_TOKEN = `@${EVENT_DAMAGE_VARIABLE}`;
  */
 export function saveDcFormulaUsesSpellDc(formula: string | undefined): boolean {
   return formula?.includes(SPELL_SAVE_DC_TOKEN) === true;
+}
+
+/**
+ * Читает ли формула Сл захвата и толчка владельца. Её считают только по
+ * нужде: для этого собирают безоружный удар и статы листа.
+ *
+ * @param formula - формула Сл
+ * @returns `true`, если в формуле есть `@unarmedDc`
+ */
+export function saveDcFormulaUsesUnarmedDc(
+  formula: string | undefined,
+): boolean {
+  return formula?.includes(UNARMED_MANEUVER_DC_TOKEN) === true;
 }
 
 /**
@@ -102,7 +119,8 @@ export interface SaveDcFormulaRules {
 }
 
 /**
- * Ошибка формулы Сл для поля окна: синтаксис и `@damage` вне события урона.
+ * Ошибка формулы Сл для поля окна: синтаксис, токены, которых у Сл по
+ * владельцу нет, и `@damage` вне события урона.
  *
  * @param formula - формула из поля
  * @param rules - что допускает место
@@ -112,7 +130,8 @@ export function describeSaveDcFormulaError(
   formula: string,
   rules: SaveDcFormulaRules,
 ): string | undefined {
-  const { error } = validateFormula(formula);
+  // Сл формулой считается по владельцу: `@spellDc` и `@unarmedDc` здесь есть
+  const error = findFormulaPlaceError(formula, 'ownerSaveDc');
 
   if (error) {
     return error;

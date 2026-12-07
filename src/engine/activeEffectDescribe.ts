@@ -200,6 +200,9 @@ function isNumeric(value: string): boolean {
   return /^[+-]?\d+(?:\.\d+)?$/.test(value.trim());
 }
 
+/** Приставка подписи сложности: «Сл 13», «Сл 8 + бонус мастерства» */
+const SAVE_DC_PREFIX = 'Сл ';
+
 /**
  * Подпись Сл спасброска: формула словами («Сл 8 + бонус мастерства + мод.
  * Силы»), `0` у эффектов заклинаний и действий — «Сл заклинателя».
@@ -209,10 +212,18 @@ function isNumeric(value: string): boolean {
  */
 export function formatEffectSaveDc(save: SaveDcSource): string {
   if (save.dcFormula) {
-    return `Сл ${prettifyFormula(save.dcFormula)}`;
+    const readable = prettifyFormula(save.dcFormula);
+
+    // Подпись токена Сл сама начинается со «Сл» («Сл захвата и толчка»,
+    // «Сл заклинаний»): вторая приставка читалась бы «Сл Сл …»
+    return readable.startsWith(SAVE_DC_PREFIX)
+      ? readable
+      : `${SAVE_DC_PREFIX}${readable}`;
   }
 
-  return save.dc === 0 ? 'Сл заклинателя' : `Сл ${save.dc}`;
+  return save.dc === 0
+    ? `${SAVE_DC_PREFIX}заклинателя`
+    : `${SAVE_DC_PREFIX}${save.dc}`;
 }
 
 /** Что даёт успешный спасбросок против урона каждый ход */

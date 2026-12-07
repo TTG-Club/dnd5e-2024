@@ -18,6 +18,7 @@ import {
   GRID,
   MAX_ROLL,
   MIN_ROLL,
+  OTHER_TURN_ACTOR_ID,
   PLAYER_ID,
   saveOutcome,
   withHp,
@@ -412,40 +413,65 @@ describe('безоружный удар: условие «безоружная �
    */
   const meleeBonus = (condition) =>
     createEffect('bonus', {
+      name: 'Бонус',
       changes: [change('attack.melee', '2', { condition })],
     });
 
   /**
-   * Условный бонус атаки этим оружием.
+   * Атака этим оружием так, как её бросает окно: модификатор разбора листа и
+   * условные бонусы броска сверху.
    *
-   * @param {object} effect - эффект
+   * @param {object} actor - бьющий
    * @param {object} weapon - оружие
-   * @returns {number} бонус
+   * @returns {{ sheet: number, roll: number }} число листа и бросок
    */
-  const bonusFor = (effect, weapon) =>
-    engine.evaluateConditionalBonuses([effect], 'attack.melee', {
-      hasAdvantage: false,
-      hasDisadvantage: false,
-      ...engine.buildWeaponRollContext(weapon),
+  const attackFor = (actor, weapon) => {
+    const sheet = engine.calculateWeaponAttackModifier(
+      actor,
+      weapon,
+      engine.resolveActorStats(actor),
+    );
+
+    return {
+      sheet,
+      roll:
+        sheet
+        + engine.evaluateConditionalBonuses(
+          actor.activeEffects,
+          'attack.melee',
+          {
+            hasAdvantage: false,
+            hasDisadvantage: false,
+            ...engine.buildWeaponRollContext(weapon),
+          },
+        ),
+    };
+  };
+
+  it('[US06] «Безоружная» — кулаку, не мечу: на листе и в броске одно число', () => {
+    const actor = monk({
+      effects: [meleeBonus(engine.UNARMED_ATTACK_CONDITION)],
     });
 
-  const fist = engine.buildUnarmedStrikeWeapon();
+    const fist = engine.buildEntityUnarmedStrike(actor);
 
-  it('[US06] «Безоружная» — кулаку, не мечу', () => {
-    const effect = meleeBonus(engine.UNARMED_ATTACK_CONDITION);
-
-    assert.equal(bonusFor(effect, fist), 2);
-    assert.equal(bonusFor(effect, LONGSWORD), 0);
+    // Сила 10, мастерство +2 — кулак +2, с бонусом +4; меч без владения +0
+    assert.deepEqual(attackFor(actor, fist), { sheet: 4, roll: 4 });
+    assert.deepEqual(attackFor(actor, LONGSWORD), { sheet: 0, roll: 0 });
   });
 
   it('«не безоружная» — мечу, не кулаку', () => {
-    const effect = meleeBonus(engine.NOT_UNARMED_ATTACK_CONDITION);
+    const actor = monk({
+      effects: [meleeBonus(engine.NOT_UNARMED_ATTACK_CONDITION)],
+    });
 
-    assert.equal(bonusFor(effect, fist), 0);
-    assert.equal(bonusFor(effect, LONGSWORD), 2);
+    const fist = engine.buildEntityUnarmedStrike(actor);
+
+    assert.deepEqual(attackFor(actor, fist), { sheet: 2, roll: 2 });
+    assert.deepEqual(attackFor(actor, LONGSWORD), { sheet: 2, roll: 2 });
   });
 
-  it('на листе такой бонус не считается — только в броске', () => {
+  it('в общие суммы листа не входит — только в разбор своего оружия', () => {
     const actor = monk({
       effects: [meleeBonus(engine.UNARMED_ATTACK_CONDITION)],
     });
@@ -2097,5 +2123,831 @@ describe('свои бонусы удара: формула с ошибкой н�
     );
 
     assert.match(modal, /:disabled="isSaveBlocked"/u);
+  });
+});
+
+/**
+ * Атака и урон оружием так, как их бросает окно: модификатор из разбора
+ * листа и условные бонусы броска сверху.
+ *
+ * @param {object} actor - бьющий
+ * @param {object} weapon - оружие
+ * @param {object} [target] - хиты цели для условий о цели
+ * @returns {{ attack: number, attackRoll: number, damage: number, damageRoll: number }} числа
+ */
+function sheetAndRoll(actor, weapon, target) {
+  const stats = engine.resolveActorStats(actor);
+  const attack = engine.calculateWeaponAttackModifier(actor, weapon, stats);
+  const damage = engine.calculateWeaponDamageModifier(actor, weapon, stats);
+
+  const rollContext = {
+    hasAdvantage: false,
+    hasDisadvantage: false,
+    ...(target ? { target } : {}),
+    ...engine.buildWeaponRollContext(weapon),
+  };
+
+  const range = weapon.rangeType === 'ranged' ? 'ranged' : 'melee';
+
+  return {
+    attack,
+    attackRoll:
+      attack
+      + engine.evaluateConditionalBonuses(
+        actor.activeEffects,
+        `attack.${range}`,
+        rollContext,
+      ),
+    damage,
+    damageRoll:
+      damage
+      + engine.evaluateConditionalBonuses(
+        actor.activeEffects,
+        `damage.${range}`,
+        rollContext,
+      ),
+  };
+}
+
+/**
+ * Строка разбора с названием эффекта.
+ *
+ * @param {object[]} parts - разбор
+ * @param {string} name - название эффекта
+ * @returns {number | undefined} вклад строки
+ */
+function partOf(parts, name) {
+  return parts.find((part) => part.label === name)?.value;
+}
+
+describe('условные бонусы об оружии: лист = бросок', () => {
+  it('[US30] Бонус с условием об оружии и листе — в разборе листа своей строкой и в броске тем же числом, без задвоения', () => {
+    const fistOnly = createEffect('fist-only', {
+      name: 'Перчатки кулачного бойца',
+      changes: [
+        change('attack.melee', '1', {
+          condition: engine.UNARMED_ATTACK_CONDITION,
+        }),
+        change('damage.melee', '2', {
+          condition: engine.UNARMED_ATTACK_CONDITION,
+        }),
+      ],
+    });
+
+    const weaponOnly = createEffect('weapon-only', {
+      name: 'Выучка оружием',
+      changes: [
+        change('attack.melee', '3', {
+          condition: engine.NOT_UNARMED_ATTACK_CONDITION,
+        }),
+      ],
+    });
+
+    const always = createEffect('always', {
+      name: 'Благословение кузнеца',
+      changes: [change('attack.melee', '1'), change('damage.melee', '1')],
+    });
+
+    // Условие эффекта, а не строки, — то же самое
+    const effectGated = createEffect('effect-gated', {
+      name: 'Кулачный стиль',
+      rollCondition: engine.UNARMED_ATTACK_CONDITION,
+      changes: [change('damage.melee', '1')],
+      flags: ['attack.advantage'],
+    });
+
+    // Часть о цели — только в броске, один раз
+    const targetGated = createEffect('target-gated', {
+      name: 'Добивание',
+      changes: [
+        change('attack.melee', '5', {
+          condition: `${engine.UNARMED_ATTACK_CONDITION} && target.hp.value < target.hp.max`,
+        }),
+      ],
+    });
+
+    const actor = monk({
+      strength: 16,
+      effects: [fistOnly, weaponOnly, always, effectGated, targetGated],
+    });
+
+    const fist = engine.buildEntityUnarmedStrike(actor);
+    const stats = engine.resolveActorStats(actor);
+
+    // Кулак: Сила +3, мастерство +2, «Благословение» +1, «Перчатки» +1; урон —
+    // Сила +3, «Благословение» +1, «Перчатки» +2, «Кулачный стиль» +1
+    assert.deepEqual(sheetAndRoll(actor, fist), {
+      attack: 7,
+      attackRoll: 7,
+      damage: 7,
+      damageRoll: 7,
+    });
+
+    const fistAttack = engine.describeWeaponAttack(actor, fist, stats);
+
+    assert.equal(partOf(fistAttack, 'Перчатки кулачного бойца'), 1);
+    assert.equal(partOf(fistAttack, 'Выучка оружием'), undefined);
+
+    assert.equal(
+      partOf(engine.describeWeaponDamage(actor, fist, stats), 'Кулачный стиль'),
+      1,
+    );
+
+    // Флаг эффекта с условием о броске остаётся броску
+    assert.equal(stats.activeFlags.has('attack.advantage'), false);
+
+    // Меч: без владения, Сила +3, «Выучка» +3, «Благословение» +1
+    assert.deepEqual(sheetAndRoll(actor, LONGSWORD), {
+      attack: 7,
+      attackRoll: 7,
+      damage: 4,
+      damageRoll: 4,
+    });
+
+    assert.equal(
+      partOf(
+        engine.describeWeaponAttack(actor, LONGSWORD, stats),
+        'Выучка оружием',
+      ),
+      3,
+    );
+
+    // Раненая цель: «Добивание» прибавляет бросок, а лист — нет
+    const wounded = { currentHp: 5, maxHp: 10 };
+
+    assert.equal(sheetAndRoll(actor, fist, wounded).attackRoll, 12);
+    assert.equal(sheetAndRoll(actor, fist, wounded).attack, 7);
+  });
+
+  it('вид, свойство и категория оружия в условии бонуса — на листе у своего оружия', () => {
+    const bonuses = createEffect('traits', {
+      name: 'Мастер дубинки',
+      changes: [
+        change('attack.melee', '1', {
+          condition: `${engine.WEAPON_BASE_TYPE_CONDITION_PREFIX}"club, quarterstaff"`,
+        }),
+        change('damage.melee', '2', {
+          condition: `${engine.WEAPON_PROPERTY_CONDITION_PREFIX}"light"`,
+        }),
+        change('damage.all', '1', {
+          condition: `${engine.WEAPON_CATEGORY_CONDITION_PREFIX}"simple" && ${engine.NO_ARMOR_NO_SHIELD_CONDITION}`,
+        }),
+      ],
+    });
+
+    const club = {
+      ...CLUB,
+      weaponCategory: 'simple',
+      weaponProperties: ['light'],
+    };
+
+    const actor = monk({ strength: 10, effects: [bonuses] });
+    const plain = monk({ strength: 10 });
+
+    // Дубинка: вид +1 к атаке; лёгкое +2 и простое без доспеха +1 к урону
+    const clubNumbers = sheetAndRoll(actor, club);
+
+    assert.equal(clubNumbers.attack - sheetAndRoll(plain, club).attack, 1);
+    assert.equal(clubNumbers.attackRoll, clubNumbers.attack);
+    assert.equal(clubNumbers.damage, 3);
+    assert.equal(clubNumbers.damageRoll, 3);
+
+    // Меч ни под одно условие не подходит
+    assert.equal(sheetAndRoll(actor, LONGSWORD).damage, 0);
+
+    // В доспехе часть «без доспеха» не выполнена — ни на листе, ни в броске
+    const armored = monk({
+      strength: 10,
+      effects: [bonuses],
+      equipment: [SCALE_MAIL],
+    });
+
+    assert.equal(sheetAndRoll(armored, club).damage, 2);
+    assert.equal(sheetAndRoll(armored, club).damageRoll, 2);
+  });
+
+  it('окно броска оружием берёт модификатор разбора и условный бонус контекстом оружия', () => {
+    const roll = readFileSync(
+      join(systemRoot, 'src/client/composables/weaponAttackRoll.ts'),
+      'utf8',
+    );
+
+    assert.match(roll, /const baseMod = calculateWeaponAttackModifier\(/u);
+    assert.match(roll, /\.\.\.buildWeaponRollContext\(weapon\),/u);
+
+    const parts = readFileSync(
+      join(systemRoot, 'src/client/composables/useBonusDamageParts.ts'),
+      'utf8',
+    );
+
+    assert.match(
+      parts,
+      /const flatDamageMod = calculateWeaponDamageModifier\(/u,
+    );
+  });
+});
+
+describe('переброс и наименьшее значение костей видны в записи броска', () => {
+  it('[US31] Переброшенная и поднятая кость — пометкой «что → во что» после итога части', () => {
+    const rerolled = engine.rerollLowDice(
+      6,
+      [{ sides: 8, values: [1, 5] }],
+      1,
+      () => 3,
+    );
+
+    assert.deepEqual(rerolled.values, [3, 5]);
+    assert.equal(rerolled.amount, 8);
+
+    assert.deepEqual(rerolled.adjustments, [
+      { kind: 'reroll', before: 1, after: 3 },
+    ]);
+
+    const raised = engine.raiseDiceToMinimum(4, [2, 2], 3);
+
+    assert.deepEqual(raised.adjustments, [
+      { kind: 'minimum', before: 2, after: 3 },
+      { kind: 'minimum', before: 2, after: 3 },
+    ]);
+
+    assert.equal(
+      engine.formatDieAdjustments([
+        ...rerolled.adjustments,
+        ...raised.adjustments,
+      ]),
+      ' (переброс: 1 → 3; не меньше 3: 2 → 3, 2 → 3)',
+    );
+
+    assert.equal(engine.formatDieAdjustments([]), '');
+
+    // Без порога кости не меняются и пометки нет
+    assert.deepEqual(
+      engine.rerollLowDice(5, [{ sides: 8, values: [5] }], undefined, () => 1)
+        .adjustments,
+      [],
+    );
+
+    const modal = readFileSync(
+      join(systemRoot, 'src/client/ui/actor/DiceRollModal.vue'),
+      'utf8',
+    );
+
+    assert.ok(
+      modal.includes(
+        'buildDiceNote([...rerolled.adjustments, ...dice.adjustments])',
+      ),
+    );
+
+    const chat = readFileSync(
+      join(systemRoot, 'src/client/composables/useSpellDamageWithParts.ts'),
+      'utf8',
+    );
+
+    // Пометка идёт после итога части
+    assert.match(chat, /\$\{part\.amount\}\$\{part\.diceNote \?\? ''\}/u);
+  });
+});
+
+/**
+ * Предупреждения сервера при сохранении листа.
+ *
+ * @param {object[]} changes - строки эффекта
+ * @returns {string[]} предупреждения
+ */
+function serverWarnings(changes) {
+  const warnings = [];
+  const originalWarn = console.warn;
+
+  console.warn = (message) => warnings.push(String(message));
+
+  try {
+    new engine.Dnd5eVttSystem().validateActor(
+      createActor({
+        activeEffects: [createEffect('checked', { name: 'Проверка', changes })],
+      }),
+    );
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  return warnings;
+}
+
+describe('проверка значений строк на сервере', () => {
+  it('[US32] Сервер читает значение строки тем же правилом, что движок: заготовки и списки — без предупреждений, битое — с ним', () => {
+    const presets = engine.EFFECT_MODIFIER_MENU.flatMap((group) =>
+      group.items.flatMap((item) => item.options ?? [item]),
+    ).filter((preset) => preset.key !== '' && preset.value !== undefined);
+
+    assert.ok(presets.length > 0);
+
+    assert.deepEqual(
+      serverWarnings(
+        presets.map((preset) =>
+          change(preset.key, preset.value, { mode: preset.mode }),
+        ),
+      ),
+      [],
+    );
+
+    // Значения-слова и кости — каждый вариант каждого ключа со списком
+    const optionChanges = [
+      engine.WEAPON_DAMAGE_DICE_KEY,
+      engine.WEAPON_ATTACK_ABILITY_KEY,
+      engine.WEAPON_DAMAGE_TYPE_KEY,
+      engine.SPELL_DAMAGE_TYPE_KEY,
+      engine.SNEAK_ATTACK_SAVE_DOUBLE_KEY,
+    ].flatMap((key) =>
+      (engine.getChangeValueOptions(key) ?? []).map((option) =>
+        change(key, option.value, { mode: 'override' }),
+      ),
+    );
+
+    assert.deepEqual(
+      serverWarnings([
+        ...optionChanges,
+        change(
+          engine.WEAPON_DAMAGE_DICE_KEY,
+          engine.MARTIAL_ARTS_DICE_FORMULA,
+          { mode: 'upgrade' },
+        ),
+        change(
+          engine.WEAPON_ATTACK_ABILITY_KEY,
+          engine.STRENGTH_OR_DEXTERITY_VALUE,
+          { mode: 'override' },
+        ),
+        change(
+          engine.WEAPON_DAMAGE_TYPE_KEY,
+          engine.EMPOWERED_STRIKES_DAMAGE_TYPES,
+          { mode: 'override' },
+        ),
+        change(engine.SNEAK_ATTACK_SAVE_DOUBLE_KEY, 'constitution'),
+        change('damage.melee', '1к6'),
+        change('attack.melee', '@prof + @mod.wis'),
+        // Тип существа — слово справочника, а не формула
+        change(engine.CREATURE_TYPE_CHANGE_KEY, 'undead', { mode: 'override' }),
+        change(engine.CREATURE_TYPE_EXTRA_CHANGE_KEY, 'fiend'),
+        change('', ''),
+      ]),
+      [],
+    );
+
+    assert.equal(
+      serverWarnings([
+        change(engine.CREATURE_TYPE_CHANGE_KEY, 'нежить', { mode: 'override' }),
+      ]).length,
+      1,
+      'несуществующий тип существа ловится',
+    );
+
+    // Битое значение по-прежнему ловится — с причиной
+    const broken = serverWarnings([
+      change('attack.melee', '2 +'),
+      change(engine.WEAPON_ATTACK_ABILITY_KEY, 'strenght', {
+        mode: 'override',
+      }),
+      change('armorClass', '1к4'),
+    ]);
+
+    assert.equal(broken.length, 3);
+    assert.match(broken[1], /Выберите значение из списка/u);
+    assert.match(broken[2], /кость никто не бросит/u);
+
+    // Токены, которых у листа нет, — ошибка сразу, тем же текстом, что при
+    // расчёте; в поле «Сл формулой» Сл владельца по-прежнему принимается.
+    // `@spellDc` в строке эффекта не ошибка: у эффекта заклинания каст
+    // подставляет её числом
+    assert.equal(
+      engine.findEffectChangeValueError(change('attack.melee', '@spellDc')),
+      undefined,
+    );
+
+    const formulaContext = engine.buildFormulaContext(monk({ strength: 10 }));
+
+    for (const value of ['@unarmedDc + 1', '@skill.athletics']) {
+      const error = engine.findEffectChangeValueError(
+        change('attack.melee', value),
+      );
+
+      assert.ok(error, `${value} — ошибка в строке эффекта`);
+
+      assert.throws(
+        () => engine.evaluateFormula(value, formulaContext),
+        (thrown) => thrown.message === error,
+        `${value} — тот же текст, что у расчёта`,
+      );
+    }
+
+    assert.match(
+      engine.findEffectChangeValueError(change('attack.melee', '@skill.foo')),
+      /Неизвестный навык/u,
+    );
+
+    assert.equal(
+      serverWarnings([change('attack.melee', '@unarmedDc')]).length,
+      1,
+    );
+
+    for (const formula of ['@spellDc', '@unarmedDc', '8 + @prof + @mod.str']) {
+      assert.equal(
+        engine.describeSaveDcFormulaError(formula, { acceptsDamage: false }),
+        undefined,
+        `${formula} — в Сл формулой принимается`,
+      );
+    }
+
+    assert.match(
+      engine.describeSaveDcFormulaError('@skill.athletics', {
+        acceptsDamage: false,
+      }),
+      /итог навыка здесь ещё не посчитан/u,
+    );
+  });
+});
+
+/**
+ * «Борец» в записи для сайта: удар и захват — Сл формулой `@unarmedDc`,
+ * вырывание против той же Сл, только в свой ход.
+ *
+ * @returns {object} эффект
+ */
+function grapplerPunchAndGrabV2() {
+  return createEffect('grappler-punch-and-grab', {
+    name: 'Борец: удар и захват',
+    origin: 'feature',
+    triggers: [
+      {
+        id: 'trigger_punch_and_grab',
+        event: 'attackRoll',
+        role: 'attacker',
+        recipient: 'other',
+        condition: `attack.landed === true && attack.kind === "unarmed" && ${engine.SELF_TURN_CONDITION}`,
+        limit: { max: 1, per: 'turn' },
+        ask: true,
+        save: {
+          ability: 'strength',
+          altAbilities: ['dexterity'],
+          dc: 0,
+          dcFormula: '@unarmedDc',
+        },
+        actions: [
+          { type: 'applyCondition', conditionKey: 'grappled', on: 'failed' },
+        ],
+      },
+    ],
+  });
+}
+
+/**
+ * Удар «Борца» по цели на сервере: согласие, провал спасброска цели.
+ *
+ * @param {object} grappler - бьющий
+ * @param {object} target - цель
+ * @param {object} [options] - чей ход
+ * @returns {Promise<{ asked: number }>} сколько раз спросили
+ */
+async function punchAndGrab(grappler, target, options = {}) {
+  const asked = createRequestRoll();
+
+  const result = engine.settleAttackRollTriggers(grappler, 'attacker', {
+    other: target,
+    roll: {},
+    landed: true,
+    inCombat: true,
+    requestRoll: asked.requestRoll,
+    kinds: UNARMED_KINDS,
+    ...options,
+  });
+
+  if (asked.requests.length === 0) {
+    return { asked: 0 };
+  }
+
+  asked.answer(ANSWER_YES);
+
+  const outcome = (await result.deferred[0].resolution)(grappler);
+  const landing = outcome.deferred?.[0];
+  const apply = landing ? await landing.resolution : undefined;
+
+  if (apply) {
+    withRandom([MIN_ROLL], () => apply(target));
+  }
+
+  return { asked: asked.requests.length };
+}
+
+/**
+ * «Схвачен» на сущности.
+ *
+ * @param {object} entity - сущность
+ * @returns {object[]} эффекты «Схвачен»
+ */
+function grappledEffects(entity) {
+  return (entity.activeEffects ?? []).filter(
+    (effect) => effect.conditionKey === 'grappled',
+  );
+}
+
+describe('сл захвата и толчка формулой', () => {
+  it('[US33] Токен @unarmedDc — Сл приёма носителя: монах с Боевыми искусствами считает от Ловкости', () => {
+    const dexMonk = monk({
+      level: 5,
+      strength: 10,
+      dexterity: 18,
+      effects: [martialArts()],
+    });
+
+    const shelfDc = engine.resolveUnarmedManeuverDc(
+      dexMonk,
+      engine.buildEntityUnarmedStrike(dexMonk),
+      engine.resolveActorStats(dexMonk),
+    );
+
+    // 8 + Ловкость +4 + мастерство +3
+    assert.equal(shelfDc, 15);
+
+    assert.equal(
+      engine.resolveSaveDc({ dc: 0, dcFormula: '@unarmedDc' }, dexMonk),
+      shelfDc,
+    );
+
+    assert.equal(
+      engine.resolveSaveDc(
+        { dc: 0, dcFormula: '8 + @prof + @mod.str' },
+        dexMonk,
+      ),
+      11,
+      'старая формула — от Силы',
+    );
+
+    // Вне Сл по владельцу токена нет: ошибка формулы, а не ноль
+    assert.equal(engine.validateFormula('@unarmedDc').valid, true);
+
+    assert.throws(() =>
+      engine.evaluateFormula('@unarmedDc', engine.buildFormulaContext(dexMonk)),
+    );
+
+    assert.equal(
+      engine.labelFormulaVariable('@unarmedDc'),
+      'Сл захвата и толчка',
+    );
+
+    // Подпись сложности в описании эффекта — без задвоенного «Сл»
+    assert.equal(
+      engine.formatEffectSaveDc({ dc: 0, dcFormula: '@unarmedDc' }),
+      'Сл захвата и толчка',
+    );
+
+    assert.equal(
+      engine.formatEffectSaveDc({ dc: 0, dcFormula: '@spellDc' }),
+      'Сл заклинаний',
+    );
+
+    assert.equal(
+      engine.formatEffectSaveDc({ dc: 0, dcFormula: '8 + @prof + @mod.str' }),
+      'Сл 8 + бонус мастерства + мод. Силы',
+    );
+  });
+});
+
+describe('захват срабатыванием как захват приёмом', () => {
+  it('[US34] «Схвачен» от срабатывания со спасброском несёт Сл вырывания сам — ту же, что у спасброска', async () => {
+    const grappler = monk({
+      level: 5,
+      strength: 10,
+      dexterity: 18,
+      effects: [martialArts(), grapplerPunchAndGrabV2()],
+    });
+
+    const wolf = withHp(createCreature, 30);
+
+    await punchAndGrab(grappler, wolf, { activeTurnActorId: grappler.id });
+
+    const [grabbed] = grappledEffects(wolf);
+
+    assert.ok(grabbed, 'провал — «Схвачен»');
+    assert.equal(grabbed.sourceActorId, grappler.id);
+    assert.equal(engine.resolveEffectEscapeDc(grabbed.escape), 15);
+
+    // Своё вырывание автора со Сл формулой — по владельцу эффекта
+    const ownEscape = grapplerPunchAndGrabV2();
+
+    ownEscape.triggers[0].actions[0].escape = {
+      cost: 'action',
+      check: {
+        skill: 'athletics',
+        dc: 0,
+        dcFormula: '@unarmedDc + 1',
+        skills: [{ skill: 'athletics' }, { skill: 'acrobatics' }],
+      },
+    };
+
+    // Редактор: схема записи пропускает Сл формулой у вырывания и условие
+    // хода без потерь — «открыл → сохранил → данные те же»
+    assert.deepEqual(
+      engine.ActiveEffectsArraySchema.parse([structuredClone(ownEscape)]),
+      [ownEscape],
+    );
+
+    const author = monk({
+      level: 5,
+      dexterity: 18,
+      effects: [martialArts(), ownEscape],
+    });
+
+    const bear = withHp(createCreature, 30, { id: 'creature_bear' });
+
+    await punchAndGrab(author, bear, { activeTurnActorId: author.id });
+
+    assert.equal(
+      engine.resolveEffectEscapeDc(grappledEffects(bear)[0].escape),
+      16,
+    );
+  });
+
+  it('[US35] «Схвачен» от разных держащих лежит рядом; тот же держащий обновляет своё; прочие состояния не складываются', async () => {
+    const wolf = withHp(createCreature, 30);
+
+    wolf.activeEffects = [
+      createEffect('held-by-pack', {
+        name: 'Схвачен',
+        conditionKey: 'grappled',
+        sourceActorId: 'creature_pack_wolf',
+      }),
+    ];
+
+    const grappler = monk({
+      level: 5,
+      dexterity: 18,
+      effects: [martialArts(), grapplerPunchAndGrabV2()],
+    });
+
+    await punchAndGrab(grappler, wolf, { activeTurnActorId: grappler.id });
+
+    assert.deepEqual(
+      grappledEffects(wolf)
+        .map((effect) => effect.sourceActorId)
+        .sort(),
+      [grappler.id, 'creature_pack_wolf'].sort(),
+      'захват стаи остался',
+    );
+
+    assert.equal(
+      engine.isTriggerConditionMet(
+        grappler,
+        { condition: engine.GRAPPLED_BY_SELF_CONDITION },
+        { other: wolf },
+      ),
+      true,
+    );
+
+    // Повторный захват тем же держащим — одно своё «Схвачен»
+    const again = engine.mergeAppliedEffects(wolf.activeEffects, [
+      createEffect('again', {
+        conditionKey: 'grappled',
+        sourceActorId: grappler.id,
+      }),
+    ]);
+
+    assert.equal(
+      again.filter((effect) => effect.sourceActorId === grappler.id).length,
+      1,
+    );
+
+    assert.equal(grappledEffects({ activeEffects: again }).length, 2);
+
+    // «Отравлен» от двух источников — по-прежнему одно
+    const poisoned = engine.mergeAppliedEffects(
+      [
+        createEffect('p1', {
+          conditionKey: 'poisoned',
+          sourceActorId: 'actor_a',
+        }),
+      ],
+      [
+        createEffect('p2', {
+          conditionKey: 'poisoned',
+          sourceActorId: 'actor_b',
+        }),
+      ],
+    );
+
+    assert.equal(poisoned.length, 1);
+    assert.equal(engine.isPerSourceCondition('grappled'), true);
+    assert.equal(engine.isPerSourceCondition('poisoned'), false);
+  });
+});
+
+describe('условие срабатывания «идёт ход носителя»', () => {
+  it('[US36] «Удар и захват» — только в свой ход: провоцированная атака в чужой ход его не включает', async () => {
+    const grappler = monk({
+      strength: 16,
+      effects: [grapplerPunchAndGrabV2()],
+    });
+
+    const offTurn = await punchAndGrab(grappler, withHp(createCreature, 30), {
+      activeTurnActorId: OTHER_TURN_ACTOR_ID,
+    });
+
+    assert.equal(offTurn.asked, 0, 'чужой ход — молчит');
+
+    const ownTurn = await punchAndGrab(
+      monk({ strength: 16, effects: [grapplerPunchAndGrabV2()] }),
+      withHp(createCreature, 30),
+      { activeTurnActorId: 'actor_hero' },
+    );
+
+    assert.equal(ownTurn.asked, 1, 'свой ход — спрашивает');
+
+    const noCombat = await punchAndGrab(
+      monk({ strength: 16, effects: [grapplerPunchAndGrabV2()] }),
+      withHp(createCreature, 30),
+      { activeTurnActorId: null, inCombat: false },
+    );
+
+    assert.equal(noCombat.asked, 1, 'вне боя — ход у всех');
+
+    // Чей ход, неизвестно — часть не выполняется
+    assert.equal(
+      engine.isTriggerConditionMet(
+        grappler,
+        { condition: engine.SELF_TURN_CONDITION },
+        {},
+      ),
+      false,
+    );
+
+    // В редакторе: часть выбирается, читается по-русски и переживает
+    // «открыл → сохранил»
+    assert.ok(
+      engine.listTriggerConditionKinds('attackRoll').includes('selfTurn'),
+    );
+
+    assert.equal(engine.listStateConditionKinds().includes('selfTurn'), false);
+
+    const condition = grapplerPunchAndGrabV2().triggers[0].condition;
+
+    assert.equal(
+      engine.writeTriggerCondition(engine.readTriggerConditionParts(condition)),
+      condition,
+    );
+
+    const labels = readFileSync(
+      join(systemRoot, 'src/client/ui/effect/triggerLabels.ts'),
+      'utf8',
+    );
+
+    assert.match(labels, /selfTurn: 'Идёт ход носителя \(вне боя — всегда\)'/u);
+  });
+});
+
+describe('окно настройки и чат безоружного удара', () => {
+  it('[US37] Подпись окна настройки — о разборе в окне; карточка атаки в чате — со значком кулака', () => {
+    const constants = readFileSync(
+      join(systemRoot, 'src/client/ui/actor/constants.ts'),
+      'utf8',
+    );
+
+    // Подписи окна настройки удара: плиток с подсказками в строке удара нет
+    const strikeLabels = constants.slice(
+      constants.indexOf('export const UNARMED_STRIKE_LABELS'),
+      constants.indexOf('export const UNARMED_MANEUVER_WINDOW_LABELS'),
+    );
+
+    assert.equal(strikeLabels.includes('подсказке плитки'), false);
+    assert.match(strikeLabels, /в разборе атаки и урона в этом окне/u);
+
+    const block = engine.buildAttackChatBlock({
+      name: 'Безоружный удар',
+      result: { isCriticalHit: false, isCriticalMiss: false, isHit: true },
+      icon: 'dnd5e-2024:fist',
+    });
+
+    assert.equal(block.icon, 'dnd5e-2024:fist');
+
+    assert.equal(
+      engine.buildAttackChatBlock({
+        name: 'Меч',
+        result: { isCriticalHit: false, isCriticalMiss: false, isHit: true },
+      }).icon,
+      'tabler:sword',
+    );
+
+    const modal = readFileSync(
+      join(systemRoot, 'src/client/ui/actor/DiceRollModal.vue'),
+      'utf8',
+    );
+
+    assert.match(
+      modal,
+      /props\.unarmedAttack \? \{ attackIcon: resolveUnarmedStrikeIcon\(\) \}/u,
+    );
+
+    assert.equal(
+      modal.match(
+        /attackKind: props\.incomingAttackType,\s+\.\.\.attackChatIcon\.value,/gu,
+      )?.length,
+      2,
+    );
   });
 });

@@ -11,6 +11,7 @@ import type {
   DamageDefenseOutcome,
   DamagePartTarget,
   DamageTypeChoice,
+  DieAdjustment,
   ForcedSaveOutcome,
   HpChangeDetail,
   LevelSceneInput,
@@ -32,6 +33,7 @@ import {
   DAMAGE_STATUS_PHRASE_PREFIXES,
   damageReachesTarget,
   FORCED_SAVE_SUMMARY_LABELS,
+  formatDieAdjustments,
   isDndSceneEntity,
   isMagicRoll,
   isSaveAbility,
@@ -295,6 +297,11 @@ export interface RolledSpellDamagePart {
   targetEffects?: ActiveEffect[];
   /** Наименьшее значение кости части — запоминается для переброса из чата */
   minDie?: number;
+  /**
+   * Пометка о костях, которые окно поменяло после броска: «(переброс: 1 → 3)».
+   * Идёт в запись броска в чате после итога части; нет — кости как выпали
+   */
+  diceNote?: string;
   /** Спасбросок «провал — урон атаки удвоен», который едет с этой частью */
   attackSave?: SneakAttackDoubleSave;
 }
@@ -721,6 +728,21 @@ function getPartKindOnlyLabel(part: {
 }
 
 /**
+ * Пометка части о костях, которые окно поменяло после броска: переброс и
+ * подъём до наименьшего значения. Идёт в запись броска в чате после итога.
+ *
+ * @param adjustments - поменянные кости
+ * @returns поле пометки либо пусто, если кости остались как выпали
+ */
+export function buildDiceNote(
+  adjustments: readonly DieAdjustment[],
+): Pick<RolledSpellDamagePart, 'diceNote'> {
+  const diceNote = formatDieAdjustments(adjustments);
+
+  return diceNote ? { diceNote } : {};
+}
+
+/**
  * Формирует строку разбивки брошенной части для чата: формула, лейбл
  * (тип урона/«Лечение»), гейт-ветка, выпавшие кубики, сумма и маркер защиты.
  *
@@ -743,7 +765,7 @@ export function formatRolledPartLine(
   const diceBreakdown =
     rolledPart.values.length > 0 ? `[${rolledPart.values.join(', ')}] = ` : '';
 
-  return `${rolledPart.formula} ${label}${gateSuffix}: ${diceBreakdown}${rolledPart.amount}${defenseSuffix}`;
+  return `${rolledPart.formula} ${label}${gateSuffix}: ${diceBreakdown}${rolledPart.amount}${rolledPart.diceNote ?? ''}${defenseSuffix}`;
 }
 
 /**

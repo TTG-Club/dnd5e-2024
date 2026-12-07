@@ -100,7 +100,11 @@
   } from '../../composables/damageTypeChoice';
   import { buildIncomingAttackContext } from '../../composables/incomingAttack';
   import { resolveRollWindowCloseStep } from '../../composables/saveWindowClose';
-  import { resolveAttackerIgnoredResistances } from '../../composables/spellResolutionShared';
+  import {
+    buildDiceNote,
+    resolveAttackerIgnoredResistances,
+  } from '../../composables/spellResolutionShared';
+  import { resolveUnarmedStrikeIcon } from '../../composables/unarmedStrikeAction';
   import { isSneakAttackOptionSelectable } from '../../composables/useBonusDamageParts';
   import {
     dispatchAttackRollTriggers,
@@ -807,6 +811,14 @@
    */
   const hasAttackRoll = computed(
     () => props.attackModifier !== undefined && !props.isHealing,
+  );
+
+  /**
+   * Свой значок карточки атаки в чате: безоружный удар — кулак системы, как
+   * на полке и в листе; остальные — значок вида атаки
+   */
+  const attackChatIcon = computed<{ attackIcon?: string }>(() =>
+    props.unarmedAttack ? { attackIcon: resolveUnarmedStrikeIcon() } : {},
   );
 
   /** Есть ли что показать над формулой: кто бросает или сложность */
@@ -1887,6 +1899,7 @@
         critThreshold: props.critThreshold,
         damageType: resolvedDamageType.value,
         attackKind: props.incomingAttackType,
+        ...attackChatIcon.value,
       },
       (formula) => diceRollerStore.parseAndRoll(formula),
       (damage, isHealing, critical) => {
@@ -2304,6 +2317,8 @@
         ...(part.targetEffects ? { targetEffects: part.targetEffects } : {}),
         ...(part.attackSave ? { attackSave: part.attackSave } : {}),
         ...(part.minDie ? { minDie: part.minDie } : {}),
+        // Что окно поменяло после броска — видно в записи броска в чате
+        ...buildDiceNote([...rerolled.adjustments, ...dice.adjustments]),
       });
     }
 
@@ -2364,6 +2379,7 @@
         targetFlags: target.flags,
         critThreshold: props.critThreshold,
         attackKind: props.incomingAttackType,
+        ...attackChatIcon.value,
       },
       (formula) => diceRollerStore.parseAndRoll(formula),
     );

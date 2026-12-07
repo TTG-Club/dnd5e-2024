@@ -48,6 +48,10 @@ import {
   stripDamageTypeTokens,
 } from './formulaTokens.js';
 import { isUnarmedStrikeWeapon } from './unarmedStrike.js';
+import {
+  buildWeaponConditionFacts,
+  weaponTraitHolds,
+} from './weaponConditions.js';
 
 /** Итоговые замены одного оружия */
 export interface WeaponOverride {
@@ -88,17 +92,7 @@ function weaponHasTrait(
   weapon: DnDGameItem,
   trait: WeaponTraitCondition,
 ): boolean {
-  if (trait.field === 'category') {
-    return weapon.weaponCategory === trait.value;
-  }
-
-  if (trait.field === 'property') {
-    const properties: readonly string[] = weapon.weaponProperties ?? [];
-
-    return properties.includes(trait.value);
-  }
-
-  return (weapon.sourceRangeType ?? weapon.rangeType) === trait.value;
+  return weaponTraitHolds(trait, buildWeaponConditionFacts(weapon));
 }
 
 /**

@@ -103,6 +103,7 @@ import { listChoiceCandidates } from './triggerChoice.js';
 import {
   isTriggerConditionMet,
   resolveEventDamageTaken,
+  withActiveTurn,
   withCombatRound,
   withSceneSight,
 } from './triggerConditions.js';
@@ -629,7 +630,10 @@ function runTriggerEventSource(
   // Союзник ли другая сторона наложившему — знает сцена
   const eventData = withSourceRelation(
     withSceneSight(
-      withCombatRound(rawEventData, options.combatRound),
+      withActiveTurn(
+        withCombatRound(rawEventData, options.combatRound),
+        options.activeTurnActorId,
+      ),
       options.sight,
     ),
     rawSource.effect.sourceActorId,

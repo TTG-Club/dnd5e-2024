@@ -1152,7 +1152,7 @@ export function useSpellDamageWithParts() {
       };
 
       /** Бросок части для подробностей строки: «1к8 + 3 [3] = 6» */
-      const rollDetail = `${formatDiceFormula(part.formula)} ${diceBreakdown}${part.amount}`;
+      const rollDetail = `${formatDiceFormula(part.formula)} ${diceBreakdown}${part.amount}${part.diceNote ?? ''}`;
 
       // Целей нет — но кубики брошены: показываем часть «в пустоту»
       if (!contributions || contributions.length === 0) {
@@ -1160,7 +1160,7 @@ export function useSpellDamageWithParts() {
           messageLines.push(header);
 
           messageLines.push(
-            `→ ${formatDiceFormula(part.formula)} ${diceBreakdown}${part.amount}`,
+            `→ ${formatDiceFormula(part.formula)} ${diceBreakdown}${part.amount}${part.diceNote ?? ''}`,
           );
 
           summaryBlocks.push({
@@ -1204,7 +1204,7 @@ export function useSpellDamageWithParts() {
       for (const contribution of visibleContributions) {
         const defenseSuffix = formatDamageDefenseSuffix(contribution.outcome);
 
-        let line = `→ ${resolvePublicTargetName(contribution.entityId, contribution.entityName)}: ${formatDiceFormula(part.formula)} ${diceBreakdown}${sign}${contribution.applied}${hpSuffix}${defenseSuffix}`;
+        let line = `→ ${resolvePublicTargetName(contribution.entityId, contribution.entityName)}: ${formatDiceFormula(part.formula)} ${diceBreakdown}${sign}${contribution.applied}${hpSuffix}${defenseSuffix}${part.diceNote ?? ''}`;
 
         const effects = effectsByEntity.get(contribution.entityId);
 
