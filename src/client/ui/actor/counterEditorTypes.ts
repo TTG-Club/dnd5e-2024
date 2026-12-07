@@ -233,3 +233,54 @@ export function entriesToProgression(
 
   return progression;
 }
+
+/** Пункт выбора ресурса записи: ключ и название */
+export interface CounterOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * Ресурсы записи пунктами выбора — для полей, которые ссылаются на ресурс
+ * этой же записи («без ячейки за счёт ресурса» у выдачи заклинаний). Ресурс
+ * без ключа пропускается, повтор ключа — тоже: ссылка идёт по ключу.
+ *
+ * @param lists - ресурсы записи: свои, умений, подкласса
+ * @returns пункты в порядке первого появления ключа
+ */
+export function buildCounterOptions(
+  ...lists: ReadonlyArray<ReadonlyArray<EditableResourceCounter>>
+): CounterOption[] {
+  const byKey = new Map<string, CounterOption>();
+
+  for (const counter of lists.flat()) {
+    const key = counter.key.trim();
+
+    if (key && !byKey.has(key)) {
+      byKey.set(key, { value: key, label: counter.name.trim() || key });
+    }
+  }
+
+  return [...byKey.values()];
+}
+
+/**
+ * Пункты выбора ресурса из нескольких источников без повтора ключа: первый
+ * пункт ключа остаётся.
+ *
+ * @param lists - пункты по источникам
+ * @returns пункты в порядке первого появления ключа
+ */
+export function mergeCounterOptions(
+  ...lists: ReadonlyArray<ReadonlyArray<CounterOption>>
+): CounterOption[] {
+  const byKey = new Map<string, CounterOption>();
+
+  for (const option of lists.flat()) {
+    if (!byKey.has(option.value)) {
+      byKey.set(option.value, option);
+    }
+  }
+
+  return [...byKey.values()];
+}

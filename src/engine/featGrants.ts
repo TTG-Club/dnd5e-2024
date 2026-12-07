@@ -400,6 +400,7 @@ export function collectFeatGrantedSpellSources(
       GrantedSpellRef,
       | 'alwaysPrepared'
       | 'fromSlots'
+      | 'freeCastCounter'
       | 'spellcastingAbility'
       | 'spellcastingAbilityOptions'
     >,
@@ -443,6 +444,9 @@ export function collectFeatGrantedSpellSources(
         resolveGrantedSpellGroupAbility(group, feat.choices) ?? castingAbility,
       ...(chosenByPlayer ? { chosenByPlayer: true } : {}),
       ...(maxLevel === undefined ? {} : { maxLevel }),
+      ...(group?.freeCastCounter
+        ? { freeCastCounter: group.freeCastCounter }
+        : {}),
     };
 
     sourceIndexById.set(spellId, sources.length);

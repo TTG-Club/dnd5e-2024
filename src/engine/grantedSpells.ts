@@ -66,6 +66,8 @@ export interface GrantedSpellSource {
    * листа, и запись круга выше при разборе отбрасывается. Заговор проходит всегда.
    */
   maxLevel?: number;
+  /** Ресурс листа для наложения без ячейки (см. {@link GrantedSpellRef.freeCastCounter}) */
+  freeCastCounter?: string;
 }
 
 /**
@@ -217,6 +219,8 @@ export interface ResolvedGrantedSpell {
   featureKey?: string;
   /** Заклинание назвал сам игрок (см. {@link GrantedSpellSource.chosenByPlayer}) */
   chosenByPlayer?: boolean;
+  /** Ресурс листа для наложения без ячейки (см. {@link GrantedSpellRef.freeCastCounter}) */
+  freeCastCounter?: string;
 }
 
 /**
@@ -359,6 +363,9 @@ export function collectGrantedSpellSourcesForClassLevel(
           resolveGrantedSpellGroupAbility(group, answers)
           ?? feature.featData?.spellcastingAbility,
         grantKind: 'class',
+        ...(group?.freeCastCounter
+          ? { freeCastCounter: group.freeCastCounter }
+          : {}),
       });
     }
   }
@@ -791,6 +798,9 @@ export function appendGrantedSpells(
         : {}),
       grantedByFeature: granted.featureName,
       ...(grantKind ? { grantKind } : {}),
+      ...(granted.freeCastCounter
+        ? { freeCastCounter: granted.freeCastCounter }
+        : {}),
     };
 
     const preparedByChoice: Spell = { ...spell, prepared: true };
@@ -884,16 +894,26 @@ export function syncClassGrantedSpells(
     const needsKind = spell.grantKind === undefined;
     const needsPrepared = alwaysPrepared === true && !spell.alwaysPrepared;
 
-    if (!needsKind && !needsPrepared) {
+    // Связь «без ячейки за счёт ресурса» идёт за записью умения: автор её
+    // завёл или снял — лист, собранный раньше, получает то же при сверке
+    const freeCastCounter = reference?.freeCastCounter;
+
+    const needsFreeCast =
+      reference !== undefined && freeCastCounter !== spell.freeCastCounter;
+
+    if (!needsKind && !needsPrepared && !needsFreeCast) {
       return spell;
     }
 
     changed = true;
 
+    const { freeCastCounter: _previous, ...withoutFreeCast } = spell;
+
     return {
-      ...spell,
+      ...(needsFreeCast ? withoutFreeCast : spell),
       grantKind: 'class',
       ...(needsPrepared ? { alwaysPrepared: true, prepared: true } : {}),
+      ...(needsFreeCast && freeCastCounter ? { freeCastCounter } : {}),
     };
   });
 

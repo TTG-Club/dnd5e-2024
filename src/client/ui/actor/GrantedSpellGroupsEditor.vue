@@ -2,6 +2,7 @@
   import type { TypedWebSocketClient } from '@vtt/shared';
   import type { ClassDefinition } from '@vtt/shared/system/dnd.js';
 
+  import type { CounterOption } from './counterEditorTypes';
   import type { EditableGrantedSpellGroup } from './feat/featEditorTypes';
   import type { SpellOption } from './grantedSpellsEditorTypes';
 
@@ -14,11 +15,15 @@
     isClassDefinition,
   } from '@vtt/shared/system/dnd.js';
 
-  import { GRANTED_SPELL_GROUPS_LABELS } from './constants';
+  import {
+    GRANTED_SPELL_GROUPS_LABELS,
+    SPELL_FREE_CAST_LABELS,
+  } from './constants';
   import {
     CLASS_SPELLS_LEVEL_OPTIONS,
     classSpellsLevelValue,
     createGrantedSpellGroup,
+    FREE_CAST_COUNTER_NONE,
     GRANTED_SPELL_GROUP_SOURCE_OPTIONS,
     grantedSpellGroupTitle,
     parseClassSpellsLevelValue,
@@ -50,8 +55,19 @@
        * и отметке там негде храниться.
        */
       allowFromSlots?: boolean;
+      /**
+       * Ресурсы этой же записи (счётчики класса, умения, черты, предыстории):
+       * из них выбирается «без ячейки за счёт ресурса» у перечисленных.
+       * Пусто — поле не показывается, пока у группы нет выбранного ресурса.
+       */
+      counterOptions?: readonly CounterOption[];
     }>(),
-    { availableSpells: () => [], socket: null, allowFromSlots: false },
+    {
+      availableSpells: () => [],
+      socket: null,
+      allowFromSlots: false,
+      counterOptions: () => [],
+    },
   );
 
   const groups = defineModel<EditableGrantedSpellGroup[]>({ required: true });
@@ -231,6 +247,57 @@
     group.level = parsed.level;
   }
 
+  /**
+   * Показывать ли у группы выбор «без ячейки за счёт ресурса»: только у
+   * перечисленных, и только когда выбирать есть из чего или выбор уже сделан.
+   *
+   * @param group - группа выдачи
+   */
+  function showsFreeCast(group: EditableGrantedSpellGroup): boolean {
+    return (
+      !isClassList(group)
+      && (props.counterOptions.length > 0 || Boolean(group.freeCastCounter))
+    );
+  }
+
+  /**
+   * Пункты выбора ресурса группы: «только ячейками» и ресурсы записи. Ресурс,
+   * которого среди них нет (ключ записан раньше), остаётся пунктом с ключом:
+   * иначе «открыл → сохранил» потерял бы его.
+   *
+   * @param group - группа выдачи
+   */
+  function freeCastItems(group: EditableGrantedSpellGroup): CounterOption[] {
+    const known = props.counterOptions.some(
+      (option) => option.value === group.freeCastCounter,
+    );
+
+    return [
+      {
+        value: FREE_CAST_COUNTER_NONE,
+        label: SPELL_FREE_CAST_LABELS.fieldNone,
+      },
+      ...props.counterOptions,
+      ...(group.freeCastCounter && !known
+        ? [{ value: group.freeCastCounter, label: group.freeCastCounter }]
+        : []),
+    ];
+  }
+
+  /**
+   * Записывает ресурс группы; «только ячейками» поле снимает.
+   *
+   * @param group - группа выдачи
+   * @param value - значение селекта
+   */
+  function setFreeCastCounter(
+    group: EditableGrantedSpellGroup,
+    value: string,
+  ): void {
+    group.freeCastCounter =
+      value === FREE_CAST_COUNTER_NONE ? undefined : value;
+  }
+
   /** Заводит группу выдачи. Наружу: кнопка живёт в шапке раздела. */
   function addGroup(): void {
     groups.value = [...groups.value, createGrantedSpellGroup()];
@@ -385,6 +452,29 @@
 
           <FieldHint :text="GRANTED_SPELL_GROUPS_LABELS.fromSlotsHint" />
         </div>
+
+        <!-- «Раз в долгий отдых без ячейки»: связь с ресурсом этой же записи,
+          сколько раз — задаёт сам ресурс -->
+        <UFormField
+          v-if="showsFreeCast(group)"
+          class="w-64"
+        >
+          <template #label>
+            <span class="flex items-center gap-1">
+              {{ SPELL_FREE_CAST_LABELS.fieldLabel }}
+              <FieldHint :text="SPELL_FREE_CAST_LABELS.fieldHint" />
+            </span>
+          </template>
+
+          <USelect
+            :model-value="group.freeCastCounter ?? FREE_CAST_COUNTER_NONE"
+            :items="freeCastItems(group)"
+            value-key="value"
+            label-key="label"
+            class="w-full"
+            @update:model-value="setFreeCastCounter(group, $event)"
+          />
+        </UFormField>
 
         <!-- Паки спрашиваются, только когда их больше одного: с единственным
           компендиумом сужать нечего, а поле сбивало бы с толку -->

@@ -2129,6 +2129,10 @@ function normalizeDraftActions(
 
 /**
  * Спасбросок срабатывания или варианта для записи: Сл не ниже допустимой.
+ * Сл 0 рядом с формулой остаётся нулём: число считает формула по владельцу,
+ * а не посчиталась — срабатывание не выполняется со строкой в сводку. Иначе
+ * окно подменяло бы ноль единицей, и при сбое формулы спасбросок проходил бы
+ * у любого, а «открыл → сохранил» меняло бы запись.
  *
  * @param save - спасбросок черновика
  * @param minDc - минимум Сл места
@@ -2138,7 +2142,14 @@ function normalizeDraftSave(
   save: EffectTriggerSave | undefined,
   minDc: number,
 ): EffectTriggerSave | undefined {
-  return save ? { ...save, dc: clampSaveDc(save.dc, minDc) } : undefined;
+  if (!save) {
+    return undefined;
+  }
+
+  const keepsFormulaDc =
+    save.dc === SOURCE_SAVE_DC && Boolean(save.dcFormula?.trim());
+
+  return keepsFormulaDc ? save : { ...save, dc: clampSaveDc(save.dc, minDc) };
 }
 
 /**

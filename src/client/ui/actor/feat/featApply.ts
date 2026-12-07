@@ -192,6 +192,9 @@ async function resolveGrantedSpellSources(
     featureName: granted.featureName,
     alwaysPrepared: granted.alwaysPrepared,
     castingAbility: granted.castingAbility,
+    ...(granted.freeCastCounter
+      ? { freeCastCounter: granted.freeCastCounter }
+      : {}),
   }));
 }
 

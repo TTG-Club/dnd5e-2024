@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import type { TypedWebSocketClient } from '@vtt/shared';
 
+  import type { CounterOption } from '../counterEditorTypes';
   import type { SpellOption } from '../grantedSpellsEditorTypes';
   import type { EditableClassFeature } from './classEditorTypes';
 
@@ -28,6 +29,10 @@
   defineProps<{
     /** Заклинания компендиума по пакам — для подсказок связывания. */
     availableSpells?: SpellOption[];
+    /**
+     * Ресурсы записи — для «без ячейки за счёт ресурса» у выдачи заклинаний.
+     */
+    counterOptions?: CounterOption[];
     /**
      * Сокет для окна выбора заклинания из компендиума. Без него добавить
      * заклинание нечем: другого способа завести запись у редактора нет.
@@ -321,6 +326,7 @@
         <ClassFeatureFields
           v-model="features[featureIndex]"
           :available-spells="availableSpells"
+          :counter-options="counterOptions"
           :socket="socket"
           @open-spell="forwardOpenSpell"
         />

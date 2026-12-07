@@ -660,7 +660,19 @@ export interface EditableGrantedSpellGroup {
    * там та же граница задаётся кругом «не выше доступного».
    */
   fromSlots: boolean;
+  /**
+   * Ключ ресурса записи, за счёт которого перечисленные заклинания можно
+   * наложить без ячейки (`GrantedSpellRef.freeCastCounter`); нет — только
+   * ячейками. У списка класса не используется.
+   */
+  freeCastCounter?: string;
 }
+
+/**
+ * Значение селекта «без ячейки за счёт ресурса», когда ресурс не выбран:
+ * пустая строка значением пункта у селекта не годится
+ */
+export const FREE_CAST_COUNTER_NONE = '__slots-only__';
 
 /** Откуда группа берёт заклинания. */
 export type GrantedSpellGroupSource = 'list' | 'classList';
@@ -1756,10 +1768,11 @@ function groupGrantedSpellRefs(
 
     const prepared = ref.alwaysPrepared ?? fallbackAlwaysPrepared;
     const fromSlots = ref.fromSlots === true;
+    const freeCastCounter = ref.freeCastCounter ?? '';
 
     const abilities = readGroupAbilities(ref);
 
-    const key = `${level}:${abilities.join(',')}:${prepared}:${fromSlots}`;
+    const key = `${level}:${abilities.join(',')}:${prepared}:${fromSlots}:${freeCastCounter}`;
 
     let group = byKey.get(key);
 
@@ -1768,6 +1781,11 @@ function groupGrantedSpellRefs(
       group.spellcastingAbilities = abilities;
       group.alwaysPrepared = prepared;
       group.fromSlots = fromSlots;
+
+      if (freeCastCounter) {
+        group.freeCastCounter = freeCastCounter;
+      }
+
       byKey.set(key, group);
       groups.push(group);
     }
@@ -1779,6 +1797,7 @@ function groupGrantedSpellRefs(
       spellcastingAbilityOptions: undefined,
       alwaysPrepared: undefined,
       fromSlots: undefined,
+      freeCastCounter: undefined,
     });
   }
 
@@ -2668,6 +2687,10 @@ function applyGrantedSpellGroups(
         alwaysPrepared: group.alwaysPrepared,
         // Только взведённая: отсутствие поля и есть «без проверки ячеек»
         ...(group.fromSlots ? { fromSlots: true } : {}),
+        // Только выбранный ресурс: отсутствие поля и есть «только ячейками»
+        ...(group.freeCastCounter
+          ? { freeCastCounter: group.freeCastCounter }
+          : {}),
       });
     }
   }

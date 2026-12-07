@@ -789,16 +789,23 @@
     }
   }
 
-  /** Флаги сверх самого состояния: действуют, пока оно лежит */
-  const conditionFlags = computed({
+  /**
+   * Флаги сверх самого наложения: действуют, пока лежит состояние или
+   * отметка («без провоцированных атак до начала своего хода»)
+   */
+  const statusFlags = computed({
     get: () =>
-      action.value.type === 'applyCondition' ? (action.value.flags ?? []) : [],
+      action.value.type === 'applyCondition' || action.value.type === 'applyTag'
+        ? (action.value.flags ?? [])
+        : [],
     set: (flags: EffectFlagKey[]) => {
-      if (action.value.type !== 'applyCondition') {
+      const current = action.value;
+
+      if (current.type !== 'applyCondition' && current.type !== 'applyTag') {
         return;
       }
 
-      const { flags: _flags, ...rest } = action.value;
+      const { flags: _flags, ...rest } = current;
 
       action.value = flags.length > 0 ? { ...rest, flags } : rest;
     },
@@ -1004,7 +1011,7 @@
         <FieldHint :text="EFFECT_TRIGGER_ROW_LABELS.conditionFlagsHint" />
       </div>
 
-      <EffectFlagRows v-model:flags="conditionFlags" />
+      <EffectFlagRows v-model:flags="statusFlags" />
     </div>
 
     <USwitch
@@ -1230,6 +1237,16 @@
       :label="EFFECT_TRIGGER_ROW_LABELS.tagStack"
       :description="EFFECT_TRIGGER_ROW_LABELS.tagStackHint"
     />
+
+    <div class="flex w-full flex-col gap-1">
+      <div class="flex items-center gap-1 text-xs font-medium text-toned">
+        {{ EFFECT_TRIGGER_ROW_LABELS.tagFlags }}
+
+        <FieldHint :text="EFFECT_TRIGGER_ROW_LABELS.tagFlagsHint" />
+      </div>
+
+      <EffectFlagRows v-model:flags="statusFlags" />
+    </div>
   </div>
 
   <div

@@ -56,6 +56,7 @@ import {
   recordEntityFreeStrike,
   runWithWeaponAttackCost,
 } from './actionSpend';
+import { offerAfterHitSpells } from './afterHitSpellCast';
 import { runWeaponAttackChoices, withAttackKindNote } from './attackKindChoice';
 import {
   resolveTargetedAttackRoll,
@@ -549,11 +550,20 @@ export function openWeaponAttackRoll(
       onRollParts: (
         parts: RolledSpellDamagePart[],
         attack?: AttackRollSnapshot,
-      ) =>
+      ) => {
         applyWeaponAttackParts(attacker.id, weaponSpell, parts, weaponSaveDC, {
           attack,
           chatIcon,
-        }),
+        });
+
+        // Урон удара брошен — после попадания можно наложить заклинание
+        // «сразу после попадания» (кары): его урон — урон этой атаки
+        offerAfterHitSpells(attacker.id, {
+          attack,
+          critical: parts.some((part) => part.critical === true),
+          attackType: incomingAttackType,
+        });
+      },
       damageTypeChoice,
       // Расход одноразовых эффектов «следующей атаки» (Злая насмешка и т.п.)
       attackerId: attacker.id,

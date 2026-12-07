@@ -651,7 +651,8 @@ function recordGrantedSpellGroups(
     const meta = metaBySpellId.get(spellId);
     const abilities = meta ? readGroupAbilities(meta) : [];
     const prepared = meta?.alwaysPrepared ?? false;
-    const key = `${level}:${abilities.join(',')}:${prepared}`;
+    const freeCastCounter = meta?.freeCastCounter ?? '';
+    const key = `${level}:${abilities.join(',')}:${prepared}:${freeCastCounter}`;
 
     let group = byKey.get(key);
 
@@ -659,6 +660,11 @@ function recordGrantedSpellGroups(
       group = listGrantedSpellGroup([], level > 1 ? level : undefined);
       group.spellcastingAbilities = abilities;
       group.alwaysPrepared = prepared;
+
+      if (freeCastCounter) {
+        group.freeCastCounter = freeCastCounter;
+      }
+
       byKey.set(key, group);
       groups.push(group);
     }

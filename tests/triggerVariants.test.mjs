@@ -8,6 +8,7 @@ import {
   engine,
   withHp,
 } from './scenarios/_fixtures.mjs';
+import { openHandTechnique } from './scenarios/openHandTechniqueEffect.mjs';
 
 /**
  * Срабатывание с вариантами «на выбор»: владельцу уходит один вопрос со
@@ -312,6 +313,125 @@ describe('правило записи срабатывания с вариант
       variant.actions[0].flags,
       ['actions.noOpportunityAttack'],
       'неизвестный флаг отброшен, известный сохранён',
+    );
+  });
+});
+
+describe('окно эффекта: варианты «на выбор»', () => {
+  /** Раскладка окна умения */
+  const featureLayout = (effect) =>
+    engine.resolveEffectFormLayout('feature', effect);
+
+  it('открыл → сохранил без изменений → данные те же', () => {
+    const effect = openHandTechnique();
+
+    const saved = engine.normalizeEffectDraft(
+      engine.upgradeEffectDraft(effect, 'feature'),
+      featureLayout(effect),
+    );
+
+    // Как запись хранится: пустые поля без значения не пишутся
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(saved.triggers)),
+      effect.triggers,
+    );
+
+    assert.equal(
+      engine.isEffectTriggerSupported(
+        effect.triggers[0],
+        featureLayout(effect),
+      ),
+      true,
+      'действия вариантов есть в окне на этом событии',
+    );
+  });
+
+  it('первый вариант забирает свои действия срабатывания; убран последний — они возвращаются', () => {
+    const plain = {
+      id: 'trigger_plain',
+      event: 'attackRoll',
+      save: { ability: 'dexterity', dc: 12 },
+      actions: [
+        { type: 'applyCondition', conditionKey: 'prone', on: 'failed' },
+      ],
+    };
+
+    const split = engine.addTriggerVariant(plain);
+
+    assert.deepEqual(split.actions, []);
+    assert.equal(split.save, undefined);
+    assert.equal(split.variants.length, 2);
+    assert.deepEqual(split.variants[0].actions, plain.actions);
+    assert.deepEqual(split.variants[0].save, plain.save);
+    assert.deepEqual(split.variants[1].actions, []);
+    assert.equal(engine.explainTriggerVariantsIssue(split), null);
+
+    const third = engine.addTriggerVariant(split);
+
+    assert.equal(third.variants.length, 3);
+
+    const moved = engine.moveTriggerVariant(third, 0, 1);
+
+    assert.deepEqual(
+      moved.variants.map((variant) => variant.id),
+      [third.variants[1].id, third.variants[0].id, third.variants[2].id],
+    );
+
+    assert.equal(
+      engine.moveTriggerVariant(third, 0, -1),
+      third,
+      'за край не двигается',
+    );
+
+    const back = engine.removeTriggerVariant(
+      engine.removeTriggerVariant(split, 1),
+      0,
+    );
+
+    assert.equal(back.variants, undefined);
+    assert.deepEqual(back.actions, plain.actions);
+    assert.deepEqual(back.save, plain.save);
+  });
+
+  it('пустой вариант при сохранении не пишется, подпись без пробелов по краям', () => {
+    const effect = openHandTechnique();
+    const [trigger] = effect.triggers;
+
+    const draft = {
+      ...effect,
+      triggers: [
+        {
+          ...trigger,
+          variants: [
+            { ...trigger.variants[0], label: '  Спутать  ' },
+            { id: 'variant_empty', label: 'Пустой', actions: [] },
+          ],
+        },
+      ],
+    };
+
+    const saved = engine.normalizeEffectDraft(draft, featureLayout(effect));
+
+    assert.deepEqual(JSON.parse(JSON.stringify(saved.triggers[0].variants)), [
+      trigger.variants[0],
+    ]);
+  });
+
+  it('сводка срабатывания читается словами', () => {
+    const summary = engine.describeEffectTrigger(
+      openHandTechnique().triggers[0],
+    );
+
+    assert.match(
+      summary,
+      /на выбор: Спутать — отметка «Спутан: без провоцированных атак»/,
+    );
+
+    assert.match(summary, /; Оттолкнуть — спасбросок Силы, /);
+
+    assert.match(
+      summary,
+      /; Сбить с ног — спасбросок Ловкости, .*«Лежащий ничком»/,
     );
   });
 });

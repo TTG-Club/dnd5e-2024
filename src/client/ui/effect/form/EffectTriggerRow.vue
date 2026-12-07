@@ -17,6 +17,7 @@
     EffectTriggerActionGate,
     EffectTriggerAreaTarget,
     EffectTriggerAttackRole,
+    EffectTriggerBranchFields,
     EffectTriggerChoice,
     EffectTriggerChooser,
     EffectTriggerEvent,
@@ -34,7 +35,7 @@
     EffectTriggerSaveModeChoice,
   } from '../effectFormOptions';
 
-  import { computed } from 'vue';
+  import { computed, ref } from 'vue';
 
   import {
     ABILITY_OPTIONS,
@@ -64,7 +65,9 @@
     MIN_TRIGGER_CHOICE_COUNT,
     MIN_TRIGGER_LIMIT_MAX,
     normalizeAltAbilities,
+    replaceTriggerVariant,
     resolveTriggerActionGate,
+    resolveTriggerVariant,
     RULES_FEET_PER_CELL,
     triggerEventAcceptsDamageDc,
     triggerEventHasConditionKey,
@@ -115,12 +118,14 @@
     EFFECT_TRIGGER_SECTION_ICONS,
     EFFECT_TRIGGER_SECTION_LABELS,
     EFFECT_TRIGGER_TURN_OWNER_LABELS,
+    EFFECT_TRIGGER_VARIANT_LABELS,
   } from '../triggerLabels';
   import EffectActionCostFields from './EffectActionCostFields.vue';
   import EffectPayFields from './EffectPayFields.vue';
   import EffectTriggerActionFields from './EffectTriggerActionFields.vue';
   import EffectTriggerConditionPicker from './EffectTriggerConditionPicker.vue';
   import EffectTriggerSection from './EffectTriggerSection.vue';
+  import EffectTriggerVariantsSection from './EffectTriggerVariantsSection.vue';
   import SaveDcField from './SaveDcField.vue';
 
   const props = defineProps<{
@@ -268,6 +273,15 @@
         actions: trigger.value.actions.filter((action) =>
           actions.includes(action.type),
         ),
+        variants: trigger.value.variants?.map((variant) => ({
+          ...variant,
+          save: variant.save
+            ? withEventDcFormula(variant.save, next)
+            : undefined,
+          actions: variant.actions.filter((action) =>
+            actions.includes(action.type),
+          ),
+        })),
       });
     },
   });
@@ -458,11 +472,81 @@
     },
   });
 
+  /** Какой вариант срабатывания «на выбор» правится в окне */
+  const selectedVariant = ref(0);
+
+  /** Номер правимого варианта в пределах списка */
+  const activeVariantIndex = computed(() =>
+    Math.min(
+      selectedVariant.value,
+      Math.max(0, (trigger.value.variants?.length ?? 0) - 1),
+    ),
+  );
+
+  /** Правимый вариант; нет вариантов — `undefined` */
+  const activeVariant = computed(() =>
+    trigger.value.variants?.at(activeVariantIndex.value),
+  );
+
+  /**
+   * Спасбросок, действия и цена, которые правят поля окна: у срабатывания с
+   * вариантами — выбранного варианта, иначе — самого срабатывания. Поля те
+   * же: вариант исполняется как обычное срабатывание.
+   */
+  const branch = computed<EffectTriggerBranchFields>(
+    () => activeVariant.value ?? trigger.value,
+  );
+
+  /** Правимая ветка как срабатывание: по ней считаются исходы действий */
+  const branchTrigger = computed<EffectTrigger>(() =>
+    activeVariant.value
+      ? resolveTriggerVariant(trigger.value, activeVariant.value)
+      : trigger.value,
+  );
+
+  /**
+   * Меняет спасбросок, действия или цену правимой ветки.
+   *
+   * @param patch - изменённые поля
+   */
+  function updateBranch(patch: Partial<EffectTriggerBranchFields>): void {
+    const variant = activeVariant.value;
+
+    if (variant) {
+      trigger.value = replaceTriggerVariant(
+        trigger.value,
+        activeVariantIndex.value,
+        { ...variant, ...patch },
+      );
+
+      return;
+    }
+
+    update(patch);
+  }
+
+  /** Подпись правимого варианта в заголовках разделов */
+  const branchTitleSuffix = computed(() =>
+    activeVariant.value
+      ? `${EFFECT_TRIGGER_VARIANT_LABELS.titleJoiner}«${activeVariant.value.label}»`
+      : '',
+  );
+
+  /** Заголовок раздела спасброска: у срабатывания с вариантами — чей он */
+  const saveSectionTitle = computed(
+    () => `${EFFECT_TRIGGER_ROW_LABELS.saveToggle}${branchTitleSuffix.value}`,
+  );
+
+  /** Заголовок раздела действий: у срабатывания с вариантами — чьи они */
+  const actionsSectionTitle = computed(
+    () => `${EFFECT_TRIGGER_ROW_LABELS.actionsTitle}${branchTitleSuffix.value}`,
+  );
+
   const dcFormula = computed({
-    get: () => trigger.value.save?.dcFormula,
+    get: () => branch.value.save?.dcFormula,
     set: (formula: string | undefined) => {
-      if (trigger.value.save) {
-        update({ save: { ...trigger.value.save, dcFormula: formula } });
+      if (branch.value.save) {
+        updateBranch({ save: { ...branch.value.save, dcFormula: formula } });
       }
     },
   });
@@ -501,15 +585,15 @@
   // Обычный спасбросок в данных не пишется
   const saveMode = computed({
     get: (): EffectTriggerSaveModeChoice =>
-      trigger.value.save?.mode ?? EFFECT_TRIGGER_NORMAL_SAVE_MODE,
+      branch.value.save?.mode ?? EFFECT_TRIGGER_NORMAL_SAVE_MODE,
     set: (next: EffectTriggerSaveModeChoice) => {
-      if (!trigger.value.save) {
+      if (!branch.value.save) {
         return;
       }
 
-      const { mode: _mode, ...rest } = trigger.value.save;
+      const { mode: _mode, ...rest } = branch.value.save;
 
-      update({
+      updateBranch({
         save:
           next === EFFECT_TRIGGER_NORMAL_SAVE_MODE
             ? rest
@@ -528,37 +612,37 @@
   });
 
   const hasSave = computed({
-    get: () => trigger.value.save !== undefined,
+    get: () => branch.value.save !== undefined,
     set: (enabled: boolean) => {
-      update(
+      updateBranch(
         enabled
           ? { save: createDefaultEffectSave(props.layout) }
           : {
               save: undefined,
               // Без спасброска «при успехе» не наступило бы никогда
-              actions: trigger.value.actions.map(withoutGate),
+              actions: branch.value.actions.map(withoutGate),
             },
       );
     },
   });
 
   const saveAbility = computed({
-    get: () => trigger.value.save?.ability ?? DEFAULT_EFFECT_SAVE_ABILITY,
+    get: () => branch.value.save?.ability ?? DEFAULT_EFFECT_SAVE_ABILITY,
     set: (ability: AbilityType) => {
-      if (trigger.value.save) {
-        update({ save: { ...trigger.value.save, ability } });
+      if (branch.value.save) {
+        updateBranch({ save: { ...branch.value.save, ability } });
       }
     },
   });
 
   // Ещё характеристики на выбор бросающего: «спасбросок Силы или Ловкости»
   const saveAltAbilities = computed({
-    get: () => trigger.value.save?.altAbilities ?? [],
+    get: () => branch.value.save?.altAbilities ?? [],
     set: (abilities: AbilityType[]) => {
-      if (trigger.value.save) {
-        update({
+      if (branch.value.save) {
+        updateBranch({
           save: {
-            ...trigger.value.save,
+            ...branch.value.save,
             altAbilities: normalizeAltAbilities(saveAbility.value, abilities),
           },
         });
@@ -567,10 +651,10 @@
   });
 
   const saveDc = computed({
-    get: () => trigger.value.save?.dc ?? props.layout.minSaveDc,
+    get: () => branch.value.save?.dc ?? props.layout.minSaveDc,
     set: (dc: number) => {
-      if (trigger.value.save) {
-        update({ save: { ...trigger.value.save, dc } });
+      if (branch.value.save) {
+        updateBranch({ save: { ...branch.value.save, dc } });
       }
     },
   });
@@ -582,8 +666,8 @@
    * @param action - новое действие
    */
   function updateAction(index: number, action: EffectTriggerAction): void {
-    update({
-      actions: trigger.value.actions.map((entry, entryIndex) =>
+    updateBranch({
+      actions: branch.value.actions.map((entry, entryIndex) =>
         entryIndex === index ? action : entry,
       ),
     });
@@ -595,8 +679,8 @@
    * @param index - номер действия
    */
   function removeAction(index: number): void {
-    update({
-      actions: trigger.value.actions.filter(
+    updateBranch({
+      actions: branch.value.actions.filter(
         (_action, entryIndex) => entryIndex !== index,
       ),
     });
@@ -607,8 +691,8 @@
       label: EFFECT_TRIGGER_ACTION_LABELS[type],
       icon: EFFECT_TRIGGER_ACTION_ICONS[type],
       onSelect: () =>
-        update({
-          actions: [...trigger.value.actions, createTriggerAction(type)],
+        updateBranch({
+          actions: [...branch.value.actions, createTriggerAction(type)],
         }),
     })),
   );
@@ -620,7 +704,7 @@
    * @returns гейт
    */
   function gateOf(action: EffectTriggerAction): EffectTriggerActionGate {
-    return resolveTriggerActionGate(trigger.value, action);
+    return resolveTriggerActionGate(branchTrigger.value, action);
   }
 
   /**
@@ -647,7 +731,7 @@
     index: number,
     choice: EffectTriggerDamageGateChoice,
   ): void {
-    const action = withoutGate(trigger.value.actions[index]);
+    const action = withoutGate(branch.value.actions[index]);
 
     if (choice === EFFECT_TRIGGER_DAMAGE_HALF_GATE) {
       if (action.type === 'damage') {
@@ -734,10 +818,10 @@
   ): WritableComputedRef<string | undefined> {
     return computed({
       get: () =>
-        trigger.value.save?.modeIf?.find((rule) => rule.mode === mode)
+        branch.value.save?.modeIf?.find((rule) => rule.mode === mode)
           ?.condition,
       set: (condition: string | undefined) => {
-        const save = trigger.value.save;
+        const save = branch.value.save;
 
         if (!save) {
           return;
@@ -747,7 +831,7 @@
 
         const rules = condition ? [...others, { condition, mode }] : others;
 
-        update({
+        updateBranch({
           save: { ...save, modeIf: rules.length > 0 ? rules : undefined },
         });
       },
@@ -767,12 +851,12 @@
     key: 'autoSuccessIf' | 'autoFailIf',
   ): WritableComputedRef<string | undefined> {
     return computed({
-      get: () => trigger.value.save?.[key],
+      get: () => branch.value.save?.[key],
       set: (condition: string | undefined) => {
-        const save = trigger.value.save;
+        const save = branch.value.save;
 
         if (save) {
-          update({ save: { ...save, [key]: condition } });
+          updateBranch({ save: { ...save, [key]: condition } });
         }
       },
     });
@@ -799,9 +883,16 @@
   });
 
   const pay = computed({
-    get: () => trigger.value.pay,
-    set: (next: EffectPay | undefined) => update({ pay: next }),
+    get: () => branch.value.pay,
+    set: (next: EffectPay | undefined) => updateBranch({ pay: next }),
   });
+
+  /** Подсказка цены: у срабатывания с вариантами цена — выбранного варианта */
+  const payHint = computed(() =>
+    activeVariant.value
+      ? `${EFFECT_PAY_FIELD_LABELS.hintTrigger} ${EFFECT_TRIGGER_VARIANT_LABELS.payHint}${branchTitleSuffix.value}`
+      : EFFECT_PAY_FIELD_LABELS.hintTrigger,
+  );
 
   const asker = computed({
     get: () => trigger.value.asker ?? DEFAULT_TRIGGER_CHOOSER,
@@ -1085,8 +1176,14 @@
       </UFormField>
     </EffectTriggerSection>
 
+    <EffectTriggerVariantsSection
+      v-model:trigger="trigger"
+      v-model:selected="selectedVariant"
+      :known-tags="knownTags"
+    />
+
     <EffectTriggerSection
-      :title="EFFECT_TRIGGER_ROW_LABELS.saveToggle"
+      :title="saveSectionTitle"
       :icon="EFFECT_TRIGGER_SECTION_ICONS.save"
     >
       <template #actions>
@@ -1097,7 +1194,7 @@
       </template>
 
       <div
-        v-if="trigger.save"
+        v-if="branch.save"
         class="flex flex-wrap items-end gap-3"
       >
         <UFormField
@@ -1155,7 +1252,7 @@
         />
       </div>
 
-      <template v-if="trigger.save">
+      <template v-if="branch.save">
         <EffectTriggerConditionPicker
           v-model:condition="advantageIf"
           :event="trigger.event"
@@ -1191,7 +1288,7 @@
     </EffectTriggerSection>
 
     <EffectTriggerSection
-      :title="EFFECT_TRIGGER_ROW_LABELS.actionsTitle"
+      :title="actionsSectionTitle"
       :icon="EFFECT_TRIGGER_SECTION_ICONS.actions"
     >
       <template
@@ -1214,14 +1311,14 @@
       </template>
 
       <p
-        v-if="trigger.actions.length === 0"
+        v-if="branch.actions.length === 0"
         class="text-sm text-warning"
       >
         {{ EFFECT_TRIGGER_ROW_LABELS.actionsEmpty }}
       </p>
 
       <div
-        v-for="(action, index) in trigger.actions"
+        v-for="(action, index) in branch.actions"
         :key="`${index}-${action.type}`"
         class="flex flex-col gap-2 rounded-md border border-default/50 bg-elevated/40 px-3 py-2"
       >
@@ -1236,7 +1333,7 @@
           </span>
 
           <USelect
-            v-if="trigger.save && action.type === 'damage'"
+            v-if="branch.save && action.type === 'damage'"
             :model-value="damageGateOf(action)"
             :items="EFFECT_TRIGGER_DAMAGE_GATE_OPTIONS"
             value-key="value"
@@ -1248,7 +1345,7 @@
           />
 
           <USelect
-            v-else-if="trigger.save"
+            v-else-if="branch.save"
             :model-value="gateOf(action)"
             :items="EFFECT_TRIGGER_GATE_OPTIONS"
             value-key="value"
@@ -1372,7 +1469,7 @@
 
       <EffectPayFields
         v-model="pay"
-        :hint="EFFECT_PAY_FIELD_LABELS.hintTrigger"
+        :hint="payHint"
       />
     </EffectTriggerSection>
   </div>

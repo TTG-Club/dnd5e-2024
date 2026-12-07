@@ -397,6 +397,12 @@
      * ячейку (`onSpellSlotConsume`) и зовёт `onRoll(0)`.
      */
     skipRoll?: boolean;
+    /**
+     * Урон окна — урон критического попадания, хотя броска атаки в окне нет:
+     * заклинание «сразу после попадания» по критическому удару. Кости урона
+     * удваиваются тем же правилом, что у частей атаки (многочастный путь)
+     */
+    criticalDamage?: boolean;
   }
 
   const props = withDefaults(defineProps<Props>(), {
@@ -444,6 +450,7 @@
     skipDamageApplication: false,
     skipChatMessage: false,
     skipRoll: false,
+    criticalDamage: false,
     targetDc: undefined,
     actorName: undefined,
     allowWilling: false,
@@ -2333,12 +2340,14 @@
 
   /**
    * Многочастный бросок без атаки (спасбросок / автопопадание / лечение):
-   * части катаются по очереди, применение — через `onRollParts`.
+   * части катаются по очереди, применение — через `onRollParts`. Кости
+   * удваивает только урон заклинания «после попадания» по критическому удару
+   * (`criticalDamage`).
    *
    * @param parts - части урона/лечения (включая бонус-части эффектов)
    */
   function performPartsRoll(parts: SpellDamagePartInput[]): void {
-    void rollPartsSequentially(parts, false);
+    void rollPartsSequentially(parts, props.criticalDamage === true);
   }
 
   /**
@@ -2441,6 +2450,9 @@
                 ...attack,
                 chatMessageId,
                 sneakAttackTurn,
+                // Попадание известно: после урона по нему предлагается
+                // заклинание «сразу после попадания»
+                landed: resolveAttackLanded(attackOutput.attackResult),
                 ...(sneakAttackOptionIds.length > 0
                   ? { sneakAttackOptionIds }
                   : {}),

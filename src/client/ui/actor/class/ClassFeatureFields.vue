@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import type { TypedWebSocketClient } from '@vtt/shared';
 
+  import type { CounterOption } from '../counterEditorTypes';
   import type { SpellOption } from '../grantedSpellsEditorTypes';
   import type {
     EditableClassFeature,
@@ -31,6 +32,10 @@
   const props = defineProps<{
     /** Заклинания компендиума по пакам — для подсказок связывания. */
     availableSpells?: SpellOption[];
+    /**
+     * Ресурсы записи — для «без ячейки за счёт ресурса» у выдачи заклинаний.
+     */
+    counterOptions?: CounterOption[];
     /**
      * Сокет для окна выбора заклинания из компендиума. Без него добавить
      * заклинание нечем: другого способа завести запись у редактора нет.
@@ -136,6 +141,7 @@
       <ClassFeatureChoiceRows
         v-model="feature.choices"
         :available-spells="props.availableSpells"
+        :counter-options="props.counterOptions"
         :socket="props.socket"
         @open-spell="forwardOpenSpell"
       />
@@ -152,6 +158,7 @@
         :titles="CLASS_FEATURE_MECHANICS_TITLES"
         :effects-modal-id="`class-feature-effect-form-modal-${feature.key}`"
         :available-spells="props.availableSpells"
+        :counter-options="props.counterOptions"
         :socket="props.socket"
         with-table-column
         @open-spell="forwardOpenSpell"
