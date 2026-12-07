@@ -693,8 +693,13 @@ describe('полка действий', () => {
       );
     }
 
-    for (const name of [
+    ports.resolveUnarmedStrikeIcon = await loadHandler(
+      'src/client/composables/unarmedStrikeIcon.ts',
       'resolveUnarmedStrikeIcon',
+      ports,
+    );
+
+    for (const name of [
       'buildUnarmedStrikeShelfButtonBase',
       'summarizeUnarmedStrike',
       'describeUnarmedStrike',

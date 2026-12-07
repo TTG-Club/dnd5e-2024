@@ -104,7 +104,6 @@
     buildDiceNote,
     resolveAttackerIgnoredResistances,
   } from '../../composables/spellResolutionShared';
-  import { resolveUnarmedStrikeIcon } from '../../composables/unarmedStrikeAction';
   import { isSneakAttackOptionSelectable } from '../../composables/useBonusDamageParts';
   import {
     dispatchAttackRollTriggers,
@@ -218,6 +217,12 @@
      * «безоружной», а не «оружием»
      */
     unarmedAttack?: boolean;
+    /**
+     * Свой значок шапки карточки броска в чате вместо значка вида атаки
+     * (кулак безоружного удара). Уже выбран с оглядкой на ядро
+     * (`resolveSystemChatIcon`); нет — значок вида атаки
+     */
+    chatIcon?: string;
     /**
      * Характеристика, которой считается атака: условие срабатываний «атака
      * Силой». Нет — неизвестна, и такие части условия не выполняются
@@ -410,6 +415,7 @@
     evaluateProjectileBonusRollFormulas: undefined,
     incomingAttackType: undefined,
     unarmedAttack: false,
+    chatIcon: undefined,
     attackAbility: undefined,
     flurryStrike: false,
     damageType: undefined,
@@ -814,11 +820,11 @@
   );
 
   /**
-   * Свой значок карточки атаки в чате: безоружный удар — кулак системы, как
-   * на полке и в листе; остальные — значок вида атаки
+   * Свой значок карточки атаки в чате (кулак безоружного удара) — как его
+   * выбрал вызывающий; нет — значок вида атаки
    */
   const attackChatIcon = computed<{ attackIcon?: string }>(() =>
-    props.unarmedAttack ? { attackIcon: resolveUnarmedStrikeIcon() } : {},
+    props.chatIcon ? { attackIcon: props.chatIcon } : {},
   );
 
   /** Есть ли что показать над формулой: кто бросает или сложность */

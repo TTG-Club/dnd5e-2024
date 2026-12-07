@@ -12,7 +12,7 @@
 
   import { UNARMED_STRIKE_NAME } from '@vtt/shared/system/dnd.js';
 
-  import { resolveUnarmedStrikeIcon } from '../../composables/unarmedStrikeAction';
+  import { resolveUnarmedStrikeIcon } from '../../composables/unarmedStrikeIcon';
   import {
     SHEET_ROW_ARIA_LABELS,
     SHEET_ROW_DAMAGE_STAT_KEY,

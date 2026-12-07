@@ -1346,13 +1346,22 @@ export function useSpellDamageWithParts() {
     // одна); в карточке атаки её роль играет шапка броска. Сами строки урона
     // в обеих одни и те же
     const standaloneBlocks: ChatBlock[] = noTargetsReason
-      ? [{ title: spell.name, note: noTargetsReason }]
+      ? [
+          {
+            ...buildActionChatHeader({
+              name: spell.name,
+              icon: context.chatIcon,
+            }),
+            note: noTargetsReason,
+          },
+        ]
       : headChatBlocks(
           buildActionChatHeader({
             name: spell.name,
             targets: results.map((result) =>
               toChatTarget(result.actorId, result.actorName),
             ),
+            icon: context.chatIcon,
           }),
           detailedBlocks,
         );

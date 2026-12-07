@@ -95,6 +95,8 @@ function createPorts(current) {
     resolveWeaponAttackAbility: () => 'strength',
     recordEntityFreeStrike: () => {},
     isUnarmedStrikeWeapon: engine.isUnarmedStrikeWeapon,
+    // Своего значка карточки чата у оружия нет — значок вида атаки
+    resolveWeaponChatIcon: () => undefined,
     buildWeaponRollContext: engine.buildWeaponRollContext,
     getWeaponDamageParts: (weapon) => weapon.damageParts ?? [],
     collectActiveEffects: () => [],

@@ -33,10 +33,8 @@
     UNARMED_STRIKE_NAME,
   } from '@vtt/shared/system/dnd.js';
 
-  import {
-    resolveUnarmedStrikeIcon,
-    summarizeUnarmedStrike,
-  } from '../../composables/unarmedStrikeAction';
+  import { summarizeUnarmedStrike } from '../../composables/unarmedStrikeAction';
+  import { resolveUnarmedStrikeIcon } from '../../composables/unarmedStrikeIcon';
   import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import {
     SETTINGS_FRAME_CLASS,

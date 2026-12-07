@@ -132,6 +132,12 @@ export interface SpellResolutionContext {
    * (`DamageHit.actionId`). Нет — разбор заводит свой
    */
   actionId?: string;
+  /**
+   * Значок шапки отдельной карточки итога: кулак безоружного удара, уже
+   * выбранный с оглядкой на ядро (`resolveSystemChatIcon`). Нет — шапка без
+   * значка. Карточке броска атаки он не нужен: её шапку рисует бросок
+   */
+  chatIcon?: string;
 }
 
 /**

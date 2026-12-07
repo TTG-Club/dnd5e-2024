@@ -29,27 +29,13 @@ import {
   sumWeaponModifierParts,
 } from '@vtt/shared/system/dnd.js';
 
-import { resolveSystemIcon } from '../icons/systemIcons';
 import { formatSignedNumber } from '../ui/actor/utils/formatSignedNumber';
 import { ACTION_SHELF_BUTTONS } from '../ui/stealth/hideLabels';
 import { refuseWeaponAttack } from './actionRefusal';
 import { formatDamageTileFormula } from './damageTypeChoice';
+import { resolveUnarmedStrikeIcon } from './unarmedStrikeIcon';
 import { resolveEntityStats } from './useResolvedStats';
 import { createWeaponAttackPort, startWeaponAttack } from './weaponAttackRoll';
-
-/**
- * Значок безоружного удара — свой кулак системы. Один на полку и строку
- * листа; имя ему ядро даёт при регистрации набора, поэтому оно берётся при
- * рисовании, а не при загрузке модуля.
- *
- * @returns имя значка для кнопки полки и `UIcon`
- */
-export function resolveUnarmedStrikeIcon(): string {
-  return resolveSystemIcon(
-    ACTION_SHELF_BUTTONS.attackIcon,
-    ACTION_SHELF_BUTTONS.attackFallbackIcon,
-  );
-}
 
 /**
  * Неизменная часть кнопки «Безоружная атака».

@@ -73,6 +73,7 @@ import { refuseWhilePaused } from './pauseLock';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { openUnarmedManeuverWindow } from './unarmedManeuverRoll';
+import { resolveUnarmedStrikeChatIcon } from './unarmedStrikeIcon';
 import { useBonusDamageParts } from './useBonusDamageParts';
 import {
   buildEntityFormulaContext,
@@ -164,6 +165,20 @@ export function checkWeaponRangeOnScene(
     distance: measurement.distance,
     unitLabel: measurement.unitLabel,
   };
+}
+
+/**
+ * Свой значок карточек удара в чате: у безоружного удара — кулак (на старом
+ * ядре — запасной меч, `resolveUnarmedStrikeChatIcon`), у оружия своего нет —
+ * карточка берёт значок вида атаки, как раньше.
+ *
+ * @param weapon - оружие удара
+ * @returns имя значка для `ChatBlock.icon` или `undefined`
+ */
+export function resolveWeaponChatIcon(weapon: DnDGameItem): string | undefined {
+  return isUnarmedStrikeWeapon(weapon)
+    ? resolveUnarmedStrikeChatIcon()
+    : undefined;
 }
 
 /**
@@ -264,7 +279,9 @@ export function startWeaponAttack(
               commit,
               // Эффект приёма ложится тем же разбором, что удар оружием
               apply: (spell, dc) =>
-                applyWeaponAttackParts(attacker.id, spell, [], dc),
+                applyWeaponAttackParts(attacker.id, spell, [], dc, {
+                  chatIcon: resolveWeaponChatIcon(weapon),
+                }),
             });
 
             return;
@@ -441,6 +458,10 @@ export function openWeaponAttackRoll(
   // В заголовке окна его нет: там он виден переключателем
   const rollLabel = withAttackKindNote(weapon.name, options.attackChoice?.note);
 
+  // Значок карточек этого удара: шапка броска атаки и отдельная карточка
+  // урона («только урон», урон без карточки атаки)
+  const chatIcon = resolveWeaponChatIcon(weapon);
+
   openDiceRollWindow(
     {
       title: `${options.damageOnly ? DAMAGE_ONLY_ROLL_TITLE_PREFIX : ACTOR_EQUIPMENT_TAB_LABELS.attackRollPrefix}${weapon.name}`,
@@ -476,6 +497,7 @@ export function openWeaponAttackRoll(
       incomingAttackType,
       // Безоружный удар — не оружие: срабатывания видят вид «безоружная»
       unarmedAttack: isUnarmedStrikeWeapon(weapon),
+      chatIcon,
       // Удар из запаса «Шквала ударов» — для условия «удар из запаса»
       flurryStrike: options.flurryStrike === true,
       // Характеристика атаки — для условия срабатываний «атака Силой»
@@ -528,13 +550,10 @@ export function openWeaponAttackRoll(
         parts: RolledSpellDamagePart[],
         attack?: AttackRollSnapshot,
       ) =>
-        applyWeaponAttackParts(
-          attacker.id,
-          weaponSpell,
-          parts,
-          weaponSaveDC,
+        applyWeaponAttackParts(attacker.id, weaponSpell, parts, weaponSaveDC, {
           attack,
-        ),
+          chatIcon,
+        }),
       damageTypeChoice,
       // Расход одноразовых эффектов «следующей атаки» (Злая насмешка и т.п.)
       attackerId: attacker.id,
@@ -558,16 +577,21 @@ export function openWeaponAttackRoll(
  * @param pseudoSpell - псевдо-заклинание оружия (со спасброском оружия)
  * @param parts - брошенные части урона
  * @param spellSaveDC - Сл спасброска оружия
- * @param attack - снимок броска атаки: стороны удара считаются с эффектами,
- *   которые бросок израсходовал
+ * @param options - снимок броска и значок карточки
+ * @param options.attack - снимок броска атаки: стороны удара считаются с
+ *   эффектами, которые бросок израсходовал
+ * @param options.chatIcon - значок шапки отдельной карточки итога
+ *   ({@link resolveWeaponChatIcon}); нет — шапка без значка
  */
 export function applyWeaponAttackParts(
   attackerId: string,
   pseudoSpell: Spell,
   parts: RolledSpellDamagePart[],
   spellSaveDC: number,
-  attack?: AttackRollSnapshot,
+  options: { attack?: AttackRollSnapshot; chatIcon?: string } = {},
 ): void {
+  const { attack, chatIcon } = options;
+
   const socket = useChatStore().getSocket();
   const actors = listAttackResolutionEntities(attack);
 
@@ -584,6 +608,7 @@ export function applyWeaponAttackParts(
       socket,
       casterId: attackerId,
       attack,
+      ...(chatIcon ? { chatIcon } : {}),
     },
     parts,
     { scene: useWorldStore().currentScene },

@@ -1,5 +1,7 @@
 import type { ClientSystemAPI } from '@/core/systemBootstrap';
 
+import { compareVersions, HOST_CONTRACT } from '@vtt/shared';
+
 /**
  * Свои значки системы — те, которых нет в наборе tabler. Нарисованы в его
  * стиле: поле 24×24, контур толщиной 2, скруглённые концы, цвет
@@ -69,4 +71,39 @@ export function resolveSystemIcon(
   fallback: string,
 ): string {
   return registeredIconPrefix ? `${registeredIconPrefix}:${name}` : fallback;
+}
+
+/**
+ * С этой версии контракта хоста блоки чата принимают значок набора системы
+ * (`<id системы>:<имя>`). Ядро с контрактом ниже бракует такой блок целиком —
+ * карточка в ленте остаётся голой подписью броска.
+ */
+export const CHAT_SYSTEM_ICONS_CONTRACT_VERSION = '2.3.0';
+
+/**
+ * Значок своего набора системы для блока карточки чата — единственное место,
+ * где решается, пустит ли его ядро. Свой значок идёт, только если ядро
+ * приняло набор и его контракт хоста не ниже
+ * {@link CHAT_SYSTEM_ICONS_CONTRACT_VERSION}; иначе — запасной tabler.
+ *
+ * Версия контракта — константа `HOST_CONTRACT` из `@vtt/shared`: на клиенте
+ * это модуль самого ядра из реестра хоста, поэтому в ней версия приложения,
+ * в котором система запущена, а не той, с которой её собирали.
+ *
+ * @param name - имя своего значка
+ * @param fallback - значок tabler для старого ядра и непринятого набора
+ * @param hostContractVersion - версия контракта хоста; по умолчанию — ядра,
+ *   в котором запущена система
+ * @returns имя значка для `ChatBlock.icon`
+ */
+export function resolveSystemChatIcon(
+  name: SystemIconName,
+  fallback: string,
+  hostContractVersion: string = HOST_CONTRACT.contractVersion,
+): string {
+  const acceptsSystemIcons =
+    compareVersions(hostContractVersion, CHAT_SYSTEM_ICONS_CONTRACT_VERSION)
+    >= 0;
+
+  return acceptsSystemIcons ? resolveSystemIcon(name, fallback) : fallback;
 }

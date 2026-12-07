@@ -214,7 +214,6 @@ const UNGUARDED_REASONS = {
   buildUnarmedStrikeShelfButton:
     'кнопка полки: сама ничего не пишет, нажатие идёт охраняемым ударом оружием',
   buildUnarmedStrikeShelfButtonBase: 'ничего не пишет',
-  resolveUnarmedStrikeIcon: 'ничего не пишет: только имя значка',
   summarizeUnarmedStrike:
     'ничего не пишет: итог удара подписями для подсказки и окна',
   hasActionSelfEffects: 'ничего не пишет',

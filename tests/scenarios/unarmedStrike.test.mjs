@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 import { describe, it } from 'vitest';
 
-import { systemRoot } from '../helpers/engineBundle.mjs';
+import { loadEngineBundle, systemRoot } from '../helpers/engineBundle.mjs';
+import { loadHandler } from '../helpers/sourceHandler.mjs';
 import { loadTargetEffectResolution } from '../helpers/targetEffectResolution.mjs';
 import {
   CELL_SIZE,
@@ -1081,7 +1082,7 @@ describe('захват и толчок: выбор в окне удара', () =
 
     assert.match(
       roll,
-      /applyWeaponAttackParts\(attacker\.id, spell, \[\], dc\)/u,
+      /applyWeaponAttackParts\(attacker\.id, spell, \[\], dc, \{/u,
     );
 
     assert.deepEqual(
@@ -2901,8 +2902,377 @@ describe('условие срабатывания «идёт ход носите
   });
 });
 
+/**
+ * Значок для чата и значки окон безоружного удара — настоящие модули клиента
+ * с ядром хоста: набор значков «регистрирует» тест. Собираются один раз на
+ * файл, до сценариев.
+ */
+const chatIcons = await loadEngineBundle(`
+  export * from './src/client/icons/systemIcons.ts';
+  export * from './src/client/composables/unarmedStrikeIcon.ts';
+  export { ACTION_SHELF_BUTTONS } from './src/client/ui/stealth/hideLabels.ts';
+  export { HOST_CONTRACT } from '@vtt/shared';
+`);
+
+/** Префикс, под которым ядро принимает набор значков системы — id системы */
+const SYSTEM_ICON_PREFIX = engine.SYSTEM_ID;
+
+/** Кулак из набора системы */
+const FIST_ICON = `${SYSTEM_ICON_PREFIX}:fist`;
+
+/** Запасной значок безоружного удара — tabler, его рисует любое ядро */
+const FALLBACK_ICON = chatIcons.ACTION_SHELF_BUTTONS.attackFallbackIcon;
+
+/** Ядро и набор значков — и какой значок должен лечь в карточки чата */
+const CHAT_ICON_CASES = [
+  { version: '2.3.0', prefix: SYSTEM_ICON_PREFIX, expected: FIST_ICON },
+  { version: '2.2.0', prefix: SYSTEM_ICON_PREFIX, expected: FALLBACK_ICON },
+  { version: '2.3.0', prefix: null, expected: FALLBACK_ICON },
+];
+
+/** Брошенная часть урона кулака: 1 + Сила */
+const ROLLED_BLUDGEONING_PART = {
+  label: 'Дробящий урон',
+  formula: '1 + 3',
+  amount: 4,
+  values: [],
+  type: 'bludgeoning',
+  target: 'selected',
+};
+
+/** Удар оружием — один путь на лист, горячую панель и полку действий */
+const WEAPON_ATTACK_PATH = 'src/client/composables/weaponAttackRoll.ts';
+
+/** Приёмы безоружного удара: захват и толчок */
+const MANEUVER_PATH = 'src/client/composables/unarmedManeuverRoll.ts';
+
+/** Окно броска: бросок атаки и шапка её карточки */
+const DICE_ROLL_MODAL_PATH = 'src/client/ui/actor/DiceRollModal.vue';
+
+/**
+ * Ядро принимает (или отклоняет) набор значков системы.
+ *
+ * @param {string | null} prefix - префикс принятого набора; `null` — отклонён
+ */
+function registerIcons(prefix) {
+  chatIcons.registerSystemIcons({ registerIcons: () => prefix });
+}
+
+/**
+ * Бросок к20 атаки: на кости 10 — промах по КД 30.
+ *
+ * @returns {object} данные броска
+ */
+function rollD20() {
+  return {
+    formula: '1к20+5',
+    total: 15,
+    details: '[10] + 5',
+    dice: [
+      {
+        sides: 20,
+        values: [10],
+        dropped: [],
+        critSuccesses: [],
+        critFailures: [],
+      },
+    ],
+  };
+}
+
+/**
+ * Разбор брошенных частей удара клиентом (`resolveSpellDamageWithParts`):
+ * шапка карточки и строки — правилами движка, чат — портом теста.
+ *
+ * @param {object} chatStore - чат теста
+ * @returns {Promise<Function>} разбор частей
+ */
+function loadPartsResolution(chatStore) {
+  return loadHandler(
+    'src/client/composables/useSpellDamageWithParts.ts',
+    'resolveSpellDamageWithParts',
+    {
+      chatStore,
+      buildCombatChatOptions: (_speakerId, blocks) => ({ blocks }),
+      buildSpeakerChatOptions: () => ({}),
+      buildDamageChatRowLabel: engine.buildDamageChatRowLabel,
+      buildUnappliedDamageValue: engine.buildUnappliedDamageValue,
+      buildActionChatHeader: engine.buildActionChatHeader,
+      headChatBlocks: engine.headChatBlocks,
+      attachHpChangeDetails: (blocks) => blocks,
+      isEntityHpShownToPlayers: () => true,
+      pickRowTarget: engine.pickRowTarget,
+      buildChatTargetFields: engine.buildChatTargetFields,
+      toChatTarget: (entityId, name) => ({ name, entityId }),
+      resolvePublicTargetName: (_entityId, name) => name,
+      SPELL_NO_TARGETS_LABELS: {
+        noTarget: 'цель не выбрана',
+        emptyArea: 'в области никого нет',
+      },
+      SPELL_SUMMARY_LABELS: {},
+      DAMAGE_DEDUCTION_LABELS: { header: 'Вычет' },
+      buildAttackDamageChatOptions: (_record, blocks) => ({ blocks }),
+      chooseAreaTargets: () => Promise.resolve([]),
+      resolveGridCellSize: () => 5,
+      // Цели нет: урон уходит в чат, приём называет причину
+      resolveSelectedAttackTarget: () => null,
+      resolveAttackerIgnoredResistances: () => [],
+      withSpellActionId: (context) => context,
+      withPartTargetPayload: (context) => context,
+      isSaveAbility: engine.isSaveAbility,
+      getPartKindLabel: (part) => part.label,
+      formatTargetGateSuffix: () => '',
+      formatDiceFormula: (formula) => formula,
+    },
+  );
+}
+
+/**
+ * Бросок атаки окна с его свойствами: карточка броска, которую окно
+ * отправляет в чат (`performPartsAttackRoll`), — промахом по КД 30.
+ *
+ * @param {object} windowProps - свойства открытого окна броска
+ * @returns {Promise<object>} блок карточки броска атаки
+ */
+async function rollAttackCard(windowProps) {
+  const cards = [];
+
+  const modalPorts = {
+    props: windowProps,
+    computed: (getter) => ({
+      get value() {
+        return getter();
+      },
+    }),
+    bonusValue: { value: 0 },
+    currentConditionalBonuses: { value: { attackBonus: 0 } },
+    attackRollMode: { value: 'normal' },
+    buildAttackFormula: engine.buildAttackFormula,
+    performTwoStageAttack: engine.performTwoStageAttack,
+    isKnownAttackHit: engine.isKnownAttackHit,
+    resolveAttackRollTarget: () => ({ actorId: null }),
+    diceRollerStore: { parseAndRoll: rollD20 },
+    chatStore: {
+      sendMessage: (_formula, _type, rollData) => {
+        cards.push(rollData.block);
+
+        return 'attack-message';
+      },
+    },
+    buildCombatChatOptions: () => ({}),
+    finishAttackRoll: () => {},
+  };
+
+  modalPorts.attackChatIcon = await loadHandler(
+    DICE_ROLL_MODAL_PATH,
+    'attackChatIcon',
+    modalPorts,
+  );
+
+  const performPartsAttackRoll = await loadHandler(
+    DICE_ROLL_MODAL_PATH,
+    'performPartsAttackRoll',
+    modalPorts,
+  );
+
+  performPartsAttackRoll(30, [], [], undefined);
+
+  return cards[0];
+}
+
+/**
+ * Настоящие пути безоружного удара клиента на портах теста: удар, «только
+ * урон», захват и толчок — до карточек, которые они отправляют в чат.
+ * Значок для чата выбирается настоящей функцией на заданной версии
+ * контракта хоста.
+ *
+ * @param {string} version - версия контракта хоста
+ * @param {string | null} prefix - префикс принятого набора; `null` — отклонён
+ * @returns {Promise<object>} входы удара и то, что ушло в чат
+ */
+async function loadStrikePaths(version, prefix) {
+  registerIcons(prefix);
+
+  const attacker = createActor();
+  const windows = [];
+  const sent = [];
+  const pending = [];
+
+  const chatStore = {
+    sendMessage: (_content, _type, rollData, _cardData, options) => {
+      sent.push({ rollData, options });
+
+      return 'message';
+    },
+    // Карточки броска атаки нет — итог уходит отдельной карточкой
+    appendToMessage: () => false,
+    getSocket: () => ({}),
+  };
+
+  const resolveSpellDamageWithParts = await loadPartsResolution(chatStore);
+
+  /** Выбор в окне удара: вариант удара и исход толчка */
+  let attackChoice = { rollSwitches: [], inPlace: false };
+
+  const ports = {
+    resolveUnarmedStrikeChatIcon: await loadHandler(
+      'src/client/composables/unarmedStrikeIcon.ts',
+      'resolveUnarmedStrikeChatIcon',
+      {
+        // Ядро с заданной версией контракта
+        resolveSystemChatIcon: (name, fallback) =>
+          chatIcons.resolveSystemChatIcon(name, fallback, version),
+        ACTION_SHELF_BUTTONS: chatIcons.ACTION_SHELF_BUTTONS,
+      },
+    ),
+    isUnarmedStrikeWeapon: engine.isUnarmedStrikeWeapon,
+    isUnarmedManeuver: engine.isUnarmedManeuver,
+    isSaveAbility: engine.isSaveAbility,
+    getAttackBonusKey: engine.getAttackBonusKey,
+    getDamageBonusKey: engine.getDamageBonusKey,
+    getAttackFlagCategory: engine.getAttackFlagCategory,
+    resolveWeaponSaveDc: engine.resolveWeaponSaveDc,
+    buildWeaponRollContext: engine.buildWeaponRollContext,
+    withLoadedAmmunition: engine.withLoadedAmmunition,
+    resolveUnarmedManeuverDc: engine.resolveUnarmedManeuverDc,
+    buildUnarmedManeuverEffect: engine.buildUnarmedManeuverEffect,
+    buildPseudoSpell: engine.buildPseudoSpell,
+    UNARMED_STRIKE_ITEM_ID: engine.UNARMED_STRIKE_ITEM_ID,
+    UNARMED_STRIKE_MODE_LABELS: engine.UNARMED_STRIKE_MODE_LABELS,
+    UNARMED_STRIKE_NAME: engine.UNARMED_STRIKE_NAME,
+    UNARMED_MANEUVER_WINDOW_LABELS: {
+      title: () => 'Приём',
+      rollLabel: () => 'Приём',
+      button: { grapple: 'Схватить', shove: 'Толкнуть' },
+    },
+    resolveEntityStats: (entity) => engine.resolveActorStats(entity),
+    collectEffectsWithAuras: () => [],
+    calculateWeaponAttackModifier: () => 5,
+    resolveTargetedAttackRoll: () => ({
+      mode: 'normal',
+      reasons: { advantage: [], disadvantage: [] },
+    }),
+    resolveTargetedCritThreshold: (_attacker, threshold) => threshold,
+    resolveWeaponAttackAbility: () => 'strength',
+    getWeaponDamageParts: (weapon) => weapon.damageParts ?? [],
+    getWeaponPrimaryDamageType: () => undefined,
+    isTargetAtFullHp: () => undefined,
+    useTargetStore: () => ({
+      targetTokenId: null,
+      targetActorId: null,
+      getTargetActor: () => null,
+    }),
+    useBonusDamageParts: () => ({
+      buildWeaponRollSetup: ({ weapon }) => ({
+        baseParts: weapon.damageParts ?? [],
+        pseudoSpell: engine.buildPseudoSpell({
+          id: weapon.id,
+          name: weapon.name,
+          rollSource: 'weapon',
+          deliveryType: 'melee',
+        }),
+      }),
+      buildTargetHpContext: () => undefined,
+      buildTargetTypeContext: () => undefined,
+    }),
+    buildRollBonusEvaluator: () => () => [],
+    useWorldEntities: () => ({ findCurrentDndEntity: () => attacker }),
+    openDiceRollWindow: (props) => {
+      windows.push(props);
+
+      return 'window';
+    },
+    runWithWeaponAttackCost: (_entity, _name, _refuse, proceed) =>
+      proceed('action'),
+    runWeaponAttackChoices: (weapon, _attackerId, proceed) =>
+      proceed(weapon, attackChoice),
+    prepareAmmunitionShot: (_entity, weapon) => ({ weapon }),
+    recordEntityActionSpend: () => {},
+    recordEntityFreeStrike: () => {},
+    useChatStore: () => chatStore,
+    listAttackResolutionEntities: () => [attacker],
+    useSpellResolution: () => ({
+      resolveSpellDamageWithParts: (...args) => {
+        const run = resolveSpellDamageWithParts(...args);
+
+        pending.push(run);
+
+        return run;
+      },
+    }),
+    useWorldStore: () => ({ currentScene: null }),
+    DAMAGE_ONLY_ROLL_TITLE_PREFIX: 'Урон: ',
+    ACTOR_EQUIPMENT_TAB_LABELS: { attackRollPrefix: 'Атака: ' },
+    ACTOR_SPELLS_TAB_LABELS: { attackRoll: 'Бросить атаку' },
+    SPELL_DAMAGE_ROLL_BUTTON: 'Бросить урон',
+  };
+
+  for (const name of [
+    'resolveWeaponChatIcon',
+    'applyWeaponAttackParts',
+    'openWeaponAttackRoll',
+  ]) {
+    ports[name] = await loadHandler(WEAPON_ATTACK_PATH, name, ports);
+  }
+
+  for (const name of ['buildManeuverSpell', 'openUnarmedManeuverWindow']) {
+    ports[name] = await loadHandler(MANEUVER_PATH, name, ports);
+  }
+
+  const startWeaponAttack = await loadHandler(
+    WEAPON_ATTACK_PATH,
+    'startWeaponAttack',
+    ports,
+  );
+
+  const startWeaponDamageRoll = await loadHandler(
+    WEAPON_ATTACK_PATH,
+    'startWeaponDamageRoll',
+    ports,
+  );
+
+  const port = {
+    attackerId: attacker.id,
+    readAttacker: () => attacker,
+    spendAmmunition: () => {},
+    refuse: (reason) => assert.fail(reason),
+  };
+
+  /**
+   * Последнее открытое окно броска.
+   *
+   * @returns {object} свойства окна
+   */
+  const lastWindow = () => windows.at(-1);
+
+  return {
+    window: lastWindow,
+    attack: (weapon) => {
+      attackChoice = { rollSwitches: [], inPlace: false };
+      startWeaponAttack(weapon, port);
+    },
+    damageOnly: (weapon) => startWeaponDamageRoll(weapon, port),
+    maneuver: (weapon, unarmedMode) => {
+      attackChoice = {
+        rollSwitches: [],
+        inPlace: false,
+        unarmedMode,
+        shoveOutcome: 'prone',
+      };
+
+      startWeaponAttack(weapon, port);
+      // Кнопка приёма: бросать нечего, приём ложится разбором удара
+      lastWindow().onRoll(0);
+    },
+    settled: () => Promise.all(pending),
+    // Шапки отправленных карточек итога (первый блок каждой)
+    sentCards: () => sent.map((message) => message.options?.blocks?.[0]),
+    rollAttackCard: () => rollAttackCard(lastWindow()),
+  };
+}
+
 describe('окно настройки и чат безоружного удара', () => {
-  it('[US37] Подпись окна настройки — о разборе в окне; карточка атаки в чате — со значком кулака', () => {
+  it('[US37] Подпись окна настройки — о разборе в окне', () => {
     const constants = readFileSync(
       join(systemRoot, 'src/client/ui/actor/constants.ts'),
       'utf8',
@@ -2916,38 +3286,132 @@ describe('окно настройки и чат безоружного удар�
 
     assert.equal(strikeLabels.includes('подсказке плитки'), false);
     assert.match(strikeLabels, /в разборе атаки и урона в этом окне/u);
+  });
 
-    const block = engine.buildAttackChatBlock({
-      name: 'Безоружный удар',
-      result: { isCriticalHit: false, isCriticalMiss: false, isHit: true },
-      icon: 'dnd5e-2024:fist',
+  it('[US37] Значок для чата: кулак — на ядре с контрактом 2.3.0+ и принятом наборе, иначе запасной меч', () => {
+    registerIcons(SYSTEM_ICON_PREFIX);
+
+    for (const version of ['2.3.0', '2.3.1', '2.10.0', '3.0.0']) {
+      assert.equal(
+        chatIcons.resolveSystemChatIcon('fist', FALLBACK_ICON, version),
+        FIST_ICON,
+        version,
+      );
+    }
+
+    // Старое ядро бракует блок со значком системы целиком — туда меч
+    for (const version of ['2.2.0', '2.2.9', '1.9.0']) {
+      assert.equal(
+        chatIcons.resolveSystemChatIcon('fist', FALLBACK_ICON, version),
+        FALLBACK_ICON,
+        version,
+      );
+    }
+
+    // Окна системы рисуют свой значок и на старом ядре: правило — только чата
+    assert.equal(chatIcons.resolveUnarmedStrikeIcon(), FIST_ICON);
+
+    // Без версии — контракт того ядра, в котором система запущена
+    assert.equal(
+      chatIcons.resolveUnarmedStrikeChatIcon(),
+      chatIcons.resolveSystemChatIcon(
+        'fist',
+        FALLBACK_ICON,
+        chatIcons.HOST_CONTRACT.contractVersion,
+      ),
+    );
+
+    // Набор не принят — меча и на новом ядре
+    registerIcons(null);
+
+    assert.equal(
+      chatIcons.resolveSystemChatIcon('fist', FALLBACK_ICON, '2.3.0'),
+      FALLBACK_ICON,
+    );
+  });
+
+  for (const { version, prefix, expected } of CHAT_ICON_CASES) {
+    describe(`[US37] карточки безоружного удара — ядро ${version}, набор ${prefix ?? 'не принят'}`, () => {
+      it('бросок атаки: шапка карточки броска', async () => {
+        const strike = await loadStrikePaths(version, prefix);
+
+        strike.attack(engine.buildEntityUnarmedStrike(createActor()));
+
+        assert.equal(strike.window().chatIcon, expected);
+        assert.equal((await strike.rollAttackCard()).icon, expected);
+      });
+
+      it('бросок атаки без карточки броска: отдельная карточка урона', async () => {
+        const strike = await loadStrikePaths(version, prefix);
+
+        strike.attack(engine.buildEntityUnarmedStrike(createActor()));
+        strike.window().onRollParts([ROLLED_BLUDGEONING_PART]);
+        await strike.settled();
+
+        assert.equal(strike.sentCards()[0].icon, expected);
+      });
+
+      it('только урон: шапка отдельной карточки урона', async () => {
+        const strike = await loadStrikePaths(version, prefix);
+
+        strike.damageOnly(engine.buildEntityUnarmedStrike(createActor()));
+
+        assert.equal(strike.window().attackModifier, undefined);
+
+        strike.window().onRollParts([ROLLED_BLUDGEONING_PART]);
+        await strike.settled();
+
+        const [card] = strike.sentCards();
+
+        assert.equal(card.icon, expected);
+        assert.equal(card.title, engine.UNARMED_STRIKE_NAME);
+        assert.equal(card.rows?.length, 1);
+      });
+
+      for (const maneuver of ['grapple', 'shove']) {
+        it(`${maneuver === 'grapple' ? 'захват' : 'толчок'}: шапка карточки приёма`, async () => {
+          const strike = await loadStrikePaths(version, prefix);
+
+          strike.maneuver(
+            engine.buildEntityUnarmedStrike(createActor()),
+            maneuver,
+          );
+
+          await strike.settled();
+
+          const [card] = strike.sentCards();
+
+          assert.equal(card.icon, expected);
+
+          assert.equal(
+            card.title,
+            engine.buildUnarmedManeuverEffect(maneuver, 'prone').name,
+          );
+        });
+      }
     });
+  }
 
-    assert.equal(block.icon, 'dnd5e-2024:fist');
+  it('[US37] Оружие — значки прежние: меч в карточке броска, без значка в отдельной карточке урона', async () => {
+    const strike = await loadStrikePaths('2.3.0', SYSTEM_ICON_PREFIX);
 
-    assert.equal(
-      engine.buildAttackChatBlock({
-        name: 'Меч',
-        result: { isCriticalHit: false, isCriticalMiss: false, isHit: true },
-      }).icon,
-      'tabler:sword',
-    );
+    const sword = {
+      id: 'sword',
+      name: 'Длинный меч',
+      type: 'weapon',
+      rangeType: 'melee',
+      damageParts: [{ formula: '1к8', type: 'slashing' }],
+    };
 
-    const modal = readFileSync(
-      join(systemRoot, 'src/client/ui/actor/DiceRollModal.vue'),
-      'utf8',
-    );
+    strike.attack(sword);
 
-    assert.match(
-      modal,
-      /props\.unarmedAttack \? \{ attackIcon: resolveUnarmedStrikeIcon\(\) \}/u,
-    );
+    assert.equal(strike.window().chatIcon, undefined);
+    assert.equal((await strike.rollAttackCard()).icon, 'tabler:sword');
 
-    assert.equal(
-      modal.match(
-        /attackKind: props\.incomingAttackType,\s+\.\.\.attackChatIcon\.value,/gu,
-      )?.length,
-      2,
-    );
+    strike.damageOnly(sword);
+    strike.window().onRollParts([ROLLED_BLUDGEONING_PART]);
+    await strike.settled();
+
+    assert.equal('icon' in strike.sentCards()[0], false);
   });
 });
