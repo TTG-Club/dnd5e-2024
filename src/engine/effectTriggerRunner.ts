@@ -276,7 +276,8 @@ export function admitTrigger(
     && triggerChanceHolds(source.trigger)
     // Реакцию и бонусное действие под запретом не тратят: срабатывание не
     // выполняется и лимит не расходует
-    && resolveActionCostBlock(entity, source.trigger.cost) === null;
+    && resolveActionCostBlock(entity, source.trigger.cost, [], inCombat)
+      === null;
 
   if (!passes) {
     return false;

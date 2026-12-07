@@ -41,7 +41,7 @@ import {
 import { EFFECT_QUESTION_PROMPT_MODAL } from '../ui/effect/constants';
 import { refuseSpellCast } from './actionRefusal';
 import { runWithEffectVariants } from './effectVariantChoice';
-import { isEntityOwnTurn } from './encounterTurn';
+import { isEntityInCombat, isEntityOwnTurn } from './encounterTurn';
 import { refuseWhilePaused } from './pauseLock';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import {
@@ -184,7 +184,11 @@ export function offerAfterHitSpells(
 
   const offers = listAfterHitSpellOffers(
     caster,
-    resolveEntityActionBlocks(caster, listAmbientEffects(caster.id)),
+    resolveEntityActionBlocks(
+      caster,
+      listAmbientEffects(caster.id),
+      isEntityInCombat(caster.id),
+    ),
     (spell) => resolveAfterHitLevels(caster, spell),
   );
 

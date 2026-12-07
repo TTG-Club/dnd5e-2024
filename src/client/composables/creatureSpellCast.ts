@@ -94,6 +94,7 @@ import {
   openDiceRollWindow,
 } from './diceRollWindow';
 import { runWithEffectVariants } from './effectVariantChoice';
+import { isEntityInCombat } from './encounterTurn';
 import { changeEntitySheet } from './entitySheetWrite';
 import { refuseWhilePaused } from './pauseLock';
 import {
@@ -263,6 +264,7 @@ export function startCreatureSpellCast(
     creature,
     sourceSpell,
     listAmbientEffects(creature.id),
+    isEntityInCombat(creature.id),
   );
 
   if (blocked) {
@@ -330,6 +332,7 @@ export function startCreatureSpellCast(
           caster,
           spell,
           listAmbientEffects(caster.id),
+          isEntityInCombat(caster.id),
         );
 
         if (castBlock) {

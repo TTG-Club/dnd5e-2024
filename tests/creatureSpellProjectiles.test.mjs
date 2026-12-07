@@ -87,6 +87,7 @@ async function loadCreatureCast() {
     readCreature: () => MAGE,
     resolveSpellCastBlock: () => null,
     listAmbientEffects: () => [],
+    isEntityInCombat: () => true,
     retypeCasterSpellDamage: (spell) => spell,
     runWithEffectVariants: (spell, proceed) => proceed(spell),
     hasLiveCreatureSpellUsesLeft: () => true,

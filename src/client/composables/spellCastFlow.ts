@@ -60,7 +60,6 @@ import {
   getTotalLevel,
   hasTargetToken,
   isAfterHitSpell,
-  isBonusActionSpent,
   isDndActor,
   isDndSceneEntity,
   isSpellAreaPlacedAtRange,
@@ -116,6 +115,7 @@ import {
   openDiceRollWindow,
 } from './diceRollWindow';
 import { runWithEffectVariants } from './effectVariantChoice';
+import { isEntityInCombat } from './encounterTurn';
 import { changeEntitySheet } from './entitySheetWrite';
 import { refuseWhilePaused } from './pauseLock';
 import {
@@ -356,7 +356,11 @@ export function resolveCastableSpellLevels(
 
   // «Не может использовать ячейки 7-го круга и выше» сужает выбор круга
   return limitCastLevels(
-    resolveEntityActionBlocks(caster, listAmbientEffects(caster.id)),
+    resolveEntityActionBlocks(
+      caster,
+      listAmbientEffects(caster.id),
+      isEntityInCombat(caster.id),
+    ),
     spell,
     listSlotSpellLevels(caster, spell),
   );
@@ -411,7 +415,11 @@ export function findSpellCastRefusal(
 
   // Ячейки есть, но все под запретом круга — причина словами
   const levelBlock = findCastLevelBlock(
-    resolveEntityActionBlocks(caster, listAmbientEffects(caster.id)),
+    resolveEntityActionBlocks(
+      caster,
+      listAmbientEffects(caster.id),
+      isEntityInCombat(caster.id),
+    ),
     spell,
     listSlotSpellLevels(caster, spell),
   );
@@ -425,6 +433,45 @@ export function findSpellCastRefusal(
         title: ACTOR_SPELLS_TAB_LABELS.noSlotsTitle,
         description: `${ACTOR_SPELLS_TAB_LABELS.noSlotsTextPrefix}${spell.level}${ACTOR_SPELLS_TAB_LABELS.noSlotsTextSuffix}`,
       };
+}
+
+/**
+ * Почему заклинатель не может потратить на каст ход прямо сейчас: запрет
+ * траты или колдовства (`findSpellCastBlock`) либо, у заклинания «сразу после
+ * попадания», уже потраченное в этом ходу бонусное действие. Траты хода
+ * считаются только в бою: вне боя отметка прошлого боя каст не держит.
+ *
+ * @param caster - заклинатель
+ * @param spell - заклинание
+ * @returns причина либо `null`
+ */
+function findSpellTurnRefusal(
+  caster: DnDActor,
+  spell: Spell,
+): SpellCastRefusal | null {
+  const blocks = resolveEntityActionBlocks(
+    caster,
+    listAmbientEffects(caster.id),
+    isEntityInCombat(caster.id),
+  );
+
+  const blocked = findSpellCastBlock(blocks, spell);
+
+  if (blocked) {
+    return {
+      title: ACTOR_SPELLS_TAB_LABELS.castBlockedTitle,
+      description: blocked,
+    };
+  }
+
+  // Бонусное действие хода уже ушло (кара этого хода, другое бонусное
+  // действие): второго нет
+  return isAfterHitSpell(spell) && blocks.bonusActionSpent
+    ? {
+        title: ACTOR_SPELLS_TAB_LABELS.castBlockedTitle,
+        description: AFTER_HIT_SPELL_LABELS.bonusSpentText,
+      }
+    : null;
 }
 
 /**
@@ -456,17 +503,13 @@ export function startSpellCast(
     return;
   }
 
-  // Запрет трат хода («Электрошок» — нет реакций) — до выбора варианта
-  const blocked = findSpellCastBlock(
-    resolveEntityActionBlocks(caster, listAmbientEffects(caster.id)),
-    sourceSpell,
-  );
+  // Запрет трат хода («Электрошок» — нет реакций, бонусное действие уже
+  // ушло) — до выбора варианта: окно, которое всё равно откажет, не
+  // открывается
+  const turnRefusal = findSpellTurnRefusal(caster, sourceSpell);
 
-  if (blocked) {
-    port.refuse(sourceSpell, {
-      title: ACTOR_SPELLS_TAB_LABELS.castBlockedTitle,
-      description: blocked,
-    });
+  if (turnRefusal) {
+    port.refuse(sourceSpell, turnRefusal);
 
     return;
   }
@@ -897,27 +940,12 @@ function commitSpellCastStart(
     return false;
   }
 
-  const castBlock = findSpellCastBlock(
-    resolveEntityActionBlocks(caster, listAmbientEffects(caster.id)),
-    spell,
-  );
+  // Ход мог уйти, пока окно стояло: бонусное действие — на кару другого
+  // окна того же хода
+  const turnRefusal = findSpellTurnRefusal(caster, spell);
 
-  if (castBlock) {
-    port.refuse(spell, {
-      title: ACTOR_SPELLS_TAB_LABELS.castBlockedTitle,
-      description: castBlock,
-    });
-
-    return false;
-  }
-
-  // Бонусное действие хода уже ушло на заклинание «после попадания» (второе
-  // окно того же хода): второго бонусного действия нет
-  if (isAfterHitSpell(spell) && isBonusActionSpent(caster)) {
-    port.refuse(spell, {
-      title: ACTOR_SPELLS_TAB_LABELS.castBlockedTitle,
-      description: AFTER_HIT_SPELL_LABELS.bonusSpentText,
-    });
+  if (turnRefusal) {
+    port.refuse(spell, turnRefusal);
 
     return false;
   }

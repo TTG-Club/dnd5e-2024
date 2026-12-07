@@ -34,6 +34,12 @@ const FLOW_PATH = 'src/client/composables/spellCastFlow.ts';
 const REFUSAL_PATH = 'src/client/composables/actionRefusal.ts';
 const BONUS_PARTS_PATH = 'src/client/composables/useBonusDamageParts.ts';
 const MODAL_PATH = 'src/client/ui/actor/DiceRollModal.vue';
+const SPEND_PATH = 'src/client/composables/actionSpend.ts';
+const WINDOW_PATH = 'src/client/composables/diceRollWindow.ts';
+const PARTS_PATH = 'src/client/composables/useSpellDamageWithParts.ts';
+const SHARED_PATH = 'src/client/composables/spellResolutionShared.ts';
+const CHAT_PATH = 'src/client/composables/damageChatMessage.ts';
+const ACTIONS_PATH = 'src/client/composables/attackDamageActions.ts';
 
 // Подписи — настоящие константы клиента
 
@@ -48,6 +54,10 @@ const constants = await loadEngineBundle(`
     SPELL_LEVEL_SUFFIX,
     SPELL_MENU_LABELS,
     SPELL_ROLL_BUTTON_LABELS,
+    ATTACK_DAMAGE_ACTION_LABELS,
+    DAMAGE_DEDUCTION_LABELS,
+    SPELL_NO_TARGETS_LABELS,
+    SPELL_SUMMARY_LABELS,
   } from './src/client/ui/actor/constants.ts';
   export { EFFECT_QUESTION_PROMPT_MODAL } from './src/client/ui/effect/constants.ts';
 `);
@@ -392,7 +402,7 @@ async function loadClientEnvironment(paladin, target) {
   const windows = [];
   const resolved = [];
   const prompts = [];
-  const state = { selectedTargetId: target.id, ownTurn: true };
+  const state = { selectedTargetId: target.id, ownTurn: true, inCombat: true };
 
   let idCounter = 0;
 
@@ -449,6 +459,7 @@ async function loadClientEnvironment(paladin, target) {
     listAmbientEffects: () => [],
     resolveEntityStats: (entity) => engine.resolveActorStats(entity),
     isEntityOwnTurn: () => state.ownTurn,
+    isEntityInCombat: () => state.inCombat,
     resolveTargetedAttackRoll: () => ({ mode: 'normal' }),
     buildRollBonusEvaluator: () => () => [],
     collectProjectileRollBonuses: () => new Map(),
@@ -490,6 +501,13 @@ async function loadClientEnvironment(paladin, target) {
     }),
   };
 
+  // Отказ, сказанный при броске окна, ложится и в окно — журналом
+  ports.showRefusalInRollWindow = ({ description }) => {
+    log.push(`window-refusal:${description}`);
+
+    return true;
+  };
+
   for (const name of ['refuseAction', 'refuseSpellCast']) {
     ports[name] = await loadHandler(REFUSAL_PATH, name, ports);
   }
@@ -511,6 +529,7 @@ async function loadClientEnvironment(paladin, target) {
     'findSpellCastRefusal',
     'proceedWithSpellCast',
     'spendSpellCastTurn',
+    'findSpellTurnRefusal',
     'commitSpellCastStart',
     'proceedWithPaidSpellCast',
     'resolveSpellCasterSource',
@@ -539,7 +558,7 @@ async function loadClientEnvironment(paladin, target) {
     ports[name] = await loadHandler(AFTER_HIT_PATH, name, ports);
   }
 
-  return { ports, world, windows, resolved, log, state, prompts };
+  return { ports, world, windows, resolved, log, state, prompts, writes };
 }
 
 /**
@@ -642,6 +661,12 @@ async function rollCastWindow(env, level) {
     buildDiceNote: () => ({}),
     rollOnRollParts: { value: props.onRollParts },
   };
+
+  modalPorts.resolvePartRollFormula = await loadHandler(
+    MODAL_PATH,
+    'resolvePartRollFormula',
+    modalPorts,
+  );
 
   modalPorts.rollPartsSequentially = await loadHandler(
     MODAL_PATH,
@@ -1706,12 +1731,16 @@ function dealRecordedPart(entity, part, label) {
 
 /**
  * Формула, которую окно броска покажет до броска, — настоящим вычислением
- * окна.
+ * окна: части урона — тем же правилом, каким окно их бросит.
  *
  * @param {object} props - свойства окна
+ * @param {number} [level] - круг, выбранный в окне; нет — первый доступный
  * @returns {Promise<string>} показанная формула
  */
-async function shownFormula(props) {
+async function shownFormula(
+  props,
+  level = props.availableSpellLevels?.[0] ?? props.spellLevel,
+) {
   const ports = {
     props,
     computed: (getter) => ({
@@ -1722,11 +1751,27 @@ async function shownFormula(props) {
     rollFormulaDisplay: { value: props.formulaDisplay },
     effectiveFormula: { value: props.formula },
     rollFormula: { value: props.formula },
+    rollDamageParts: { value: props.damageParts },
+    hasSpellCast: { value: true },
+    selectedSpellLevel: { value: level },
     hasAttackRoll: { value: false },
     currentConditionalBonuses: { value: { damageBonus: 0, attackBonus: 0 } },
+    scaleDamageFormula: engine.scaleDamageFormula,
     resolveCriticalDamageFormula: engine.resolveCriticalDamageFormula,
     buildAttackFormula: engine.buildAttackFormula,
   };
+
+  ports.resolvePartRollFormula = await loadHandler(
+    MODAL_PATH,
+    'resolvePartRollFormula',
+    ports,
+  );
+
+  ports.partsDisplayFormula = await loadHandler(
+    MODAL_PATH,
+    'partsDisplayFormula',
+    ports,
+  );
 
   const displayFormula = await loadHandler(MODAL_PATH, 'displayFormula', ports);
 
@@ -1888,5 +1933,682 @@ describe('урон «после попадания» в карточке уда�
     // Лечение и вычет крит не удваивает — одно правило с броском
     assert.equal(engine.resolveCriticalDamageFormula('2к8', true, true), '2к8');
     assert.equal(engine.resolveCriticalDamageFormula('-1к8', true), '-1к8');
+  });
+});
+
+/**
+ * Настоящая трата хода клиента (`actionSpend.ts`) вместо журнала окружения:
+ * запись трат в бою, снятие отметок прошлого боя вне его.
+ *
+ * @param {object} env - окружение клиента
+ */
+async function useRealTurnSpend(env) {
+  env.ports.clearLeftoverCombatUsage = await loadHandler(
+    SPEND_PATH,
+    'clearLeftoverCombatUsage',
+    env.ports,
+  );
+
+  env.ports.recordEntityActionSpend = await loadHandler(
+    SPEND_PATH,
+    'recordEntityActionSpend',
+    env.ports,
+  );
+}
+
+/**
+ * Журнал паладина в последнем боевом снимке, ушедшем на сервер.
+ *
+ * @param {object} env - окружение клиента
+ * @returns {object | undefined} журнал; снимков не было — `undefined`
+ */
+function lastSentUsage(env) {
+  const sent = env.writes.emitted.findLast(
+    (entity) => entity.id === PALADIN_ID,
+  );
+
+  return sent
+    ? JSON.parse(JSON.stringify(sent.system.effectUsage ?? {}))
+    : undefined;
+}
+
+/** Отметка долгого отдыха — счётчик не хода: вне боя он остаётся */
+const LONG_REST_USAGE = { 'feature|rest': { used: 1, per: 'longRest' } };
+
+/**
+ * Паладин, у которого бой удалили сразу после кары: в журнале осталась трата
+ * бонусного действия того хода.
+ *
+ * @returns {object} паладин
+ */
+function paladinAfterRemovedCombat() {
+  return createPaladin({
+    effectUsage: {
+      ...engine.recordActionSpend(createPaladin(), 'bonus'),
+      ...LONG_REST_USAGE,
+    },
+  });
+}
+
+describe('отметки траты хода вне боя', () => {
+  it('[AH36] бой удалён после кары: вне боя кара из листа бросает урон и тратит ячейку, отметка прошлого боя снимается', async () => {
+    const env = await loadClientEnvironment(
+      paladinAfterRemovedCombat(),
+      createCreature({ id: TARGET_ID }),
+    );
+
+    await useRealTurnSpend(env);
+    env.state.inCombat = false;
+
+    env.ports.startSpellCast(
+      env.world.get(PALADIN_ID).spells[0],
+      env.ports.createSpellCasterPort(PALADIN_ID, env.ports.refuseSpellCast),
+    );
+
+    // Плашка подтверждения каста — «Наложить»
+    env.prompts.at(-1).actions[0].onClick();
+
+    // Окно открылось и бросок пошёл: отказа нет ни уведомлением, ни в окне
+    assert.deepEqual(await rollCastWindow(env, 1), ['2к8']);
+
+    assert.equal(
+      env.log.some((line) => line.startsWith('toast:')),
+      false,
+    );
+
+    assert.deepEqual(
+      env.world.get(PALADIN_ID).system.spellSlotsUsed,
+      [1, 0, 0, 0, 0, 0, 0, 0, 0],
+    );
+
+    // Трата вне боя не пишется, а отметка прошлого боя снята; счётчик отдыха
+    // остался
+    assert.deepEqual(lastSentUsage(env), LONG_REST_USAGE);
+  });
+
+  it('[AH37] в бою та же отметка держит кару: отказ с причиной сразу, без окна, которое всё равно откажет', async () => {
+    const env = await loadClientEnvironment(
+      paladinAfterRemovedCombat(),
+      createCreature({ id: TARGET_ID }),
+    );
+
+    await useRealTurnSpend(env);
+
+    env.ports.startSpellCast(
+      env.world.get(PALADIN_ID).spells[0],
+      env.ports.createSpellCasterPort(PALADIN_ID, env.ports.refuseSpellCast),
+    );
+
+    assert.equal(
+      env.windows.some(({ name }) => name === 'DiceRollModal'),
+      false,
+    );
+
+    assert.ok(
+      env.log.includes(
+        `toast:Божественная кара: ${constants.AFTER_HIT_SPELL_LABELS.bonusSpentText}`,
+      ),
+    );
+
+    assert.deepEqual(
+      env.world.get(PALADIN_ID).system.spellSlotsUsed,
+      NO_SLOTS_USED,
+    );
+
+    // Вопрос после попадания в бою кару не предлагает, вне боя — предлагает
+    reportStrike(env);
+    assert.equal(findQuestion(env), undefined);
+
+    env.state.inCombat = false;
+    reportStrike(env);
+    assert.ok(findQuestion(env), 'вне боя вопрос есть');
+  });
+
+  it('[AH38] вне боя траты хода не держат ни один путь: действие, бонусное, атака, перемещение', () => {
+    const slowEffects = [
+      createEffect('Замедление', {
+        flags: [engine.ACTION_RESTRICTION_FLAGS.oneActionOrBonus],
+      }),
+    ];
+
+    // «Замедление»: действие потрачено — бонусного в бою нет
+    const acted = createActor({ activeEffects: slowEffects });
+
+    acted.system.effectUsage = engine.recordActionSpend(
+      createActor({ activeEffects: slowEffects }),
+      'action',
+    );
+
+    assert.notEqual(engine.resolveActionCostBlock(acted, 'bonus'), null);
+
+    assert.equal(
+      engine.resolveActionCostBlock(acted, 'bonus', [], false),
+      null,
+    );
+
+    const bonusSpell = { castingTimeUnit: 'bonus-action' };
+
+    assert.notEqual(engine.resolveSpellCastBlock(acted, bonusSpell), null);
+
+    assert.equal(
+      engine.resolveSpellCastBlock(acted, bonusSpell, [], false),
+      null,
+    );
+
+    // «Одна атака за ход»: первая атака действием была — вторая в бою гаснет
+    const maimEffects = [
+      createEffect('Изувечен', {
+        flags: [engine.ACTION_RESTRICTION_FLAGS.oneAttackPerAction],
+      }),
+    ];
+
+    const struck = createActor({ activeEffects: maimEffects });
+
+    struck.system.effectUsage = engine.recordActionSpend(
+      createActor({ activeEffects: maimEffects }),
+      'action',
+      { attack: true },
+    );
+
+    assert.notEqual(engine.resolveWeaponAttackBlock(struck), null);
+
+    assert.equal(
+      engine.resolveWeaponAttackBlock(struck, [], 'action', false),
+      null,
+    );
+
+    assert.notEqual(engine.planWeaponAttack(struck, true).blocked, null);
+
+    assert.equal(
+      engine.planWeaponAttack(struck, true, [], { inCombat: false }).blocked,
+      null,
+    );
+
+    // «Одно из трёх»: после действия перемещаться в бою нельзя, вне боя — да
+    const lashEffects = [
+      createEffect('Психическая плеть', {
+        flags: [engine.ACTION_RESTRICTION_FLAGS.oneOfMoveActionBonus],
+      }),
+    ];
+
+    const lashed = createActor({ activeEffects: lashEffects });
+
+    lashed.system.effectUsage = engine.recordActionSpend(
+      createActor({ activeEffects: lashEffects }),
+      'action',
+    );
+
+    const flags = engine.resolveActorStats(lashed).activeFlags;
+
+    assert.equal(engine.isTurnMovementSpent(lashed, flags), true);
+    assert.equal(engine.isTurnMovementSpent(lashed, flags, false), false);
+
+    // Бонусное действие — у любого: в бою потрачено, вне боя свободно
+    const bonusSpent = paladinAfterRemovedCombat();
+
+    assert.equal(engine.isBonusActionSpent(bonusSpent), true);
+    assert.equal(engine.isBonusActionSpent(bonusSpent, false), false);
+
+    assert.equal(
+      engine.resolveEntityActionBlocks(bonusSpent).bonusActionSpent,
+      true,
+    );
+
+    assert.equal(
+      engine.resolveEntityActionBlocks(bonusSpent, [], false).bonusActionSpent,
+      undefined,
+    );
+
+    // Запреты флагами действуют и вне боя: «нет бонусных действий» — не
+    // трата хода
+    const noBonus = createActor({
+      activeEffects: [
+        createEffect('Без бонусных', {
+          flags: [engine.ACTION_RESTRICTION_FLAGS.noBonusAction],
+        }),
+      ],
+    });
+
+    assert.notEqual(
+      engine.resolveActionCostBlock(noBonus, 'bonus', [], false),
+      null,
+    );
+  });
+
+  it('[AH39] свой ход начинается без трат прошлого: начало хода сущности снимает её отметки, чужое начало хода — нет', () => {
+    const system = new engine.Dnd5eVttSystem();
+    const participants = new Set([PALADIN_ID, TARGET_ID]);
+    const paladin = paladinAfterRemovedCombat();
+
+    // Ход другого участника: отметки паладина не его дело
+    system.expireTurnEffects(paladin, TARGET_ID, 'start', participants, {});
+
+    assert.equal(engine.isBonusActionSpent(paladin), true);
+
+    const result = system.expireTurnEffects(
+      paladin,
+      PALADIN_ID,
+      'start',
+      participants,
+      {},
+    );
+
+    assert.equal(result.changed, true);
+    assert.equal(engine.isBonusActionSpent(paladin), false);
+    assert.deepEqual(engine.readTriggerUsage(paladin), LONG_REST_USAGE);
+
+    // Снимать нечего — и изменений нет
+    assert.equal(
+      system.expireTurnEffects(paladin, PALADIN_ID, 'start', participants, {})
+        .changed,
+      false,
+    );
+  });
+
+  it('[AH40] отказ при броске окна виден в самом окне: окно остаётся, причина — рядом с кнопкой броска', async () => {
+    const updates = [];
+    const toasts = [];
+    const opened = [];
+
+    const ports = {
+      checkingWindowId: null,
+      sourceWindows: new Map(),
+      REFUSAL_PROP: 'refusal',
+      DICE_ROLL_MODAL: 'DiceRollModal',
+      CLOSE_LISTENER_PROP: 'onUpdate:open',
+      DICE_ROLL_MODAL_KEY_PREFIX: 'roll',
+      generateId: (prefix) => `${prefix}-1`,
+      useModalManager: () => ({
+        openModal: (_name, props) => {
+          opened.push(props);
+
+          return 'modal-1';
+        },
+        getModal: () => undefined,
+        closeModal: () => {},
+        updateModalProps: (modalId, props) => updates.push({ modalId, props }),
+      }),
+      useSystemToastStore: () => ({ add: (toast) => toasts.push(toast) }),
+      ACTION_REFUSAL_LABELS: constants.ACTION_REFUSAL_LABELS,
+    };
+
+    for (const name of [
+      'showRefusalInRollWindow',
+      'buildBeforeRoll',
+      'findOpenSourceWindow',
+      'closeRollWindow',
+      'openDiceRollWindow',
+    ]) {
+      ports[name] = await loadHandler(WINDOW_PATH, name, ports);
+    }
+
+    for (const name of ['refuseAction', 'refuseSpellCast']) {
+      ports[name] = await loadHandler(REFUSAL_PATH, name, ports);
+    }
+
+    const refusal = {
+      title: constants.ACTOR_SPELLS_TAB_LABELS.castBlockedTitle,
+      description: constants.AFTER_HIT_SPELL_LABELS.bonusSpentText,
+    };
+
+    // Отказ до окна — только уведомлением: окна ещё нет
+    ports.refuseSpellCast({ name: 'Божественная кара' }, refusal);
+    assert.deepEqual(updates, []);
+
+    ports.openDiceRollWindow(
+      { title: 'Сотворение: Божественная кара' },
+      {
+        commit: () => {
+          ports.refuseSpellCast({ name: 'Божественная кара' }, refusal);
+
+          return false;
+        },
+      },
+    );
+
+    // Бросок не пошёл — окно получило причину; уведомление тоже есть
+    assert.equal(opened[0].beforeRoll(1, true, false), false);
+
+    assert.deepEqual(JSON.parse(JSON.stringify(updates)), [
+      {
+        modalId: 'modal-1',
+        props: {
+          refusal: {
+            title: refusal.title,
+            description: `Божественная кара: ${refusal.description}`,
+          },
+        },
+      },
+    ]);
+
+    assert.equal(toasts.length, 2);
+
+    // Проверка кончилась — отказ вне броска окно больше не трогает
+    ports.refuseSpellCast({ name: 'Божественная кара' }, refusal);
+    assert.equal(updates.length, 1);
+  });
+});
+
+/**
+ * «Божественная кара», как её отдаёт компендиум на стенде: прибавка по типу
+ * цели — своими частями урона, а не слагаемыми первой
+ */
+const SPLIT_SMITE = {
+  ...DIVINE_SMITE,
+  damageParts: [
+    { formula: '2к8@dmg.radiant', type: 'radiant' },
+    { formula: '1к8@dmg.radiant@target.type.fiend', type: 'radiant' },
+    { formula: '1к8@dmg.radiant@target.type.undead', type: 'radiant' },
+  ],
+};
+
+/**
+ * Окно кары после попадания по нежити: показанная формула и брошенные части.
+ *
+ * @param {object} [options] - удар и круг
+ * @param {boolean} [options.critical] - крит удара
+ * @param {string} [options.option] - вариант вопроса
+ * @param {number} [options.level] - круг окна
+ * @returns {Promise<{ shown: string, rolled: string[] }>} показ и бросок
+ */
+async function smiteWindowVsUndead({
+  critical = false,
+  option = 'Божественная кара — 1-й круг',
+  level = 1,
+} = {}) {
+  const target = createCreature({ id: TARGET_ID });
+
+  target.system.type = 'undead';
+
+  const env = await loadClientEnvironment(
+    createPaladin({ spells: [SPLIT_SMITE] }),
+    target,
+  );
+
+  reportStrike(env, { critical });
+  answer(findQuestion(env), option);
+
+  const window = env.windows.find(({ name }) => name === 'DiceRollModal');
+  const shown = await shownFormula(window.props, level);
+  const rolled = await rollCastWindow(env, level);
+
+  return { shown, rolled };
+}
+
+describe('окно броска кары показывает все её части', () => {
+  it('[AH41] по нежити 2к8 и отдельная часть 1к8 — окно показывает обе, как бросает', async () => {
+    const plain = await smiteWindowVsUndead();
+
+    assert.deepEqual(plain.rolled, ['2к8', '1к8']);
+    assert.equal(plain.shown, '2к8 + 1к8');
+
+    // Крит удваивает кости каждой части — и в показе так же
+    const critical = await smiteWindowVsUndead({ critical: true });
+
+    assert.equal(critical.shown, critical.rolled.join(' + '));
+    assert.equal(countD8([critical.shown]), 6);
+
+    // Усиление круга — только первой части, в показе тем же правилом
+    const second = await smiteWindowVsUndead({
+      option: 'Божественная кара — 2-й круг',
+      level: 2,
+    });
+
+    assert.equal(second.shown, second.rolled.join(' + '));
+    assert.equal(countD8([second.shown]), 4);
+  });
+});
+
+/**
+ * Разбор брошенных частей удара или заклинания (`resolveSpellDamageWithParts`)
+ * настоящими функциями: урон по цели и дополнение карточки броска атаки.
+ *
+ * @param {Map<string, object>} world - мир
+ * @param {object[]} followUps - куда ложатся дополнения карточки
+ * @returns {Promise<Function>} разбор частей
+ */
+async function loadPartsResolution(world, followUps) {
+  const ports = {
+    ...engine,
+    ...constants,
+    console,
+    chatStore: {
+      appendToMessage: (_messageId, content, type, _rollData, options) => {
+        followUps.push({
+          id: `fup-${followUps.length}`,
+          type,
+          content,
+          ...options,
+        });
+
+        return true;
+      },
+      sendMessage: () => assert.fail('итог удара — в карточку броска'),
+    },
+    DAMAGE_CHAT_OPTIONS: { tone: 'damage' },
+    SPELL_ACTION_ID_PREFIX: 'action',
+    changeEntityCombatState: (entityId, change) => {
+      const next = change(world.get(entityId));
+
+      if (next) {
+        world.set(entityId, next);
+      }
+
+      return next;
+    },
+    useWorldEntities: () => ({
+      findCurrentDndEntity: (entityId) => world.get(entityId),
+    }),
+    withAttackHeldEffects: (entity) => entity,
+    resolveEntityStats: (entity) => engine.resolveActorStats(entity),
+    resolveSelectedAttackTarget: () => world.get(TARGET_ID),
+    resolvePublicTargetName: (_entityId, name) => name,
+    toChatTarget: (entityId, name) => ({ name, entityId }),
+    serializeChatDamageRecord: (record) => JSON.stringify(record),
+    resolveTargetEffects: () =>
+      Promise.resolve({
+        effects: [],
+        bonusDamage: 0,
+        damageLines: [],
+        defenseOutcome: 'normal',
+      }),
+    resolveSavingThrowsForTargets: () => Promise.resolve(new Map()),
+    targetEffectsCanLand: () => false,
+    pickChooseTarget: () => Promise.resolve(null),
+    chooseAreaTargets: () => Promise.resolve([]),
+    resolveGridCellSize: () => 5,
+    generateId: (prefix) => `${prefix}-${followUps.length}`,
+    openModal: () => {},
+  };
+
+  for (const name of [
+    'buildCombatChatOptions',
+    'buildSpeakerChatOptions',
+    'buildAttackDamageChatOptions',
+  ]) {
+    ports[name] = await loadHandler(CHAT_PATH, name, ports);
+  }
+
+  for (const name of [
+    'getDamageTypeLabel',
+    'getPartKindOnlyLabel',
+    'getPartKindLabel',
+    'buildSaveDamageDefense',
+    'formatTargetGateSuffix',
+    'partPassesTargetGate',
+    'resolveAttackerIgnoredResistances',
+    'withPartTargetPayload',
+    'withSpellActionId',
+  ]) {
+    ports[name] = await loadHandler(SHARED_PATH, name, ports);
+  }
+
+  ports.writeEntityHpDelta = await loadHandler(
+    PARTS_PATH,
+    'writeEntityHpDelta',
+    ports,
+  );
+
+  return loadHandler(PARTS_PATH, 'resolveSpellDamageWithParts', ports);
+}
+
+/**
+ * Кнопки под дополнением карточки — настоящими видами кнопок, как их видит
+ * автор атаки.
+ *
+ * @returns {Promise<Function>} дополнение → подписи видимых кнопок
+ */
+async function loadFollowUpButtons() {
+  const ports = {
+    ...engine,
+    ...constants,
+    useWorldStore: () => ({ isGM: false }),
+    usePermissions: () => ({ hasPermission: { value: () => true } }),
+  };
+
+  for (const name of ['canRevertDamage', 'isActionHidden', 'readModesRecord']) {
+    ports[name] = await loadHandler(ACTIONS_PATH, name, ports);
+  }
+
+  const labels = constants.ATTACK_DAMAGE_ACTION_LABELS;
+
+  // Кнопки — в порядке регистрации (`modules/combat/register.ts`)
+  const actions = [];
+
+  for (const [label, name] of [
+    [labels.revert, 'resolveRevertActionView'],
+    [labels.half, 'resolveHalfActionView'],
+    [labels.critical, 'resolveCriticalActionView'],
+  ]) {
+    actions.push([label, await loadHandler(ACTIONS_PATH, name, ports)]);
+  }
+
+  return (followUp) =>
+    actions.flatMap(([label, view]) => {
+      const shown = view(followUp);
+
+      return shown?.hidden ? [] : [shown?.label ?? label];
+    });
+}
+
+/** Удар по цели после броска атаки: дополнение ляжет в карточку броска */
+const STRIKE_SNAPSHOT = {
+  attackerId: PALADIN_ID,
+  targetIds: [TARGET_ID],
+  held: new Map(),
+  chatMessageId: STRIKE_MESSAGE_ID,
+};
+
+/**
+ * Карточка удара: урон оружия и, если есть, урон кары следом — тем же
+ * разбором, что у клиента бьющего.
+ *
+ * @param {object} weaponPart - брошенная часть оружия
+ * @param {object | undefined} smitePart - брошенная часть кары; нет — без кары
+ * @returns {Promise<string[][]>} кнопки под дополнениями по порядку
+ */
+async function strikeCardButtons(weaponPart, smitePart) {
+  const world = new Map([
+    [PALADIN_ID, createPaladin()],
+    [TARGET_ID, withHp(createCreature, TARGET_HP, { id: TARGET_ID })],
+  ]);
+
+  const followUps = [];
+  const resolve = await loadPartsResolution(world, followUps);
+  const buttonsOf = await loadFollowUpButtons();
+
+  const run = (name, part) =>
+    resolve(
+      {
+        spell: { name, saveType: 'none' },
+        spellSaveDC: 0,
+        actors: [...world.values()],
+        casterId: PALADIN_ID,
+        attack: { ...STRIKE_SNAPSHOT },
+      },
+      [part],
+      { scene: null },
+    );
+
+  await run('Длинный меч', weaponPart);
+
+  if (smitePart) {
+    await run('Божественная кара', smitePart);
+  }
+
+  return followUps.map(buttonsOf);
+}
+
+/**
+ * Брошенная часть урона.
+ *
+ * @param {string} formula - брошенная формула
+ * @param {number[]} values - кости
+ * @param {boolean} critical - крит
+ * @param {string} type - тип урона
+ * @returns {object} часть
+ */
+function rolledPart(formula, values, critical, type) {
+  return {
+    formula,
+    amount: values.reduce((sum, value) => sum + value, 0),
+    values,
+    type,
+    types: [type],
+    isHealing: false,
+    target: 'selected',
+    requiresDamage: false,
+    critical,
+  };
+}
+
+describe('кнопки строки оружия в карточке удара с карой', () => {
+  it('[AH42] у строки оружия те же «Отменить / Половина / Крит», что и без кары; у кары — свои', async () => {
+    const labels = constants.ATTACK_DAMAGE_ACTION_LABELS;
+
+    for (const critical of [false, true]) {
+      const sword = rolledPart(
+        critical ? '2к8+3' : '1к8+3',
+        critical ? [4, 5] : [4],
+        critical,
+        'slashing',
+      );
+
+      const smite = rolledPart(
+        critical ? '4к8' : '2к8',
+        critical ? [5, 5, 5, 5] : [5, 5],
+        critical,
+        'radiant',
+      );
+
+      const [alone] = await strikeCardButtons(sword, undefined);
+      const [withSword, withSmite] = await strikeCardButtons(sword, smite);
+
+      const crit = critical ? labels.notCritical : labels.critical;
+
+      assert.deepEqual(alone, [labels.revertShort, labels.half, crit]);
+      assert.deepEqual(withSword, alone, `крит: ${critical}`);
+      assert.deepEqual(withSmite, alone, `крит: ${critical}`);
+    }
+
+    // Безоружный удар без костей (1 + Сила): крит ему ничего не добавляет —
+    // кнопки крита нет ни с карой, ни без неё; у кары она есть
+    const fist = { ...rolledPart('1+3', [], false, 'bludgeoning'), amount: 4 };
+
+    const [fistAlone] = await strikeCardButtons(fist, undefined);
+
+    const [fistWithSmite, smiteRow] = await strikeCardButtons(
+      fist,
+      rolledPart('2к8', [5, 5], false, 'radiant'),
+    );
+
+    assert.deepEqual(fistAlone, [labels.revertShort, labels.half]);
+    assert.deepEqual(fistWithSmite, fistAlone);
+
+    assert.deepEqual(smiteRow, [
+      labels.revertShort,
+      labels.half,
+      labels.critical,
+    ]);
   });
 });

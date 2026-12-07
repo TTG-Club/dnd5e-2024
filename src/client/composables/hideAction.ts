@@ -49,7 +49,7 @@ import {
   HIDE_LABELS,
 } from '../ui/stealth/hideLabels';
 import { recordEntityActionSpend, warnActionCostBlocked } from './actionSpend';
-import { isEntityOwnTurn } from './encounterTurn';
+import { isEntityInCombat, isEntityOwnTurn } from './encounterTurn';
 import { changeEntityCombatState } from './entityCombatWrite';
 import {
   controlsEntityAsUser,
@@ -308,8 +308,12 @@ export function startHide(entity: DnDSceneEntity): boolean {
 
   const costs = listHideCosts(
     resolveEntityStats(entity).activeFlags,
-    resolveActionCostBlock(entity, 'bonus', listAmbientEffects(entity.id))
-      !== null,
+    resolveActionCostBlock(
+      entity,
+      'bonus',
+      listAmbientEffects(entity.id),
+      isEntityInCombat(entity.id),
+    ) !== null,
   );
 
   chooseOne(

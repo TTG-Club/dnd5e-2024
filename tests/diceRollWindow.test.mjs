@@ -414,6 +414,7 @@ async function loadCreatureAction(windowOpens, creature = WOLF) {
     resolveEntityActionBlocks: () => [],
     listAmbientEffects: () => [],
     isEntityOwnTurn: () => true,
+    isEntityInCombat: () => true,
     hasActionUseEffects: () => false,
     useTargetStore: () => ({ targetTokenId: null }),
     // Урон «или» решён состоянием: строка чата ждёт открытия окна
@@ -567,6 +568,7 @@ async function loadCreatureSpell(windowOpens, overrides = {}) {
     ...engine,
     readCreature: () => WOLF,
     resolveSpellCastBlock: () => null,
+    isEntityInCombat: () => true,
     listAmbientEffects: () => [],
     retypeCasterSpellDamage: (spell) => spell,
     hasLiveCreatureSpellUsesLeft: () => true,
@@ -783,15 +785,21 @@ describe('повторное нажатие кнопки броска', () => {
   it('два нажатия подряд — один бросок и один расход', async () => {
     const log = [];
 
-    const beforeRoll = await loadHandler(WINDOW_PATH, 'buildBeforeRoll', {});
+    const beforeRoll = await loadHandler(WINDOW_PATH, 'buildBeforeRoll', {
+      checkingWindowId: null,
+    });
 
     const { performRoll, state } = await mountRollWindow({
       skipRoll: true,
-      beforeRoll: beforeRoll(undefined, () => {
-        log.push('commit');
+      beforeRoll: beforeRoll(
+        undefined,
+        () => {
+          log.push('commit');
 
-        return true;
-      }),
+          return true;
+        },
+        { id: 'window' },
+      ),
       onRoll: () => log.push('roll'),
     });
 

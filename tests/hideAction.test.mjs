@@ -165,6 +165,7 @@ async function loadHide({
     refuseWhileSheetEditing: () => false,
     refuseWhilePaused: () => paused,
     isEntityOwnTurn: (id) => !offTurn.includes(id),
+    isEntityInCombat: () => true,
     warnActionCostBlocked: () => false,
     recordEntityActionSpend: (id, cost) => log.spends.push([id, cost]),
     listEntitiesNear: (id) =>

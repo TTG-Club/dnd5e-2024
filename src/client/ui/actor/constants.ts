@@ -5884,6 +5884,9 @@ export const SPELL_DETAIL_LABELS = {
 /** Значок того, кто бросает, — над формулой окна броска */
 export const DICE_ROLL_ACTOR_ICON = 'tabler:user';
 
+/** Значок отказа броска в самом окне: ход занят, заряд ушёл */
+export const DICE_ROLL_REFUSAL_ICON = 'tabler:alert-triangle';
+
 /** Значки плашки Скрытой атаки в окне атаки */
 export const SNEAK_ATTACK_PANEL_ICONS = {
   doubleSave: 'tabler:alert-triangle',

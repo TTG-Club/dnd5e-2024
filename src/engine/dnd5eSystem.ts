@@ -93,6 +93,7 @@ import {
 
 import { settleActionLimitsOnTurnStart } from './actionLimitTurn.js';
 import {
+  clearTurnSpends,
   isTurnMovementSpent,
   listBlockedConcentrationCasts,
   recordActionSpend,
@@ -1945,7 +1946,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.12.24';
+  readonly version = '0.12.25';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2272,9 +2273,20 @@ export class Dnd5eVttSystem implements VttSystem {
     return withChangedScenePresence(
       entity,
       context,
-      expireWithConcentration(entity, context, (carrier) =>
-        expireEntityTurnEffects(carrier, turnActorId, timing, participantIds),
-      ),
+      expireWithConcentration(entity, context, (carrier) => {
+        // Свой ход начинается с чистых трат: бой, удалённый посреди хода,
+        // оставил бы их, и первый ход нового боя начинался бы потраченным.
+        // Хука «бой закончен» у ядра нет — граница своего хода и есть место
+        const spendsCleared =
+          timing === 'start'
+          && turnActorId === carrier.id
+          && clearTurnSpends(carrier);
+
+        return (
+          expireEntityTurnEffects(carrier, turnActorId, timing, participantIds)
+          || spendsCleared
+        );
+      }),
     );
   }
 

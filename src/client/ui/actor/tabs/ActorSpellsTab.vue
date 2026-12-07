@@ -69,6 +69,7 @@
     formatDamageTileFormula,
     useDamageTypeLabel,
   } from '../../../composables/damageTypeChoice';
+  import { isEntityInCombat } from '../../../composables/encounterTurn';
   import {
     createSpellCasterPort,
     startSpellCast,
@@ -163,7 +164,11 @@
 
   /** Запреты трат хода — одним расчётом на весь список заклинаний */
   const actionBlocks = computed(() =>
-    resolveEntityActionBlocks(props.actor, listAmbientEffects(props.actor.id)),
+    resolveEntityActionBlocks(
+      props.actor,
+      listAmbientEffects(props.actor.id),
+      isEntityInCombat(props.actor.id),
+    ),
   );
 
   /** Базовая характеристика заклинаний актора (с учетом классов) */

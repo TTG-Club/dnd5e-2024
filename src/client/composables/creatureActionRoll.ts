@@ -82,7 +82,7 @@ import {
   applyActionUseEffects,
   hasActionUseEffects,
 } from './effectActivationUse';
-import { isEntityOwnTurn } from './encounterTurn';
+import { isEntityInCombat, isEntityOwnTurn } from './encounterTurn';
 import { refuseWhilePaused } from './pauseLock';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
 import { refuseWhileSheetEditing } from './sheetEditLock';
@@ -201,7 +201,11 @@ function findStartBlock(
 ): string | null {
   const turnBlock = port.section
     ? findCreatureActionBlock(
-        resolveEntityActionBlocks(creature, listAmbientEffects(creature.id)),
+        resolveEntityActionBlocks(
+          creature,
+          listAmbientEffects(creature.id),
+          isEntityInCombat(creature.id),
+        ),
         port.section,
         sourceAction,
         isEntityOwnTurn(creature.id),

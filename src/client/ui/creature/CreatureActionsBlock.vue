@@ -55,7 +55,10 @@
     resolveDamageStatIcon,
   } from '../../composables/damageTypeChoice';
   import { hasActionSelfEffects } from '../../composables/effectActivationUse';
-  import { isEntityOwnTurn } from '../../composables/encounterTurn';
+  import {
+    isEntityInCombat,
+    isEntityOwnTurn,
+  } from '../../composables/encounterTurn';
   import { listAmbientEffects } from '../../composables/useResolvedStats';
   import { useWorldDistance } from '../../composables/worldDistance';
   import { useSystemDataStore } from '../../stores/systemDataStore';
@@ -151,7 +154,11 @@
     const creature = props.section ? getCreatureEntity() : null;
 
     return creature
-      ? resolveEntityActionBlocks(creature, listAmbientEffects(creature.id))
+      ? resolveEntityActionBlocks(
+          creature,
+          listAmbientEffects(creature.id),
+          isEntityInCombat(creature.id),
+        )
       : null;
   });
 

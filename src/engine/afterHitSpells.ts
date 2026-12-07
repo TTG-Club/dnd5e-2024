@@ -22,10 +22,7 @@ import type { DnDActor, Spell } from './dndEntities.js';
 import type { SpellFreeCast } from './spellFreeCast.js';
 import type { SpellCastingTimeUnit } from './spellTypes.js';
 
-import {
-  findSpellCastBlock,
-  isBonusActionSpent,
-} from './actionRestrictions.js';
+import { findSpellCastBlock } from './actionRestrictions.js';
 import { isSpellReady } from './preparedSpells.js';
 import { resolveSpellFreeCast } from './spellFreeCast.js';
 
@@ -104,7 +101,8 @@ export interface AfterHitSpellOffer {
  * каста (ячейки, запреты круга, заряды), а у движка нет мира с аурами.
  *
  * @param caster - бьющий
- * @param blocks - его запреты, собранные одним расчётом
+ * @param blocks - его запреты, собранные одним расчётом (с тем, идёт ли у
+ *   него бой, — `resolveEntityActionBlocks`)
  * @param resolveLevels - круги, которыми заклинание сейчас можно оплатить;
  *   пусто — нечем
  * @returns предложения по порядку листа; пусто — спрашивать не о чем
@@ -115,8 +113,9 @@ export function listAfterHitSpellOffers(
   resolveLevels: (spell: Spell) => number[],
 ): AfterHitSpellOffer[] {
   // Бонусное действие одно на ход: потраченное каст «после попадания» уже
-  // ничего не предлагает
-  if (isBonusActionSpent(caster)) {
+  // ничего не предлагает. Потрачено ли оно, решают запреты: вне боя хода
+  // нет, и отметка прошлого боя не считается
+  if (blocks.bonusActionSpent) {
     return [];
   }
 

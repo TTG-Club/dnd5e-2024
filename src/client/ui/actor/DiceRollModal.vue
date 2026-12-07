@@ -17,6 +17,7 @@
   import type { TargetedAttackRoll } from '../../composables/attackRollMode';
   import type { AttackRollSnapshot } from '../../composables/attackRollSnapshot';
   import type { DamageTypeChoiceRequest } from '../../composables/damageTypeChoice';
+  import type { RollWindowRefusal } from '../../composables/diceRollWindow';
   import type { RollBonusEvaluator } from '../../composables/rollBonusEvaluator';
   import type {
     BonusPartsRollContext,
@@ -117,6 +118,7 @@
     DICE_ROLL_DEFAULT_BUTTON,
     DICE_ROLL_LABELS,
     DICE_ROLL_LOG_PREFIX,
+    DICE_ROLL_REFUSAL_ICON,
     ROLL_ACTION_ID_PREFIX,
     ROLL_MODE_REASON_STYLES,
     ROLL_SWITCH_BUTTON_STYLES,
@@ -288,6 +290,11 @@
       resolvedDamageType?: string,
       attack?: AttackRollSnapshot,
     ) => void;
+    /**
+     * Почему последний бросок не пошёл (`showRefusalInRollWindow`): окно
+     * остаётся открытым, и причина видна рядом с кнопкой броска
+     */
+    refusal?: RollWindowRefusal;
     /** Проверяет актуальность каста до расхода ячейки и применения эффектов. */
     beforeRoll?: (
       castLevel: number,
@@ -432,6 +439,7 @@
     pactSlotLevel: 0,
     onSpellSlotConsume: undefined,
     onRoll: undefined,
+    refusal: undefined,
     beforeRoll: undefined,
     damageParts: undefined,
     onRollParts: undefined,
@@ -1127,6 +1135,40 @@
     );
   });
 
+  /**
+   * Формула многочастного броска для показа: все части урона, каждая — той
+   * же формулой, какой бросится ({@link resolvePartRollFormula}). Иначе окно
+   * показывало только первую часть, а «+1к8 по нежити» кары, лежащий в
+   * записи своей частью, бросался невидимым. Части с гейтом цели (цель на
+   * касте неизвестна) и смесь урона с лечением суммой не показать — тогда
+   * показ прежний.
+   */
+  const partsDisplayFormula = computed(() => {
+    const parts = rollDamageParts.value;
+
+    if (!parts || parts.length < 2) {
+      return undefined;
+    }
+
+    const [first] = parts;
+
+    const summable = parts.every(
+      (part) =>
+        part.isHealing === first.isHealing
+        && part.targetGate === undefined
+        && part.targetTypeGate === undefined
+        && part.targetStatusGate === undefined,
+    );
+
+    return summable
+      ? parts
+          .map((part) =>
+            resolvePartRollFormula(part, props.criticalDamage === true),
+          )
+          .join(' + ')
+      : undefined;
+  });
+
   /** Базовая формула для отображения (без бонуса пользователя, но с учётом условных атак) */
   const displayFormula = computed(() => {
     // formulaDisplay переопределяет показ (условные ветки @target → «или»),
@@ -1135,12 +1177,16 @@
     const shownFormula =
       rollFormulaDisplay.value ?? effectiveFormula.value ?? rollFormula.value;
 
-    // Урон «после попадания» по критическому удару: показывается то же, что
-    // бросится, — с удвоенными костями (пометку о крите несёт заголовок)
+    // Многочастный бросок — все части так, как бросятся (крит и круг уже в
+    // них); иначе урон «после попадания» по критическому удару показывается
+    // с удвоенными костями (пометку о крите несёт заголовок)
     const baseFormula =
-      shownFormula && props.criticalDamage === true
+      (rollFormulaDisplay.value === undefined
+        ? partsDisplayFormula.value
+        : undefined)
+      ?? (shownFormula && props.criticalDamage === true
         ? resolveCriticalDamageFormula(shownFormula, true, props.isHealing)
-        : shownFormula;
+        : shownFormula);
 
     if (baseFormula && !hasAttackRoll.value) {
       // Это чистый бросок урона или кастомный бросок формулы,
@@ -2240,6 +2286,40 @@
   }
 
   /**
+   * Формула, которой бросается часть: с усилением высших кругов и удвоенными
+   * при крите костями. Одна на бросок и показ окна — окно показывает то же,
+   * что бросает.
+   *
+   * @param part - часть урона/лечения
+   * @param isCrit - крит (удваивает кубики урон-частей)
+   * @returns формула броска части
+   */
+  function resolvePartRollFormula(
+    part: SpellDamagePartInput,
+    isCrit: boolean,
+  ): string {
+    // Усиление высших кругов (ячейка) — к частям, помеченным applySlotScaling
+    // (первая урон-часть; у per-target гейт-веток помечена каждая ветка,
+    // к цели применяется только одна — двойного усиления нет).
+    const scaled =
+      part.applySlotScaling
+      && hasSpellCast.value
+      && props.spellScalingDice
+      && props.spellLevel !== undefined
+      && selectedSpellLevel.value > props.spellLevel
+        ? scaleDamageFormula(
+            part.formula,
+            props.spellScalingDice,
+            props.spellLevel,
+            selectedSpellLevel.value,
+          )
+        : part.formula;
+
+    // Крит удваивает кубики урона — не лечения и не вычета из урона
+    return resolveCriticalDamageFormula(scaled, isCrit, part.isHealing);
+  }
+
+  /**
    * Катает части ПО ОЧЕРЕДИ (каждая — отдельная 3D-анимация фоном), собирает
    * разбивку и отдаёт её в `onRollParts`. Сам урон в чат не пишет — итоговое
    * сообщение формирует оркестратор (одно сообщение со всеми частями).
@@ -2260,28 +2340,7 @@
       diceRollerStore.enable3dDice && diceRollerStore.isDiceBoxReady;
 
     for (const part of parts) {
-      let formula = part.formula;
-
-      // Усиление высших кругов (ячейка) — к частям, помеченным applySlotScaling
-      // (первая урон-часть; у per-target гейт-веток помечена каждая ветка,
-      // к цели применяется только одна — двойного усиления нет).
-      if (
-        part.applySlotScaling
-        && hasSpellCast.value
-        && props.spellScalingDice
-        && props.spellLevel !== undefined
-        && selectedSpellLevel.value > props.spellLevel
-      ) {
-        formula = scaleDamageFormula(
-          formula,
-          props.spellScalingDice,
-          props.spellLevel,
-          selectedSpellLevel.value,
-        );
-      }
-
-      // Крит удваивает кубики урона — не лечения и не вычета из урона
-      formula = resolveCriticalDamageFormula(formula, isCrit, part.isHealing);
+      const formula = resolvePartRollFormula(part, isCrit);
 
       // Вычет («−1к8 к урону») роллер читает только с нулём впереди
       const rollData = diceRollerStore.parseAndRoll(toRollerFormula(formula));
@@ -2905,6 +2964,16 @@
               </UButton>
             </div>
           </div>
+
+          <!-- Почему бросок не пошёл: окно осталось открытым, причина — здесь -->
+          <UAlert
+            v-if="refusal"
+            color="warning"
+            variant="subtle"
+            :icon="DICE_ROLL_REFUSAL_ICON"
+            :title="refusal.title"
+            :description="refusal.description"
+          />
 
           <!-- Кнопка броска; у броска по чужому запросу рядом — отказ иконкой -->
           <div class="flex gap-2">

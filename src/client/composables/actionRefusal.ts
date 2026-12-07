@@ -1,5 +1,6 @@
 /**
- * Отказ действия — тому, кто действовал, и только ему.
+ * Отказ действия — тому, кто действовал, и только ему. Отказ, сказанный при
+ * броске открытого окна, ложится и в само окно (`showRefusalInRollWindow`).
  *
  * Действие, которое не началось (нет зарядов, нет ячеек, цель вне дальности,
  * запрет траты хода, нет боеприпасов), объясняет почему уведомлением у
@@ -21,6 +22,7 @@ import {
   ACTION_REFUSAL_LABELS,
   ACTOR_EQUIPMENT_TAB_LABELS,
 } from '../ui/actor/constants';
+import { showRefusalInRollWindow } from './diceRollWindow';
 
 /**
  * Говорит действовавшему, почему действие не началось. Уведомление видит
@@ -31,6 +33,10 @@ import {
  */
 export function refuseAction(title: string, description?: string): void {
   useSystemToastStore().add({ title, description, color: 'warning' });
+
+  // Отказ при броске окна — ещё и в самом окне: оно остаётся открытым, и
+  // причина должна быть рядом с ним
+  showRefusalInRollWindow({ title, description });
 }
 
 /**

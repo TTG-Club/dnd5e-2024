@@ -8,8 +8,10 @@
  * счётчиках хода носителя и уезжает боевым каналом; обнуляет его сервер в
  * конце хода. Бонусное действие пишется у всех (оно одно на ход: по записи
  * заклинание «сразу после попадания» его уже не предлагает), остальное — у
- * носителя с флагом; вне боя ничего не пишется. Перемещение пишет сервер сам
- * — он его и видит.
+ * носителя с флагом. Вне боя (носитель не участник идущего боя) траты не
+ * пишутся и не читаются, а отметки хода и раунда, оставшиеся от прошлого боя,
+ * действие вне боя снимает: хука «бой закончен» у ядра нет. Перемещение пишет
+ * сервер сам — он его и видит.
  *
  * Здесь же цена удара оружием (действие «Атака», вне своего хода — реакция,
  * по слову бьющего — бонусное действие) и предупреждение об ударе вне своего
@@ -28,6 +30,7 @@ import {
   formatActionCostBlock,
   isRestrictedActionCost,
   planWeaponAttack,
+  pruneCombatTriggerUsage,
   recordActionSpend,
   recordUnarmedFreeStrike,
   resolveActionCostBlock,
@@ -43,7 +46,7 @@ import {
   OPPORTUNITY_ATTACK_WARNING_LABELS,
   WEAPON_ATTACK_COST_PROMPT_LABELS,
 } from '../ui/effect/constants';
-import { isEntityOwnTurn, resolveCombatRound } from './encounterTurn';
+import { isEntityInCombat, isEntityOwnTurn } from './encounterTurn';
 import { changeEntityCombatState } from './entityCombatWrite';
 import { listAmbientEffects } from './useResolvedStats';
 import { useWorldEntities } from './useWorldEntities';
@@ -66,6 +69,7 @@ export function warnActionCostBlocked(
     entity,
     cost,
     listAmbientEffects(entity.id),
+    isEntityInCombat(entity.id),
   );
 
   if (!blocked) {
@@ -96,7 +100,9 @@ export function recordEntityActionSpend(
   attack = false,
 ): void {
   // Вне боя хода нет — и обнулить счётчик было бы некому
-  if (resolveCombatRound() === undefined) {
+  if (entityId === undefined || !isEntityInCombat(entityId)) {
+    clearLeftoverCombatUsage(entityId);
+
     return;
   }
 
@@ -117,6 +123,21 @@ export function recordEntityActionSpend(
   });
 }
 
+/**
+ * Снимает с носителя вне боя отметки хода и раунда, оставшиеся от прошлого
+ * боя (бой удалили посреди хода): читать их вне боя и так никто не станет, а
+ * следующий бой иначе начался бы с ними. Снимать нечего — ничего не шлётся.
+ *
+ * @param entityId - носитель
+ */
+function clearLeftoverCombatUsage(entityId: string | undefined): void {
+  changeEntityCombatState(entityId, (entity) => {
+    const kept = pruneCombatTriggerUsage(entity);
+
+    return kept ? withTriggerUsage(entity, kept) : null;
+  });
+}
+
 /** Чем ещё особен удар, кроме траты хода */
 export interface WeaponAttackStrike {
   /** Удар из запаса бесплатных ударов: тратит единицу запаса, а не ход */
@@ -131,7 +152,9 @@ export interface WeaponAttackStrike {
  * @param entityId - кто ударил
  */
 export function recordEntityFreeStrike(entityId: string | undefined): void {
-  if (resolveCombatRound() === undefined) {
+  if (entityId === undefined || !isEntityInCombat(entityId)) {
+    clearLeftoverCombatUsage(entityId);
+
     return;
   }
 
@@ -171,7 +194,7 @@ export function runWithWeaponAttackCost(
     entity,
     isEntityOwnTurn(entity.id),
     listAmbientEffects(entity.id),
-    { unarmed: options.unarmed },
+    { unarmed: options.unarmed, inCombat: isEntityInCombat(entity.id) },
   );
 
   if (plan.freeStrike) {

@@ -377,11 +377,14 @@ export function buildEscapeAftermath(
  *
  * @param effect - эффект
  * @param actor - кто действует, если известен
+ * @param inCombat - участвует ли он в идущем бою: вне боя траты хода не
+ *   считаются
  * @returns причина либо `null`, если кнопка действует
  */
 export function describeEscapeUnavailable(
   effect: ActiveEffect,
   actor?: DnDSceneEntity,
+  inCombat = true,
 ): string | null {
   const { escape } = effect;
 
@@ -395,7 +398,9 @@ export function describeEscapeUnavailable(
       : 'Сл источника неизвестна — проверка не против чего бросать';
   }
 
-  const block = actor ? resolveActionCostBlock(actor, escape.cost) : null;
+  const block = actor
+    ? resolveActionCostBlock(actor, escape.cost, [], inCombat)
+    : null;
 
   return block ? formatActionCostBlock(block) : null;
 }

@@ -130,6 +130,12 @@ describe('вычет кости из урона', () => {
       rollOnRollParts: { value: (parts) => applied.push(...parts) },
     };
 
+    ports.resolvePartRollFormula = await loadHandler(
+      modalPath,
+      'resolvePartRollFormula',
+      ports,
+    );
+
     const rollParts = await loadHandler(
       modalPath,
       'rollPartsSequentially',

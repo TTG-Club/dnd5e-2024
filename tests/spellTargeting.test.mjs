@@ -702,7 +702,9 @@ it('the shared cast entry opens Bless targets before ordinary confirmation and c
     // Запретов трат хода у заклинателя нет
     resolveEntityActionBlocks: () => ({ byCost: {} }),
     listAmbientEffects: () => [],
+    isEntityInCombat: () => true,
     findSpellCastBlock: () => null,
+    findSpellTurnRefusal: () => null,
     retypeCasterSpellDamage: (spell) => spell,
     withLiveSpellUses: (_spells, spell) => spell,
     resolveCastableSpellLevels: () => [1, 2],

@@ -22,6 +22,11 @@
  * окна: вызывающий отдаёт расход помощнику (`commit`), и тот зовёт его, когда
  * бросок подтверждён. Окно, закрытое без броска — крестиком или заменой, —
  * ничего не потратило, и возвращать нечего.
+ *
+ * Отказ, сказанный во время этой проверки (ход уже занят, заряд ушёл),
+ * показывается и в самом окне ({@link showRefusalInRollWindow}): окно
+ * остаётся открытым, и одно уведомление в углу, которое ядро может увести в
+ * колокольчик, оставляло его «залипшим» без причины.
  */
 
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
@@ -87,6 +92,48 @@ export interface DiceRollWindowOptions {
 
 /** Окна действий по источнику: источник → id окна в менеджере окон */
 const sourceWindows = new Map<string, string>();
+
+/** Отказ броска, показанный в самом окне (свойство окна `refusal`) */
+export interface RollWindowRefusal {
+  /** Что не вышло */
+  title: string;
+  /** Почему */
+  description?: string;
+}
+
+/** Свойство окна, в которое ложится отказ броска */
+const REFUSAL_PROP = 'refusal';
+
+/**
+ * Окно, чей бросок сейчас проверяется (`beforeRoll`): проверка синхронна, и
+ * отказ, сказанный в это время, относится к нему
+ */
+let checkingWindowId: string | null = null;
+
+/**
+ * Показывает отказ в окне броска, если он сказан во время проверки его
+ * броска; иначе — ничего (отказ до окна или вне окна идёт только
+ * уведомлением).
+ *
+ * @param refusal - что не вышло и почему
+ * @returns `true`, если отказ лёг в окно
+ */
+export function showRefusalInRollWindow(refusal: RollWindowRefusal): boolean {
+  if (checkingWindowId === null) {
+    return false;
+  }
+
+  useModalManager().updateModalProps(checkingWindowId, {
+    [REFUSAL_PROP]: refusal,
+  });
+
+  return true;
+}
+
+/** Id окна, которое проверка узнаёт только после открытия */
+interface RollWindowHandle {
+  id: string | null;
+}
 
 /**
  * Ключ источника действия: то же оружие, заклинание или действие той же
@@ -162,15 +209,25 @@ export function closeRollWindow(sourceKey: string): boolean {
  *
  * @param validateRoll - проверка перед броском
  * @param commit - расход хода и ресурсов действия
+ * @param handle - окно проверки: в него ляжет отказ, сказанный проверкой
  * @returns проверка окна
  */
 function buildBeforeRoll(
   validateRoll: RollValidator | undefined,
   commit: (() => boolean) | undefined,
+  handle: RollWindowHandle,
 ): RollValidator {
   let committed = false;
 
-  return (castLevel, consumeSlot, isPactSlot) => {
+  /**
+   * Проверка и расход одного нажатия.
+   *
+   * @param castLevel - круг каста
+   * @param consumeSlot - тратится ли ячейка
+   * @param isPactSlot - ячейка ли договора
+   * @returns `true`, если бросок идёт
+   */
+  const check: RollValidator = (castLevel, consumeSlot, isPactSlot) => {
     if (validateRoll && !validateRoll(castLevel, consumeSlot, isPactSlot)) {
       return false;
     }
@@ -182,6 +239,16 @@ function buildBeforeRoll(
     }
 
     return true;
+  };
+
+  return (castLevel, consumeSlot, isPactSlot) => {
+    checkingWindowId = handle.id;
+
+    try {
+      return check(castLevel, consumeSlot, isPactSlot);
+    } finally {
+      checkingWindowId = null;
+    }
   };
 }
 
@@ -202,11 +269,12 @@ export function openDiceRollWindow(
   options: DiceRollWindowOptions = {},
 ): string | null {
   const { sourceKey, onClose, validateRoll, commit } = options;
+  const handle: RollWindowHandle = { id: null };
 
   const windowProps = {
     ...props,
     ...(validateRoll || commit
-      ? { beforeRoll: buildBeforeRoll(validateRoll, commit) }
+      ? { beforeRoll: buildBeforeRoll(validateRoll, commit, handle) }
       : {}),
     ...(onClose ? { [CLOSE_LISTENER_PROP]: onClose } : {}),
   };
@@ -221,8 +289,11 @@ export function openDiceRollWindow(
       // прежний расход остался бы в окне, если у нового броска его нет
       useModalManager().updateModalProps(openModalId, {
         beforeRoll: undefined,
+        [REFUSAL_PROP]: undefined,
         ...windowProps,
       });
+
+      handle.id = openModalId;
 
       return openModalId;
     }
@@ -238,6 +309,8 @@ export function openDiceRollWindow(
   if (modalId !== null && sourceKey !== undefined) {
     sourceWindows.set(sourceKey, modalId);
   }
+
+  handle.id = modalId;
 
   return modalId;
 }
