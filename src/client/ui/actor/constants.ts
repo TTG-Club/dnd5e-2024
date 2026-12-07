@@ -1989,6 +1989,18 @@ export const SPELL_ROW_DETAIL_LABELS = {
   hourSuffix: ' ч',
 } as const;
 
+/**
+ * Короткое время накладывания для строки листа там, где в книге целое
+ * предложение. Полная фраза остаётся в карточке заклинания и в подсказке над
+ * этим куском строки. «После попадания» должно читаться сразу: иначе кару не
+ * отличить от обычного бонусного заклинания.
+ */
+export const SPELL_ROW_CASTING_TIME_LABELS: Partial<
+  Record<SpellCastingTimeUnit, string>
+> = {
+  'bonus-action-after-hit': 'Бонусное действие после попадания',
+};
+
 /** Подсказки строки заклинания в несколько строк — как у шапки `FormSection` */
 export const SPELL_ROW_TOOLTIP_UI = { content: 'h-auto max-w-72 py-1.5' };
 

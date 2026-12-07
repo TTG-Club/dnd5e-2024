@@ -149,6 +149,7 @@ const FLOW_FUNCTIONS = [
   'claimChosenTargets',
   'settleSpellRoll',
   'resolveSpellTargets',
+  'afterHitStrikeSnapshot',
   'settleSpellRollParts',
   'settleSpellProjectileAttack',
   'settleNoRollSpellCast',

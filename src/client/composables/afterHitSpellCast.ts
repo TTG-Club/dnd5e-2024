@@ -193,7 +193,12 @@ export function offerAfterHitSpells(
   }
 
   const { options, choices } = buildAfterHitOptions(offers);
-  const afterHit: AfterHitCast = { targetId, critical: strike.critical };
+
+  const afterHit: AfterHitCast = {
+    targetId,
+    critical: strike.critical,
+    ...(attack.chatMessageId ? { attackMessageId: attack.chatMessageId } : {}),
+  };
 
   useModalManager().openModal(EFFECT_QUESTION_PROMPT_MODAL, {
     allowMultiple: true,

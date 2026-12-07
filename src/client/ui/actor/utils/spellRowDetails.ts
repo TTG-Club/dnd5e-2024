@@ -14,6 +14,7 @@ import {
 import {
   SPELL_COMPONENT_BADGE_HINTS,
   SPELL_DETAIL_LABELS,
+  SPELL_ROW_CASTING_TIME_LABELS,
   SPELL_ROW_DETAIL_LABELS,
 } from '../constants';
 
@@ -83,11 +84,12 @@ export function listSpellComponentBadges(
 
 /**
  * Время накладывания для строки листа — коротко. «Бонусное действие после
- * попадания» в книге — целое предложение; в строке хватит «Бонусное
- * действие», полное условие остаётся в описании заклинания.
+ * попадания» в книге — целое предложение; в строке — короткая подпись, которая
+ * всё же отличает кару от обычного бонусного заклинания, а полная фраза — в
+ * подсказке ({@link describeSpellRowCastingTimeHint}) и в карточке.
  *
  * @param spell - заклинание
- * @returns «Действие» / «Реакция» / «10 мин» / «8 ч»
+ * @returns «Действие» / «Реакция» / «10 мин» / «8 ч» / «Бонусное действие после попадания»
  */
 export function formatSpellRowCastingTime(spell: Spell): string {
   switch (spell.castingTimeUnit) {
@@ -95,12 +97,25 @@ export function formatSpellRowCastingTime(spell: Spell): string {
       return `${spell.castingTimeValue}${SPELL_ROW_DETAIL_LABELS.minuteSuffix}`;
     case 'hour':
       return `${spell.castingTimeValue}${SPELL_ROW_DETAIL_LABELS.hourSuffix}`;
-    case 'bonus-action-after-hit':
-      return CASTING_TIME_LABELS['bonus-action'];
     default:
       // Единица из записи компендиума может быть незнакомой — показываем как есть
       return (
-        CASTING_TIME_LABELS[spell.castingTimeUnit] ?? spell.castingTimeUnit
+        SPELL_ROW_CASTING_TIME_LABELS[spell.castingTimeUnit]
+        ?? CASTING_TIME_LABELS[spell.castingTimeUnit]
+        ?? spell.castingTimeUnit
       );
   }
+}
+
+/**
+ * Подсказка над временем накладывания в строке листа: полная фраза книги, если
+ * строка показывает её сокращённой.
+ *
+ * @param spell - заклинание
+ * @returns полная фраза; пусто — строка показывает время целиком
+ */
+export function describeSpellRowCastingTimeHint(spell: Spell): string {
+  return SPELL_ROW_CASTING_TIME_LABELS[spell.castingTimeUnit]
+    ? CASTING_TIME_LABELS[spell.castingTimeUnit]
+    : '';
 }

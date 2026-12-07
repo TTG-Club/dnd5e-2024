@@ -65,7 +65,6 @@
     getNaturalD20Roll,
     getShortDamageTypeLabel,
     isDamageType,
-    isDeductionFormula,
     isKnownAttackHit,
     listPartDamageTypeChoices,
     listRolledDiceValues,
@@ -76,6 +75,7 @@
     readDamageApplyResult,
     rerollLowDice,
     resolveAttackLanded,
+    resolveCriticalDamageFormula,
     rollRandomDamageTypeChoices,
     SAVE_TYPE_LABELS,
     scaleDamageFormula,
@@ -1132,8 +1132,15 @@
     // formulaDisplay переопределяет показ (условные ветки @target → «или»),
     // не затрагивая формулу броска. Масштабирование на высших кругах в этом
     // режиме не визуализируем — условные заклинания показываем как есть.
-    const baseFormula =
+    const shownFormula =
       rollFormulaDisplay.value ?? effectiveFormula.value ?? rollFormula.value;
+
+    // Урон «после попадания» по критическому удару: показывается то же, что
+    // бросится, — с удвоенными костями (пометку о крите несёт заголовок)
+    const baseFormula =
+      shownFormula && props.criticalDamage === true
+        ? resolveCriticalDamageFormula(shownFormula, true, props.isHealing)
+        : shownFormula;
 
     if (baseFormula && !hasAttackRoll.value) {
       // Это чистый бросок урона или кастомный бросок формулы,
@@ -2274,9 +2281,7 @@
       }
 
       // Крит удваивает кубики урона — не лечения и не вычета из урона
-      if (isCrit && !part.isHealing && !isDeductionFormula(formula)) {
-        formula = doubleDiceInFormula(formula);
-      }
+      formula = resolveCriticalDamageFormula(formula, isCrit, part.isHealing);
 
       // Вычет («−1к8 к урону») роллер читает только с нулём впереди
       const rollData = diceRollerStore.parseAndRoll(toRollerFormula(formula));

@@ -10,6 +10,7 @@ import {
   createCreature,
   createEffect,
   engine,
+  withHp,
 } from './_fixtures.mjs';
 
 /**
@@ -478,6 +479,7 @@ async function loadClientEnvironment(paladin, target) {
           parts,
           selectedTargetId: state.selectedTargetId,
           casterId: context.casterId,
+          attack: context.attack,
         });
 
         log.push('targets:parts');
@@ -512,6 +514,7 @@ async function loadClientEnvironment(paladin, target) {
     'commitSpellCastStart',
     'proceedWithPaidSpellCast',
     'resolveSpellCasterSource',
+    'afterHitStrikeSnapshot',
     'targetEffectsSourceOf',
     'finishSpellCast',
     'claimCastTemplate',
@@ -548,10 +551,11 @@ async function loadClientEnvironment(paladin, target) {
  * @param {boolean} [overrides.critical] - крит
  * @param {boolean} [overrides.landed] - попал ли
  * @param {string} [overrides.attackType] - вид атаки
+ * @param {string} [overrides.chatMessageId] - карточка броска удара в чате
  */
 function reportStrike(
   env,
-  { critical = false, landed = true, attackType = 'melee' } = {},
+  { critical = false, landed = true, attackType = 'melee', chatMessageId } = {},
 ) {
   env.ports.offerAfterHitSpells(PALADIN_ID, {
     attack: {
@@ -559,6 +563,7 @@ function reportStrike(
       targetIds: [TARGET_ID],
       held: new Map(),
       landed,
+      ...(chatMessageId ? { chatMessageId } : {}),
     },
     critical,
     attackType,
@@ -629,8 +634,7 @@ async function rollCastWindow(env, level) {
     hasSpellCast: { value: true },
     selectedSpellLevel: { value: level },
     scaleDamageFormula: engine.scaleDamageFormula,
-    doubleDiceInFormula: engine.doubleDiceInFormula,
-    isDeductionFormula: engine.isDeductionFormula,
+    resolveCriticalDamageFormula: engine.resolveCriticalDamageFormula,
     toRollerFormula: engine.toRollerFormula,
     raiseDiceToMinimum: engine.raiseDiceToMinimum,
     rerollLowDice: engine.rerollLowDice,
@@ -1363,4 +1367,526 @@ describe('без ячейки за счёт ресурса листа («Уда�
   });
 
   it.todo('[AH19] одно заклинание с ячейкой за ход');
+});
+
+/** Умение класса, выдающее весь список заклинаний паладина */
+const CLASS_LIST_FEATURE = 'Сотворение заклинаний';
+
+/** Умение «Удар паладина» */
+const SMITE_FEATURE = 'Удар паладина';
+
+/** «Божественная кара» компендиума — без полей листа */
+const COMPENDIUM_SMITE = (() => {
+  const {
+    prepared: _prepared,
+    alwaysPrepared: _alwaysPrepared,
+    ...entry
+  } = DIVINE_SMITE;
+
+  return entry;
+})();
+
+/** Выдача кары списком класса «весь сразу»: готовить надо, связи нет */
+const LIST_GRANT = {
+  spell: COMPENDIUM_SMITE,
+  featureName: CLASS_LIST_FEATURE,
+  grantKind: 'class',
+};
+
+/** Выдача кары «Ударом паладина»: без подготовки и со связью с ресурсом */
+const SMITE_GRANT = {
+  spell: COMPENDIUM_SMITE,
+  featureName: SMITE_FEATURE,
+  alwaysPrepared: true,
+  grantKind: 'class',
+  freeCastCounter: SMITE_COUNTER_KEY,
+};
+
+/**
+ * Умение «Удар паладина» на листе паладина 5 уровня — как его видит сверка.
+ *
+ * @param {string | null} [counterKey] - связь в записи умения; null — связи нет
+ * @returns {object} умение
+ */
+function smiteFeature(counterKey = SMITE_COUNTER_KEY) {
+  return {
+    key: 'paladins-smite-feature',
+    name: SMITE_FEATURE,
+    description: '',
+    level: 2,
+    classLevel: 5,
+    grantedSpells: ['divine-smite-phb'],
+    featData: {
+      grantedSpells: [
+        {
+          name: 'Божественная кара',
+          spellId: 'divine-smite-phb',
+          alwaysPrepared: true,
+          ...(counterKey ? { freeCastCounter: counterKey } : {}),
+        },
+      ],
+    },
+  };
+}
+
+/**
+ * Подписи вариантов вопроса после попадания у паладина с этими заклинаниями.
+ *
+ * @param {object[]} spells - заклинания листа
+ * @returns {Promise<string[]>} подписи
+ */
+async function afterHitLabels(spells) {
+  const env = await loadClientEnvironment(
+    createPaladin({ spells, smiteUses: 1 }),
+    createCreature({ id: TARGET_ID }),
+  );
+
+  reportStrike(env);
+
+  return Array.from(lastQuestion(env).options, (option) => option.label);
+}
+
+/**
+ * Подписи вопроса «чем платить» при касте из листа.
+ *
+ * @param {object[]} spells - заклинания листа
+ * @returns {Promise<string[]>} подписи
+ */
+async function sheetCastLabels(spells) {
+  const env = await loadClientEnvironment(
+    createPaladin({ spells, smiteUses: 1 }),
+    createCreature({ id: TARGET_ID }),
+  );
+
+  env.ports.startSpellCast(
+    env.world.get(PALADIN_ID).spells[0],
+    env.ports.createSpellCasterPort(PALADIN_ID, env.ports.refuseSpellCast),
+  );
+
+  return Array.from(lastQuestion(env)?.options ?? [], (option) => option.label);
+}
+
+describe('связь «без ячейки», когда кара уже на листе из другого источника', () => {
+  it('[AH27] кара из списка класса, «Удар паладина» выдал её повторно — связь есть, «без ячейки» после попадания и из листа', async () => {
+    const fromList = engine.appendGrantedSpells([], [LIST_GRANT]);
+    const spells = engine.appendGrantedSpells(fromList, [SMITE_GRANT]);
+
+    // Запись одна и остаётся за списком класса
+    assert.equal(spells.length, 1);
+
+    const [smite] = spells;
+
+    assert.equal(smite.grantedByFeature, CLASS_LIST_FEATURE);
+    assert.equal(smite.alwaysPrepared, true);
+
+    assert.deepEqual(smite.borrowedFreeCast, [
+      { featureName: SMITE_FEATURE, counterKey: SMITE_COUNTER_KEY },
+    ]);
+
+    assert.ok((await afterHitLabels(spells)).includes(FREE_OPTION));
+
+    assert.deepEqual(await sheetCastLabels(spells), [
+      'Ячейкой',
+      'без ячейки: Удар паладина 1/1',
+    ]);
+  });
+
+  it('[AH28] лист, собранный до правки (кара из списка, подготовка взаймы, связи нет), получает связь при сверке', async () => {
+    const oldSheetSpell = {
+      ...COMPENDIUM_SMITE,
+      id: 'spell_old',
+      prepared: true,
+      alwaysPrepared: true,
+      grantedByFeature: CLASS_LIST_FEATURE,
+      grantKind: 'class',
+      borrowedPreparation: { sources: [SMITE_FEATURE], wasPrepared: false },
+    };
+
+    const [synced] = engine.syncClassGrantedSpells(
+      [oldSheetSpell],
+      [smiteFeature()],
+    );
+
+    assert.deepEqual(synced.borrowedFreeCast, [
+      { featureName: SMITE_FEATURE, counterKey: SMITE_COUNTER_KEY },
+    ]);
+
+    assert.deepEqual(synced.borrowedPreparation, {
+      sources: [SMITE_FEATURE],
+      wasPrepared: false,
+    });
+
+    assert.ok((await afterHitLabels([synced])).includes(FREE_OPTION));
+
+    // Повторная сверка ничего не меняет — цикл записи листа обрывается
+    const again = [synced];
+
+    assert.equal(engine.syncClassGrantedSpells(again, [smiteFeature()]), again);
+
+    // Автор снял связь в записи умения — сверка снимает её и с листа
+    const [unlinked] = engine.syncClassGrantedSpells(
+      [synced],
+      [smiteFeature(null)],
+    );
+
+    assert.equal('borrowedFreeCast' in unlinked, false);
+    assert.equal(unlinked.alwaysPrepared, true);
+  });
+
+  it('[AH29] потеря умения снимает связь и подготовку взаймы, кара из списка остаётся', async () => {
+    const spells = engine.appendGrantedSpells(
+      engine.appendGrantedSpells([], [LIST_GRANT]),
+      [SMITE_GRANT],
+    );
+
+    const [left] = engine.removeGrantedSpellsByFeatureNames(spells, [
+      SMITE_FEATURE,
+    ]);
+
+    assert.equal(left.grantedByFeature, CLASS_LIST_FEATURE);
+    assert.equal('borrowedFreeCast' in left, false);
+    assert.equal('borrowedPreparation' in left, false);
+    assert.equal(left.alwaysPrepared, false);
+
+    const prepared = { ...left, prepared: true };
+
+    assert.equal(
+      (await afterHitLabels([prepared])).includes(FREE_OPTION),
+      false,
+    );
+  });
+
+  it('[AH30] порядок источников не важен: сначала умение, потом список — связь та же', async () => {
+    const listFirst = engine.appendGrantedSpells(
+      engine.appendGrantedSpells([], [LIST_GRANT]),
+      [SMITE_GRANT],
+    );
+
+    const featureFirst = engine.appendGrantedSpells(
+      engine.appendGrantedSpells([], [SMITE_GRANT]),
+      [LIST_GRANT],
+    );
+
+    // И одним пакетом в любом порядке
+    const batchFeatureFirst = engine.appendGrantedSpells(
+      [],
+      [SMITE_GRANT, LIST_GRANT],
+    );
+
+    const batchListFirst = engine.appendGrantedSpells(
+      [],
+      [LIST_GRANT, SMITE_GRANT],
+    );
+
+    for (const spells of [
+      listFirst,
+      featureFirst,
+      batchFeatureFirst,
+      batchListFirst,
+    ]) {
+      assert.equal(spells.length, 1);
+
+      assert.deepEqual(engine.listSpellFreeCastCounters(spells[0]), [
+        SMITE_COUNTER_KEY,
+      ]);
+
+      assert.equal(spells[0].alwaysPrepared, true);
+      assert.ok((await afterHitLabels(spells)).includes(FREE_OPTION));
+    }
+  });
+
+  it('[AH31] два источника с разными ресурсами: оба помнятся, предлагается первый непустой', () => {
+    const otherKey = 'other-smite';
+
+    const spells = engine.appendGrantedSpells(
+      engine.appendGrantedSpells(engine.appendGrantedSpells([], [LIST_GRANT]), [
+        SMITE_GRANT,
+      ]),
+      [
+        {
+          ...SMITE_GRANT,
+          featureName: 'Другое умение',
+          freeCastCounter: otherKey,
+        },
+      ],
+    );
+
+    assert.deepEqual(engine.listSpellFreeCastCounters(spells[0]), [
+      SMITE_COUNTER_KEY,
+      otherKey,
+    ]);
+
+    const paladin = createPaladin({ spells, smiteUses: 0 });
+
+    paladin.system.classCounters.push({
+      counterKey: otherKey,
+      classKey: 'paladin',
+      name: 'Другое',
+      current: 1,
+      max: 1,
+      recovery: 'long',
+    });
+
+    // Первый пуст — предлагается второй
+    assert.equal(
+      engine.resolveSpellFreeCast(paladin, spells[0])?.counterKey,
+      otherKey,
+    );
+
+    // Снято первое умение — второе остаётся
+    const [left] = engine.removeGrantedSpellsByFeatureNames(spells, [
+      SMITE_FEATURE,
+    ]);
+
+    assert.deepEqual(engine.listSpellFreeCastCounters(left), [otherKey]);
+  });
+
+  it('[AH32] правка умения на листе (снять и выдать заново) переносит связь, данную взаймы', () => {
+    const spells = engine.appendGrantedSpells(
+      engine.appendGrantedSpells([], [LIST_GRANT]),
+      [SMITE_GRANT],
+    );
+
+    const carried = engine.collectCarriedFeatureSpells(
+      spells,
+      SMITE_FEATURE,
+      'Удар паладина (правка)',
+    );
+
+    const reissued = engine.appendGrantedSpells(
+      engine.removeGrantedSpellsByFeatureNames(spells, [SMITE_FEATURE]),
+      carried,
+    );
+
+    assert.deepEqual(reissued[0].borrowedFreeCast, [
+      { featureName: 'Удар паладина (правка)', counterKey: SMITE_COUNTER_KEY },
+    ]);
+  });
+});
+
+/** Карточка броска удара мечом в чате */
+const STRIKE_MESSAGE_ID = 'message_strike';
+
+/** Хиты цели в проверке записи урона */
+const TARGET_HP = 60;
+
+/**
+ * Наносит цели урон части, как его наносит разбор, и собирает запись урона
+ * для кнопок под ним — тем же правилом записи, что у удара.
+ *
+ * @param {object} entity - цель до урона
+ * @param {object} part - брошенная часть: формула, итог, кости, крит, тип
+ * @param {string} label - чем нанесён урон
+ * @returns {{ entity: object, record: object }} цель после урона и запись
+ */
+function dealRecordedPart(entity, part, label) {
+  const updated = structuredClone(entity);
+  const details = { critical: part.critical };
+
+  const result = engine.applyTargetDamage(
+    updated,
+    part.total,
+    false,
+    part.type,
+    details,
+  );
+
+  const record = engine.buildSingleTargetDamageRecord({
+    label,
+    formula: part.formula,
+    damageType: part.type,
+    targetId: entity.id,
+    result,
+    details,
+    roll: { total: part.total, values: part.values },
+  });
+
+  return { entity: updated, record };
+}
+
+/**
+ * Формула, которую окно броска покажет до броска, — настоящим вычислением
+ * окна.
+ *
+ * @param {object} props - свойства окна
+ * @returns {Promise<string>} показанная формула
+ */
+async function shownFormula(props) {
+  const ports = {
+    props,
+    computed: (getter) => ({
+      get value() {
+        return getter();
+      },
+    }),
+    rollFormulaDisplay: { value: props.formulaDisplay },
+    effectiveFormula: { value: props.formula },
+    rollFormula: { value: props.formula },
+    hasAttackRoll: { value: false },
+    currentConditionalBonuses: { value: { damageBonus: 0, attackBonus: 0 } },
+    resolveCriticalDamageFormula: engine.resolveCriticalDamageFormula,
+    buildAttackFormula: engine.buildAttackFormula,
+  };
+
+  const displayFormula = await loadHandler(MODAL_PATH, 'displayFormula', ports);
+
+  return displayFormula.value;
+}
+
+describe('урон «после попадания» в карточке удара и окно броска', () => {
+  it('[AH33] итог кары дописывается в карточку удара своей записью урона: «Отменить» возвращает ровно урон кары, «Не крит» снимает только её удвоенные кости', async () => {
+    const env = await loadClientEnvironment(
+      createPaladin(),
+      createCreature({ id: TARGET_ID }),
+    );
+
+    reportStrike(env, { critical: true, chatMessageId: STRIKE_MESSAGE_ID });
+    answer(findQuestion(env), 'Божественная кара — 1-й круг');
+    await rollCastWindow(env, 1);
+
+    // Разбор кары получает карточку удара: итог ложится туда дополнением с
+    // записью урона (под ним кнопки), а не отдельной карточкой без кнопок.
+    // Израсходованного ударом и его Скрытой атаки в снимке нет — отмена кары
+    // их не вернёт
+    const [smiteHit] = env.resolved;
+
+    assert.equal(smiteHit.attack.chatMessageId, STRIKE_MESSAGE_ID);
+    assert.equal(smiteHit.attack.attackerId, PALADIN_ID);
+    assert.deepEqual([...smiteHit.attack.targetIds], [TARGET_ID]);
+    assert.equal(smiteHit.attack.held.size, 0);
+    assert.equal(smiteHit.attack.sneakAttackTurn, undefined);
+
+    const [smitePart] = smiteHit.parts;
+
+    assert.equal(smitePart.formula, '4к8');
+    assert.equal(smitePart.critical, true);
+
+    // Записи удара и кары — отдельные: у каждой свои кнопки
+    const sword = dealRecordedPart(
+      withHp(createCreature, TARGET_HP, { id: TARGET_ID }),
+      {
+        formula: '2d6+3',
+        total: 20,
+        values: [4, 2, 5, 6],
+        critical: true,
+        type: 'slashing',
+      },
+      'Длинный меч',
+    );
+
+    // Кара: 4к8 по криту — первая пара обычные кости, вторая — кости крита
+    const smite = dealRecordedPart(
+      sword.entity,
+      {
+        formula: smitePart.formula,
+        total: 26,
+        values: [8, 7, 6, 5],
+        critical: true,
+        type: smitePart.type,
+      },
+      smiteHit.spell.name,
+    );
+
+    assert.equal(
+      engine.resolveEntityCurrentHp(smite.entity),
+      TARGET_HP - 20 - 26,
+    );
+
+    assert.equal(engine.supportsDamageModes(smite.record), true);
+
+    // «Отменить урон» кары — цели возвращается ровно урон кары
+    const reverted = engine.revertRecordedDamage(
+      smite.entity,
+      smite.record.targets[0],
+    );
+
+    assert.equal(engine.resolveEntityCurrentHp(reverted), TARGET_HP - 20);
+
+    // «Не крит» под уроном кары — остаётся 2к8 (8 + 7), урон меча прежний
+    const notCritical = engine.changeRecordedDamageModes(
+      smite.entity,
+      smite.record,
+      smite.record.targets[0],
+      { ...engine.readDamageModes(smite.record), critical: false },
+      true,
+    );
+
+    assert.equal(
+      engine.resolveEntityCurrentHp(notCritical.updatedEntity),
+      TARGET_HP - 20 - 15,
+    );
+
+    assert.equal(sword.record.targets[0].hpLost, 20);
+    assert.equal(sword.record.critical, true);
+  });
+
+  it('[AH34] без карточки удара и при касте из листа — итог отдельной карточкой, как раньше', async () => {
+    const env = await loadClientEnvironment(
+      createPaladin(),
+      createCreature({ id: TARGET_ID }),
+    );
+
+    reportStrike(env);
+    answer(findQuestion(env), 'Божественная кара — 1-й круг');
+    await rollCastWindow(env, 1);
+
+    assert.equal(env.resolved[0].attack, undefined);
+
+    const sheet = await loadClientEnvironment(
+      createPaladin(),
+      createCreature({ id: TARGET_ID }),
+    );
+
+    sheet.ports.openSpellCastWindow(
+      sheet.world.get(PALADIN_ID).spells[0],
+      sheet.ports.createSpellCasterPort(
+        PALADIN_ID,
+        sheet.ports.refuseSpellCast,
+      ),
+    );
+
+    await rollCastWindow(sheet, 1);
+
+    assert.equal(sheet.resolved[0].attack, undefined);
+  });
+
+  it('[AH35] окно броска кары по критическому удару показывает то же, что бросает: 4к8, а не 2к8', async () => {
+    const critical = await loadClientEnvironment(
+      createPaladin(),
+      createCreature({ id: TARGET_ID }),
+    );
+
+    reportStrike(critical, { critical: true });
+    answer(findQuestion(critical), 'Божественная кара — 1-й круг');
+
+    const window = critical.windows.find(
+      ({ name }) => name === 'DiceRollModal',
+    );
+
+    const shown = await shownFormula(window.props);
+    const rolled = await rollCastWindow(critical, 1);
+
+    assert.equal(shown, '4к8');
+    assert.equal(countD8([shown]), countD8(rolled));
+    assert.ok(window.props.title.endsWith(' (критическое попадание)'));
+
+    // Без крита — как было: 2к8
+    const plain = await loadClientEnvironment(
+      createPaladin(),
+      createCreature({ id: TARGET_ID }),
+    );
+
+    reportStrike(plain);
+    answer(findQuestion(plain), 'Божественная кара — 1-й круг');
+
+    const plainWindow = plain.windows.find(
+      ({ name }) => name === 'DiceRollModal',
+    );
+
+    assert.equal(await shownFormula(plainWindow.props), '2к8');
+
+    // Лечение и вычет крит не удваивает — одно правило с броском
+    assert.equal(engine.resolveCriticalDamageFormula('2к8', true, true), '2к8');
+    assert.equal(engine.resolveCriticalDamageFormula('-1к8', true), '-1к8');
+  });
 });

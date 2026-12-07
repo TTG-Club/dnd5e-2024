@@ -50,7 +50,7 @@ import {
 import { SPELL_SAVE_DC_BASE } from './consts.js';
 import { getShortDamageTypeLabel } from './damageConstants.js';
 import { formatDamageDefenseSuffix } from './damageUtils.js';
-import { formatDiceFormula } from './diceFormula.js';
+import { formatDiceFormula, isDeductionFormula } from './diceFormula.js';
 import {
   getSkillAdvantageFlagKey,
   getSkillDisadvantageFlagKey,
@@ -477,6 +477,27 @@ export function doubleDiceInFormula(formula: string): string {
       return `${Number(count) * 2}${separator}${sides}`;
     },
   );
+}
+
+/**
+ * Формула части урона при попадании: на крите кости удваиваются — кроме
+ * лечения и вычета из урона («−1к8 к урону»). Одно правило на то, что окно
+ * броска бросает, и на то, что оно показывает до броска: «2к8» кары по
+ * критическому удару и показывается, и бросается как «4к8».
+ *
+ * @param formula - формула части
+ * @param critical - попадание критическое
+ * @param isHealing - часть лечит
+ * @returns формула к броску
+ */
+export function resolveCriticalDamageFormula(
+  formula: string,
+  critical: boolean,
+  isHealing = false,
+): string {
+  return critical && !isHealing && !isDeductionFormula(formula)
+    ? doubleDiceInFormula(formula)
+    : formula;
 }
 
 /**

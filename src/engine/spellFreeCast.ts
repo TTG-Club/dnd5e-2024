@@ -27,8 +27,32 @@ export interface SpellFreeCast {
 }
 
 /**
+ * Ключи счётчиков, за счёт которых заклинание листа накладывается без ячейки,
+ * в порядке очереди: своя связь записи, затем данные чужими выдачами — в
+ * порядке выдачи. Повторы убраны.
+ *
+ * @param spell - заклинание листа
+ * @returns ключи счётчиков; пусто — только ячейками
+ */
+export function listSpellFreeCastCounters(
+  spell: Pick<Spell, 'freeCastCounter' | 'borrowedFreeCast'>,
+): string[] {
+  const keys = [
+    spell.freeCastCounter,
+    ...(spell.borrowedFreeCast ?? []).map((link) => link.counterKey),
+  ].filter((key): key is string => Boolean(key));
+
+  return [...new Set(keys)];
+}
+
+/**
  * Можно ли сейчас наложить заклинание без ячейки: у заклинания листа есть
  * связь с ресурсом, ресурс на листе есть и не пуст.
+ *
+ * Связей несколько (два источника выдали одно заклинание с разными
+ * ресурсами) — предлагается первая непустая по очереди
+ * {@link listSpellFreeCastCounters}: потрачена первая — следующее наложение
+ * берёт вторую. Ни одна связь не теряется.
  *
  * @param caster - заклинатель
  * @param spell - заклинание листа
@@ -36,28 +60,24 @@ export interface SpellFreeCast {
  */
 export function resolveSpellFreeCast(
   caster: DnDActor,
-  spell: Pick<Spell, 'freeCastCounter'>,
+  spell: Pick<Spell, 'freeCastCounter' | 'borrowedFreeCast'>,
 ): SpellFreeCast | null {
-  const counterKey = spell.freeCastCounter;
+  const counters = caster.system?.classCounters ?? [];
 
-  if (!counterKey) {
-    return null;
+  for (const counterKey of listSpellFreeCastCounters(spell)) {
+    const counter = counters.find((entry) => entry.counterKey === counterKey);
+
+    if (counter && counter.current > 0) {
+      return {
+        counterKey,
+        name: counter.name || counterKey,
+        current: counter.current,
+        max: resolveCounterMax(caster, counter),
+      };
+    }
   }
 
-  const counter = (caster.system?.classCounters ?? []).find(
-    (entry) => entry.counterKey === counterKey,
-  );
-
-  if (!counter || counter.current <= 0) {
-    return null;
-  }
-
-  return {
-    counterKey,
-    name: counter.name || counterKey,
-    current: counter.current,
-    max: resolveCounterMax(caster, counter),
-  };
+  return null;
 }
 
 /**

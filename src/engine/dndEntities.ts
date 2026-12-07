@@ -678,6 +678,19 @@ export interface SpellBorrowedPreparation {
   wasPrepared: boolean;
 }
 
+/**
+ * Связь «без ячейки за счёт ресурса», которую записи листа дала чужая выдача:
+ * «Удар паладина» выдал «Божественную кару», уже лежащую на листе из списка
+ * класса. Запись остаётся за прежним источником, а связь помнит, кто её дал, —
+ * с этим умением она и снимается.
+ */
+export interface SpellBorrowedFreeCast {
+  /** Название умения, давшего связь: тем же ключом выдача и снимается */
+  featureName: string;
+  /** Ключ счётчика листа (`system.classCounters[].counterKey`) */
+  counterKey: string;
+}
+
 export interface Spell {
   id: string;
   name: string;
@@ -832,6 +845,12 @@ export interface Spell {
    * записи. Поля нет — отметка своя: от источника записи или поставлена руками.
    */
   borrowedPreparation?: SpellBorrowedPreparation;
+  /**
+   * Связи «без ячейки», данные чужими выдачами, в порядке выдачи. Своя связь
+   * записи — {@link freeCastCounter}; наложение без ячейки берёт первую
+   * непустую: сперва свою, затем эти по порядку.
+   */
+  borrowedFreeCast?: SpellBorrowedFreeCast[];
   // --- Метаданные ---
   /** Ключ источника-книги — аббревиатура в нижнем регистре (напр. 'phb', 'dmg') */
   sourceKey?: string;

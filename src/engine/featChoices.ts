@@ -47,7 +47,7 @@ import {
   grantedSpellAbilityChoiceKey,
   listGrantedSpellAbilityOptions,
 } from './grantedSpells.js';
-import { RITUAL_CASTING_TIME } from './spellTypes.js';
+import { matchesCastingTimeUnit, RITUAL_CASTING_TIME } from './spellTypes.js';
 import { WEAPON_MASTERIES, weaponMasteryName } from './weaponMasteries.js';
 import {
   expandWeaponPropertyProficiencies,
@@ -493,10 +493,12 @@ export function matchesFeatSpellFilter(
   }
 
   if (filter?.castingTime) {
+    // «Бонусное действие» берёт и кары «после попадания»: их оплачивают тем же
+    // бонусным действием
     const matchesTime =
       filter.castingTime === RITUAL_CASTING_TIME
         ? spell.ritual
-        : spell.castingTimeUnit === filter.castingTime;
+        : matchesCastingTimeUnit(spell.castingTimeUnit, filter.castingTime);
 
     if (!matchesTime) {
       return false;

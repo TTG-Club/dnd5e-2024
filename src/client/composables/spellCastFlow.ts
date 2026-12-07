@@ -268,6 +268,13 @@ export interface AfterHitCast {
   targetId: string;
   /** Удар был критическим: кости урона заклинания удваиваются */
   critical: boolean;
+  /**
+   * Сообщение чата с броском удара. Урон заклинания — урон этой атаки: он
+   * дописывается в карточку удара своим дополнением с записью урона, и под ним
+   * работают те же «Отменить», «Половина» и «Не крит», что под уроном удара.
+   * Нет — итог заклинания идёт отдельной карточкой
+   */
+  attackMessageId?: string;
 }
 
 /** Что известно о касте, когда открывается окно */
@@ -313,6 +320,8 @@ export interface SpellCastSession {
   }) => SpellDamagePartInput[];
   template?: SpellCastTemplate;
   effectTargets?: SpellEffectTargets;
+  /** Каст сразу после попадания; нет — обычный каст */
+  afterHit?: AfterHitCast;
   /** Изменяемое по ходу каста */
   state: {
     /** Заклинание — после выбора типа урона окном */
@@ -1278,6 +1287,35 @@ function resolveSpellTargets(
 }
 
 /**
+ * Снимок удара, после которого наложено заклинание «сразу после попадания»:
+ * по нему итог заклинания дописывается в карточку удара тем же путём, каким
+ * туда ложится урон самого удара, — дополнением с записью урона.
+ *
+ * Эффектов, израсходованных броском удара, в снимке нет: их уже учёл урон
+ * удара, а Скрытая атака и её приёмы остаются за записью удара — отмена урона
+ * заклинания их не возвращает.
+ *
+ * @param session - каст
+ * @returns снимок; не «после попадания» или карточки удара нет — `undefined`
+ */
+function afterHitStrikeSnapshot(
+  session: SpellCastSession,
+): AttackRollSnapshot | undefined {
+  const { afterHit } = session;
+
+  if (!afterHit?.attackMessageId) {
+    return undefined;
+  }
+
+  return {
+    attackerId: session.port.casterId,
+    targetIds: [afterHit.targetId],
+    held: new Map(),
+    chatMessageId: afterHit.attackMessageId,
+  };
+}
+
+/**
  * Многочастный бросок: доводит каст и применяет части оркестратором.
  *
  * @param session - каст
@@ -1293,10 +1331,14 @@ export function settleSpellRollParts(
 
   const template = claimCastTemplate(session);
 
+  // Урон «после попадания» — урон удара: без своего броска атаки он идёт в
+  // карточку удара (запись урона и кнопки под ним)
+  const strike = attack ?? afterHitStrikeSnapshot(session);
+
   // Многочастный бросок тоже доводит каст: окно зовёт только его
   afterSpellCast(finishSpellCast(session, template), () => {
     const socket = useChatStore().getSocket();
-    const actors = listAttackResolutionEntities(attack);
+    const actors = listAttackResolutionEntities(strike);
 
     if (actors.length === 0 || !socket) {
       return;
@@ -1316,7 +1358,7 @@ export function settleSpellRollParts(
         actors,
         socket,
         casterId: session.port.casterId,
-        attack,
+        attack: strike,
       },
       parts,
       {
@@ -1558,6 +1600,7 @@ export function openSpellCastWindow(
     evaluateSpellBonusParts,
     template,
     effectTargets,
+    ...(afterHit ? { afterHit } : {}),
     state: { spell: sourceSpell, attackLanded: false, applied: false },
   };
 
