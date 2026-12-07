@@ -1583,6 +1583,7 @@ function settleTurnEffects(
             formatEffectRequesterLabel(turnTrigger.effect.name),
             {
               effectOptions: answerOptions,
+              eventData: turnTrigger.eventData,
               buildChoiceRequest: (prepare) =>
                 requestTurnTriggerChoice(
                   entity,
@@ -1944,7 +1945,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.12.21';
+  readonly version = '0.12.22';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;

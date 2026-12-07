@@ -119,12 +119,15 @@ import {
   EFFECT_TRIGGER_REST_TYPES,
   EFFECT_TRIGGER_SAVE_MODES,
   EFFECT_TRIGGER_TURN_OWNERS,
+  explainTriggerVariantsIssue,
   MAX_AREA_CHOICE_FORMULA_LENGTH,
   MAX_NOTIFY_TEXT_LENGTH,
   MAX_TRIGGER_CHANCE_PERCENT,
   MAX_TRIGGER_CHOICE_COUNT,
   MAX_TRIGGER_MOVE_DISTANCE,
   MAX_TRIGGER_PATH_FEET,
+  MAX_TRIGGER_VARIANT_LABEL_LENGTH,
+  MAX_TRIGGER_VARIANTS,
   MIN_REVIVE_HP,
   MIN_TRIGGER_CHANCE_PERCENT,
   MIN_TRIGGER_CHOICE_COUNT,
@@ -4331,6 +4334,21 @@ const EffectTriggerGateSchema = z
   .optional()
   .catch(undefined);
 
+/**
+ * Zod-схема списка флагов эффекта.
+ *
+ * Неизвестные флаги ОТБРАСЫВАЮТСЯ, а не роняют разбор. Строгий вариант был
+ * опасен: `ActiveEffectsArraySchema` разбирается целиком, поэтому один
+ * хоумбрю-флаг из старого мира (или введённый в поле флага руками) отменял
+ * разбор ВСЕГО списка эффектов — `validateActor` бросал, и лист переставал
+ * сохраняться, а `applyCombatState` молча отказывался записывать урон.
+ * Отброшенный флаг и раньше ничего не делал: движок сверяет флаги по этому же
+ * списку, так что потери поведения нет — только потеря сохранения ушла.
+ */
+const EffectFlagsSchema = z
+  .array(z.string())
+  .transform((flags) => flags.filter(isEffectFlagKey));
+
 /** Zod-схемы действий срабатывания, кроме наложения состояния */
 const EFFECT_TRIGGER_PLAIN_ACTION_SCHEMAS = [
   z.object({
@@ -4347,6 +4365,7 @@ const EFFECT_TRIGGER_PLAIN_ACTION_SCHEMAS = [
     duration: EffectDurationSchema.optional().catch(undefined),
     durationFormula: TriggerFormulaSchema.optional().catch(undefined),
     stack: z.literal(true).optional().catch(undefined),
+    flags: EffectFlagsSchema.optional().catch(undefined),
     on: EffectTriggerGateSchema,
   }),
   z.object({
@@ -4508,21 +4527,6 @@ const MoveCostFeetSchema = z.preprocess(
 export function isEffectFlagKey(value: string): value is EffectFlagKey {
   return Object.hasOwn(EFFECT_FLAG_LABELS, value);
 }
-
-/**
- * Zod-схема списка флагов эффекта.
- *
- * Неизвестные флаги ОТБРАСЫВАЮТСЯ, а не роняют разбор. Строгий вариант был
- * опасен: `ActiveEffectsArraySchema` разбирается целиком, поэтому один
- * хоумбрю-флаг из старого мира (или введённый в поле флага руками) отменял
- * разбор ВСЕГО списка эффектов — `validateActor` бросал, и лист переставал
- * сохраняться, а `applyCombatState` молча отказывался записывать урон.
- * Отброшенный флаг и раньше ничего не делал: движок сверяет флаги по этому же
- * списку, так что потери поведения нет — только потеря сохранения ушла.
- */
-const EffectFlagsSchema = z
-  .array(z.string())
-  .transform((flags) => flags.filter(isEffectFlagKey));
 
 /** Наименьшая своя Сл навыка: меньше — у навыка Сл проверки */
 export const MIN_ESCAPE_SKILL_DC = 1;
@@ -4802,11 +4806,42 @@ const EffectTriggerActionSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
-/** Zod-схема срабатывания */
-const EffectTriggerSchema = z.object({
-  ...effectTriggerShape,
+/**
+ * Zod-схема варианта срабатывания «на выбор». Битый вариант выбрасывает всё
+ * срабатывание, а не только себя: без него вопрос предлагал бы не то, что
+ * записал автор.
+ */
+const EffectTriggerVariantSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().trim().min(1).max(MAX_TRIGGER_VARIANT_LABEL_LENGTH),
+  condition: z.string().min(1).optional().catch(undefined),
+  save: EffectTriggerSaveSchema.optional(),
   actions: z.array(EffectTriggerActionSchema).min(1),
+  pay: EffectPaySchema,
 });
+
+/**
+ * Zod-схема срабатывания. Действия — свои либо в вариантах; что с чем
+ * несовместимо, решает {@link explainTriggerVariantsIssue} — то же правило,
+ * что у окна.
+ */
+const EffectTriggerSchema = z
+  .object({
+    ...effectTriggerShape,
+    actions: z.array(EffectTriggerActionSchema),
+    variants: z
+      .array(EffectTriggerVariantSchema)
+      .min(1)
+      .max(MAX_TRIGGER_VARIANTS)
+      .optional(),
+  })
+  .superRefine((trigger, context) => {
+    const issue = explainTriggerVariantsIssue(trigger);
+
+    if (issue) {
+      context.addIssue({ code: 'custom', message: issue });
+    }
+  });
 
 /**
  * Zod-схема списка срабатываний.

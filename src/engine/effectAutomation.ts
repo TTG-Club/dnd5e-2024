@@ -19,6 +19,10 @@ import {
   resolveEffectLandingGates,
   resolveGateScale,
 } from './effectTriggers.js';
+import {
+  listTriggerBranches,
+  mapTriggerBranches,
+} from './effectTriggerTypes.js';
 
 /**
  * Проверяет, иммунна ли цель к состоянию.
@@ -181,7 +185,7 @@ export function resolveEffectSaveDc(dc: number, sourceDc: number): number {
  * @returns `true`, если хоть одно срабатывание ждёт Сл источника
  */
 function hasSourceTriggerSaveDc(effect: ActiveEffect): boolean {
-  return (effect.triggers ?? []).some(
+  return (effect.triggers ?? []).flatMap(listTriggerBranches).some(
     (trigger) =>
       trigger.save?.dc === 0
       || trigger.actions.some(
@@ -307,7 +311,13 @@ export function stampSourceTurnSaveDc(
           },
         }
       : recurringDamage,
-    triggers: triggers?.map((trigger) => stampTriggerSaveDc(trigger, sourceDc)),
+    // Варианты срабатывания «на выбор» несут свои спасброски — Сл источника
+    // проставляется и им
+    triggers: triggers?.map((trigger) =>
+      mapTriggerBranches(trigger, (branch) =>
+        stampTriggerSaveDc(branch, sourceDc),
+      ),
+    ),
   };
 }
 

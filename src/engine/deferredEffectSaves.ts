@@ -17,11 +17,13 @@ import type { PayOption, PayPlan, TriggerSourcePreparer } from './effectPay.js';
 import type {
   DeferredTurnTrigger,
   EffectTriggerSource,
+  SelfTriggerAnswer,
   SelfTriggerAnswers,
 } from './effectTriggerRunner.js';
 import type {
   EffectTrigger,
   EffectTriggerChoice,
+  EffectTriggerVariant,
 } from './effectTriggerTypes.js';
 import type { TriggerEventData } from './triggerConditions.js';
 import type {
@@ -58,12 +60,17 @@ import {
   settleEffectSaveOutcome,
 } from './effectSaveAcquisition.js';
 import { bindTriggerSourceSaveDcs } from './effectSaveDcOwner.js';
-import { describeTriggerActions } from './effectTriggerDescribe.js';
+import {
+  describeTriggerActions,
+  describeTriggerOutcome,
+} from './effectTriggerDescribe.js';
 import {
   admitTrigger,
   applyEntryEffect,
   applyTriggerEffectActions,
   buildTriggerSaveSpec,
+  formatTriggerVariantNote,
+  isTriggerVariantAvailable,
   removeEffectsById,
   rollTriggerDamage,
   rollTriggerSave,
@@ -73,6 +80,7 @@ import {
   settleTriggerOutcome,
   takeTriggerAdmission,
   toTriggerSaveOutcome,
+  withTriggerVariant,
 } from './effectTriggerRunner.js';
 import {
   listEffectListTriggers,
@@ -81,6 +89,7 @@ import {
 import {
   SELF_EFFECT_ACTIONS,
   triggerAsksPermission,
+  triggerHasVariants,
 } from './effectTriggerTypes.js';
 import { bindOwnEffectFormulas } from './ownEffectFormulas.js';
 import {
@@ -778,7 +787,12 @@ function buildTriggerAskPayload(
 
 /** Чем кончился вопрос о срабатывании */
 type TriggerAskAnswer =
-  | { status: 'confirmed'; pickIds?: ReadonlySet<string> }
+  | {
+      status: 'confirmed';
+      pickIds?: ReadonlySet<string>;
+      /** Выбранный вариант срабатывания «на выбор» */
+      variantId?: string;
+    }
   | { status: 'declined' | 'timeout' };
 
 /**
@@ -800,48 +814,35 @@ function buildPayPromptOptions(
 }
 
 /**
- * Спрашивает человека о срабатывании: согласие и, у цены с выбором, чем
- * платить — по вопросу на каждый платёж с несколькими вариантами. Первый же
- * вопрос служит и согласием: отдельного «да / нет» перед выбором нет.
+ * Статус несостоявшегося ответа.
  *
- * @param source - снимок срабатывания с источником
- * @param payer - кто платит: по его листу называется цена
+ * @param reply - ответ человека
+ * @returns молчание или отказ
+ */
+function refusalOf(reply: EffectPromptReply): TriggerAskAnswer {
+  return { status: reply.timedOut ? 'timeout' : 'declined' };
+}
+
+/**
+ * Платежи цены с выбором: по вопросу на каждый платёж с несколькими
+ * вариантами; платежи без выбора идут как есть. Цена без выбора — варианты по
+ * умолчанию без вопросов.
+ *
+ * @param base - вопрос срабатывания: подпись и краткое описание
  * @param plan - разбор цены; `null` — цены нет
  * @param ask - отправка одного вопроса
- * @returns чем кончился вопрос
+ * @returns выбранные варианты либо отказ
  */
-async function askAboutTrigger(
-  source: EffectTriggerSource,
-  payer: DnDSceneEntity,
+async function askPayPicks(
+  base: EffectPromptRequestPayload,
   plan: PayPlan | null,
   ask: EffectPromptAsker,
 ): Promise<TriggerAskAnswer> {
-  const base = buildTriggerAskPayload(source, payer, plan);
-
   const choices = (plan?.prices ?? []).filter(
     (entry) => entry.options.length > 1,
   );
 
-  /**
-   * Статус несостоявшегося ответа.
-   *
-   * @param reply - ответ человека
-   * @returns молчание или отказ
-   */
-  const refusalOf = (reply: EffectPromptReply): TriggerAskAnswer => ({
-    status: reply.timedOut ? 'timeout' : 'declined',
-  });
-
   if (choices.length === 0) {
-    const reply = await ask(base);
-
-    if (
-      readPromptReply(reply, EFFECT_PROMPT_CONFIRM_OPTIONS)
-      !== EFFECT_PROMPT_CONFIRM.yes
-    ) {
-      return refusalOf(reply);
-    }
-
     const picks = plan ? defaultPayPicks(plan) : null;
 
     return {
@@ -879,6 +880,216 @@ async function askAboutTrigger(
 }
 
 /**
+ * Спрашивает человека о срабатывании: согласие и, у цены с выбором, чем
+ * платить — по вопросу на каждый платёж с несколькими вариантами. Первый же
+ * вопрос служит и согласием: отдельного «да / нет» перед выбором нет.
+ *
+ * @param source - снимок срабатывания с источником
+ * @param payer - кто платит: по его листу называется цена
+ * @param plan - разбор цены; `null` — цены нет
+ * @param ask - отправка одного вопроса
+ * @returns чем кончился вопрос
+ */
+async function askAboutTrigger(
+  source: EffectTriggerSource,
+  payer: DnDSceneEntity,
+  plan: PayPlan | null,
+  ask: EffectPromptAsker,
+): Promise<TriggerAskAnswer> {
+  const base = buildTriggerAskPayload(source, payer, plan);
+
+  const hasChoice = (plan?.prices ?? []).some(
+    (entry) => entry.options.length > 1,
+  );
+
+  if (!hasChoice) {
+    const reply = await ask(base);
+
+    if (
+      readPromptReply(reply, EFFECT_PROMPT_CONFIRM_OPTIONS)
+      !== EFFECT_PROMPT_CONFIRM.yes
+    ) {
+      return refusalOf(reply);
+    }
+  }
+
+  return askPayPicks(base, plan, ask);
+}
+
+/** Вопрос срабатывания «на выбор» */
+export const TRIGGER_VARIANT_QUESTION = {
+  question: 'Какой вариант применить?',
+  decline: 'Не применять',
+  /**
+   * Приставка ключа варианта в вопросе: отказ (`no`) не спутать с вариантом,
+   * чей id случайно совпал
+   */
+  optionPrefix: 'variant:',
+} as const;
+
+/** Длиннее подсказку варианта вопрос не несёт */
+const MAX_VARIANT_HINT_LENGTH = 300;
+
+/** Вариант, который можно предложить владельцу, и разбор его цены */
+export interface TriggerVariantOffer {
+  variant: EffectTriggerVariant;
+  /** Срабатывание этого варианта */
+  source: EffectTriggerSource;
+  /** Разбор цены варианта; `null` — цены нет */
+  plan: PayPlan | null;
+}
+
+/**
+ * Варианты срабатывания, которые можно предложить владельцу: условие
+ * варианта выполняется, Сл есть из чего посчитать, цена по карману. Пусто —
+ * спрашивать не о чем, срабатывание молчит.
+ *
+ * @param payer - субъект: на нём эффект, он и платит
+ * @param source - срабатывание с вариантами и источником
+ * @param eventData - данные события: по ним условие варианта
+ * @returns варианты в порядке записи
+ */
+export function listTriggerVariantOffers(
+  payer: DnDSceneEntity,
+  source: EffectTriggerSource,
+  eventData: TriggerEventData = {},
+): TriggerVariantOffer[] {
+  return (source.trigger.variants ?? []).flatMap(
+    (variant): TriggerVariantOffer[] => {
+      if (!isTriggerVariantAvailable(payer, source, variant, eventData)) {
+        return [];
+      }
+
+      const resolved = withTriggerVariant(source, variant);
+      const { pay } = resolved.trigger;
+
+      const plan = pay
+        ? planEffectPay(payer, pay, buildTriggerPayContext(resolved))
+        : null;
+
+      return plan && plan.shortfall !== null
+        ? []
+        : [{ variant, source: resolved, plan }];
+    },
+  );
+}
+
+/**
+ * Ключ варианта в вопросе «какой вариант?».
+ *
+ * @param variant - вариант
+ * @returns ключ ответа
+ */
+function toVariantOptionId(variant: EffectTriggerVariant): string {
+  return `${TRIGGER_VARIANT_QUESTION.optionPrefix}${variant.id}`;
+}
+
+/**
+ * Вариант ответа «какой вариант?»: подпись варианта и подсказка — что
+ * случится и чего стоит.
+ *
+ * @param offer - вариант с разбором цены
+ * @param payer - кто платит: цена называется по его листу
+ * @returns вариант ответа
+ */
+function toVariantPromptOption(
+  offer: TriggerVariantOffer,
+  payer: DnDSceneEntity,
+): EffectPromptOption {
+  const hint = [
+    offer.plan
+      ? `${PAY_SUMMARY_PREFIX}${describePayPlan(payer, offer.plan)}`
+      : '',
+    describeTriggerOutcome({ ...offer.source.trigger, pay: undefined }),
+  ]
+    .filter((part) => part.length > 0)
+    .join('. ')
+    .slice(0, MAX_VARIANT_HINT_LENGTH);
+
+  return {
+    id: toVariantOptionId(offer.variant),
+    label: offer.variant.label,
+    ...(hint ? { hint } : {}),
+  };
+}
+
+/**
+ * Спрашивает человека, какой вариант срабатывания выполнить: ОДИН вопрос со
+ * списком вариантов и отказом. Ответ служит и согласием; у цены выбранного
+ * варианта с выбором следом идёт «чем заплатить». Отказ, молчание и закрытое
+ * окно — срабатывание не состоялось.
+ *
+ * @param source - снимок срабатывания с вариантами
+ * @param payer - кто платит
+ * @param offers - варианты, которые можно предложить (не пусто)
+ * @param ask - отправка одного вопроса
+ * @returns чем кончился вопрос
+ */
+async function askTriggerVariant(
+  source: EffectTriggerSource,
+  payer: DnDSceneEntity,
+  offers: readonly TriggerVariantOffer[],
+  ask: EffectPromptAsker,
+): Promise<TriggerAskAnswer> {
+  const options: EffectPromptOption[] = [
+    ...offers
+      .slice(0, MAX_PROMPT_OPTIONS - 1)
+      .map((offer) => toVariantPromptOption(offer, payer)),
+    { id: EFFECT_PROMPT_CONFIRM.no, label: TRIGGER_VARIANT_QUESTION.decline },
+  ];
+
+  const reply = await ask({
+    kind: EFFECT_PROMPT_REQUEST_KIND,
+    question: TRIGGER_VARIANT_QUESTION.question,
+    options,
+    sourceName: source.effect.name,
+  });
+
+  const answer = readPromptReply(reply, options);
+
+  const chosen = offers.find(
+    (offer) => toVariantOptionId(offer.variant) === answer,
+  );
+
+  if (!chosen) {
+    return refusalOf(reply);
+  }
+
+  const paid = await askPayPicks(
+    buildTriggerAskPayload(chosen.source, payer, chosen.plan),
+    chosen.plan,
+    ask,
+  );
+
+  return paid.status === 'confirmed'
+    ? { ...paid, variantId: chosen.variant.id }
+    : paid;
+}
+
+/**
+ * Спрашивает о срабатывании тем вопросом, какой ему положен: «какой
+ * вариант?» у срабатывания с вариантами, иначе согласие и выбор платежа.
+ *
+ * @param source - снимок срабатывания
+ * @param payer - кто платит
+ * @param plan - разбор цены самого срабатывания; `null` — цены нет
+ * @param offers - варианты срабатывания «на выбор»; `null` — вариантов нет
+ * @param ask - отправка одного вопроса
+ * @returns чем кончился вопрос
+ */
+function askTrigger(
+  source: EffectTriggerSource,
+  payer: DnDSceneEntity,
+  plan: PayPlan | null,
+  offers: readonly TriggerVariantOffer[] | null,
+  ask: EffectPromptAsker,
+): Promise<TriggerAskAnswer> {
+  return offers
+    ? askTriggerVariant(source, payer, offers, ask)
+    : askAboutTrigger(source, payer, plan, ask);
+}
+
+/**
  * Спрашивает владельца о срабатываниях, которые выполняются на самой сущности
  * без сервера («после отдыха»): согласие и, у цены с выбором, чем платить.
  * Порядок тот же, что у срабатываний сервера: условие и лимит → разбор цены →
@@ -898,7 +1109,7 @@ export async function askSelfTriggers(
   sources: readonly EffectTriggerSource[],
   ask: EffectPromptAsker,
 ): Promise<SelfTriggerAnswers> {
-  const answers = new Map<string, ReadonlySet<string>>();
+  const answers = new Map<string, SelfTriggerAnswer>();
 
   for (const source of sources) {
     if (
@@ -914,14 +1125,22 @@ export async function askSelfTriggers(
       ? planEffectPay(entity, pay, buildTriggerPayContext(source))
       : null;
 
-    if (plan && plan.shortfall !== null) {
+    const offers = triggerHasVariants(source.trigger)
+      ? listTriggerVariantOffers(entity, source)
+      : null;
+
+    // Платить нечем или предложить нечего — и спрашивать не о чем
+    if ((plan && plan.shortfall !== null) || offers?.length === 0) {
       continue;
     }
 
-    const answer = await askAboutTrigger(source, entity, plan, ask);
+    const answer = await askTrigger(source, entity, plan, offers, ask);
 
     if (answer.status === 'confirmed') {
-      answers.set(selfTriggerKey(source), answer.pickIds ?? new Set());
+      answers.set(selfTriggerKey(source), {
+        pickIds: answer.pickIds ?? new Set(),
+        ...(answer.variantId ? { variantId: answer.variantId } : {}),
+      });
     }
   }
 
@@ -946,6 +1165,11 @@ export interface TriggerAskOptions {
   recipients?: readonly DnDSceneEntity[];
   /** Идёт ли у субъекта бой: лимит хода и раунда считается только в бою */
   inCombat?: boolean;
+  /**
+   * Данные события: по ним условие варианта срабатывания «на выбор». Нет —
+   * данные события из опций наложения
+   */
+  eventData?: TriggerEventData;
   /** Что сделать после ответа, каким бы он ни был («0 хитов» у остальных) */
   finish?: (
     liveSubject: DnDSceneEntity,
@@ -1030,8 +1254,18 @@ export function requestTriggerAsk(
     ? planEffectPay(subject, pay, buildTriggerPayContext(snapshot))
     : null;
 
-  // Платить нечем — и спрашивать не о чем
-  if (plan && plan.shortfall !== null) {
+  // Варианты, у которых не выполняется своё условие или не хватает ресурса на
+  // цену, в вопрос не попадают
+  const offers = triggerHasVariants(snapshot.trigger)
+    ? listTriggerVariantOffers(
+        subject,
+        snapshot,
+        options.eventData ?? effectOptions.eventData,
+      )
+    : null;
+
+  // Платить нечем или предложить нечего — и спрашивать не о чем
+  if ((plan && plan.shortfall !== null) || offers?.length === 0) {
     return null;
   }
 
@@ -1053,7 +1287,7 @@ export function requestTriggerAsk(
     outcome: DeferredEffectOutcome,
   ): DeferredEffectOutcome => (finish ? finish(liveSubject, outcome) : outcome);
 
-  const resolution = askAboutTrigger(snapshot, subject, plan, (payload) =>
+  const resolution = askTrigger(snapshot, subject, plan, offers, (payload) =>
     requestRoll({
       entityId: askerId,
       requesterLabel,
@@ -1072,6 +1306,10 @@ export function requestTriggerAsk(
           );
       }
 
+      const chosen = offers?.find(
+        (offer) => offer.variant.id === answer.variantId,
+      )?.variant;
+
       /**
        * Оплата по выбранным вариантам — на живом субъекте.
        *
@@ -1079,12 +1317,32 @@ export function requestTriggerAsk(
        * @param prepared - срабатывание, как его знает путь действий
        * @returns срабатывание с числами либо `null`
        */
-      const prepare: TriggerSourcePreparer = (liveSubject, prepared) =>
+      const prepare: TriggerSourcePreparer = (liveSubject, prepared) => {
         // Лимит и заряд вопрос только проверил — тратит их согласие. Пока
-        // человек отвечал, их могло потратить другое срабатывание
-        takeTriggerAdmission(liveSubject, prepared, inCombat)
-          ? payTriggerPrice(liveSubject, prepared, answer.pickIds)
-          : null;
+        // человек отвечал, их могло потратить другое срабатывание. Лимит у
+        // срабатывания с вариантами один на все варианты
+        if (!takeTriggerAdmission(liveSubject, prepared, inCombat)) {
+          return null;
+        }
+
+        // Выбранный вариант становится обычным срабатыванием: спасбросок,
+        // действия и цена — его
+        const paid = payTriggerPrice(
+          liveSubject,
+          chosen ? withTriggerVariant(prepared, chosen) : prepared,
+          answer.pickIds,
+        );
+
+        return paid && chosen
+          ? {
+              ...paid,
+              notes: [
+                formatTriggerVariantNote(snapshot.effect.name, chosen),
+                ...paid.notes,
+              ],
+            }
+          : paid;
+      };
 
       const choiceRequest = buildChoiceRequest?.(prepare);
 

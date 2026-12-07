@@ -36,6 +36,7 @@ import type {
   EffectTriggerEvent,
   EffectTriggerSave,
   EffectTriggerTurnOwner,
+  EffectTriggerVariant,
   NestedEffectTrigger,
 } from './effectTriggerTypes.js';
 import type { AbilityType, SkillType } from './types.js';
@@ -76,9 +77,11 @@ import {
   DEFAULT_TRIGGER_ATTACK_ROLE,
   DEFAULT_TRIGGER_CHOICE_COUNT,
   DEFAULT_TRIGGER_CHOICE_RADIUS,
+  DEFAULT_TRIGGER_VARIANT_LABEL,
   EFFECT_TRIGGER_TURN_OWNERS,
   HEALING_TRIGGER_EVENTS,
   isEffectTag,
+  listTriggerBranches,
   MAX_TRIGGER_CHOICE_COUNT,
   MIN_TRIGGER_LIMIT_MAX,
   MOVEMENT_TRIGGER_EVENTS,
@@ -87,6 +90,7 @@ import {
   OWN_DEED_TRIGGER_EVENTS,
   PRESENCE_TRIGGER_EVENTS,
   SPELL_CAST_TRIGGER_EVENTS,
+  triggerHasVariants,
   TURN_TRIGGER_EVENTS,
   WITNESS_TRIGGER_EVENTS,
 } from './effectTriggerTypes.js';
@@ -1455,7 +1459,8 @@ function explainUnsupportedTrigger(
 
   const unavailableActions = [
     ...new Set(
-      trigger.actions
+      listTriggerBranches(trigger)
+        .flatMap((branch) => branch.actions)
         .map((action) => action.type)
         .filter((type) => !actions.includes(type)),
     ),
@@ -2058,9 +2063,10 @@ function normalizeDraftTriggers(
   minDc: number,
 ): EffectTrigger[] | undefined {
   const normalized = (triggers ?? [])
-    .map(({ pay: draftPay, ...trigger }) => ({
+    .map(({ pay: draftPay, variants: draftVariants, ...trigger }) => ({
       ...trigger,
       ...withDraftPay(draftPay),
+      ...withDraftVariants(draftVariants, minDc),
       // Получатель — только у событий, где он работает
       recipient: resolveDraftRecipient(trigger),
       area:
@@ -2078,23 +2084,8 @@ function normalizeDraftTriggers(
         resolveDraftRecipient(trigger) === CHOICE_TRIGGER_RECIPIENT
           ? normalizeDraftChoice(trigger.choice)
           : undefined,
-      // Отметку без годного ключа схема записи выбросила бы вместе со всем
-      // срабатыванием — выбрасывается только само действие
-      actions: trigger.actions
-        .filter(
-          (action) => action.type !== 'applyTag' || isEffectTag(action.tag),
-        )
-        .map((action) =>
-          action.type === 'applyCondition'
-            ? normalizeDraftConditionAction(action, minDc)
-            : action,
-        ),
-      save: trigger.save
-        ? {
-            ...trigger.save,
-            dc: clampSaveDc(trigger.save.dc, minDc),
-          }
-        : undefined,
+      actions: normalizeDraftActions(trigger.actions, minDc),
+      save: normalizeDraftSave(trigger.save, minDc),
       limit: trigger.limit
         ? {
             ...trigger.limit,
@@ -2107,9 +2098,84 @@ function normalizeDraftTriggers(
           }
         : undefined,
     }))
-    .filter((trigger) => trigger.actions.length > 0);
+    .filter(
+      (trigger) => trigger.actions.length > 0 || triggerHasVariants(trigger),
+    );
 
   return normalized.length > 0 ? normalized : undefined;
+}
+
+/**
+ * Действия срабатывания или варианта для записи. Отметку без годного ключа
+ * схема записи выбросила бы вместе со всем срабатыванием — выбрасывается
+ * только само действие.
+ *
+ * @param actions - действия черновика
+ * @param minDc - минимум Сл места
+ * @returns действия для записи
+ */
+function normalizeDraftActions(
+  actions: readonly EffectTriggerAction[],
+  minDc: number,
+): EffectTriggerAction[] {
+  return actions
+    .filter((action) => action.type !== 'applyTag' || isEffectTag(action.tag))
+    .map((action) =>
+      action.type === 'applyCondition'
+        ? normalizeDraftConditionAction(action, minDc)
+        : action,
+    );
+}
+
+/**
+ * Спасбросок срабатывания или варианта для записи: Сл не ниже допустимой.
+ *
+ * @param save - спасбросок черновика
+ * @param minDc - минимум Сл места
+ * @returns спасбросок либо `undefined`
+ */
+function normalizeDraftSave(
+  save: EffectTriggerSave | undefined,
+  minDc: number,
+): EffectTriggerSave | undefined {
+  return save ? { ...save, dc: clampSaveDc(save.dc, minDc) } : undefined;
+}
+
+/**
+ * Варианты срабатывания «на выбор» для записи: подпись без пробелов по
+ * краям, пустое условие и пустая цена не пишутся, действия и Сл — как у
+ * самого срабатывания. Вариант без действий не пишется — разбор записи
+ * отбросил бы всё срабатывание. Пустой список — без поля.
+ *
+ * @param variants - варианты черновика
+ * @param minDc - минимум Сл места
+ * @returns поле `variants` либо ничего
+ */
+function withDraftVariants(
+  variants: readonly EffectTriggerVariant[] | undefined,
+  minDc: number,
+): { variants?: EffectTriggerVariant[] } {
+  const kept = (variants ?? []).flatMap((variant): EffectTriggerVariant[] => {
+    const actions = normalizeDraftActions(variant.actions, minDc);
+    const save = normalizeDraftSave(variant.save, minDc);
+    const pay = normalizeDraftPay(variant.pay);
+    const condition = variant.condition?.trim();
+
+    return actions.length > 0
+      ? [
+          {
+            id: variant.id,
+            label: variant.label.trim() || DEFAULT_TRIGGER_VARIANT_LABEL,
+            ...(condition ? { condition } : {}),
+            ...(save ? { save } : {}),
+            actions,
+            ...(pay ? { pay } : {}),
+          },
+        ]
+      : [];
+  });
+
+  return kept.length > 0 ? { variants: kept } : {};
 }
 
 /**

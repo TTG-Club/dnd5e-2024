@@ -73,6 +73,7 @@ import {
   DEFAULT_TRIGGER_REST_TYPE,
   MAX_HP_REDUCTION_NEVER_ENDS,
   MIN_REVIVE_HP,
+  resolveTriggerVariant,
   SOURCE_TRIGGER_RECIPIENT,
 } from './effectTriggerTypes.js';
 import { EVENT_DAMAGE_VARIABLE } from './formulaParser.js';
@@ -213,6 +214,8 @@ const TRIGGER_LABELS = {
   maxHpPrefix: 'максимум хитов −',
   saveModeAdvantage: ' с преимуществом',
   saveModeDisadvantage: ' с помехой',
+  variantsPrefix: 'на выбор: ',
+  variantLabelJoiner: ' — ',
 } as const;
 
 /** Сколько возвращает «Вернуть ресурс» без поля `amount` — в фразе */
@@ -903,8 +906,42 @@ export function describeEffectTrigger(
   const moment = `${describeMoment(trigger, options.measure)}${condition}${recipient}`;
   const limit = `${describeTriggerPay(trigger)}${describeLimit(trigger)}`;
 
+  const { variants } = trigger;
+
+  if (variants && variants.length > 0) {
+    const choices = variants
+      .map((variant) => {
+        const branch = resolveTriggerVariant(trigger, variant);
+
+        const variantCondition = variant.condition
+          ? `${TRIGGER_LABELS.conditionPrefix}${describeTriggerCondition(variant.condition, options.measure)}`
+          : '';
+
+        return `${variant.label}${variantCondition}${TRIGGER_LABELS.variantLabelJoiner}${describeTriggerBody(branch, options, TRIGGER_LABELS.listJoiner)}${describeTriggerPay(branch)}`;
+      })
+      .join(TRIGGER_LABELS.clauseJoiner);
+
+    return `${moment}: ${TRIGGER_LABELS.variantsPrefix}${choices}${limit}`;
+  }
+
+  return `${moment}: ${describeTriggerBody(trigger, options, TRIGGER_LABELS.clauseJoiner)}${limit}`;
+}
+
+/**
+ * Что делает срабатывание после момента: спасбросок с исходами либо действия.
+ *
+ * @param trigger - срабатывание (ветка без вариантов)
+ * @param options - настройки
+ * @param joiner - чем разделять спасбросок, провал и успех
+ * @returns фраза
+ */
+function describeTriggerBody(
+  trigger: EffectTrigger,
+  options: EffectTriggerDescribeOptions,
+  joiner: string,
+): string {
   if (!trigger.save) {
-    return `${moment}: ${describeOutcomeActions(trigger, false, options)}${limit}`;
+    return describeOutcomeActions(trigger, false, options);
   }
 
   const { ability, mode } = trigger.save;
@@ -912,10 +949,25 @@ export function describeEffectTrigger(
   const dcLabel = options.formatDc(trigger.save);
 
   return [
-    `${moment}: ${TRIGGER_LABELS.savePrefix}${ABILITY_GENITIVE_LABELS[ability]}${describeSaveMode(mode)}, ${dcLabel}`,
+    `${TRIGGER_LABELS.savePrefix}${ABILITY_GENITIVE_LABELS[ability]}${describeSaveMode(mode)}, ${dcLabel}`,
     `${TRIGGER_LABELS.failurePrefix}${describeOutcomeActions(trigger, false, options)}`,
-    `${TRIGGER_LABELS.successPrefix}${describeOutcomeActions(trigger, true, options)}${limit}`,
-  ].join(TRIGGER_LABELS.clauseJoiner);
+    `${TRIGGER_LABELS.successPrefix}${describeOutcomeActions(trigger, true, options)}`,
+  ].join(joiner);
+}
+
+/**
+ * Что случится по выбору одного варианта — подсказка в вопросе владельцу:
+ * спасбросок с исходами либо действия, и цена.
+ *
+ * @param trigger - срабатывание выбранного варианта
+ * @param measure - система мер мира; нет — футы
+ * @returns фраза
+ */
+export function describeTriggerOutcome(
+  trigger: EffectTrigger,
+  measure?: WorldDistanceMeasure,
+): string {
+  return `${describeTriggerBody(trigger, { formatDc: formatEffectSaveDc, measure }, TRIGGER_LABELS.listJoiner)}${describeTriggerPay(trigger)}`;
 }
 
 /**

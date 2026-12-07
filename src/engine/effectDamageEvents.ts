@@ -92,6 +92,7 @@ import {
   MAX_TRIGGER_PATH_REPEATS,
   SOURCE_TRIGGER_RECIPIENT,
   triggerAsksPermission,
+  triggerHasVariants,
 } from './effectTriggerTypes.js';
 import { findSceneToken } from './forcedMovement.js';
 import {
@@ -675,6 +676,11 @@ function runTriggerEventSource(
   const choosesRecipients =
     eventSource.trigger.recipient === CHOICE_TRIGGER_RECIPIENT
     && choice !== undefined;
+
+  // Вариант выбирает только человек: спросить некого — выполнять нечего
+  if (triggerHasVariants(eventSource.trigger) && !requestRoll) {
+    return 'skipped';
+  }
 
   // Срабатывание, которое спросит человека, лимит тратит уже по согласию
   const asks =

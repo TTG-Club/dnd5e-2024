@@ -33,9 +33,11 @@ import {
   isEffectTag,
   LEGACY_TRIGGER_ID_PREFIX,
   LEGACY_TRIGGER_IDS,
+  listTriggerBranches,
   MOVEMENT_TRIGGER_EVENTS,
   PRESENCE_TRIGGER_EVENTS,
   triggerAsksPermission,
+  triggerHasVariants,
   TURN_TRIGGER_EVENTS,
 } from './effectTriggerTypes.js';
 import { resolveHalfDamageScale } from './saveDamage.js';
@@ -516,11 +518,15 @@ export function isClientAttackRollTrigger(trigger: EffectTrigger): boolean {
  * @returns годные ключи без повторов в порядке появления
  */
 export function listTriggerTags(triggers: readonly EffectTrigger[]): string[] {
-  const tags = triggers.flatMap((trigger) =>
-    trigger.actions.flatMap((action) =>
-      action.type === 'applyTag' && isEffectTag(action.tag) ? [action.tag] : [],
-    ),
-  );
+  const tags = triggers
+    .flatMap(listTriggerBranches)
+    .flatMap((trigger) =>
+      trigger.actions.flatMap((action) =>
+        action.type === 'applyTag' && isEffectTag(action.tag)
+          ? [action.tag]
+          : [],
+      ),
+    );
 
   return [...new Set(tags)];
 }
@@ -553,6 +559,8 @@ export function hasPresenceTriggers(effect: ActiveEffect): boolean {
 function isPlainTrigger(trigger: EffectTrigger): boolean {
   return (
     trigger.condition === undefined
+    // Вариантов на выбор старые поля не знают
+    && !triggerHasVariants(trigger)
     && trigger.limit === undefined
     // Получателя старые поля не знают: урон каждый ход всегда про носителя
     && trigger.recipient === undefined

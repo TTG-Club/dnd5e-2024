@@ -84,6 +84,7 @@ import { upgradeStaySaveEffect } from './effectTriggers.js';
 import {
   CHOICE_TRIGGER_RECIPIENT,
   triggerAsksPermission,
+  triggerHasVariants,
 } from './effectTriggerTypes.js';
 import { buildTriggerUsageScope } from './effectTriggerUsage.js';
 import { buildLevelModel, resolveDndEntitySceneHeight } from './sceneLevels.js';
@@ -307,6 +308,11 @@ export function runPresenceTriggerSources(
   );
 
   for (const source of sources) {
+    // Вариант выбирает только человек: спросить некого — выполнять нечего
+    if (triggerHasVariants(source.trigger) && !requestRoll) {
+      continue;
+    }
+
     // Срабатывание, которое спросит человека, лимит тратит уже по согласию
     const asks = triggerAsksPermission(source.trigger) && Boolean(requestRoll);
 
@@ -364,7 +370,12 @@ export function runPresenceTriggerSources(
         source,
         requestRoll,
         requesterLabel,
-        { effectOptions, buildChoiceRequest, inCombat: context.inCombat },
+        {
+          effectOptions,
+          buildChoiceRequest,
+          inCombat: context.inCombat,
+          eventData,
+        },
       );
 
       // Цена не по карману — срабатывание молчит
