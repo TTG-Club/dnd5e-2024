@@ -39,7 +39,7 @@ import {
   GRAPPLED_CONDITION_KEY,
   PRONE_CONDITION_KEY,
 } from './conditionKeys.js';
-import { GRAPPLED_ESCAPE } from './conditionTemplates.js';
+import { buildConditionActiveEffect } from './conditionTemplates.js';
 import {
   CREATURE_SIZE_LABELS,
   CREATURE_SIZES,
@@ -109,6 +109,9 @@ const UNARMED_MANEUVER_SAVE: EffectSave = {
   dc: SOURCE_SAVE_DC,
   onSuccess: 'negate',
 };
+
+/** Источник эффекта приёма: умение бьющего, а не состояние с листа */
+const MANEUVER_EFFECT_ORIGIN = 'feature';
 
 /** Описания эффектов приёмов в листе цели */
 const UNARMED_MANEUVER_DESCRIPTIONS = {
@@ -267,11 +270,6 @@ interface ManeuverEffectPayload {
   name: string;
   description: string;
   conditionKey?: string;
-  /**
-   * Выход из захвата своим блоком, а не блоком состояния: свой блок получает
-   * Сл приёма при наложении, у блока состояния Сл спрашивают
-   */
-  escape?: EffectEscape;
   triggers?: EffectTrigger[];
 }
 
@@ -291,7 +289,6 @@ function describeManeuverPayload(
       name: UNARMED_STRIKE_MODE_LABELS.grapple,
       description: UNARMED_MANEUVER_DESCRIPTIONS.grapple,
       conditionKey: GRAPPLED_CONDITION_KEY,
-      escape: cloneEntityData(GRAPPLED_ESCAPE),
     };
   }
 
@@ -311,8 +308,47 @@ function describeManeuverPayload(
 }
 
 /**
+ * Основа эффекта приёма: действующее состояние с этим ключом — канон или его
+ * правка из мира — со всей механикой шаблона («Схвачен» обнуляет скорость,
+ * «Ничком» даёт помеху своим атакам и преимущество рукопашным по цели).
+ * Собирается тем же путём, что состояние с листа и от срабатывания, чтобы
+ * правка шаблона доходила до приёма сама. Толчка без состояния и неизвестного
+ * ключа — пустая основа.
+ *
+ * @param conditionKey - ключ состояния приёма
+ * @returns эффект состояния либо `null`
+ */
+function buildManeuverConditionBase(
+  conditionKey: string | undefined,
+): ActiveEffect | null {
+  return conditionKey
+    ? buildConditionActiveEffect(conditionKey, {
+        origin: MANEUVER_EFFECT_ORIGIN,
+        effectTarget: 'target',
+      })
+    : null;
+}
+
+/**
+ * Выход из состояния своим блоком, а не общим блоком шаблона: свой блок
+ * получает Сл приёма при наложении, у блока состояния Сл спрашивают.
+ *
+ * @param escape - выход, который несёт состояние
+ * @returns копия выхода либо `undefined`, если состояние его не несёт
+ */
+function cloneManeuverEscape(
+  escape: EffectEscape | undefined,
+): EffectEscape | undefined {
+  return escape ? cloneEntityData(escape) : undefined;
+}
+
+/**
  * Эффект приёма на цель: спасбросок Силы или Ловкости со Сл источника, при
  * провале — состояние («Схвачен», «Ничком») либо толчок на 5 футов.
+ *
+ * Состояние собирается из действующего шаблона ({@link buildManeuverConditionBase})
+ * и несёт его механику; от приёма — только название, описание, источник,
+ * спасброс и свой блок «вырваться».
  *
  * Захват держится, пока цель не вырвется (блок «вырваться» состояние несёт
  * само) или его не снимут руками: окончание захвата по расстоянию и
@@ -327,24 +363,29 @@ export function buildUnarmedManeuverEffect(
   shoveOutcome: ShoveOutcome = DEFAULT_SHOVE_OUTCOME,
 ): ActiveEffect {
   const payload = describeManeuverPayload(maneuver, shoveOutcome);
+  const conditionBase = buildManeuverConditionBase(payload.conditionKey);
+  const escape = cloneManeuverEscape(conditionBase?.escape);
 
   return {
-    id: generateId('effect'),
+    ...conditionBase,
+    id: conditionBase?.id ?? generateId('effect'),
     name: payload.name,
     description: payload.description,
     disabled: false,
-    origin: 'feature',
+    origin: MANEUVER_EFFECT_ORIGIN,
     transfer: false,
     duration: { type: payload.triggers ? 'special' : 'permanent' },
-    changes: [],
-    flags: [],
+    changes: conditionBase?.changes ?? [],
+    flags: conditionBase?.flags ?? [],
     effectTarget: 'target',
     applySave: {
       ...UNARMED_MANEUVER_SAVE,
       altAbilities: [...(UNARMED_MANEUVER_SAVE.altAbilities ?? [])],
     },
+    // Метка состояния — от приёма, а не только от шаблона: без шаблона
+    // иммунитет цели и опознание «Схвачен» по держащему иначе потеряются
     ...(payload.conditionKey ? { conditionKey: payload.conditionKey } : {}),
-    ...(payload.escape ? { escape: payload.escape } : {}),
+    ...(escape ? { escape } : {}),
     ...(payload.triggers ? { triggers: payload.triggers } : {}),
   };
 }

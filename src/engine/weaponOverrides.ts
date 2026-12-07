@@ -21,6 +21,7 @@ import type { DnDGameItem } from './dndEntities.js';
 import type { AbilityType, DamagePart, DefensibleDamageType } from './types.js';
 
 import {
+  isCreatureTypeChangeKey,
   isMultiOptionValueKey,
   isOptionValueKey,
   joinWeaponOverrideList,
@@ -36,7 +37,11 @@ import {
   WEAPON_SPELL_ABILITY_VALUE,
 } from './activeEffectTypes.js';
 import { isVersatileTwoHandedGrip } from './calculations.js';
-import { ABILITY_OPTIONS, isAbilityType } from './consts.js';
+import {
+  ABILITY_OPTIONS,
+  CREATURE_CATEGORY_OPTIONS,
+  isAbilityType,
+} from './consts.js';
 import {
   DAMAGE_TYPE_LABELS,
   isDefensibleDamageType,
@@ -552,7 +557,8 @@ function listDamageTypeOptions(): WeaponOverrideValueOption[] {
 
 /**
  * Значения на выбор у строки, чьё значение — слово из списка: замены свойств
- * оружия и тип урона заклинаний.
+ * оружия, тип урона заклинаний, характеристика спасброска «Смертельного
+ * удара» и тип существа.
  *
  * @param key - ключ строки эффекта
  * @returns пункты выбора либо `undefined`, если значение набирают сами
@@ -562,6 +568,10 @@ export function getChangeValueOptions(
 ): readonly WeaponOverrideValueOption[] | undefined {
   if (key === SNEAK_ATTACK_SAVE_DOUBLE_KEY) {
     return ABILITY_OPTIONS;
+  }
+
+  if (isCreatureTypeChangeKey(key)) {
+    return CREATURE_CATEGORY_OPTIONS;
   }
 
   return key === SPELL_DAMAGE_TYPE_KEY

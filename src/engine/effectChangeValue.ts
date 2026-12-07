@@ -3,8 +3,8 @@
  *
  * Значение читается по ключу строки: у замены свойства оружия это кость или
  * слово из списка (`weapon.damageDice`, `weapon.attackAbility`,
- * `weapon.damageType`), у типа урона заклинаний и спасброска «Смертельного
- * удара» — слово из списка, у типа существа — ключ типа, у ключа броска —
+ * `weapon.damageType`), у типа урона заклинаний, спасброска «Смертельного
+ * удара» и типа существа — слово из списка, у ключа броска —
  * кость, у остальных — формула строки эффекта (без Сл владельца и итогов
  * навыков: их у листа нет).
  * Проверка идёт тем же разбором, каким значение читает движок, поэтому окно
@@ -16,11 +16,6 @@
 import type { EffectChange } from './activeEffectTypes.js';
 
 import { isOptionValueKey } from './activeEffectTypes.js';
-import { isCreatureCategory } from './consts.js';
-import {
-  CREATURE_TYPE_CHANGE_KEY,
-  CREATURE_TYPE_EXTRA_CHANGE_KEY,
-} from './creatureTypeGate.js';
 import { isDiceFormulaValue, isRollTimeDiceKey } from './effectPipeline.js';
 import { findFormulaPlaceError } from './formulaParser.js';
 import { validateChangeOptionValue } from './weaponOverrides.js';
@@ -31,17 +26,7 @@ export const EFFECT_CHANGE_VALUE_ERRORS = {
     'Здесь кость никто не бросит: она работает только у атак, спасбросков, '
     + 'проверок, навыков и урона. Укажите число.',
   diceMode: 'Кость работает только в режимах «Добавить (+)» и «Вычесть (−)».',
-  creatureType: 'Такого типа существа нет: выберите тип из списка.',
 } as const;
-
-/**
- * Ключи, чьё значение — тип существа («нежить»), а не формула: движок читает
- * его словом из справочника типов (`creatureTypeGate.ts`)
- */
-const CREATURE_TYPE_VALUE_KEYS: readonly string[] = [
-  CREATURE_TYPE_CHANGE_KEY,
-  CREATURE_TYPE_EXTRA_CHANGE_KEY,
-];
 
 /**
  * Ошибка значения строки эффекта — подписью под полем окна и строкой журнала
@@ -60,18 +45,10 @@ export function findEffectChangeValueError(
     return undefined;
   }
 
-  // Замена свойства оружия, тип урона заклинаний, характеристика спасброска —
-  // не формула: кость или слово из списка
+  // Замена свойства оружия, тип урона заклинаний, характеристика спасброска,
+  // тип существа — не формула: кость или слово из списка
   if (isOptionValueKey(change.key)) {
     return validateChangeOptionValue(change.key, change.value);
-  }
-
-  // Тип существа — слово справочника: формулой оно не разбирается, и без
-  // этой ветки рабочая строка «тип: нежить» считалась бы битой
-  if (CREATURE_TYPE_VALUE_KEYS.includes(change.key)) {
-    return isCreatureCategory(change.value)
-      ? undefined
-      : EFFECT_CHANGE_VALUE_ERRORS.creatureType;
   }
 
   // Кость числом не считается: её катает бросок — если он у ключа вообще

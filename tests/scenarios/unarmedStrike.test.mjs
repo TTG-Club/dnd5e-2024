@@ -1001,6 +1001,106 @@ describe('захват и толчок: эффект на цель', () => {
     assert.equal(moves[0].position.x, 2 * CELL_SIZE, 'на одну клетку дальше');
     assert.equal(result.removes, true, 'на цели после толчка ничего не висит');
   });
+
+  it('[US38] Захват приёмом несёт механику «Схваченного»: скорость 0 и всё, что даёт шаблон', async () => {
+    const template = engine.buildConditionActiveEffect('grappled');
+
+    const [held] = await landManeuver(
+      engine.buildUnarmedManeuverEffect('grapple'),
+      false,
+    );
+
+    assert.deepEqual(held.flags, template.flags, 'флаги шаблона');
+    assert.deepEqual(held.changes, template.changes, 'модификаторы шаблона');
+
+    const target = createCreature();
+    const freeStats = engine.resolveActorStats(target);
+
+    assert.ok(freeStats.movement.walk > 0, 'до захвата цель ходит');
+
+    target.activeEffects = [held];
+
+    const stats = engine.resolveActorStats(target);
+
+    for (const flag of template.flags) {
+      assert.ok(stats.activeFlags.has(flag), `флаг ${flag}`);
+    }
+
+    assert.ok(
+      Object.values(stats.movement).every((speed) => speed === 0),
+      'скорость 0 по всем видам',
+    );
+
+    // Приёмное остаётся приёмным: держащий, своя Сл вырывания, название
+    assert.equal(held.sourceActorId, CASTER_ID);
+    assert.equal(held.name, engine.UNARMED_STRIKE_MODE_LABELS.grapple);
+    assert.equal(engine.resolveEffectEscapeDc(held.escape), DC);
+  });
+
+  it('[US39] «Сбить с ног» несёт механику «Ничком» — те же флаги, что у состояния системы', async () => {
+    const template = engine.buildConditionActiveEffect('prone');
+
+    const [fallen] = await landManeuver(
+      engine.buildUnarmedManeuverEffect('shove', 'prone'),
+      false,
+    );
+
+    assert.ok(template.flags.length > 0, 'у шаблона есть механика');
+    assert.deepEqual(fallen.flags, template.flags);
+    assert.deepEqual(fallen.changes, template.changes);
+
+    const target = createCreature();
+
+    target.activeEffects = [fallen];
+
+    const stats = engine.resolveActorStats(target);
+
+    assert.deepEqual(
+      [...stats.activeFlags].sort(),
+      [...template.flags].sort(),
+      'у цели — ровно флаги шаблона',
+    );
+
+    assert.equal(fallen.escape, undefined, 'из «Ничком» не вырываются');
+  });
+
+  it('[US41] Состояние, правленное в мире, — приём берёт действующее определение', () => {
+    const worldProne = engine.buildConditionRecord({
+      id: 'condition_prone',
+      conditionKey: 'prone',
+      name: 'Сбит с ног (стол)',
+      description: '',
+      effect: createEffect('world-prone', {
+        flags: ['attack.disadvantage'],
+        changes: [change('armorClass', '-1')],
+      }),
+    });
+
+    const conditions = engine.parseWorldConditionRecords([worldProne]);
+
+    engine.setWorldConditionsSource(() => conditions);
+
+    try {
+      const sheet = engine.buildConditionActiveEffect('prone');
+      const maneuver = engine.buildUnarmedManeuverEffect('shove', 'prone');
+
+      assert.deepEqual(maneuver.flags, ['attack.disadvantage']);
+      assert.deepEqual(maneuver.flags, sheet.flags, 'как с листа');
+      assert.deepEqual(maneuver.changes, sheet.changes);
+
+      // Правило канона правка мира не снимает: «Схвачен» держит своё вырывание
+      const grapple = engine.buildUnarmedManeuverEffect('grapple');
+
+      assert.deepEqual(
+        grapple.flags,
+        engine.buildConditionActiveEffect('grappled').flags,
+      );
+
+      assert.ok(grapple.escape, 'вырывание на месте');
+    } finally {
+      engine.setWorldConditionsSource(null);
+    }
+  });
 });
 
 describe('захват и толчок: размер цели', () => {
@@ -2566,6 +2666,90 @@ describe('проверка значений строк на сервере', () 
   });
 });
 
+describe('значение строки «Тип существа» — выбором из справочника', () => {
+  const CREATURE_TYPE_KEYS = [
+    engine.CREATURE_TYPE_CHANGE_KEY,
+    engine.CREATURE_TYPE_EXTRA_CHANGE_KEY,
+  ];
+
+  it('[US42] Варианты — справочник типов, выбор один; сводка по-русски; одно правило для окна и сервера', () => {
+    const reference = Object.entries(engine.CREATURE_CATEGORIES).map(
+      ([value, label]) => ({ value, label }),
+    );
+
+    for (const key of CREATURE_TYPE_KEYS) {
+      // Поле окна — список: тот же механизм, что у характеристики и типа урона
+      assert.equal(engine.isOptionValueKey(key), true, key);
+
+      assert.equal(
+        engine.isMultiOptionValueKey(key),
+        false,
+        `${key}: выбор один`,
+      );
+
+      assert.deepEqual(
+        [...engine.getChangeValueOptions(key)],
+        reference,
+        `${key}: варианты — справочник`,
+      );
+
+      // Верный ключ — без ошибки и предупреждения, при любом режиме строки
+      for (const mode of ['override', 'add']) {
+        const valid = change(key, 'undead', { mode });
+
+        assert.equal(engine.findEffectChangeValueError(valid), undefined);
+        assert.deepEqual(serverWarnings([valid]), []);
+      }
+
+      // Подпись вместо ключа и неизвестный ключ — ошибка в окне и на сервере
+      for (const value of ['Нежить', 'zombie']) {
+        const broken = change(key, value, { mode: 'override' });
+        const error = engine.findEffectChangeValueError(broken);
+
+        assert.ok(error, `${key} = «${value}» — ошибка`);
+        assert.equal(serverWarnings([broken]).length, 1);
+      }
+
+      // Пустое поле окна — не выбрано: тоже ошибка
+      assert.ok(engine.findEffectChangeValueError(change(key, '')));
+    }
+
+    // Сводка эффекта: подписью справочника, без режима и сырого ключа
+    const undeadLabel = engine.CREATURE_CATEGORIES.undead.toLowerCase();
+
+    assert.equal(
+      engine.describeEffectChange(
+        change(engine.CREATURE_TYPE_CHANGE_KEY, 'undead', { mode: 'override' }),
+      ),
+      `Тип существа: ${undeadLabel}`,
+    );
+
+    const extra = engine.describeEffectChange(
+      change(engine.CREATURE_TYPE_EXTRA_CHANGE_KEY, 'fiend'),
+    );
+
+    assert.ok(
+      extra.endsWith(`: ${engine.CREATURE_CATEGORIES.fiend.toLowerCase()}`),
+      extra,
+    );
+
+    assert.doesNotMatch(extra, /fiend|добавить/u);
+
+    // Старая запись с верным ключом читается движком как раньше
+    const zombie = createActor({
+      activeEffects: [
+        createEffect('undead-form', {
+          changes: [
+            change(engine.CREATURE_TYPE_CHANGE_KEY, 'undead', { mode: 'add' }),
+          ],
+        }),
+      ],
+    });
+
+    assert.equal(engine.resolveEntityCreatureType(zombie), 'undead');
+  });
+});
+
 /**
  * «Борец» в записи для сайта: удар и захват — Сл формулой `@unarmedDc`,
  * вырывание против той же Сл, только в свой ход.
@@ -2836,6 +3020,36 @@ describe('захват срабатыванием как захват приём
     assert.equal(poisoned.length, 1);
     assert.equal(engine.isPerSourceCondition('grappled'), true);
     assert.equal(engine.isPerSourceCondition('poisoned'), false);
+  });
+});
+
+describe('захват «ударом и захватом» Борца — механика состояния', () => {
+  it('[US40] «Схвачен» от срабатывания несёт флаги шаблона: скорость цели 0', async () => {
+    const template = engine.buildConditionActiveEffect('grappled');
+
+    const grappler = monk({
+      level: 5,
+      dexterity: 18,
+      effects: [martialArts(), grapplerPunchAndGrabV2()],
+    });
+
+    const wolf = withHp(createCreature, 30);
+
+    await punchAndGrab(grappler, wolf, { activeTurnActorId: grappler.id });
+
+    const [grabbed] = grappledEffects(wolf);
+
+    assert.ok(grabbed, 'провал — «Схвачен»');
+    assert.deepEqual(grabbed.flags, template.flags);
+    assert.deepEqual(grabbed.changes, template.changes);
+
+    const stats = engine.resolveActorStats(wolf);
+
+    for (const flag of template.flags) {
+      assert.ok(stats.activeFlags.has(flag), `флаг ${flag}`);
+    }
+
+    assert.ok(Object.values(stats.movement).every((speed) => speed === 0));
   });
 });
 

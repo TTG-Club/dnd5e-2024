@@ -38,6 +38,7 @@ import {
   EFFECT_DURATION_LABELS,
   EFFECT_FLAG_LABELS,
   EFFECT_TARGET_SUGGESTIONS,
+  isCreatureTypeChangeKey,
   isUseActivatedEffect,
   splitConditionGroups,
 } from './activeEffectTypes.js';
@@ -200,6 +201,12 @@ function isNumeric(value: string): boolean {
   return /^[+-]?\d+(?:\.\d+)?$/.test(value.trim());
 }
 
+/**
+ * Между подписью ключа и значением, которое режима не читает: «Тип существа:
+ * нежить»
+ */
+const MODELESS_VALUE_JOINER = ': ';
+
 /** Приставка подписи сложности: «Сл 13», «Сл 8 + бонус мастерства» */
 const SAVE_DC_PREFIX = 'Сл ';
 
@@ -314,7 +321,11 @@ export function describeChangeValue(
   const optionLabel = describeChangeOptionValue(change.key, change.value);
 
   if (optionLabel) {
-    return `${EFFECT_CHANGE_MODE_LABELS[change.mode].toLowerCase()}: ${optionLabel}`;
+    // Тип существа заменяется или добавляется по ключу, режим строки он не
+    // читает — «добавить: нежить» обещало бы то, чего нет
+    return isCreatureTypeChangeKey(change.key)
+      ? optionLabel.toLowerCase()
+      : `${EFFECT_CHANGE_MODE_LABELS[change.mode].toLowerCase()}: ${optionLabel}`;
   }
 
   if (change.mode === 'add') {
@@ -384,7 +395,12 @@ export function describeEffectChange(
   measure?: WorldDistanceMeasure,
 ): string {
   const keyLabel = describeEffectChangeKey(change.key, measure);
-  const base = `${keyLabel} ${describeChangeValue(change, measure)}`;
+
+  const joiner = isCreatureTypeChangeKey(change.key)
+    ? MODELESS_VALUE_JOINER
+    : ' ';
+
+  const base = `${keyLabel}${joiner}${describeChangeValue(change, measure)}`;
 
   const condition = change.condition?.trim();
 

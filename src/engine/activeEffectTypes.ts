@@ -312,6 +312,38 @@ export function joinWeaponOverrideList(values: readonly string[]): string {
 export const SPELL_DAMAGE_TYPE_KEY = 'spell.damageType';
 
 /**
+ * Ключ строки изменения, меняющей тип существа. Значение — ключ типа из
+ * справочника `CREATURE_CATEGORIES` (`undead`), а не формула; читает его
+ * `creatureTypeGate.ts`.
+ */
+export const CREATURE_TYPE_CHANGE_KEY = 'creatureType';
+
+/**
+ * Ключ строки изменения, ДОБАВЛЯЮЩЕЙ тип существа: «получаете тип существа
+ * цели в дополнение к собственному». Отдельный ключ, а не режим: у строки
+ * `creatureType` режим не читается, и старые записи с режимом «Добавить»
+ * продолжают тип заменять.
+ */
+export const CREATURE_TYPE_EXTRA_CHANGE_KEY = 'creatureType.extra';
+
+/** Ключи, чьё значение — тип существа из справочника, а режим не читается */
+const CREATURE_TYPE_VALUE_KEYS: ReadonlySet<string> = new Set([
+  CREATURE_TYPE_CHANGE_KEY,
+  CREATURE_TYPE_EXTRA_CHANGE_KEY,
+]);
+
+/**
+ * Задаётся ли значение строки типом существа: тип либо заменяется, либо
+ * добавляется — по ключу, режим строки на него не влияет.
+ *
+ * @param key - ключ строки эффекта
+ * @returns `true` для `creatureType` и `creatureType.extra`
+ */
+export function isCreatureTypeChangeKey(key: string): boolean {
+  return CREATURE_TYPE_VALUE_KEYS.has(key);
+}
+
+/**
  * Значение «заклинательная характеристика наложившего». При сотворении оно
  * заменяется ключом характеристики: на листе заклинателя уже не спросить, каким
  * классом творили.
@@ -578,7 +610,8 @@ export function isOffSheetChangeKey(key: string): boolean {
 
 /**
  * Задаётся ли значение строки словом из списка или костью, а не формулой:
- * замены свойств оружия и тип урона заклинаний.
+ * замены свойств оружия, тип урона заклинаний, характеристика спасброска
+ * «Смертельного удара» и тип существа.
  *
  * @param key - ключ строки эффекта
  * @returns `true`, если значение формулой не проверяют
@@ -588,6 +621,7 @@ export function isOptionValueKey(key: string): boolean {
     isWeaponOverrideKey(key)
     || key === SPELL_DAMAGE_TYPE_KEY
     || key === SNEAK_ATTACK_SAVE_DOUBLE_KEY
+    || isCreatureTypeChangeKey(key)
   );
 }
 
