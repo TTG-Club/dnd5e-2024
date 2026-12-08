@@ -30,6 +30,7 @@ async function loadWeaponAttack(isOwnTurn) {
     planWeaponAttack: engine.planWeaponAttack,
     resolveOpportunityAttackWarning: engine.resolveOpportunityAttackWarning,
     isEntityOwnTurn: () => isOwnTurn,
+    isEntityInCombat: () => true,
     listAmbientEffects: () => [],
     useWorldEntities: () => ({ findCurrentDndEntity: () => hero }),
     useSystemToastStore: () => ({

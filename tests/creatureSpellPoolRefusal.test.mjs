@@ -55,6 +55,7 @@ describe('пустой общий счётчик группы заклинани
         readCreature: () => MAGE,
         resolveSpellCastBlock: () => null,
         listAmbientEffects: () => [],
+        isEntityInCombat: () => true,
         retypeCasterSpellDamage: (spell) => spell,
         hasLiveCreatureSpellUsesLeft: engine.hasLiveCreatureSpellUsesLeft,
         ACTOR_SPELLS_TAB_LABELS: LABELS,

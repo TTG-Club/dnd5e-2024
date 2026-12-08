@@ -33,6 +33,10 @@
     CREATURE_SIZE_LABELS,
     CREATURE_TYPE_LABELS,
     EDIT_MODE_TOGGLE_TITLE,
+    HEADER_BUTTON_SURFACE_CLASS,
+    HEADER_EDIT_MODE_ICON_CLASSES,
+    HEADER_EDIT_TOGGLE_CLASS,
+    HEADER_REST_BUTTON_CLASS,
     HEADER_ROUND_BUTTON_CLASS,
     MISSING_SHEET_SECTIONS,
     MODAL_BUTTON_LABELS,
@@ -461,7 +465,7 @@
 
     const state = hasInspiration.value
       ? 'border-primary/60 bg-primary/15 text-primary'
-      : 'border-default/50 bg-elevated/30 text-muted';
+      : `${HEADER_BUTTON_SURFACE_CLASS} text-muted`;
 
     return `${interactive} ${state}`;
   });
@@ -479,7 +483,9 @@
 
   /** Цвет переключателя режима редактирования */
   const editModeClass = computed(() =>
-    props.isEditMode ? 'text-primary' : 'text-muted hover:text-highlighted',
+    props.isEditMode
+      ? HEADER_EDIT_MODE_ICON_CLASSES.active
+      : HEADER_EDIT_MODE_ICON_CLASSES.idle,
   );
 
   // Модалка повышения уровня
@@ -741,8 +747,8 @@
         <button
           type="button"
           :disabled="!canEdit"
-          class="mx-auto flex w-full max-w-xl items-center gap-3 rounded-lg px-2 py-1 text-xs font-medium text-muted transition-colors @2xl:-mx-2 @2xl:max-w-[min(36rem,calc(100%-14rem))]"
-          :class="experienceRowClass"
+          class="mx-auto flex w-full max-w-xl items-center gap-3 rounded-lg px-2 text-xs font-medium text-muted transition-colors @2xl:-mx-2 @2xl:max-w-[min(36rem,calc(100%-14rem))]"
+          :class="[SHEET_HEADER_CLASSES.metaRow, experienceRowClass]"
           :title="experienceRowTitle"
           @click.left.exact.prevent="openLevelUp"
         >
@@ -815,7 +821,7 @@
               variant="ghost"
               size="md"
               square
-              class="border border-default/50 bg-elevated/30 text-muted hover:bg-accented/50 hover:text-highlighted"
+              :class="HEADER_REST_BUTTON_CLASS"
               @click.left.exact.prevent="emit('short-rest')"
             />
           </UTooltip>
@@ -830,7 +836,7 @@
               variant="ghost"
               size="md"
               square
-              class="border border-default/50 bg-elevated/30 text-muted hover:bg-accented/50 hover:text-highlighted"
+              :class="HEADER_REST_BUTTON_CLASS"
               @click.left.exact.prevent="emit('long-rest')"
             />
           </UTooltip>
@@ -855,8 +861,7 @@
           <!-- Toggle Edit Mode (только для существующих персонажей) -->
           <button
             v-else-if="canEdit"
-            class="flex h-8 w-8 items-center justify-center rounded-full border border-default/50 bg-elevated/30 transition-colors hover:bg-accented/50"
-            :class="editModeClass"
+            :class="[HEADER_EDIT_TOGGLE_CLASS, editModeClass]"
             :title="EDIT_MODE_TOGGLE_TITLE"
             @click.left.exact.prevent="emit('toggle-edit-mode')"
           >

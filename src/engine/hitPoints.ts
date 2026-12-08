@@ -41,6 +41,17 @@ import {
   resolveMaxHitPointsDelta,
   targetHpGateMatches,
 } from './effectPipeline.js';
+import {
+  resolveBaseMaxHp,
+  resolveEntityCurrentHp,
+  resolveEntityTempHp,
+} from './sheetHitPoints.js';
+
+export {
+  resolveBaseMaxHp,
+  resolveEntityCurrentHp,
+  resolveEntityTempHp,
+} from './sheetHitPoints.js';
 
 /**
  * Ключ ресурса «хиты» для полосок ядра (`VttSystem.getEntityResources`). По
@@ -90,29 +101,6 @@ export function resolveHitPointsAfterBaseConstitutionChange(
 }
 
 /**
- * Записанный в лист максимум хитов — БЕЗ активных эффектов.
- *
- * У существа: явный `max`, иначе `average` из статблока, иначе 0 (у существ с
- * текстовыми хитами вида «половина хитов призывателя» `average` равен `null`).
- *
- * Нужен там, где важен именно запас листа: «полные хиты» существа без явного
- * `current` и отсчёт самой прибавки эффектов. Все остальные чтения максимума
- * идут через {@link resolveEntityMaxHp} — с эффектами.
- *
- * @param entity - сущность (актор или существо)
- * @returns максимум хитов по записи листа
- */
-export function resolveBaseMaxHp(entity: DnDSceneEntity): number {
-  if (isCreatureEntity(entity)) {
-    const { average, max } = entity.system.hitPoints;
-
-    return max ?? average ?? 0;
-  }
-
-  return entity.system.hitPoints.max;
-}
-
-/**
  * Максимум хитов сущности С УЧЁТОМ активных эффектов (ключ `hitPoints.max`).
  *
  * Эффекты вроде «Ложной жизни» поднимают потолок хитов, и знать об этом обязаны
@@ -138,35 +126,6 @@ export function resolveEntityMaxHp(entity: DnDSceneEntity): number {
     0,
     resolveBaseMaxHp(entity) + resolveMaxHitPointsDelta(entity),
   );
-}
-
-/**
- * Текущие хиты сущности.
- *
- * У существа без явного `current` — полный запас: статблок описывает существо
- * целым и невредимым, пока по нему не прошёлся урон.
- *
- * @param entity - сущность (актор или существо)
- * @returns текущие хиты
- */
-export function resolveEntityCurrentHp(entity: DnDSceneEntity): number {
-  if (isCreatureEntity(entity)) {
-    // Запас листа, а не потолок с эффектами: статблок описывает существо целым,
-    // а прибавка эффекта — временная надстройка, «полным» её не считают
-    return entity.system.hitPoints.current ?? resolveBaseMaxHp(entity);
-  }
-
-  return entity.system.hitPoints.current;
-}
-
-/**
- * Временные хиты сущности (у обоих видов поле необязательное).
- *
- * @param entity - сущность (актор или существо)
- * @returns временные хиты
- */
-export function resolveEntityTempHp(entity: DnDSceneEntity): number {
-  return entity.system.hitPoints.temp ?? 0;
 }
 
 /**

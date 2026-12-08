@@ -19,6 +19,7 @@ import {
   NEW_CUSTOM_BONUS,
   parseCustomBonuses,
   toStoredCustomBonus,
+  withCustomBonusScope,
 } from './customBonuses.js';
 import {
   DEFAULT_PREPARED_LIMIT,
@@ -120,7 +121,11 @@ export function getPreparedLimitBreakdown(
   context: DnDCustomBonusContext,
 ): PreparedLimitBreakdown {
   const { custom, bonuses } = parsePreparedLimit(limit);
-  const bonus = getCustomBonusesValue(context, bonuses);
+
+  const bonus = getCustomBonusesValue(
+    withCustomBonusScope(context, 'preparedSpells'),
+    bonuses,
+  );
 
   // Класс подготовку не считает: бонусы прибавлять не к чему, предел остаётся
   // неизвестным, пока игрок не задаст своё число.

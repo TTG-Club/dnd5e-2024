@@ -15,7 +15,6 @@ import type {
   EffectChangeStepPeriod,
   EffectDelivery,
   EffectFormContext,
-  EffectFormStep,
   EffectLight,
   EffectLightAnimation,
   EffectSaveOverride,
@@ -47,25 +46,70 @@ import {
 
 /** Размеры окна эффекта */
 export const ACTIVE_EFFECT_FORM_MODAL_SIZE = {
-  width: 820,
+  width: 860,
+  /**
+   * Высота задана явно: содержимое вкладки листается само, и без высоты окно
+   * сжалось бы до шапки с рядом вкладок
+   */
+  height: 640,
   minWidth: 560,
   minHeight: 420,
 } as const;
 
 /** Подписи шапки, подвала и общих частей окна эффекта */
 export const ACTIVE_EFFECT_FORM_LABELS = {
-  /** Заголовок окна правки: дальше дописывается название эффекта */
-  editTitlePrefix: 'Редактирование: ',
-  /**
-   * Заголовок окна создания. Это же слово стоит в названии нового эффекта:
-   * форма открывается уже заполненной, и заголовок повторяет её поле.
-   */
-  createTitle: ACTIVE_EFFECT_DEFAULTS.name,
+  /** Заголовок окна правки: название эффекта стоит в шапке окна */
+  editTitle: 'Настройки эффекта',
+  /** Заголовок окна создания: название нового эффекта стоит в шапке окна */
+  createTitle: 'Новый эффект',
   icon: 'Иконка',
   iconPlaceholder: `Напр: ${ACTIVE_EFFECT_DEFAULTS.icon}`,
+  /** Подсказка кружка со значком в шапке */
+  iconPick: 'Сменить иконку',
+  iconHelp: 'Имя значка из набора Tabler. Пусто — значок по умолчанию.',
+  namePlaceholder: 'Название эффекта',
   statusActive: 'Работает',
   statusDisabled: 'Отключён',
-  summaryHint: 'Так эффект сработает с текущими настройками',
+} as const;
+
+/**
+ * Поля капсулы у вкладок окна эффекта. Вкладок шесть, и у части есть отметки:
+ * с обычными полями ряд не помещался в окно и последняя вкладка уезжала под
+ * стрелку прокрутки
+ */
+export const EFFECT_FORM_TABS_TRIGGER_CLASS = 'px-2.5 @lg:px-2.5 @3xl:px-2.5';
+
+/** Внутренние поля блока вкладки — как у строки настройки */
+export const EFFECT_FORM_BLOCK_PADDING_CLASS = 'px-4 py-3';
+
+/** Высота поля описания эффекта в строках */
+export const EFFECT_DESCRIPTION_ROWS = 5;
+
+/** Отступы и шаг между группами на вкладке окна эффекта */
+export const EFFECT_FORM_TAB_BODY_CLASS = 'flex flex-col gap-4 pt-4 pb-1';
+
+/** Классы частей шапки окна эффекта */
+export const EFFECT_FORM_HEADER_UI = {
+  /** Название — крупной засечкой, как имя в шапке окна настроек существа */
+  name: {
+    // `md:text-xl` — поле Nuxt UI на широком экране само ставит `md:text-sm`
+    base: 'font-serif text-xl font-semibold tracking-wide text-highlighted md:text-xl',
+  },
+} as const;
+
+/** Подписи отметок на вкладках окна эффекта */
+export const EFFECT_FORM_TAB_MARK_LABELS = {
+  /** Раздел вкладки включён или заполнен */
+  filled: 'Настроено',
+  /** На вкладке есть настройка, которая в этом месте не работает */
+  warning: 'Есть настройка, которая здесь не работает',
+} as const;
+
+/** Подписи главных выборов эффекта над вкладками */
+export const EFFECT_DELIVERY_CHOICE_LABELS = {
+  activation: 'Как действует',
+  delivery: 'На кого ложится',
+  trigger: 'В какой момент',
 } as const;
 
 /** Иконка шаблона состояния: у кнопки шага и у раздела в меню правил */
@@ -74,29 +118,13 @@ export const CONDITION_PRESET_ICON = 'tabler:template';
 /** Состояние, которого нет в меню шаблонов: степень Истощения задаёт своя панель */
 export const CONDITION_PRESET_EXCLUDED_KEY: ConditionKey = 'exhaustion';
 
-/** Заголовки шагов окна */
-export const EFFECT_FORM_STEP_TITLES: Record<EffectFormStep, string> = {
-  trigger: 'Когда срабатывает',
-  save: 'Спасбросок',
-  damage: 'Урон',
-  modifiers: 'Что меняет',
-  duration: 'Длительность',
-  triggers: 'Срабатывания',
-};
-
-/** Иконки шагов окна */
-export const EFFECT_FORM_STEP_ICONS: Record<EffectFormStep, string> = {
-  trigger: 'tabler:bolt',
-  save: 'tabler:shield-half',
-  damage: 'tabler:flame',
-  modifiers: 'tabler:adjustments',
-  duration: 'tabler:hourglass',
-  triggers: 'tabler:repeat',
-};
-
-/** Заголовок шага «Что меняет» — по тому, на кого эффект ложится */
-export const EFFECT_MODIFIERS_STEP_TITLES: Record<EffectDelivery, string> = {
-  carrier: 'Что меняет',
+/**
+ * Пояснение над вкладкой «Что меняет» — кому достаются перемены. У эффекта на
+ * носителе пояснять нечего: название вкладки говорит то же самое
+ */
+export const EFFECT_MODIFIERS_STEP_TITLES: Partial<
+  Record<EffectDelivery, string>
+> = {
   target: 'Что получает цель',
   aura: 'Что получают существа в ауре',
   zone: 'Что получает существо в зоне',
@@ -151,8 +179,8 @@ export const EFFECT_USE_DELIVERY_HINTS = {
   carrier: 'Копия ложится на того, кто применил, и живёт своей длительностью.',
   target:
     'Копия ложится на того, кого выберут щелчком по фишке, — на себя или на '
-    + 'другого (зелье выпивают или вливают). Спасбросок и урон ниже относятся '
-    + 'к цели.',
+    + 'другого (зелье выпивают или вливают). Спасбросок и урон относятся к '
+    + 'цели.',
 } as const;
 
 /** Подписи вариантов доставки, не зависящие от места окна */
@@ -170,7 +198,7 @@ export const EFFECT_DELIVERY_HINTS: Record<EffectDelivery, string> = {
     + 'висит сам эффект.',
   target:
     'Ложится на цель, когда атака попала или заклинание её задело. '
-    + 'Спасбросок и урон ниже относятся к цели.',
+    + 'Спасбросок и урон относятся к цели.',
   aura: 'Носитель излучает эффект на существ вокруг себя.',
   zone: 'Действует на существ в зоне.',
 };
@@ -327,7 +355,8 @@ export const SAVE_DC_FORMULA_LABELS = {
   /** Какие токены считаются и по кому */
   hint:
     'По владельцу эффекта: @prof, @mod.str … @mod.cha, @spellDc — Сл его '
-    + 'заклинаний. Кому эффект достаётся, числа не меняет.',
+    + 'заклинаний, @unarmedDc — Сл его захвата и толчка безоружным ударом. '
+    + 'Кому эффект достаётся, числа не меняет.',
   /** Добавка подсказки у события урона */
   damageHint: ' @damage — урон события.',
 } as const;
@@ -347,10 +376,10 @@ export const EFFECT_SAVE_UNAVAILABLE_HINTS: Record<
 > = {
   stayTrigger:
     'У эффекта «пока внутри» спасброска нет. Чтобы существо бросало '
-    + 'спасбросок, выберите в шаге «Когда срабатывает» вход или выход.',
+    + 'спасбросок, выберите над вкладками вход или выход.',
   onCarrier:
     'Спасбросок бросает цель. Чтобы при попадании цель бросала спасбросок, '
-    + 'выберите в шаге «Когда срабатывает» вариант «на цели».',
+    + 'выберите над вкладками вариант «на цели».',
 };
 
 /** Вариант выбора «при успехе»: подпись и пояснение */
@@ -410,8 +439,8 @@ export const EFFECT_ACTION_SAVE_OUTCOME_OPTIONS: Record<
 export const EFFECT_DAMAGE_STEP_LABELS = {
   triggerTitle: 'Урон при срабатывании',
   triggerHint:
-    'Наносится сразу. Со спасброском: провал — полный, успех — по выбору в '
-    + 'шаге «Спасбросок».',
+    'Наносится сразу. Со спасброском: провал — полный, успех — по выбору '
+    + '«Если спасбросок успешен».',
   addDamage: 'Добавить урон',
 } as const;
 
@@ -428,7 +457,6 @@ export const EFFECT_MODIFIERS_STEP_LABELS = {
   /** Раздел состояний в меню «Готовые» у особых правил */
   flagMenuConditions: 'Состояния (Отравленный и др.)',
   flagMenuConditionsNote: 'Заменит модификаторы и правила эффекта',
-  conditionPrefix: 'Состояние: ',
   conditionRemove: 'Не считать состоянием',
   conditionRemoveHint:
     'Эффект перестанет считаться состоянием: иммунитет к нему не сработает. '
@@ -584,6 +612,10 @@ export const WEAPON_ATTACK_COST_PROMPT_LABELS = {
   bonus: 'Бонусным действием',
   /** Строка чата: «Кинжал: удар бонусным действием» */
   chatSuffix: ': удар бонусным действием',
+  /** Вопрос безоружного удара с флагом «бонусным действием» */
+  unarmedQuestion: 'Чем совершается безоружный удар?',
+  /** Ответ: удар — действие «Атака» */
+  action: 'Действием',
 } as const;
 
 /** Подписи пунктов меню предмета с переключателем */
@@ -604,6 +636,9 @@ export const EFFECT_CHANGE_ROW_LABELS = {
   keyPlaceholder: 'Что меняется',
   keyLibrary: 'Выбрать, что меняется',
   value: 'Значение',
+  /** Подсказка поля значения с несколькими пунктами */
+  multiValue:
+    'Одно значение — замена. Несколько: характеристика — лучшая из выбранных и своей, тип урона — на выбор при броске',
   valuePlaceholder: '+2, 1к4',
   valueLibrary: 'Библиотека значений',
   mode: 'Режим',
@@ -643,11 +678,6 @@ export const EFFECT_CHANGE_ROW_LABELS = {
     + 'значение — цена в костях (обычно «0»), ресурс — счётчик кнопки.',
   sneakAttackMinDieHint:
     'Наименьшее значение кости Скрытой атаки: «3» — 1 и 2 считаются за 3.',
-  diceNotRolledError:
-    'Здесь кость никто не бросит: она работает только у атак, спасбросков, '
-    + 'проверок, навыков и урона. Укажите число.',
-  diceModeError:
-    'Кость работает только в режимах «Добавить (+)» и «Вычесть (−)».',
 } as const;
 
 /** Пояснения к значениям строк Хитрого удара и прочих ключей Скрытой атаки */
@@ -688,6 +718,8 @@ export const EFFECT_DURATION_STEP_LABELS = {
   turnCurrentHint:
     'Эффект, наложенный в ход того, по чьему ходу считается срок, обычно живёт до конца его СЛЕДУЮЩЕГО хода. Включите — и он кончится с концом этого же хода («скорость 0 до конца текущего хода»).',
   durationTitle: 'Сколько держится',
+  turnTiming: 'Когда спадает',
+  turnAnchor: 'По чьему ходу',
   valuePlaceholder: 'Сколько',
   formulaToggle: 'Формулой',
   formulaToggleHint:
@@ -722,7 +754,7 @@ export const EFFECT_INERT_FIELDS_LABELS = {
   actionsUnavailablePrefix: 'Здесь нет действий: ',
   actionsJoiner: ', ',
   /** Перед переключателями, которые включают момент срабатывания */
-  switchesPrefix: ` Выберите в шаге «${EFFECT_FORM_STEP_TITLES.trigger}»: `,
+  switchesPrefix: ' Выберите над вкладками: ',
   switchesJoiner: ' или ',
   switchQuoteOpen: '«',
   switchQuoteClose: '»',
@@ -1022,6 +1054,22 @@ export const WEAPON_GRIP_PROMPT_LABELS = {
   group: 'Хват',
 } as const;
 
+/** Подписи выбора варианта безоружного удара в окне броска */
+export const UNARMED_STRIKE_MODE_PROMPT_LABELS = {
+  /** Подпись переключателя варианта */
+  group: 'Вариант удара',
+  /** Подпись переключателя исхода толчка */
+  shoveGroup: 'При провале',
+  /** Пояснение под переключателем: что делает выбранный вариант */
+  hints: {
+    damage: 'Бросок атаки и урон',
+    grapple:
+      'Без броска атаки: цель — спасбросок Силы или Ловкости, провал — «Схвачен»',
+    shove:
+      'Без броска атаки: цель — спасбросок Силы или Ловкости, провал — исход ниже',
+  },
+} as const;
+
 /** Приставка ключа плашки выбора цели */
 export const EFFECT_TARGET_MODAL_KEY_PREFIX = 'effect-target';
 
@@ -1065,9 +1113,8 @@ export const EFFECT_DESCRIPTION_LABELS = {
   fillFromSummaryHint: 'Заменить описание фразой из сводки сверху',
 } as const;
 
-/** Подписи сворачиваемого раздела «Для опытных» */
+/** Подписи настройки приоритета модификаторов */
 export const EFFECT_ADVANCED_LABELS = {
-  title: 'Для опытных',
   priorityField: 'Приоритет у модификаторов',
   priorityFieldHint:
     'Порядок, в котором применяются модификаторы. Строки, где приоритет уже '

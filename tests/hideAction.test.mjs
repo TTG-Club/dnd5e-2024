@@ -165,6 +165,7 @@ async function loadHide({
     refuseWhileSheetEditing: () => false,
     refuseWhilePaused: () => paused,
     isEntityOwnTurn: (id) => !offTurn.includes(id),
+    isEntityInCombat: () => true,
     warnActionCostBlocked: () => false,
     recordEntityActionSpend: (id, cost) => log.spends.push([id, cost]),
     listEntitiesNear: (id) =>
@@ -623,6 +624,26 @@ describe('полка действий', () => {
         return true;
       },
       startSearch: () => true,
+      // Удар оружием — журналом: оружие и порт входа
+      startWeaponAttack: (weapon, port) => {
+        calls.push(`strike:${weapon.id}:${port.attackerId}`);
+      },
+      createWeaponAttackPort: (attackerId, refuse) => ({ attackerId, refuse }),
+      refuseWeaponAttack: () => {},
+      buildEntityUnarmedStrike: engine.buildEntityUnarmedStrike,
+      describeWeaponAttack: engine.describeWeaponAttack,
+      describeWeaponDamage: engine.describeWeaponDamage,
+      sumWeaponModifierParts: engine.sumWeaponModifierParts,
+      formatWeaponDamageFormula: engine.formatWeaponDamageFormula,
+      getWeaponPrimaryDamageType: engine.getWeaponPrimaryDamageType,
+      isDefensibleDamageType: engine.isDefensibleDamageType,
+      resolveUnarmedManeuverDc: engine.resolveUnarmedManeuverDc,
+      DAMAGE_TYPE_LABELS: engine.DAMAGE_TYPE_LABELS,
+      formatSignedNumber: (value) => (value < 0 ? `−${-value}` : `+${value}`),
+      formatDamageTileFormula: (base, modifier) =>
+        modifier === 0 ? base : `${base}${modifier > 0 ? '+' : ''}${modifier}`,
+      // Ядро приняло набор значков системы под её id
+      resolveSystemIcon: (name) => `dnd5e-2024:${name}`,
       resolveEntityStats: (carrier) => engine.resolveActorStats(carrier),
       resolveJumpDistances: engine.resolveJumpDistances,
       resolveTurnSpeed: engine.resolveTurnSpeed,
@@ -673,9 +694,28 @@ describe('полка действий', () => {
       );
     }
 
+    ports.resolveUnarmedStrikeIcon = await loadHandler(
+      'src/client/composables/unarmedStrikeIcon.ts',
+      'resolveUnarmedStrikeIcon',
+      ports,
+    );
+
+    for (const name of [
+      'buildUnarmedStrikeShelfButtonBase',
+      'summarizeUnarmedStrike',
+      'describeUnarmedStrike',
+      'startUnarmedStrike',
+      'buildUnarmedStrikeShelfButton',
+    ]) {
+      ports[name] = await loadHandler(
+        'src/client/composables/unarmedStrikeAction.ts',
+        name,
+        ports,
+      );
+    }
+
     for (const name of [
       'runWithLiveEntity',
-      'ATTACK_SHELF_BUTTON',
       'HIDE_SHELF_BUTTON_BASE',
       'SEARCH_SHELF_BUTTON_BASE',
       'NO_HERO_STATE',
@@ -717,15 +757,34 @@ describe('полка действий', () => {
       ['attack', 'jump', 'hide', 'search'],
     );
 
+    // У «Атаки» свой значок системы — кулак, а не меч tabler
+    assert.equal(buttons[0].icon, 'dnd5e-2024:fist');
+
     assert.deepEqual(
       Array.from(buttons, (button) => button.hotkey),
       ['KeyQ', 'KeyW', 'KeyE', 'KeyR'],
       'клавиши Q W E R по порядку',
     );
 
-    assert.equal(buttons[0].disabled, true);
-    assert.equal(buttons[0].disabledReason, 'В разработке');
-    assert.equal(buttons[0].onClick, undefined);
+    // «Безоружная атака» включена и в подсказке — разбор одной строкой:
+    // Сила 10 и мастерство персонажа 1-го уровня
+    assert.equal(buttons[0].disabled, undefined);
+
+    assert.equal(
+      buttons[0].tooltip,
+      'Атака +2 · 1 дробящий урон · Захват и толчок Сл 10',
+    );
+
+    assert.ok(!buttons[0].tooltip.includes('\n'), 'одной строкой');
+    buttons[0].onClick();
+
+    assert.deepEqual(
+      plain.calls,
+      ['strike:unarmed-strike:rogue'],
+      'удар — общим путём удара оружием, за выделенную сущность',
+    );
+
+    plain.calls.length = 0;
 
     assert.equal(
       typeof buttons[1].onClick,

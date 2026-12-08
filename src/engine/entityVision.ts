@@ -17,6 +17,13 @@
  * зрения, и тёмным зрением, даже если правила их не меняли: иначе ядро взяло
  * бы футы токена как есть, и на сцене в метрах 60 фт открывали бы 60 м.
  *
+ * Слепоту сцене тоже называет система (VTTG 0.9.1044+): ядро о флагах D&D не
+ * знает, поэтому ослеплённой сущности хук отвечает `enabled: false` — и сцена
+ * гасит её зрение, даже если в токене оно включено. Ядро старше само читало
+ * флаг `vision.blinded`, так что ответ ему не мешает. Так же система называет
+ * невидимых (VTTG 0.9.1045+): `invisible: true` — и сцена прячет фишку от
+ * чужих; ядро старше читало флаг `vision.invisible` само.
+ *
  * Хук зовётся часто — на каждом кадре тумана, — поэтому ответ кэшируется по
  * объекту сущности: стор приложения заменяет сущность новым объектом при
  * каждом изменении, и старый ответ уходит вместе со старым объектом.
@@ -24,6 +31,7 @@
  * @module system/dnd/entityVision
  */
 
+import type { EffectFlagKey } from './activeEffectTypes.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 
 import { resolveActorStats } from './effectPipeline.js';
@@ -38,13 +46,24 @@ import {
  * берёт из токена.
  */
 export interface DndEntityVision {
-  /** Зрение включено: эффект дал зрение токену, у которого оно выключено */
+  /**
+   * `true` — эффект дал зрение токену, у которого оно выключено; `false` —
+   * сущность ослеплена и не видит ничего. Нет поля — как в токене
+   */
   enabled?: boolean;
+  /** `true` — сущность невидима: её фишку не видят чужие. Иначе поля нет */
+  invisible?: boolean;
   /** Дальность обычного зрения в футах; 0 — без предела */
   rangeUnits: number;
   /** Дальность тёмного зрения в футах; 0 — нет */
   darkvisionUnits: number;
 }
+
+/** Флаг эффекта, лишающего сущность зрения (состояние «Ослеплённый») */
+const BLINDED_FLAG: EffectFlagKey = 'vision.blinded';
+
+/** Флаг эффекта, прячущего сущность от чужих (состояние «Невидимый») */
+const INVISIBLE_FLAG: EffectFlagKey = 'vision.invisible';
 
 /** Кэш ответов по объекту сущности — см. описание модуля */
 const visionCache = new WeakMap<DnDSceneEntity, DndEntityVision>();
@@ -55,11 +74,31 @@ const visionCache = new WeakMap<DnDSceneEntity, DndEntityVision>();
  *
  * @param entity - сущность
  * @returns зрение сущности в футах правил: дальность из настроек токена,
- *   тёмное зрение — итог правил поверх токена
+ *   тёмное зрение — итог правил поверх токена; у ослеплённой — `enabled: false`
  */
 export function computeEntityVision(entity: DnDSceneEntity): DndEntityVision {
   const isEnabled = isTokenVisionEnabled(entity.token);
-  const darkvision = resolveActorStats(entity).senses.darkvision;
+  const stats = resolveActorStats(entity);
+  const darkvision = stats.senses.darkvision;
+
+  // Не задана — дальность по умолчанию правил, в футах
+  const rangeUnits =
+    entity.token?.vision?.range ?? TOKEN_VISION_RANGE_DEFAULT_FEET;
+
+  // Поля нет, пока сущность видна: ответ без невидимости остаётся прежним
+  const invisibility = stats.activeFlags.has(INVISIBLE_FLAG)
+    ? { invisible: true }
+    : {};
+
+  // Слепота сильнее всего остального: тёмное зрение ослеплённому не помогает
+  if (stats.activeFlags.has(BLINDED_FLAG)) {
+    return {
+      rangeUnits,
+      darkvisionUnits: darkvision,
+      enabled: false,
+      ...invisibility,
+    };
+  }
 
   // Эффект дал тёмное зрение токену с выключенным зрением — зрение включается:
   // иначе сцена его бы не увидела, а человек не понял бы, почему. База при
@@ -67,10 +106,10 @@ export function computeEntityVision(entity: DnDSceneEntity): DndEntityVision {
   const enablesVision = !isEnabled && darkvision > 0;
 
   return {
-    // Не задана — дальность по умолчанию правил, в футах
-    rangeUnits: entity.token?.vision?.range ?? TOKEN_VISION_RANGE_DEFAULT_FEET,
+    rangeUnits,
     darkvisionUnits: darkvision,
     ...(enablesVision ? { enabled: true } : {}),
+    ...invisibility,
   };
 }
 

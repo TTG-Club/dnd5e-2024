@@ -419,6 +419,11 @@ describe('подклассы', () => {
     assert.deepEqual(engine.raiseDiceToMinimum(9, [1, 2, 6], 3), {
       amount: 12,
       values: [3, 3, 6],
+      // Поднятые кости — для пометки в записи броска
+      adjustments: [
+        { kind: 'minimum', before: 1, after: 3 },
+        { kind: 'minimum', before: 2, after: 3 },
+      ],
     });
   });
 

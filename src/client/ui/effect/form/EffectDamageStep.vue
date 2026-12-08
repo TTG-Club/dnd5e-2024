@@ -1,6 +1,6 @@
 <!--
-  Шаг «Урон»: урон в момент срабатывания. Урон каждый ход — строка списка
-  «Срабатывания».
+  Урон в момент срабатывания — блок вкладки «Спасбросок»: что даёт успех,
+  выбирают рядом. Урон каждый ход — строка списка на вкладке «События».
 -->
 <script setup lang="ts">
   import type {
@@ -15,6 +15,7 @@
   import DamagePartsEditor from '../../actor/DamagePartsEditor.vue';
   import { EFFECT_DAMAGE_STEP_LABELS } from '../constants';
   import { buildDamageTypeItems } from '../effectFormOptions';
+  import EffectFormBlock from './EffectFormBlock.vue';
 
   defineProps<{
     /** Раскладка окна */
@@ -41,20 +42,11 @@
 </script>
 
 <template>
-  <div
+  <EffectFormBlock
     v-if="layout.showTriggerDamage"
-    class="flex flex-col gap-2"
+    :title="EFFECT_DAMAGE_STEP_LABELS.triggerTitle"
+    :hint="EFFECT_DAMAGE_STEP_LABELS.triggerHint"
   >
-    <div>
-      <span class="text-xs font-medium text-default">
-        {{ EFFECT_DAMAGE_STEP_LABELS.triggerTitle }}
-      </span>
-
-      <p class="text-xs text-muted">
-        {{ EFFECT_DAMAGE_STEP_LABELS.triggerHint }}
-      </p>
-    </div>
-
     <DamagePartsEditor
       v-model="triggerDamage"
       :damage-type-options="damageTypeOptions"
@@ -64,5 +56,5 @@
       :allow-empty="true"
       :add-label="EFFECT_DAMAGE_STEP_LABELS.addDamage"
     />
-  </div>
+  </EffectFormBlock>
 </template>

@@ -28,6 +28,7 @@ import type {
   DnDProficiencySettings,
   DnDSavingThrowSettings,
   DnDSkillSettings,
+  DnDUnarmedStrikeSettings,
   MovementType,
   ProficiencyLevel,
   SkillType,
@@ -472,6 +473,12 @@ export interface CreatureSystem {
    * считаются по правилам.
    */
   skillSettings?: DnDSkillSettings;
+
+  /**
+   * Свои бонусы безоружного удара — формат тот же, что у листа персонажа,
+   * удар читает его одним кодом. Поля нет — удар считается по правилам
+   */
+  unarmedStrikeSettings?: DnDUnarmedStrikeSettings;
 
   // ── Защиты ──────────────────────────────────────────────────────────────
 

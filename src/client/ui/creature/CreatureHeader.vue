@@ -20,6 +20,9 @@
     CREATURE_SIZE_LABELS,
     CREATURE_TYPE_LABELS,
     EDIT_MODE_TOGGLE_TITLE,
+    HEADER_EDIT_MODE_ICON_CLASSES,
+    HEADER_EDIT_TOGGLE_CLASS,
+    HEADER_REST_BUTTON_CLASS,
     HEADER_ROUND_BUTTON_CLASS,
     MODAL_BUTTON_LABELS,
     NAME_EDIT_LABELS,
@@ -103,6 +106,13 @@
 
   /** Правится ли шапка: только при снятом замке и правах на лист */
   const isHeaderEditable = computed(() => props.isEditMode && props.canEdit);
+
+  /** Цвет значка кнопки режима правки: акцентный, пока замок снят */
+  const editModeClass = computed(() =>
+    props.isEditMode
+      ? HEADER_EDIT_MODE_ICON_CLASSES.active
+      : HEADER_EDIT_MODE_ICON_CLASSES.idle,
+  );
 
   /** Тег правимого значения: в режиме правки — кнопка, открывающая своё окно */
   const editableTag = computed(() =>
@@ -301,7 +311,8 @@
 
         <!-- Уровень опасности: в правке открывает своё окно -->
         <div
-          class="flex items-center justify-center gap-2 pt-1 text-xs font-medium text-muted @2xl:justify-start"
+          class="flex items-center justify-center gap-2 text-xs font-medium text-muted @2xl:justify-start"
+          :class="SHEET_HEADER_CLASSES.metaRow"
         >
           <div class="whitespace-nowrap">
             {{ CREATURE_HEADER_LABELS.challengeRating }}
@@ -335,7 +346,7 @@
               variant="ghost"
               size="md"
               square
-              class="border border-default/50 bg-elevated/30 text-muted hover:bg-accented/50 hover:text-highlighted"
+              :class="HEADER_REST_BUTTON_CLASS"
               @click.left.exact.prevent="emit('short-rest')"
             />
           </UTooltip>
@@ -347,7 +358,7 @@
               variant="ghost"
               size="md"
               square
-              class="border border-default/50 bg-elevated/30 text-muted hover:bg-accented/50 hover:text-highlighted"
+              :class="HEADER_REST_BUTTON_CLASS"
               @click.left.exact.prevent="emit('long-rest')"
             />
           </UTooltip>
@@ -372,10 +383,7 @@
           <!-- Toggle Edit Mode -->
           <button
             v-else-if="canEdit"
-            class="flex h-8 w-8 items-center justify-center rounded-full border border-default/50 bg-elevated/30 transition-colors hover:bg-accented/50"
-            :class="
-              isEditMode ? 'text-primary' : 'text-muted hover:text-highlighted'
-            "
+            :class="[HEADER_EDIT_TOGGLE_CLASS, editModeClass]"
             :title="EDIT_MODE_TOGGLE_TITLE"
             @click.left.exact.prevent="emit('toggle-edit-mode')"
           >

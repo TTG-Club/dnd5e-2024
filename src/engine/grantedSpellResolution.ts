@@ -60,6 +60,9 @@ export function toResolvedGrantedSpell(
     grantKind: source.grantKind,
     featureKey: source.featureKey,
     ...(source.chosenByPlayer ? { chosenByPlayer: true } : {}),
+    ...(source.freeCastCounter
+      ? { freeCastCounter: source.freeCastCounter }
+      : {}),
   };
 }
 

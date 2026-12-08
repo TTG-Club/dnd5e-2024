@@ -3,9 +3,9 @@
 
   import { computed } from 'vue';
 
-  import SendToChatButton from '@/shared_ui/components/SendToChatButton.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
 
+  import { ShareToChatHeaderButton, WindowHeaderButton } from '../window';
   import { ITEM_DETAIL_SHELL_LABELS } from './constants';
   import SourceBadge from './SourceBadge.vue';
 
@@ -91,33 +91,21 @@
       <!-- Доп. действия конкретной модалки (напр. «Атаковать» у действий существ) -->
       <slot name="header-extra" />
 
-      <UTooltip
+      <WindowHeaderButton
         v-if="showCastButton"
-        :text="ITEM_DETAIL_SHELL_LABELS.cast"
-      >
-        <UButton
-          icon="tabler:wand"
-          size="xs"
-          color="success"
-          variant="soft"
-          @click.left.exact.prevent="emit('cast')"
-        />
-      </UTooltip>
+        icon="tabler:wand"
+        :label="ITEM_DETAIL_SHELL_LABELS.cast"
+        @click="emit('cast')"
+      />
 
-      <UTooltip
+      <WindowHeaderButton
         v-if="showCopyButton"
-        :text="copyTooltip || ITEM_DETAIL_SHELL_LABELS.copyFallback"
-      >
-        <UButton
-          icon="tabler:copy"
-          size="xs"
-          color="primary"
-          variant="soft"
-          @click.left.exact.prevent="emit('copy')"
-        />
-      </UTooltip>
+        icon="tabler:copy"
+        :label="copyTooltip || ITEM_DETAIL_SHELL_LABELS.copyFallback"
+        @click="emit('copy')"
+      />
 
-      <SendToChatButton
+      <ShareToChatHeaderButton
         v-if="chatPayload"
         :card-type="cardType"
         :title="title"

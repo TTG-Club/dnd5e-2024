@@ -227,6 +227,30 @@ function resolveClockSeconds(effect: ActiveEffect): number | undefined {
 }
 
 /**
+ * Нужно ли отметить, что эффект ждёт границы хода в бою: часы ведут его вне
+ * боя, а отметки ещё нет.
+ *
+ * @param effect - эффект хода, якорь которого в бою
+ * @returns `true`, если отметку надо поставить
+ */
+function needsCombatWaitMark(effect: ActiveEffect): boolean {
+  return runsTurnOnClock(effect) && effect.turnWaitedInCombat !== true;
+}
+
+/**
+ * Пережил ли эффект бой, в котором ждал границы хода: бой кончился или
+ * удалён (якорь больше не участник), а граница так и не пришла. По правилам
+ * «до конца хода» в бою, которого больше нет, уже наступило — эффект
+ * кончается. Эффект, наложенный вне боя, отметки не несёт и идёт по часам.
+ *
+ * @param effect - эффект сущности, якорь которого в бою не участвует
+ * @returns `true`, если эффект пора снять
+ */
+function outlivedItsCombat(effect: ActiveEffect): boolean {
+  return effect.turnWaitedInCombat === true && runsTurnOnClock(effect);
+}
+
+/**
  * Нужна ли эффекту правка по игровым часам: срок ещё не начат или уже вышел.
  * Эффекту хода, который ждёт границы в бою, — только снять момент окончания,
  * поставленный до боя.
@@ -244,7 +268,11 @@ function needsWorldTimeUpdate(
   const { expiresAt } = effect.duration;
 
   if (waitsForCombatTurn(effect, isTurnPending)) {
-    return typeof expiresAt === 'number';
+    return typeof expiresAt === 'number' || needsCombatWaitMark(effect);
+  }
+
+  if (outlivedItsCombat(effect)) {
+    return true;
   }
 
   if (typeof expiresAt === 'number') {
@@ -283,8 +311,11 @@ export function hasEffectsToSettleByWorldTime(
  *
  * Эффект «до хода» вне боя получает срок по часам (раунд), иначе висел бы
  * вечно: своего хода у носителя нет. В бою его снимает точная граница хода,
- * и момент окончания, поставленный до боя, снимается — после боя срок
- * начнётся заново.
+ * и момент окончания, поставленный до боя, снимается. Ждавший границы в бою
+ * получает отметку `turnWaitedInCombat`: бой кончился или удалён раньше
+ * границы — эффект снимается, а не живёт вне боя дальше. Хука «бой
+ * закончен» у ядра нет, но сверку по часам оно зовёт и при конце боя (часы
+ * снова идут), и при каждой записи сущности.
  *
  * Длительность пересоздаётся, а не правится на месте — по той же причине, что
  * в {@link decrementActorEffectDurations}: копии эффектов делят объект
@@ -315,12 +346,21 @@ export function settleEffectsByWorldTime(
     const { duration } = effect;
 
     if (waitsForCombatTurn(effect, isTurnPending)) {
+      const marked: ActiveEffect = needsCombatWaitMark(effect)
+        ? { ...effect, turnWaitedInCombat: true }
+        : effect;
+
       kept.push(
         typeof duration.expiresAt === 'number'
-          ? { ...effect, duration: withoutClockEnd(duration) }
-          : effect,
+          ? { ...marked, duration: withoutClockEnd(duration) }
+          : marked,
       );
 
+      return kept;
+    }
+
+    // Бой, в котором эффект ждал границы хода, кончился раньше неё
+    if (outlivedItsCombat(effect)) {
       return kept;
     }
 
@@ -522,8 +562,11 @@ export function stampTurnDuration(
     && context.activeTurnActorId != null
     && anchorId === context.activeTurnActorId;
 
+  // Новое наложение ждёт своей границы: отметка прошлого боя не переносится
+  const { turnWaitedInCombat: _turnWaitedInCombat, ...fresh } = effect;
+
   return {
-    ...effect,
+    ...fresh,
     sourceActorId:
       anchor === 'source'
         ? (context.sourceId ?? effect.sourceActorId)

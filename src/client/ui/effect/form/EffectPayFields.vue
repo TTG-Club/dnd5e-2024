@@ -177,7 +177,7 @@
 
 <template>
   <div class="flex flex-col gap-2">
-    <div class="flex items-center gap-1 text-xs font-medium text-toned">
+    <div class="flex items-center gap-1.5 text-sm text-toned">
       {{ EFFECT_PAY_FIELD_LABELS.title }}
 
       <FieldHint :text="hint" />

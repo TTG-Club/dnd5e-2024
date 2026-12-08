@@ -72,12 +72,14 @@
     runEscapeAs,
   } from '../../composables/effectEscapeAction';
   import { toggleEntityEffect } from '../../composables/effectToggle';
+  import { isEntityInCombat } from '../../composables/encounterTurn';
   import { endEntityConcentration } from '../../composables/spellCasts';
   import { useActiveEffectModal } from '../../composables/useActiveEffectModal';
   import {
     removeEntityCondition,
     useEntityActiveEffects,
   } from '../../composables/useEntityActiveEffects';
+  import { listAmbientEffects } from '../../composables/useResolvedStats';
   import {
     DND_MACRO_TYPES,
     EFFECT_USE_MACRO_ICON,
@@ -413,7 +415,13 @@
     // Действие ценой «Реакция» под «Электрошоком» не совершить: причину
     // показывают, а не глотают
     const [action] = listEffectActiveActions(effect);
-    const block = resolveActionCostBlock(owner, action?.cost);
+
+    const block = resolveActionCostBlock(
+      owner,
+      action?.cost,
+      listAmbientEffects(owner.id),
+      isEntityInCombat(owner.id),
+    );
 
     if (block) {
       toast.add({

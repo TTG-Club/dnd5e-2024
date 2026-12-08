@@ -35,6 +35,7 @@ import type {
   FeatSenseKind,
   FeatSpellListExpansion,
   FeatSpellListGroup,
+  GrantedSpellAbilityFields,
   GrantedSpellRef,
 } from '@vtt/shared/system/dnd.js';
 
@@ -646,10 +647,11 @@ export interface EditableGrantedSpellGroup {
   /** Круг: точный при `exact`, наибольший при `upTo`; иначе не задан */
   level?: number;
   /**
-   * Характеристика, от которой считаются заклинания группы; пусто — берётся выше:
-   * ответом игрока, характеристикой записи, характеристикой класса.
+   * Характеристики, от которых считаются заклинания группы. Пусто — берётся
+   * выше: ответом игрока, характеристикой записи, характеристикой класса; одна —
+   * она и есть; несколько — игрок выбирает одну при взятии записи.
    */
-  spellcastingAbility?: AbilityType;
+  spellcastingAbilities: AbilityType[];
   /** Заклинания группы не занимают подготовку */
   alwaysPrepared: boolean;
   /**
@@ -658,7 +660,19 @@ export interface EditableGrantedSpellGroup {
    * там та же граница задаётся кругом «не выше доступного».
    */
   fromSlots: boolean;
+  /**
+   * Ключ ресурса записи, за счёт которого перечисленные заклинания можно
+   * наложить без ячейки (`GrantedSpellRef.freeCastCounter`); нет — только
+   * ячейками. У списка класса не используется.
+   */
+  freeCastCounter?: string;
 }
+
+/**
+ * Значение селекта «без ячейки за счёт ресурса», когда ресурс не выбран:
+ * пустая строка значением пункта у селекта не годится
+ */
+export const FREE_CAST_COUNTER_NONE = '__slots-only__';
 
 /** Откуда группа берёт заклинания. */
 export type GrantedSpellGroupSource = 'list' | 'classList';
@@ -749,9 +763,50 @@ export function createGrantedSpellGroup(): EditableGrantedSpellGroup {
     classNames: [],
     spellPackIds: [],
     levelMode: 'slots',
+    spellcastingAbilities: [],
     alwaysPrepared: false,
     fromSlots: false,
   };
+}
+
+/**
+ * Характеристики группы выдачи одним списком: в блобе одна лежит своим полем, а
+ * выбор из нескольких — отдельным.
+ *
+ * @param fields - характеристика и варианты выбора группы из блоба
+ * @returns характеристики группы; пусто — группа их не задаёт
+ */
+export function readGroupAbilities(
+  fields: GrantedSpellAbilityFields,
+): AbilityType[] {
+  if (fields.spellcastingAbility) {
+    return [fields.spellcastingAbility];
+  }
+
+  return [...(fields.spellcastingAbilityOptions ?? [])];
+}
+
+/**
+ * Поля блоба из характеристик группы: обратный ход {@link readGroupAbilities}.
+ *
+ * Одна характеристика пишется прежним полем — его читают все потребители, и
+ * запись без выбора не меняет формы. Выбор из нескольких уезжает своим полем, а
+ * прежнее остаётся пустым: иначе потребитель, не знающий о выборе, молча
+ * посчитал бы заклинания от первого варианта, не спросив игрока.
+ *
+ * @param abilities - характеристики группы
+ * @returns поля характеристики для блоба; пусто — группа их не задаёт
+ */
+export function buildGroupAbilityFields(
+  abilities: ReadonlyArray<AbilityType>,
+): Pick<GrantedSpellRef, 'spellcastingAbility' | 'spellcastingAbilityOptions'> {
+  const [only] = abilities;
+
+  if (abilities.length > 1) {
+    return { spellcastingAbilityOptions: [...abilities] };
+  }
+
+  return only ? { spellcastingAbility: only } : {};
 }
 
 /**
@@ -1672,7 +1727,7 @@ export function featDataToGrants(
       levelMode: classSpellsLevelMode(group),
       level: group.level ?? group.maxLevel,
       requiredLevel: group.requiredLevel,
-      spellcastingAbility: group.spellcastingAbility,
+      spellcastingAbilities: readGroupAbilities(group),
       alwaysPrepared:
         group.alwaysPrepared ?? featData.grantedSpellsAlwaysPrepared ?? false,
     })),
@@ -1713,16 +1768,24 @@ function groupGrantedSpellRefs(
 
     const prepared = ref.alwaysPrepared ?? fallbackAlwaysPrepared;
     const fromSlots = ref.fromSlots === true;
+    const freeCastCounter = ref.freeCastCounter ?? '';
 
-    const key = `${level}:${ref.spellcastingAbility ?? ''}:${prepared}:${fromSlots}`;
+    const abilities = readGroupAbilities(ref);
+
+    const key = `${level}:${abilities.join(',')}:${prepared}:${fromSlots}:${freeCastCounter}`;
 
     let group = byKey.get(key);
 
     if (!group) {
       group = listGrantedSpellGroup([], level > 1 ? level : undefined);
-      group.spellcastingAbility = ref.spellcastingAbility;
+      group.spellcastingAbilities = abilities;
       group.alwaysPrepared = prepared;
       group.fromSlots = fromSlots;
+
+      if (freeCastCounter) {
+        group.freeCastCounter = freeCastCounter;
+      }
+
       byKey.set(key, group);
       groups.push(group);
     }
@@ -1731,8 +1794,10 @@ function groupGrantedSpellRefs(
       ...ref,
       requiredLevel: undefined,
       spellcastingAbility: undefined,
+      spellcastingAbilityOptions: undefined,
       alwaysPrepared: undefined,
       fromSlots: undefined,
+      freeCastCounter: undefined,
     });
   }
 
@@ -2601,9 +2666,7 @@ function applyGrantedSpellGroups(
           : {}),
         ...(group.levelMode === 'slots' ? { fromSlots: true } : {}),
         ...(group.requiredLevel ? { requiredLevel: group.requiredLevel } : {}),
-        ...(group.spellcastingAbility
-          ? { spellcastingAbility: group.spellcastingAbility }
-          : {}),
+        ...buildGroupAbilityFields(group.spellcastingAbilities),
         // Отметка пишется всегда, а не только взведённая: у записи есть своя,
         // прежняя, и пропуск снятой отметки означал бы «как у записи»
         alwaysPrepared: group.alwaysPrepared,
@@ -2620,12 +2683,14 @@ function applyGrantedSpellGroups(
       refs.push({
         ...buildGrantedSpellRef(spell),
         ...(group.requiredLevel ? { requiredLevel: group.requiredLevel } : {}),
-        ...(group.spellcastingAbility
-          ? { spellcastingAbility: group.spellcastingAbility }
-          : {}),
+        ...buildGroupAbilityFields(group.spellcastingAbilities),
         alwaysPrepared: group.alwaysPrepared,
         // Только взведённая: отсутствие поля и есть «без проверки ячеек»
         ...(group.fromSlots ? { fromSlots: true } : {}),
+        // Только выбранный ресурс: отсутствие поля и есть «только ячейками»
+        ...(group.freeCastCounter
+          ? { freeCastCounter: group.freeCastCounter }
+          : {}),
       });
     }
   }

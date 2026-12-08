@@ -233,6 +233,7 @@
               <WeaponIcon
                 v-if="item.type === 'weapon'"
                 :base-type="item.baseType"
+                :range-type="item.rangeType"
                 class="size-5"
               />
 

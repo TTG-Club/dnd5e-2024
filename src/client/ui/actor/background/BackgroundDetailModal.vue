@@ -8,7 +8,6 @@
 
   import { loadCompendiumKind } from '@/core/compendiumDataClient';
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import SendToChatButton from '@/shared_ui/components/SendToChatButton.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useChatStore } from '@/stores/chatStore';
   import {
@@ -20,6 +19,7 @@
 
   import { useFeatModal } from '../../../composables/useFeatModal';
   import { useWorldDistance } from '../../../composables/worldDistance';
+  import { ShareToChatHeaderButton, WindowHeaderButton } from '../../window';
   import {
     BACKGROUND_DETAIL_LABELS,
     COPY_TO_ITEMS_LABEL,
@@ -191,33 +191,21 @@
         size="sm"
       />
 
-      <UTooltip
+      <WindowHeaderButton
         v-if="showCopyButton"
-        :text="COPY_TO_ITEMS_LABEL"
-      >
-        <UButton
-          icon="tabler:copy"
-          size="xs"
-          color="primary"
-          variant="soft"
-          @click.left.exact.prevent="emit('copy')"
-        />
-      </UTooltip>
+        icon="tabler:copy"
+        :label="COPY_TO_ITEMS_LABEL"
+        @click="emit('copy')"
+      />
 
-      <UTooltip
+      <WindowHeaderButton
         v-if="showSelectButton"
-        :text="SELECT_FOR_ACTOR_LABEL"
-      >
-        <UButton
-          icon="tabler:check"
-          size="xs"
-          color="primary"
-          variant="soft"
-          @click.left.exact.prevent="emit('select')"
-        />
-      </UTooltip>
+        icon="tabler:check"
+        :label="SELECT_FOR_ACTOR_LABEL"
+        @click="emit('select')"
+      />
 
-      <SendToChatButton
+      <ShareToChatHeaderButton
         v-if="data"
         card-type="background"
         :title="data.name"

@@ -24,9 +24,11 @@
     toStoredCustomBonus,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import { useWorldDistance } from '../../composables/worldDistance';
   import { MODAL_BUTTON_LABELS, MOVEMENT_SETTINGS_LABELS } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
+  import CustomBonusSaveError from './CustomBonusSaveError.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
   import WorldUnitSelect from './WorldUnitSelect.vue';
 
@@ -351,11 +353,20 @@
     return total > stored ? 'text-success' : 'text-toned';
   }
 
+  /** Запрет «Применить», пока формула своего бонуса не разбирается */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    ...movementTypes.map((movementType) => getBonuses(movementType.key)),
+  ]);
+
   /**
    * Применяет изменения передвижения. Виды без бонусов из записи выпадают —
    * лист не копит пустые списки.
    */
   function applyMovement() {
+    if (isSaveBlocked.value) {
+      return;
+    }
+
     const bonuses: MovementBonuses = {};
 
     for (const movementType of movementTypes) {
@@ -455,6 +466,7 @@
               заводит плюс в шапке строки -->
             <CustomBonusRows
               v-if="getBonuses(movementType.key).length > 0"
+              scope="movement"
               :model-value="getBonuses(movementType.key)"
               :context="context"
               :with-add="false"
@@ -485,6 +497,8 @@
           />
         </div>
 
+        <CustomBonusSaveError :error="saveError" />
+
         <!-- Кнопки -->
         <div class="flex justify-end gap-2 pt-2">
           <UButton
@@ -499,6 +513,7 @@
           <UButton
             color="primary"
             size="sm"
+            :disabled="isSaveBlocked"
             @click.left.exact.prevent="applyMovement"
           >
             {{ MODAL_BUTTON_LABELS.apply }}

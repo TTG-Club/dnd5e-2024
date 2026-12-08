@@ -14,7 +14,7 @@
 
   import { MAX_SAVE_OVERRIDE_USES } from '@vtt/shared/system/dnd.js';
 
-  import FieldHint from '../../actor/FieldHint.vue';
+  import { SettingsGroup, SettingsRow } from '../../entity-settings';
   import {
     DEFAULT_SAVE_OVERRIDE,
     EFFECT_SAVE_OVERRIDE_LABELS,
@@ -82,60 +82,44 @@
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
-    <USwitch
-      v-model="enabled"
+  <SettingsGroup>
+    <SettingsRow
       :label="EFFECT_SAVE_OVERRIDE_LABELS.toggle"
-      :description="EFFECT_SAVE_OVERRIDE_LABELS.toggleHint"
-    />
-
-    <div
-      v-if="enabled"
-      class="flex flex-wrap items-end gap-2"
+      :hint="EFFECT_SAVE_OVERRIDE_LABELS.toggleHint"
     >
-      <UFormField
-        :label="EFFECT_SAVE_OVERRIDE_LABELS.times"
-        class="w-24"
-      >
+      <USwitch v-model="enabled" />
+    </SettingsRow>
+
+    <template v-if="enabled">
+      <SettingsRow :label="EFFECT_SAVE_OVERRIDE_LABELS.times">
         <UInputNumber
           v-model="times"
           :min="1"
           :max="MAX_SAVE_OVERRIDE_USES"
-          size="sm"
-          class="w-full"
+          class="w-28"
         />
-      </UFormField>
+      </SettingsRow>
 
-      <UFormField
-        :label="EFFECT_SAVE_OVERRIDE_LABELS.per"
-        class="w-56"
-      >
+      <SettingsRow :label="EFFECT_SAVE_OVERRIDE_LABELS.per">
         <USelect
           v-model="period"
           :items="SAVE_OVERRIDE_PERIOD_OPTIONS"
           value-key="value"
-          size="sm"
-          class="w-full"
+          class="w-64"
           :portal="false"
         />
-      </UFormField>
+      </SettingsRow>
 
-      <UFormField class="w-64">
-        <template #label>
-          <span class="flex items-center gap-1">
-            {{ EFFECT_SAVE_OVERRIDE_LABELS.counter }}
-
-            <FieldHint :text="EFFECT_SAVE_OVERRIDE_LABELS.counterHint" />
-          </span>
-        </template>
-
+      <SettingsRow
+        :label="EFFECT_SAVE_OVERRIDE_LABELS.counter"
+        :hint="EFFECT_SAVE_OVERRIDE_LABELS.counterHint"
+      >
         <UInput
           v-model="counter"
           :placeholder="EFFECT_SAVE_OVERRIDE_LABELS.counterPlaceholder"
-          size="sm"
-          class="w-full"
+          class="w-64"
         />
-      </UFormField>
-    </div>
-  </div>
+      </SettingsRow>
+    </template>
+  </SettingsGroup>
 </template>

@@ -18,8 +18,10 @@
     PREPARED_LIMIT_MIN,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import { MODAL_BUTTON_LABELS, PREPARED_SPELLS_LABELS } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
+  import CustomBonusSaveError from './CustomBonusSaveError.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
 
   interface Props {
@@ -138,8 +140,17 @@
   /** Сумма бонусов со знаком для строки предпросмотра */
   const bonusLabel = computed(() => formatSignedNumber(breakdown.value.bonus));
 
+  /** Запрет «Применить», пока формула своего бонуса не разбирается */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    draftBonuses.value,
+  ]);
+
   /** Отдаёт выправленную настройку наверх и закрывает окно */
   function applyLimit(): void {
+    if (isSaveBlocked.value) {
+      return;
+    }
+
     emit('apply', normalizePreparedLimit(draftLimit.value));
 
     isOpen.value = false;
@@ -204,6 +215,7 @@
 
             <CustomBonusRows
               v-model="draftBonuses"
+              scope="preparedSpells"
               :context="context"
             />
           </div>
@@ -238,6 +250,8 @@
           </span>
         </div>
 
+        <CustomBonusSaveError :error="saveError" />
+
         <!-- Кнопки -->
         <div class="flex justify-end gap-2 pt-2">
           <UButton
@@ -252,6 +266,7 @@
           <UButton
             color="primary"
             size="sm"
+            :disabled="isSaveBlocked"
             @click.left.exact.prevent="applyLimit"
           >
             {{ MODAL_BUTTON_LABELS.apply }}

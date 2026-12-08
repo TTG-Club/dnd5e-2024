@@ -43,6 +43,8 @@ describe('помощник отказа', () => {
 
     const ports = {
       useSystemToastStore: () => ({ add: (toast) => toasts.push(toast) }),
+      // Окна броска нет — отказ только уведомлением
+      showRefusalInRollWindow: () => false,
       ACTION_REFUSAL_LABELS: { sourceSeparator: ': ' },
       ACTOR_EQUIPMENT_TAB_LABELS: { attackBlockedTitle: 'Сейчас не ударить' },
     };

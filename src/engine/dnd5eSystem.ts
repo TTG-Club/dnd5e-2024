@@ -93,6 +93,7 @@ import {
 
 import { settleActionLimitsOnTurnStart } from './actionLimitTurn.js';
 import {
+  clearTurnSpends,
   isTurnMovementSpent,
   listBlockedConcentrationCasts,
   recordActionSpend,
@@ -181,6 +182,7 @@ import {
 } from './deferredEffectSaves.js';
 import { rollDamageFormula as rollDamageFormulaImpl } from './diceFormula.js';
 import { SELF_TRIGGER_SUMMARY_LABEL } from './effectActivation.js';
+import { findEffectChangeValueError } from './effectChangeValue.js';
 import {
   settleAllyHurtEvents,
   settleAppliedEvents,
@@ -195,7 +197,6 @@ import {
 } from './effectDamageEvents.js';
 import {
   collectActiveEffects,
-  isDiceFormulaValue,
   resolveActorStats,
   resolveTotalMovementSpeed,
 } from './effectPipeline.js';
@@ -215,7 +216,6 @@ import { resolveEntityLight as resolveEntityLightImpl } from './entityLight.js';
 import { resolveEntityVision as resolveEntityVisionImpl } from './entityVision.js';
 import { applyFallToEntity, resolveDndUnsupported } from './falling.js';
 import { buildFeatGrantsSummary } from './featGrantsSummary.js';
-import { validateFormula } from './formulaParser.js';
 import {
   clampCurrentHpToLoweredMax,
   HIT_POINTS_RESOURCE_KEY,
@@ -1322,6 +1322,11 @@ function settleAttackRollEvent(
       ...(event.landed === undefined ? {} : { landed: event.landed }),
       ...(event.critical === true ? { critical: true } : {}),
       ...(event.sneakAttack === true ? { sneakAttack: true } : {}),
+      // Вид атаки, её характеристика и удар из запаса — от клиента: без них
+      // «при попадании безоружным ударом» на сервере не выполнялось бы никогда
+      ...(event.kinds ? { kinds: event.kinds } : {}),
+      ...(event.ability ? { ability: event.ability } : {}),
+      ...(event.flurry === true ? { flurry: true } : {}),
     });
 
     const subject = outcomeOf(side.subject);
@@ -1579,6 +1584,7 @@ function settleTurnEffects(
             formatEffectRequesterLabel(turnTrigger.effect.name),
             {
               effectOptions: answerOptions,
+              eventData: turnTrigger.eventData,
               buildChoiceRequest: (prepare) =>
                 requestTurnTriggerChoice(
                   entity,
@@ -1940,7 +1946,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '0.12.0';
+  readonly version = '0.12.26';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -1976,25 +1982,15 @@ export class Dnd5eVttSystem implements VttSystem {
 
     for (const effect of effects) {
       for (const change of effect.changes) {
-        // Строка без выбранного ключа заведена ради условия — значения у неё
-        // ещё нет, и ругаться на него рано
-        if (change.key === '') {
-          continue;
-        }
+        // Значение проверяется по ключу тем же правилом, что в окне эффекта:
+        // кость, слово из списка или формула — как его читает движок
+        const error = findEffectChangeValueError(change);
 
-        // Кость-формулы бонус-урона («1к6») числом не считаются вовсе: их
-        // катает бросок, и разбор формулы им не указ — как и в самом пайплайне
-        if (isDiceFormulaValue(change.value)) {
-          continue;
-        }
-
-        const result = validateFormula(change.value);
-
-        if (!result.valid) {
+        if (error) {
           console.warn(
             `[dnd5e] Лист «${actor.name}» (${actor.id}), эффект «${effect.name}», `
               + `модификатор «${change.key}»: значение "${change.value}" не читается `
-              + `(${result.error}) — строка не применяется`,
+              + `(${error}) — строка не применяется`,
           );
         }
       }
@@ -2277,9 +2273,20 @@ export class Dnd5eVttSystem implements VttSystem {
     return withChangedScenePresence(
       entity,
       context,
-      expireWithConcentration(entity, context, (carrier) =>
-        expireEntityTurnEffects(carrier, turnActorId, timing, participantIds),
-      ),
+      expireWithConcentration(entity, context, (carrier) => {
+        // Свой ход начинается с чистых трат: бой, удалённый посреди хода,
+        // оставил бы их, и первый ход нового боя начинался бы потраченным.
+        // Хука «бой закончен» у ядра нет — граница своего хода и есть место
+        const spendsCleared =
+          timing === 'start'
+          && turnActorId === carrier.id
+          && clearTurnSpends(carrier);
+
+        return (
+          expireEntityTurnEffects(carrier, turnActorId, timing, participantIds)
+          || spendsCleared
+        );
+      }),
     );
   }
 

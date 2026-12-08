@@ -28,6 +28,8 @@
     DEATH_SAVE_KEY,
     formatDeathSaveSummary,
     getActorAbilityModifiers,
+    getCustomBonusDisplayLabel,
+    getCustomBonusLevels,
     getCustomBonusValue,
     getEntityExhaustionLevel,
     getTotalLevel,
@@ -426,10 +428,14 @@
     resolvedValue: () => resolvedStats.value?.proficiencyBonus,
   });
 
+  /** Уровни персонажа для источников «Уровень» своих бонусов */
+  const customBonusLevels = computed(() => getCustomBonusLevels(props.actor));
+
   /** Числа листа, от которых считается вклад своих бонусов */
   const bonusContext = computed<DnDCustomBonusContext>(() => ({
     abilityMods: sheetAbilityMods.value,
     proficiencyBonus: proficiencyBonus.value,
+    ...customBonusLevels.value,
   }));
 
   /** Сводка по костям хитов (Hit Dice) для текущего актора */
@@ -595,7 +601,10 @@
     const parts = [buildArmorClassText()];
 
     for (const bonus of props.actor.system.armorClassBonuses ?? []) {
-      const label = bonus.label.trim() || CUSTOM_BONUS_LABELS.unnamed;
+      const label = getCustomBonusDisplayLabel(
+        bonus,
+        CUSTOM_BONUS_LABELS.unnamed,
+      );
 
       parts.push(
         `${label} ${formatSignedNumber(
@@ -1509,6 +1518,7 @@
     :settings="actor.system.savingThrowSettings"
     :ability-mods="sheetAbilityMods"
     :proficiency-bonus="proficiencyBonus"
+    :levels="customBonusLevels"
     :saves="savingThrowValues"
     @apply="onSavingThrowSettingsApply"
   />

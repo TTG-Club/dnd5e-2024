@@ -96,6 +96,7 @@
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
     ABILITY_CHECK_ROLL_LABELS,
+    CREATURE_SHEET_BACKGROUND_URL,
     CREATURE_SHEET_WIDE_MIN_WIDTH_REM,
     DICE_ROLL_DEFAULT_BUTTON,
     DRAG_OVER_RESET_DELAY_MS,
@@ -2331,7 +2332,7 @@
       >
         <!-- Фоновая картинка с затуханием (раскладка — в константе) -->
         <img
-          src="/assets/modals/actor_bg.webp"
+          :src="CREATURE_SHEET_BACKGROUND_URL"
           alt=""
           :class="SHEET_BACKGROUND_IMAGE_CLASS"
         />

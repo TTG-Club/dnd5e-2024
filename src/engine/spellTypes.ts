@@ -205,6 +205,54 @@ export const CASTING_TIME_OPTIONS: ReadonlyArray<{
   label: CASTING_TIME_LABELS[value],
 }));
 
+/** Время «бонусное действие» — то, под которым отбирают все бонусные заклинания */
+const BONUS_ACTION_CASTING_TIME: Extract<SpellCastingTimeUnit, 'bonus-action'> =
+  'bonus-action';
+
+/**
+ * Единицы времени, которые оплачиваются бонусным действием. «Сразу после
+ * попадания» (кары паладина) — то же бонусное действие, только с условием,
+ * поэтому стоит здесь же.
+ */
+const BONUS_ACTION_CASTING_TIMES: ReadonlySet<string> =
+  new Set<SpellCastingTimeUnit>([
+    BONUS_ACTION_CASTING_TIME,
+    'bonus-action-after-hit',
+  ]);
+
+/**
+ * Накладывается ли заклинание бонусным действием — обычным или «сразу после
+ * попадания». Обратное неверно: обычное бонусное действие «после попадания» не
+ * считается (это решает `isAfterHitSpell`).
+ *
+ * @param unit - единица времени накладывания; нет — `false`
+ * @returns `true` для бонусного действия любого вида
+ */
+export function isBonusActionCastingTime(unit: string | undefined): boolean {
+  return unit !== undefined && BONUS_ACTION_CASTING_TIMES.has(unit);
+}
+
+/**
+ * Подходит ли время накладывания заклинания под искомое при отборе: совпадает
+ * точно, а под «бонусное действие» подходит и «сразу после попадания» — его
+ * оплачивают тем же бонусным действием. Искомое «после попадания» остаётся
+ * точным и обычных бонусных заклинаний не берёт.
+ *
+ * @param unit - время накладывания заклинания
+ * @param wanted - искомое время (ключ фильтра)
+ * @returns `true`, если заклинание проходит отбор по времени
+ */
+export function matchesCastingTimeUnit(
+  unit: SpellCastingTimeUnit,
+  wanted: string,
+): boolean {
+  if (unit === wanted) {
+    return true;
+  }
+
+  return wanted === BONUS_ACTION_CASTING_TIME && isBonusActionCastingTime(unit);
+}
+
 // ── Длительность ─────────────────────────────────────────────
 
 /** Локализованные названия единиц длительности */

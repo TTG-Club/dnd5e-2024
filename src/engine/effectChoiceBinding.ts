@@ -50,6 +50,7 @@ import {
   CHOICE_TOKEN_PREFIX,
 } from './conditionSyntax.js';
 import { effectUsesToken } from './effectTokenBinding.js';
+import { listTriggerBranches } from './effectTriggerTypes.js';
 import { resolveChosenAbilities } from './featChoices.js';
 import {
   FEAT_ORIGIN_PREFIX,
@@ -278,7 +279,15 @@ function mentionsChoiceToken(effect: ActiveEffect): boolean {
         textMentionsChoice(change.condition)
         || textMentionsChoice(change.value),
     )
-    || (effect.triggers ?? []).some(triggerMentionsChoice)
+    || (effect.triggers ?? []).some(
+      (trigger) =>
+        // Ветка варианта «на выбор» несёт общие поля, свои спасбросок и
+        // действия, но не своё условие — оно проверяется отдельно
+        listTriggerBranches(trigger).some(triggerMentionsChoice)
+        || (trigger.variants ?? []).some((variant) =>
+          textMentionsChoice(variant.condition),
+        ),
+    )
     || effectUsesToken(effect, FEAT_ABILITY_MOD_TOKEN)
   );
 }

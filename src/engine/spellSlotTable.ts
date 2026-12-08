@@ -16,10 +16,12 @@ import {
   getActorAbilityModifiers,
   getActorProficiencyBonus,
 } from './calculations.js';
+import { getCustomBonusLevels } from './classTypes.js';
 import {
   getCustomBonusesValue,
   parseCustomBonuses,
   toStoredCustomBonus,
+  withCustomBonusScope,
 } from './customBonuses.js';
 
 /** Наименьший круг ячейки заклинания */
@@ -422,6 +424,7 @@ function getSpellSlotBonusContext(actor: DnDActor): DnDCustomBonusContext {
   return {
     abilityMods: getActorAbilityModifiers(actor),
     proficiencyBonus: getActorProficiencyBonus(actor),
+    ...getCustomBonusLevels(actor),
   };
 }
 
@@ -445,7 +448,11 @@ export function applySpellSlotSettings(
   levels.forEach((bonuses, index) => {
     slots[index] = Math.max(
       0,
-      slots[index] + getCustomBonusesValue(context, bonuses),
+      slots[index]
+        + getCustomBonusesValue(
+          withCustomBonusScope(context, 'spellSlots'),
+          bonuses,
+        ),
     );
   });
 

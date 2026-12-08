@@ -92,6 +92,7 @@
     TOOL_PROF_LABELS,
     WEAPON_PROF_LABELS,
   } from '../constants';
+  import { buildCounterOptions } from '../counterEditorTypes';
   import CounterRowsEditor from '../CounterRowsEditor.vue';
   import EntityEffectsEditor from '../EntityEffectsEditor.vue';
   import {
@@ -310,6 +311,20 @@
    * блоком, что у черты. Форма правит их на вкладке «Дары», как на сайте.
    */
   const grants = ref<EditableFeatGrants>(createEmptyFeatGrants());
+
+  /**
+   * Ресурсы класса для «без ячейки за счёт ресурса» у выдачи заклинаний:
+   * счётчики класса и ресурсы его умений и вариантов
+   */
+  const classCounterOptions = computed(() =>
+    buildCounterOptions(
+      counters.value,
+      ...features.value.flatMap((feature) => [
+        feature.grants.counters,
+        ...feature.choices.map((choice) => choice.grants.counters),
+      ]),
+    ),
+  );
 
   /** Занятые ключи выборов класса: два выбора с одним ключом схлопнулись бы в один. */
   const classTakenChoiceKeys = computed(() => [
@@ -1414,6 +1429,7 @@
                 v-model="grants.grantedSpellGroups"
                 :available-spells="availableSpells"
                 :socket="socket"
+                :counter-options="classCounterOptions"
                 @open-spell="openSpellDetail"
               />
             </FormSection>
@@ -1505,6 +1521,7 @@
               ref="featureRows"
               v-model="features"
               :available-spells="availableSpells"
+              :counter-options="classCounterOptions"
               :socket="props.socket"
               @open-spell="openSpellDetail"
             />
@@ -1521,6 +1538,7 @@
             <ClassSubclassesEditor
               v-model="subclasses"
               :available-spells="availableSpells"
+              :counter-options="classCounterOptions"
               :socket="props.socket"
               :subclass-level="subclassLevel"
               @open-spell="openSpellDetail"

@@ -32,6 +32,11 @@
     stats: SheetRowStat[];
     /** Подпись нажимаемой плитки для скринридера */
     rollAriaLabel?: string;
+    /**
+     * Не показывать подсказки плиток: строка, чей разбор открывается отдельным
+     * окном, не дублирует его всплывающим текстом
+     */
+    hideTooltips?: boolean;
   }
 
   /**
@@ -78,6 +83,7 @@
 
   const props = withDefaults(defineProps<Props>(), {
     rollAriaLabel: '',
+    hideTooltips: false,
   });
 
   const emit = defineEmits<{
@@ -88,6 +94,16 @@
   const displayStats = computed<DecoratedStat[]>(() =>
     props.stats.map(decorateStat),
   );
+
+  /**
+   * Подсказка плитки выключена: показывать нечего либо строка их не хочет.
+   *
+   * @param stat - плитка
+   * @returns `true`, если подсказку не показывать
+   */
+  function isTooltipDisabled(stat: DecoratedStat): boolean {
+    return props.hideTooltips || stat.tooltipLines.length === 0;
+  }
 
   /**
    * Отдаёт наверх исходную плитку, а не разрисованную: строке нужен ключ и
@@ -117,7 +133,7 @@
     <UTooltip
       v-for="(stat, index) in displayStats"
       :key="stat.key"
-      :disabled="stat.tooltipLines.length === 0"
+      :disabled="isTooltipDisabled(stat)"
     >
       <!-- Плитка с броском — кнопка: атака и урон катят свою формулу -->
       <button

@@ -5,9 +5,9 @@
   import { computed } from 'vue';
 
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import SendToChatButton from '@/shared_ui/components/SendToChatButton.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
 
+  import { ShareToChatHeaderButton, WindowHeaderButton } from '../window';
   import {
     ACTOR_DESCRIPTION_MODAL_LABELS,
     COPY_TO_ITEMS_LABEL,
@@ -188,20 +188,14 @@
         SRD
       </UBadge>
 
-      <UTooltip
+      <WindowHeaderButton
         v-if="showCopyButton"
-        :text="COPY_TO_ITEMS_LABEL"
-      >
-        <UButton
-          icon="tabler:copy"
-          size="xs"
-          color="primary"
-          variant="soft"
-          @click.left.exact.prevent="emit('copy')"
-        />
-      </UTooltip>
+        icon="tabler:copy"
+        :label="COPY_TO_ITEMS_LABEL"
+        @click="emit('copy')"
+      />
 
-      <SendToChatButton
+      <ShareToChatHeaderButton
         v-if="shareCard"
         :card-type="shareCard.cardType"
         :title="shareCard.title"

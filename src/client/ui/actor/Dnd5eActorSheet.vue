@@ -131,6 +131,7 @@
   import { buildSneakAttackMigration } from './class/sneakAttackMigration';
   import CompendiumPickerModal from './CompendiumPickerModal.vue';
   import {
+    ACTOR_SHEET_BACKGROUND_URL,
     ACTOR_SHEET_LABELS,
     ACTOR_SHEET_LAYOUT_CLASSES,
     ACTOR_SHEET_LOG_PREFIX,
@@ -3173,7 +3174,7 @@
       >
         <!-- Фоновая картинка с затуханием (раскладка — в константе) -->
         <img
-          src="/assets/modals/actor_bg.webp"
+          :src="ACTOR_SHEET_BACKGROUND_URL"
           alt=""
           :class="SHEET_BACKGROUND_IMAGE_CLASS"
         />

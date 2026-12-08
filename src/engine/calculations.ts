@@ -7,7 +7,10 @@
 
 import type { BaseActor, BaseCreature, DistanceUnit } from '@vtt/shared';
 
-import type { ResolvedActorStats } from './activeEffectTypes.js';
+import type {
+  ResolvedActorStats,
+  WeaponConditionalBonus,
+} from './activeEffectTypes.js';
 import type { DnDCustomBonusContext } from './customBonuses.js';
 import type {
   DnDActor,
@@ -40,7 +43,8 @@ import {
   CREATURE_RECHARGE_KEYS,
   normalizeCooldownTurns,
 } from './actionLimit.js';
-import { getTotalLevel } from './classTypes.js';
+import { buildAbilityDamageSourceKey } from './activeEffectTypes.js';
+import { getCustomBonusLevels, getTotalLevel } from './classTypes.js';
 import {
   ABILITY_KEYS,
   ABILITY_LABELS,
@@ -48,6 +52,7 @@ import {
   CREATURE_SIZE_TO_TOKEN_SCALE,
   CURRENCY_AMOUNT_MAX,
   CURRENCY_AMOUNT_MIN,
+  DEFAULT_ABILITY_SCORE,
   DEFAULT_ACTOR_TOKEN_DISPOSITION,
   DEFAULT_CREATURE_SIZE,
   EXPERIENCE_TABLE,
@@ -71,7 +76,13 @@ import {
   syncCreatureSpellcastingUses,
 } from './creatureSpellcasting.js';
 import { normalizeCreatureActionRangeType } from './creatureUtils.js';
-import { getCustomBonusValue, parseCustomBonuses } from './customBonuses.js';
+import {
+  getCustomBonusDisplayLabel,
+  getCustomBonusValue,
+  isCustomBonusActive,
+  parseCustomBonuses,
+  withCustomBonusScope,
+} from './customBonuses.js';
 import { formatDiceLetters } from './diceFormula.js';
 import {
   detectFormulaDamageType,
@@ -85,6 +96,7 @@ import {
   getProficiencyBonusBreakdown,
   parseProficiencySettings,
 } from './proficiencyBonus.js';
+import { weaponMatchesConditionParts } from './weaponConditions.js';
 import {
   applyWeaponOverrideToDamageParts,
   resolveWeaponOverride,
@@ -494,17 +506,28 @@ export function resolveWeaponAttackAbility(
   weapon: DnDGameItem,
   resolvedStats?: ResolvedActorStats,
 ): AbilityType {
-  // Замена от эффекта («Дубинка») сильнее и «Фехтовального», и своей
-  // характеристики оружия: правило заклинания прямо её называет
-  const overriddenAbility = resolveWeaponOverride(
-    weapon,
-    resolvedStats,
-  ).attackAbility;
+  // Замена от эффекта («Дубинка», «Боевые искусства») сильнее и
+  // «Фехтовального», и своей характеристики оружия: правило прямо её называет
+  return (
+    resolveOverriddenWeaponAbility(actor, weapon, resolvedStats)
+    ?? resolveOwnWeaponAbility(actor, weapon, resolvedStats)
+  );
+}
 
-  if (overriddenAbility) {
-    return overriddenAbility;
-  }
-
+/**
+ * Характеристика оружия без замен эффектов: «Фехтовальное» — лучшая из Силы
+ * и Ловкости, иначе своя характеристика оружия, а без неё — по дальности.
+ *
+ * @param actor - владелец оружия: актёр или существо
+ * @param weapon - оружие
+ * @param resolvedStats - итоговые статы из пайплайна (если посчитаны)
+ * @returns ключ характеристики атаки
+ */
+function resolveOwnWeaponAbility(
+  actor: DnDSceneEntity,
+  weapon: DnDGameItem,
+  resolvedStats?: ResolvedActorStats,
+): AbilityType {
   if (weapon.weaponProperties?.includes('finesse')) {
     const abilities = resolvedStats?.abilities ?? actor.system?.abilities;
 
@@ -520,6 +543,51 @@ export function resolveWeaponAttackAbility(
   }
 
   return getDefaultWeaponAbility(weapon.rangeType);
+}
+
+/**
+ * Характеристика, которую оружию назначили эффекты: прямая замена
+ * («Дубинка») либо «лучшая из» («Боевые искусства»: Сила или Ловкость). Во
+ * «лучшей из» участвует и своя характеристика оружия — при равных
+ * модификаторах она и остаётся, замены тогда нет.
+ *
+ * Модификаторы берутся по итоговым статам листа: пояс силы и свои бонусы
+ * меняют именно их.
+ *
+ * @param actor - владелец оружия: актёр или существо
+ * @param weapon - оружие
+ * @param resolvedStats - итоговые статы из пайплайна (нет — замен нет)
+ * @returns характеристика замены либо `undefined`, если оружие при своей
+ */
+export function resolveOverriddenWeaponAbility(
+  actor: DnDSceneEntity,
+  weapon: DnDGameItem,
+  resolvedStats?: ResolvedActorStats,
+): AbilityType | undefined {
+  const override = resolveWeaponOverride(weapon, resolvedStats);
+  const choices = override.attackAbilityChoices ?? [];
+
+  if (choices.length === 0) {
+    return override.attackAbility;
+  }
+
+  const base =
+    override.attackAbility
+    ?? resolveOwnWeaponAbility(actor, weapon, resolvedStats);
+
+  const abilities = resolvedStats?.abilities ?? actor.system?.abilities;
+
+  const modifierOf = (ability: AbilityType): number =>
+    calculateAbilityModifier(abilities?.[ability] ?? DEFAULT_ABILITY_SCORE);
+
+  // Строго больше: при равных остаётся своя — замена не выдумывается
+  const best = choices.reduce(
+    (current, candidate) =>
+      modifierOf(candidate) > modifierOf(current) ? candidate : current,
+    base,
+  );
+
+  return best === base ? override.attackAbility : best;
 }
 
 /**
@@ -544,11 +612,12 @@ export function resolveWeaponDamageAbility(
   }
 
   // Замена от эффекта идёт и в урон: «Дубинка» называет характеристику для
-  // атаки и урона разом
-  const overriddenAbility = resolveWeaponOverride(
+  // атаки и урона разом, «лучшая из» «Боевых искусств» — тоже
+  const overriddenAbility = resolveOverriddenWeaponAbility(
+    actor,
     weapon,
     resolvedStats,
-  ).attackAbility;
+  );
 
   if (overriddenAbility) {
     return overriddenAbility;
@@ -606,26 +675,49 @@ export const WEAPON_MODIFIER_PART_LABELS = {
   customUnnamed: 'Свой бонус',
 } as const;
 
+/**
+ * Пометка своего бонуса, который здесь не действует: формула с ошибкой или с
+ * числом, которого в этом окне нет
+ */
+export const WEAPON_INACTIVE_CUSTOM_BONUS_NOTE = 'не действует';
+
 /** Пометка строки мастерства, когда владения этим оружием нет */
 export const WEAPON_NO_PROFICIENCY_NOTE = 'нет владения';
 
 /**
- * Числа листа, от которых считаются свои бонусы оружия. Итоговые статы держат
- * готовый контекст; без них он собирается по записи листа.
+ * Числа листа, от которых считаются свои бонусы атаки и урона оружия и
+ * безоружного удара. Бросок идёт после листа, поэтому здесь известно всё:
+ * уровни, хиты (максимум с эффектами) и итоги навыков — из итоговых статов.
+ * Окно настройки, разбор на листе, подсказка кнопки полки и бросок берут
+ * контекст отсюда — числа у них одни.
+ *
+ * Без итоговых статов хитов и навыков нет: источники недоступны, а не
+ * считаются нулём молча. Модификаторы — из снимка пайплайна, как и раньше у
+ * старых видов бонусов.
  *
  * @param actor - владелец оружия: актёр или существо
  * @param resolvedStats - итоговые статы из пайплайна (если посчитаны)
- * @returns контекст своих бонусов
+ * @returns контекст своих бонусов окна оружия
  */
-function getWeaponBonusContext(
+export function buildWeaponCustomBonusContext(
   actor: DnDSceneEntity,
-  resolvedStats?: ResolvedActorStats,
+  resolvedStats?: ResolvedActorStats | null,
 ): DnDCustomBonusContext {
-  return (
-    resolvedStats?.abilityBonusContext ?? {
-      abilityMods: getActorAbilityModifiers(actor),
-      proficiencyBonus: getEntityProficiencyBonus(actor),
-    }
+  const base = resolvedStats?.abilityBonusContext ?? {
+    abilityMods: getActorAbilityModifiers(actor),
+    proficiencyBonus: getEntityProficiencyBonus(actor),
+  };
+
+  return withCustomBonusScope(
+    {
+      ...base,
+      ...getCustomBonusLevels(actor),
+      ...(resolvedStats?.entityHitPoints
+        ? { hitPoints: { ...resolvedStats.entityHitPoints } }
+        : {}),
+      ...(resolvedStats ? { skills: { ...resolvedStats.skills } } : {}),
+    },
+    'weapon',
   );
 }
 
@@ -650,13 +742,11 @@ function getWeaponAbilityPart(
 
   // Характеристику назначил эффект — в подписи видно, какой: иначе друид с
   // посохом не поймёт, откуда в атаке взялась Мудрость
-  const override = weapon
-    ? resolveWeaponOverride(weapon, resolvedStats)
-    : undefined;
-
   const overrideSource =
-    override?.attackAbility === abilityKey
-      ? override.sourceNames.join(', ')
+    weapon
+    && resolveOverriddenWeaponAbility(actor, weapon, resolvedStats)
+      === abilityKey
+      ? resolveWeaponOverride(weapon, resolvedStats).sourceNames.join(', ')
       : '';
 
   return {
@@ -733,35 +823,125 @@ function getWeaponAmmunitionParts(weapon: DnDGameItem): WeaponModifierPart[] {
   );
 }
 
+/** Ключ слагаемого эффектов; у слагаемого одного эффекта — с его названием */
+export const WEAPON_EFFECTS_PART_KEY = 'effects';
+
+/** Разделитель ключа слагаемого эффектов и названия эффекта */
+const EFFECTS_PART_KEY_SEPARATOR = ':';
+
 /**
- * Слагаемое плоских бонусов активных эффектов (ауры, экипировка): у оружия
- * берётся ветка по типу дальности.
+ * Слагаемые плоских бонусов активных эффектов (ауры, экипировка) — по одному
+ * на эффект, с его названием. У оружия берётся ветка по типу дальности.
+ *
+ * Вклады берутся из `effectBonusSources` статов; что вкладами не объяснено
+ * (статы собраны не конвейером), идёт одной строкой «Эффекты» — сумма
+ * слагаемых всегда равна числу статов.
  *
  * @param bonusesByRange - бонусы эффектов по типу атаки (`attackBonuses` / `damageBonuses`)
  * @param rangeType - тип оружия по дальности
+ * @param sourceKeys - ключи вкладов этого числа (`attack.melee`, `damage.melee:strength`)
+ * @param resolvedStats - итоговые статы — вклады по источникам
  * @param abilityBonus - бонус «при атаке характеристикой», которой бьёт оружие
- * @returns слагаемое эффектов (пустой список — бонуса нет)
+ * @param conditionalSources - бонусы с условием об этом оружии и листе
+ *   ({@link listWeaponConditionalSources}): в суммы статов они не входят
+ * @returns слагаемые эффектов (пустой список — бонуса нет)
  */
 function getWeaponEffectsParts(
   bonusesByRange: { melee: number; ranged: number } | undefined,
   rangeType: WeaponRangeType | undefined,
+  sourceKeys: readonly string[],
+  resolvedStats: ResolvedActorStats | undefined,
   abilityBonus = 0,
+  conditionalSources: readonly WeaponConditionalBonus[] = [],
 ): WeaponModifierPart[] {
   if (!bonusesByRange) {
     return [];
   }
 
-  const value =
-    (rangeType === 'ranged' ? bonusesByRange.ranged : bonusesByRange.melee)
-    + abilityBonus;
+  const conditionalTotal = conditionalSources.reduce(
+    (sum, source) => sum + source.value,
+    0,
+  );
 
-  if (value === 0) {
+  const total =
+    (rangeType === 'ranged' ? bonusesByRange.ranged : bonusesByRange.melee)
+    + abilityBonus
+    + conditionalTotal;
+
+  if (total === 0) {
     return [];
   }
 
-  return [
-    { key: 'effects', label: WEAPON_MODIFIER_PART_LABELS.effects, value },
-  ];
+  const bySource = new Map<string, number>();
+
+  for (const source of [
+    ...(resolvedStats?.effectBonusSources ?? []).filter((entry) =>
+      sourceKeys.includes(entry.key),
+    ),
+    ...conditionalSources,
+  ]) {
+    bySource.set(
+      source.sourceName,
+      (bySource.get(source.sourceName) ?? 0) + source.value,
+    );
+  }
+
+  const sourceParts: WeaponModifierPart[] = [...bySource]
+    .filter(([, value]) => value !== 0)
+    .map(([sourceName, value]) => ({
+      key: `${WEAPON_EFFECTS_PART_KEY}${EFFECTS_PART_KEY_SEPARATOR}${sourceName}`,
+      label: sourceName,
+      value,
+    }));
+
+  const remainder = total - sumWeaponModifierParts(sourceParts);
+
+  return remainder === 0
+    ? sourceParts
+    : [
+        ...sourceParts,
+        {
+          key: WEAPON_EFFECTS_PART_KEY,
+          label: WEAPON_MODIFIER_PART_LABELS.effects,
+          value: remainder,
+        },
+      ];
+}
+
+/**
+ * Ветка бонусов оружия по дальности.
+ *
+ * @param weapon - оружие
+ * @returns `melee` или `ranged`
+ */
+function weaponBonusRange(weapon: DnDGameItem): 'melee' | 'ranged' {
+  return weapon.rangeType === 'ranged' ? 'ranged' : 'melee';
+}
+
+/**
+ * Бонусы эффектов с условием об оружии и листе, которые достаются этому
+ * оружию: «+1 к атаке безоружным ударом», «+2 к урону не безоружной
+ * атакой». Часть условия о листе проверил конвейер, части об оружии
+ * сверяются здесь — тем же правилом, что в броске.
+ *
+ * @param resolvedStats - итоговые статы
+ * @param weapon - оружие
+ * @param kind - атака или урон
+ * @returns бонусы этого оружия
+ */
+function listWeaponConditionalSources(
+  resolvedStats: ResolvedActorStats | undefined,
+  weapon: DnDGameItem,
+  kind: WeaponConditionalBonus['kind'],
+): WeaponConditionalBonus[] {
+  const range = weaponBonusRange(weapon);
+
+  return (resolvedStats?.weaponConditionalBonuses ?? []).filter(
+    (bonus) =>
+      bonus.kind === kind
+      && bonus.ranges.includes(range)
+      && weaponMatchesConditionParts(bonus.weaponConditions, weapon),
+  );
 }
 
 /**
@@ -785,12 +965,19 @@ function getWeaponCustomBonusParts(
     return [];
   }
 
-  const context = getWeaponBonusContext(actor, resolvedStats);
+  const context = buildWeaponCustomBonusContext(actor, resolvedStats);
 
   return parsed.map((bonus) => ({
     key: `custom-${bonus.id}`,
-    label: bonus.label.trim() || WEAPON_MODIFIER_PART_LABELS.customUnnamed,
+    label: getCustomBonusDisplayLabel(
+      bonus,
+      WEAPON_MODIFIER_PART_LABELS.customUnnamed,
+      context,
+    ),
     value: getCustomBonusValue(context, bonus),
+    ...(isCustomBonusActive(context, bonus)
+      ? {}
+      : { note: WEAPON_INACTIVE_CUSTOM_BONUS_NOTE }),
   }));
 }
 
@@ -831,7 +1018,14 @@ export function describeWeaponAttack(
     ...getWeaponFlatBonusParts(weapon.attackBonus),
     ...getWeaponMagicParts(weapon),
     ...getWeaponAmmunitionParts(weapon),
-    ...getWeaponEffectsParts(resolvedStats?.attackBonuses, weapon.rangeType),
+    ...getWeaponEffectsParts(
+      resolvedStats?.attackBonuses,
+      weapon.rangeType,
+      [`attack.${weaponBonusRange(weapon)}`],
+      resolvedStats,
+      0,
+      listWeaponConditionalSources(resolvedStats, weapon, 'attack'),
+    ),
     ...getWeaponCustomBonusParts(
       weapon.attackCustomBonuses,
       actor,
@@ -898,7 +1092,16 @@ export function describeWeaponDamage(
     ...getWeaponEffectsParts(
       resolvedStats?.damageBonuses,
       weapon.rangeType,
+      [
+        `damage.${weaponBonusRange(weapon)}`,
+        buildAbilityDamageSourceKey(
+          weaponBonusRange(weapon),
+          resolveWeaponAttackAbility(actor, weapon, resolvedStats),
+        ),
+      ],
+      resolvedStats,
       resolveAbilityDamageBonus(actor, weapon, resolvedStats),
+      listWeaponConditionalSources(resolvedStats, weapon, 'damage'),
     ),
     ...getWeaponCustomBonusParts(
       weapon.damageCustomBonuses,

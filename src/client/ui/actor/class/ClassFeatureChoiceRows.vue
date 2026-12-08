@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import type { TypedWebSocketClient } from '@vtt/shared';
 
+  import type { CounterOption } from '../counterEditorTypes';
   import type { SpellOption } from '../grantedSpellsEditorTypes';
   import type { EditableClassFeatureChoice } from './classEditorTypes';
 
@@ -36,10 +37,14 @@
     defineProps<{
       /** Заклинания компендиума по пакам — для подсказок связывания. */
       availableSpells?: SpellOption[];
+      /**
+       * Ресурсы записи — для «без ячейки за счёт ресурса» у выдачи заклинаний.
+       */
+      counterOptions?: CounterOption[];
       /** Сокет для окна выбора заклинания из компендиума. */
       socket?: TypedWebSocketClient | null;
     }>(),
-    { availableSpells: () => [], socket: null },
+    { availableSpells: () => [], socket: null, counterOptions: () => [] },
   );
 
   const emit = defineEmits<{
@@ -338,6 +343,7 @@
             :titles="CLASS_OPTION_MECHANICS_TITLES"
             :effects-modal-id="`class-option-effect-form-modal-${choice.uid}`"
             :available-spells="props.availableSpells"
+            :counter-options="props.counterOptions"
             :socket="props.socket"
             @open-spell="forwardOpenSpell"
           />

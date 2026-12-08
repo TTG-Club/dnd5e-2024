@@ -12,7 +12,11 @@
 
 import type { EffectDuration } from '@vtt/shared';
 
-import type { ActiveEffect, EffectSaveTiming } from './activeEffectTypes.js';
+import type {
+  ActiveEffect,
+  EffectEscape,
+  EffectSaveTiming,
+} from './activeEffectTypes.js';
 import type { CreatureCategory } from './creatureTypes.js';
 import type {
   DnDEquipmentCategory,
@@ -39,6 +43,7 @@ import type {
   EffectTriggerSave,
   EffectTriggerSaveMode,
   EffectTriggerTempHpAction,
+  EffectTriggerVariant,
 } from './effectTriggerTypes.js';
 import type { SaveDamageDefense } from './saveDamage.js';
 import type { SceneSight } from './sceneSight.js';
@@ -110,6 +115,7 @@ import {
   findUnresolvedSaveDc,
   formatUnresolvedSaveDcNote,
 } from './effectSaveDcProblem.js';
+import { SOURCE_SAVE_DC } from './effectSchemaParts.js';
 import { advanceEffectStage, formatEffectStageLabel } from './effectStages.js';
 import {
   isClientAttackRollTrigger,
@@ -132,9 +138,11 @@ import {
   MAX_HP_REDUCTION_NEVER_ENDS,
   MIN_REVIVE_HP,
   PRESENCE_TRIGGER_EVENTS,
+  resolveTriggerVariant,
   SELF_EFFECT_ACTIONS,
   triggerAsksPermission,
   triggerChanceHolds,
+  triggerHasVariants,
 } from './effectTriggerTypes.js';
 import {
   buildTriggerUsageScope,
@@ -171,6 +179,7 @@ import {
   isTriggerConditionMet,
   listConditionCountedTags,
   resolveEventDamageTaken,
+  withActiveTurn,
   withCombatRound,
   withSceneSight,
 } from './triggerConditions.js';
@@ -267,7 +276,8 @@ export function admitTrigger(
     && triggerChanceHolds(source.trigger)
     // Реакцию и бонусное действие под запретом не тратят: срабатывание не
     // выполняется и лимит не расходует
-    && resolveActionCostBlock(entity, source.trigger.cost) === null;
+    && resolveActionCostBlock(entity, source.trigger.cost, [], inCombat)
+      === null;
 
   if (!passes) {
     return false;
@@ -323,6 +333,75 @@ function findUnresolvedTriggerSaveDc(
         resolveTriggerSaveDc(save, { entity, eventData }),
       )
     : null;
+}
+
+/** Строка сводки о выбранном варианте срабатывания */
+export const TRIGGER_VARIANT_CHAT_NOTES = {
+  chosen: 'выбран вариант',
+  gone: 'выбранного варианта уже нет — срабатывание отменено',
+} as const;
+
+/**
+ * Строка сводки чата: какой вариант срабатывания выбрал владелец.
+ *
+ * @param effectName - название эффекта
+ * @param variant - выбранный вариант
+ * @returns строка сводки
+ */
+export function formatTriggerVariantNote(
+  effectName: string,
+  variant: EffectTriggerVariant,
+): string {
+  return `${effectName}: ${TRIGGER_VARIANT_CHAT_NOTES.chosen} «${variant.label}»`;
+}
+
+/**
+ * Срабатывание с источником, где вместо вариантов — выбранный вариант: дальше
+ * оно идёт обычным конвейером ({@link resolveTriggerVariant}). Срабатывание
+ * без вариантов возвращается как есть — подготовка может прийти дважды.
+ *
+ * @param source - срабатывание с источником
+ * @param variant - выбранный вариант
+ * @returns срабатывание выбранного варианта
+ */
+export function withTriggerVariant(
+  source: EffectTriggerSource,
+  variant: EffectTriggerVariant,
+): EffectTriggerSource {
+  return triggerHasVariants(source.trigger)
+    ? { ...source, trigger: resolveTriggerVariant(source.trigger, variant) }
+    : source;
+}
+
+/**
+ * Можно ли предложить вариант владельцу: его условие выполняется, а Сл его
+ * спасброска есть из чего посчитать — бросок против нуля был бы успехом у
+ * любого. Цену проверяет тот, кто спрашивает: разбор цены нужен ему и для
+ * вопроса.
+ *
+ * @param entity - субъект срабатывания
+ * @param source - срабатывание с вариантами и источником
+ * @param variant - вариант
+ * @param eventData - данные события
+ * @returns `true`, если вариант попадёт в вопрос
+ */
+export function isTriggerVariantAvailable(
+  entity: DnDSceneEntity,
+  source: EffectTriggerSource,
+  variant: EffectTriggerVariant,
+  eventData: TriggerEventData = {},
+): boolean {
+  return (
+    isTriggerConditionMet(entity, variant, {
+      ...eventData,
+      sourceId: source.effect.sourceActorId,
+    })
+    && findUnresolvedTriggerSaveDc(
+      entity,
+      withTriggerVariant(source, variant),
+      eventData,
+    ) === null
+  );
 }
 
 /**
@@ -1036,7 +1115,8 @@ function buildTagEffect(action: EffectTriggerApplyTagAction): ActiveEffect {
       ? { durationFormula: action.durationFormula }
       : {}),
     changes: [],
-    flags: [],
+    // Флаги отметки: «без провоцированных атак до начала своего хода»
+    flags: action.flags ?? [],
     tag: action.tag,
   });
 }
@@ -1202,21 +1282,61 @@ function buildActionTag(
 }
 
 /**
+ * Выход из состояния, наложенного срабатыванием: Сл «источника» (0) без
+ * формулы становится Сл спасброска самого срабатывания — тем же числом, против
+ * которого бросали. Так «Схвачен» от «удара и захвата» несёт Сл вырывания сам,
+ * как захват приёмом, а ведущего не спрашивают. Без спасброска брать Сл
+ * неоткуда — выход остаётся как есть (у захвата его Сл называет бросающий).
+ *
+ * @param escape - выход состояния или автора
+ * @param trigger - срабатывание, которое накладывает состояние (с числами
+ *   владельца в Сл)
+ * @param entity - кто бросал спасбросок срабатывания
+ * @param eventDamage - урон события для `@damage`
+ * @returns выход с Сл
+ */
+function withTriggerSaveEscapeDc(
+  escape: EffectEscape | undefined,
+  trigger: EffectTrigger,
+  entity: DnDSceneEntity,
+  eventDamage: number | undefined,
+): EffectEscape | undefined {
+  const check = escape?.check;
+
+  if (
+    !escape
+    || !check
+    || !trigger.save
+    || check.dc !== SOURCE_SAVE_DC
+    || check.dcFormula !== undefined
+  ) {
+    return escape;
+  }
+
+  return {
+    ...escape,
+    check: { ...check, dc: resolveSaveDc(trigger.save, entity, eventDamage) },
+  };
+}
+
+/**
  * Что кладёт на субъекта действие наложения: копию эффекта, отметку или
  * состояние.
  *
  * @param entity - получатель
  * @param action - действие наложения
- * @param effect - эффект, чьё срабатывание выполняется
+ * @param source - срабатывание с эффектом, который его несёт
  * @param options - откуда пришли наложения
  * @returns длящийся эффект либо `null`, если класть нечего
  */
 function buildActionStatus(
   entity: DnDSceneEntity,
   action: StatusTriggerAction,
-  effect: ActiveEffect,
+  source: EffectTriggerSource,
   options: EntryEffectOptions,
 ): ActiveEffect | null {
+  const { effect } = source;
+
   if (action.type === 'applySelf') {
     const copy = buildEffectStatusCopy(effect, options.sourceAreaId);
 
@@ -1262,7 +1382,15 @@ function buildActionStatus(
   // Выход самого состояния (захват) уступает выходу автора, а запертому
   // состоянию не положен вовсе: его снимает только то, что наложило
   const { escape: conditionEscape, ...conditionBase } = condition;
-  const escape = action.escape ?? (action.locked ? undefined : conditionEscape);
+
+  // Сл выхода «Сл источника» (0) у срабатывания со спасброском — Сл этого
+  // спасброска: захват срабатыванием держит так же, как захват приёмом
+  const escape = withTriggerSaveEscapeDc(
+    action.escape ?? (action.locked ? undefined : conditionEscape),
+    source.trigger,
+    entity,
+    options.eventDamage,
+  );
 
   return bindStatusToSource(
     withInitializedDuration({
@@ -2131,7 +2259,7 @@ export function applyTriggerEffectActions(
       continue;
     }
 
-    const status = buildActionStatus(entity, action, source.effect, options);
+    const status = buildActionStatus(entity, action, source, options);
 
     // Иммунитет к состоянию — как при наложении атакой: срабатывание — такой
     // же путь наложения, и обходить статблок оно не должно
@@ -3165,12 +3293,19 @@ export interface SelfTriggerReport {
   results: EntryEffectResult[];
 }
 
+/** Ответ владельца на вопрос одного срабатывания */
+export interface SelfTriggerAnswer {
+  /** Выбранные варианты цены; у срабатывания без цены набор пустой */
+  pickIds: ReadonlySet<string>;
+  /** Выбранный вариант срабатывания «на выбор» */
+  variantId?: string;
+}
+
 /**
  * Ответы владельца на вопросы срабатываний, заданные заранее: ключ
- * срабатывания ({@link selfTriggerKey}) — выбранные варианты цены; у
- * срабатывания без цены набор пустой. Нет ключа — согласия нет.
+ * срабатывания ({@link selfTriggerKey}) — его ответ. Нет ключа — согласия нет.
  */
-export type SelfTriggerAnswers = ReadonlyMap<string, ReadonlySet<string>>;
+export type SelfTriggerAnswers = ReadonlyMap<string, SelfTriggerAnswer>;
 
 /**
  * Ключ срабатывания в ответах владельца: источник эффекта и срабатывание.
@@ -3185,37 +3320,94 @@ export function selfTriggerKey(source: EffectTriggerSource): string {
 /**
  * Цена срабатывания, о котором владельца спросили заранее: списывается по его
  * ответу. Цена не по карману, согласия нет или выбранного варианта уже не
- * стало — срабатывание не состоится, и об этом есть строка сводки.
+ * стало — срабатывание не состоится, и об этом есть строка сводки. У
+ * срабатывания «на выбор» платится цена выбранного варианта, и сводка
+ * называет вариант.
  *
  * @param entity - субъект (меняется)
- * @param source - срабатывание с источником
- * @param pickIds - ответ владельца; нет — согласия не было
+ * @param rawSource - срабатывание с источником
+ * @param answer - ответ владельца; нет — согласия не было
  * @returns срабатывание с числами либо строка сводки — почему оно отменено
  */
 function settleAnsweredTriggerPay(
   entity: DnDSceneEntity,
-  source: EffectTriggerSource,
-  pickIds: ReadonlySet<string> | undefined,
+  rawSource: EffectTriggerSource,
+  answer: SelfTriggerAnswer | undefined,
 ): PreparedTriggerSource | string {
+  const { name } = rawSource.effect;
+
+  // Цену не по карману владельцу не предлагали — ответа нет не из-за отказа.
+  // У срабатывания «на выбор» своей цены нет: варианты не по карману в вопрос
+  // не попали
+  const unaffordable = describeTriggerShortfall(entity, rawSource);
+
+  if (unaffordable) {
+    return unaffordable;
+  }
+
+  if (!answer) {
+    return `${name}: ${TRIGGER_ASK_CHAT_NOTES.declined}`;
+  }
+
+  const variant = rawSource.trigger.variants?.find(
+    (entry) => entry.id === answer.variantId,
+  );
+
+  if (triggerHasVariants(rawSource.trigger) && !variant) {
+    return `${name}: ${TRIGGER_VARIANT_CHAT_NOTES.gone}`;
+  }
+
+  const source = variant ? withTriggerVariant(rawSource, variant) : rawSource;
+  const settled = settleAnsweredSourcePay(entity, source, answer.pickIds);
+
+  return variant && typeof settled !== 'string'
+    ? {
+        ...settled,
+        notes: [formatTriggerVariantNote(name, variant), ...settled.notes],
+      }
+    : settled;
+}
+
+/**
+ * Цена срабатывания без вариантов по выбору владельца.
+ *
+ * @param entity - субъект (меняется)
+ * @param source - срабатывание с источником
+ * @param pickIds - выбранные варианты цены
+ * @returns срабатывание с числами либо строка сводки — почему оно отменено
+ */
+function settleAnsweredSourcePay(
+  entity: DnDSceneEntity,
+  source: EffectTriggerSource,
+  pickIds: ReadonlySet<string>,
+): PreparedTriggerSource | string {
+  return (
+    describeTriggerShortfall(entity, source)
+    ?? payTriggerPrice(entity, source, pickIds)
+    ?? `${source.effect.name}: ${TRIGGER_ASK_CHAT_NOTES.payGone}`
+  );
+}
+
+/**
+ * Строка сводки «цена не по карману» для срабатывания с ценой.
+ *
+ * @param entity - субъект: по его листу считается цена
+ * @param source - срабатывание с источником
+ * @returns строка сводки либо `null`, если цены нет или её хватает
+ */
+function describeTriggerShortfall(
+  entity: DnDSceneEntity,
+  source: EffectTriggerSource,
+): string | null {
   const { pay } = source.trigger;
-  const { name } = source.effect;
 
   const shortfall = pay
     ? planEffectPay(entity, pay, buildTriggerPayContext(source)).shortfall
     : null;
 
-  if (shortfall !== null) {
-    return `${name}: ${TRIGGER_ASK_CHAT_NOTES.unaffordable} (${shortfall})`;
-  }
-
-  if (!pickIds) {
-    return `${name}: ${TRIGGER_ASK_CHAT_NOTES.declined}`;
-  }
-
-  return (
-    payTriggerPrice(entity, source, pickIds)
-    ?? `${name}: ${TRIGGER_ASK_CHAT_NOTES.payGone}`
-  );
+  return shortfall === null
+    ? null
+    : `${source.effect.name}: ${TRIGGER_ASK_CHAT_NOTES.unaffordable} (${shortfall})`;
 }
 
 /** С чем выполняются срабатывания на самой сущности */
@@ -3267,6 +3459,11 @@ export function settleSelfTriggerSources(
     // О срабатывании спросили владельца заранее: решает его ответ
     const answered =
       answers !== undefined && triggerAsksPermission(source.trigger);
+
+    // Вариант выбирает только человек: без вопроса выполнять нечего
+    if (!answered && triggerHasVariants(source.trigger)) {
+      continue;
+    }
 
     // Лимит и заряд срабатывание с ценой или вопросом тратит после оплаты и
     // согласия: не хватило ресурса или отказались — «раз в ход» остаётся
@@ -3492,13 +3689,16 @@ export function runAttackRollTriggers(
   options: AttackRollTriggerOptions = {},
 ): AttackRollTriggersResult {
   const eventData = withSceneSight(
-    withCombatRound(
-      {
-        other: options.other,
-        roll: options.roll,
-        ...(options.attack ? { attack: options.attack } : {}),
-      },
-      options.combatRound,
+    withActiveTurn(
+      withCombatRound(
+        {
+          other: options.other,
+          roll: options.roll,
+          ...(options.attack ? { attack: options.attack } : {}),
+        },
+        options.combatRound,
+      ),
+      options.activeTurnActorId,
     ),
     options.sight,
   );
@@ -3605,7 +3805,10 @@ export function runSpellCastTriggers(
   return runClientCarrierTriggers(
     entity,
     listSpellCastSources(entity),
-    withCombatRound({ spell: options.spell }, options.combatRound),
+    withActiveTurn(
+      withCombatRound({ spell: options.spell }, options.combatRound),
+      options.activeTurnActorId,
+    ),
     options,
   );
 }

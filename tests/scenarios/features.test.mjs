@@ -218,14 +218,13 @@ describe('каталог: классы и черты', () => {
      * Прибавка эффектов в разборе урона оружия.
      *
      * @param {object} weapon - оружие
-     * @returns {number} прибавка строки «Эффекты»
+     * @returns {number} прибавка строк эффектов (по строке на эффект)
      */
-    const effectsPart = (weapon) => {
-      const parts = engine.describeWeaponDamage(barbarian, weapon, stats);
-      const effects = parts.find((part) => part.key === 'effects');
-
-      return effects ? effects.value : 0;
-    };
+    const effectsPart = (weapon) =>
+      engine
+        .describeWeaponDamage(barbarian, weapon, stats)
+        .filter((part) => part.key.startsWith(engine.WEAPON_EFFECTS_PART_KEY))
+        .reduce((total, part) => total + part.value, 0);
 
     const weapon = (name, overrides) => ({
       id: name,

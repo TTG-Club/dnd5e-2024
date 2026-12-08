@@ -1,39 +1,26 @@
 <script setup lang="ts">
-  import type { WeaponIconResult } from '../../composables/useWeaponIcon';
+  import type { WeaponRangeType } from '@vtt/shared/system/dnd.js';
 
   import { computed } from 'vue';
 
-  import {
-    DEFAULT_WEAPON_ICON,
-    useWeaponIcon,
-  } from '../../composables/useWeaponIcon';
+  import { resolveWeaponIcon } from '@vtt/shared/system/dnd.js';
 
   const props = defineProps<{
     /** Ключ базового типа оружия */
     baseType?: string;
+    /** Дальность боя самого оружия */
+    rangeType?: WeaponRangeType;
   }>();
 
-  const { getWeaponIcon } = useWeaponIcon();
-
-  /**
-   * Результат определения иконки по baseType
-   */
-  const iconResult = computed<WeaponIconResult>(() =>
-    getWeaponIcon(props.baseType),
+  /** Значок по дальности боя: меч для ближнего, лук для дальнобойного */
+  const iconName = computed(() =>
+    resolveWeaponIcon({
+      rangeType: props.rangeType,
+      baseType: props.baseType,
+    }),
   );
 </script>
 
 <template>
-  <!-- eslint-disable-next-line vue/no-v-html -- svg берётся из реестра иконок системы, а не из пользовательского ввода -->
-  <span
-    v-if="iconResult.svgContent"
-    class="inline-flex shrink-0 items-center justify-center"
-    v-html="iconResult.svgContent"
-  />
-
-  <!-- Стандартная Iconify-иконка -->
-  <UIcon
-    v-else
-    :name="iconResult.iconName ?? DEFAULT_WEAPON_ICON"
-  />
+  <UIcon :name="iconName" />
 </template>

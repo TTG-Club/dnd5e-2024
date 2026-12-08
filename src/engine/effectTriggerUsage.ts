@@ -480,6 +480,23 @@ export function pruneTriggerUsage(
 }
 
 /**
+ * Журнал без счётчиков хода и раунда — для субъекта вне боя: сбросить их
+ * некому, а ограничивать они ничего не должны. Так следующий бой начнётся с
+ * нуля, даже если прошлый удалили посреди хода (хука конца боя у ядра нет).
+ *
+ * @param entity - субъект
+ * @returns журнал без них либо `null`, если снимать нечего
+ */
+export function pruneCombatTriggerUsage(
+  entity: DnDSceneEntity,
+): EffectTriggerUsageLedger | null {
+  const before = Object.keys(readTriggerUsage(entity)).length;
+  const kept = pruneTriggerUsage(entity, COMBAT_LIMIT_PERIODS) ?? {};
+
+  return Object.keys(kept).length === before ? null : kept;
+}
+
+/**
  * Сбрасывает счётчики указанных периодов.
  *
  * @param entity - субъект

@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import type { TypedWebSocketClient } from '@vtt/shared';
 
+  import type { CounterOption } from '../counterEditorTypes';
   import type { SpellOption } from '../grantedSpellsEditorTypes';
   import type { EditableSubclass } from './classEditorTypes';
 
@@ -16,6 +17,10 @@
     FEAT_GRANTS_LABELS,
     FORM_FIELD_LABELS,
   } from '../constants';
+  import {
+    buildCounterOptions,
+    mergeCounterOptions,
+  } from '../counterEditorTypes';
   import CounterRowsEditor from '../CounterRowsEditor.vue';
   import EditorNestedSection from '../EditorNestedSection.vue';
   import SourceField from '../SourceField.vue';
@@ -30,6 +35,10 @@
   const props = defineProps<{
     /** Заклинания компендиума по пакам — для подсказок связывания. */
     availableSpells?: SpellOption[];
+    /**
+     * Ресурсы записи — для «без ячейки за счёт ресурса» у выдачи заклинаний.
+     */
+    counterOptions?: CounterOption[];
     /**
      * Сокет для окна выбора заклинания из компендиума. Без него добавить
      * заклинание нечем: другого способа завести запись у редактора нет.
@@ -51,6 +60,22 @@
 
   const selected = computed<EditableSubclass | null>(
     () => subclasses.value[selectedIndex.value] ?? null,
+  );
+
+  /**
+   * Ресурсы для «без ячейки за счёт ресурса» у умений подкласса: ресурсы
+   * класса и ресурсы самого подкласса с его умениями.
+   */
+  const subclassCounterOptions = computed(() =>
+    mergeCounterOptions(
+      props.counterOptions ?? [],
+      buildCounterOptions(
+        selected.value?.counters ?? [],
+        ...(selected.value?.features ?? []).map(
+          (feature) => feature.grants.counters,
+        ),
+      ),
+    ),
   );
 
   /** Добавляет подкласс и выбирает его. */
@@ -190,6 +215,7 @@
           ref="featureRows"
           v-model="selected.features"
           :available-spells="availableSpells"
+          :counter-options="subclassCounterOptions"
           :socket="socket"
           @open-spell="forwardOpenSpell"
         />

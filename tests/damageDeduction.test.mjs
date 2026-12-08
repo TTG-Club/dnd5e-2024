@@ -116,12 +116,25 @@ describe('вычет кости из урона', () => {
       props: {},
       selectedSpellLevel: { value: 0 },
       scaleDamageFormula: engine.scaleDamageFormula,
-      doubleDiceInFormula: engine.doubleDiceInFormula,
-      isDeductionFormula: engine.isDeductionFormula,
+      resolveCriticalDamageFormula: engine.resolveCriticalDamageFormula,
       toRollerFormula: engine.toRollerFormula,
       raiseDiceToMinimum: engine.raiseDiceToMinimum,
+      rerollLowDice: engine.rerollLowDice,
+      rollSingleDie: () => 1,
+      // Пометка о поменянных костях — как у окна: пусто, если костей нет
+      buildDiceNote: (adjustments) => {
+        const diceNote = engine.formatDieAdjustments(adjustments);
+
+        return diceNote ? { diceNote } : {};
+      },
       rollOnRollParts: { value: (parts) => applied.push(...parts) },
     };
+
+    ports.resolvePartRollFormula = await loadHandler(
+      modalPath,
+      'resolvePartRollFormula',
+      ports,
+    );
 
     const rollParts = await loadHandler(
       modalPath,

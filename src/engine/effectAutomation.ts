@@ -4,8 +4,9 @@
  * и иммунитета цели к состоянию. Заменяет прежний модуль «райдеров» — теперь
  * спас и урон живут на самом `ActiveEffect`, а не на отдельной обёртке.
  *
- * Рантайм-импорт один — гейты `effectTriggers.ts`, у которого нет зависимостей
- * от пайплайна эффектов: цикла не возникает.
+ * Рантайм-импорты — гейты `effectTriggers.ts` и справочник состояний
+ * `conditionTemplates.ts`: у обоих нет зависимостей от пайплайна эффектов,
+ * цикла не возникает.
  */
 
 import type { ActiveEffect } from './activeEffectTypes.js';
@@ -13,10 +14,15 @@ import type { ConditionRef } from './conditionKeys.js';
 import type { EffectTrigger } from './effectTriggerTypes.js';
 import type { SkillType } from './types.js';
 
+import { isPerSourceCondition } from './conditionTemplates.js';
 import {
   resolveEffectLandingGates,
   resolveGateScale,
 } from './effectTriggers.js';
+import {
+  listTriggerBranches,
+  mapTriggerBranches,
+} from './effectTriggerTypes.js';
 
 /**
  * Проверяет, иммунна ли цель к состоянию.
@@ -61,9 +67,16 @@ export function effectIdentityKey(effect: ActiveEffect): string {
       : `tag:${effect.tag}`;
   }
 
-  return effect.conditionKey
-    ? `condition:${effect.conditionKey}`
-    : `name:${effect.name.trim().toLowerCase()}`;
+  if (!effect.conditionKey) {
+    return `name:${effect.name.trim().toLowerCase()}`;
+  }
+
+  // «Схвачен» держит наложивший: захват волка и захват монаха — два разных
+  // состояния, а повторный захват тем же держащим обновляет своё. Без
+  // наложившего (повешено рукой) — одно общее, как у прочих состояний
+  return effect.sourceActorId && isPerSourceCondition(effect.conditionKey)
+    ? `condition:${effect.conditionKey}:${effect.sourceActorId}`
+    : `condition:${effect.conditionKey}`;
 }
 
 /**
@@ -172,7 +185,7 @@ export function resolveEffectSaveDc(dc: number, sourceDc: number): number {
  * @returns `true`, если хоть одно срабатывание ждёт Сл источника
  */
 function hasSourceTriggerSaveDc(effect: ActiveEffect): boolean {
-  return (effect.triggers ?? []).some(
+  return (effect.triggers ?? []).flatMap(listTriggerBranches).some(
     (trigger) =>
       trigger.save?.dc === 0
       || trigger.actions.some(
@@ -298,7 +311,13 @@ export function stampSourceTurnSaveDc(
           },
         }
       : recurringDamage,
-    triggers: triggers?.map((trigger) => stampTriggerSaveDc(trigger, sourceDc)),
+    // Варианты срабатывания «на выбор» несут свои спасброски — Сл источника
+    // проставляется и им
+    triggers: triggers?.map((trigger) =>
+      mapTriggerBranches(trigger, (branch) =>
+        stampTriggerSaveDc(branch, sourceDc),
+      ),
+    ),
   };
 }
 

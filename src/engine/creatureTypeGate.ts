@@ -18,7 +18,11 @@ import type { DnDSceneEntity } from './dndEntities.js';
 
 import { isCreatureEntity } from '@vtt/shared';
 
-import { listLiveEffects } from './activeEffectTypes.js';
+import {
+  CREATURE_TYPE_CHANGE_KEY,
+  CREATURE_TYPE_EXTRA_CHANGE_KEY,
+  listLiveEffects,
+} from './activeEffectTypes.js';
 import { isCreatureCategory } from './consts.js';
 
 /**
@@ -67,17 +71,6 @@ export function parseTargetTypeToken(
 
   return isCreatureCategory(parsed) ? parsed : undefined;
 }
-
-/** Ключ строки изменения, меняющей тип существа */
-export const CREATURE_TYPE_CHANGE_KEY = 'creatureType';
-
-/**
- * Ключ строки изменения, ДОБАВЛЯЮЩЕЙ тип существа: «получаете тип существа
- * цели в дополнение к собственному». Отдельный ключ, а не режим: у строки
- * `creatureType` режим не читается, и старые записи с режимом «Добавить»
- * продолжают тип заменять.
- */
-export const CREATURE_TYPE_EXTRA_CHANGE_KEY = 'creatureType.extra';
 
 /**
  * Дополнительные типы существа от действующих эффектов: условия по типу

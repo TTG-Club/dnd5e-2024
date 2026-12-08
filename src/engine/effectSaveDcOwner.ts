@@ -21,6 +21,7 @@ import {
   listTriggerSaveDcs,
   mapTriggerSaveDcs,
   saveDcFormulaUsesSpellDc,
+  saveDcFormulaUsesUnarmedDc,
 } from './effectSaveDc.js';
 import { buildResolvedFormulaContext } from './resolvedFormulaContext.js';
 import { bindSaveDcFormula } from './sourceFormulaBinding.js';
@@ -28,6 +29,8 @@ import {
   calculateCreatureSpellBlockNumbers,
   DEFAULT_CREATURE_SPELL_SAVE_DC,
 } from './spellUtils.js';
+import { resolveUnarmedManeuverDc } from './unarmedManeuver.js';
+import { buildEntityUnarmedStrike } from './unarmedStrike.js';
 
 /**
  * Сл заклинаний сущности — то, что подставляет `@spellDc`. У персонажа — Сл
@@ -64,9 +67,23 @@ export function buildOwnerSaveDcContext(
   // «8 + @prof + @mod.feat» читает ту Харизму, что показывает лист
   const context = buildResolvedFormulaContext(owner);
 
-  return formulas.some(saveDcFormulaUsesSpellDc)
-    ? { ...context, spellSaveDc: resolveEntitySpellSaveDc(owner) }
-    : context;
+  return {
+    ...context,
+    ...(formulas.some(saveDcFormulaUsesSpellDc)
+      ? { spellSaveDc: resolveEntitySpellSaveDc(owner) }
+      : {}),
+    // Сл захвата и толчка — тем же расчётом, что у приёма удара: характеристика
+    // с заменами эффектов («Боевые искусства» — Ловкость) и бонус мастерства
+    ...(formulas.some(saveDcFormulaUsesUnarmedDc)
+      ? {
+          unarmedManeuverDc: resolveUnarmedManeuverDc(
+            owner,
+            buildEntityUnarmedStrike(owner),
+            resolveActorStats(owner),
+          ),
+        }
+      : {}),
+  };
 }
 
 /** Контекст без листа: формула из чисел и токенов события */

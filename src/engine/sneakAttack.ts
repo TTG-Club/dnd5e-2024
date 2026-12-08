@@ -23,8 +23,13 @@
  * @module system/dnd/sneakAttack
  */
 
-import type { ActiveEffect } from './activeEffectTypes.js';
+import type {
+  ActiveEffect,
+  DAMAGE_DICE_MIN_DIE_KEY,
+  DAMAGE_DICE_REROLL_KEY,
+} from './activeEffectTypes.js';
 import type { AttackDamageRecord } from './attackDamageRecord.js';
+import type { RolledDiceGroup } from './diceFormula.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 import type { RollContext } from './effectPipeline.js';
 import type { EffectTriggerLimit } from './effectTriggerTypes.js';
@@ -53,6 +58,7 @@ import {
 } from './classEffectScope.js';
 import { isAbilityType } from './consts.js';
 import { resolveDiceCountExpressions } from './diceCountExpressions.js';
+import { estimateDiceAverage } from './diceFormula.js';
 import {
   collectRollTimeChanges,
   resolveChangeValue,
@@ -91,31 +97,8 @@ export interface SneakAttackPlan {
   sourceName: string;
 }
 
-/** Кость в формуле: число (может не быть), буква, грань */
-const DICE_TERM_PATTERN = /(\d*)\s*([кдd])\s*(\d+)/gi;
-
 /** Первая кость формулы — к ней прибавляются кости Скрытой атаки */
 const FIRST_DICE_TERM_PATTERN = /(\d*)\s*([кдd])\s*(\d+)/i;
-
-/**
- * Средний итог костей формулы — по нему сравниваются источники. Числа без
- * костей не считаются: «наибольшая» Скрытая атака — по костям.
- *
- * @param formula - формула с подставленными числами
- * @returns среднее костей
- */
-export function estimateDiceAverage(formula: string): number {
-  let average = 0;
-
-  for (const match of formula.matchAll(DICE_TERM_PATTERN)) {
-    const count = match[1] ? Number(match[1]) : 1;
-    const faces = Number(match[3]);
-
-    average += (count * (faces + 1)) / 2;
-  }
-
-  return average;
-}
 
 /**
  * Прибавляет кости к первой кости формулы: «3к6» и 2 — «5к6». Отрицательная
@@ -506,12 +489,27 @@ export function resolveSneakAttackDoubleSave(
   return ability && dc !== undefined ? { ability, dc } : undefined;
 }
 
+/** Кость, которую правило поменяло после броска: что выпало и что стало */
+export interface DieAdjustment {
+  /** Как поменяли: переброс или подъём до наименьшего значения */
+  kind: 'reroll' | 'minimum';
+  /** Выпало */
+  before: number;
+  /** Стало */
+  after: number;
+}
+
 /** Брошенные кости после поднятия до наименьшего значения */
 export interface RaisedDiceRoll {
   /** Итог части */
   amount: number;
   /** Значения костей */
   values: number[];
+  /**
+   * Поменянные кости по порядку — для записи броска: игрок видит, что кость
+   * перебросили или подняли, а не только итог
+   */
+  adjustments: DieAdjustment[];
 }
 
 /**
@@ -531,7 +529,7 @@ export function raiseDiceToMinimum(
   minDie: number | undefined,
 ): RaisedDiceRoll {
   if (!minDie) {
-    return { amount, values: [...values] };
+    return { amount, values: [...values], adjustments: [] };
   }
 
   const raised = values.map((value) => Math.max(value, minDie));
@@ -541,7 +539,121 @@ export function raiseDiceToMinimum(
     0,
   );
 
-  return { amount: amount + gain, values: raised };
+  return {
+    amount: amount + gain,
+    values: raised,
+    adjustments: values.flatMap((value) =>
+      value < minDie
+        ? [{ kind: 'minimum' as const, before: value, after: minDie }]
+        : [],
+    ),
+  };
+}
+
+/**
+ * Перебрасывает кости, выпавшие не выше порога: один раз, новое значение
+ * обязательно, даже если оно хуже («Драчун в таверне»).
+ *
+ * @param amount - итог броска
+ * @param groups - кости по граням
+ * @param rerollAtMost - порог переброса; нет — кости не меняются
+ * @param rollDie - бросок одной кости этой грани
+ * @returns итог и значения костей после переброса
+ */
+export function rerollLowDice(
+  amount: number,
+  groups: ReadonlyArray<
+    Pick<RolledDiceGroup, 'sides'> & { values: readonly number[] }
+  >,
+  rerollAtMost: number | undefined,
+  rollDie: (sides: number) => number,
+): RaisedDiceRoll {
+  const values = groups.flatMap((group) =>
+    group.values.map((value) =>
+      rerollAtMost && value <= rerollAtMost && group.sides > 1
+        ? { before: value, after: rollDie(group.sides), rerolled: true }
+        : { before: value, after: value, rerolled: false },
+    ),
+  );
+
+  const gain = values.reduce((sum, die) => sum + die.after - die.before, 0);
+
+  return {
+    amount: amount + gain,
+    values: values.map((die) => die.after),
+    adjustments: values.flatMap((die) =>
+      die.rerolled
+        ? [{ kind: 'reroll' as const, before: die.before, after: die.after }]
+        : [],
+    ),
+  };
+}
+
+/** Подписи поменянных костей в записи броска */
+const DIE_ADJUSTMENT_LABELS: Record<DieAdjustment['kind'], string> = {
+  reroll: 'переброс',
+  minimum: 'не меньше',
+};
+
+/** Стрелка «выпало → стало» */
+const DIE_ADJUSTMENT_ARROW = ' → ';
+
+/**
+ * Пометка о поменянных костях для записи броска в окне и чате: «(переброс:
+ * 1 → 3; не меньше 3: 2 → 3)». Без поменянных костей — пусто.
+ *
+ * @param adjustments - поменянные кости
+ * @returns пометка с пробелом впереди либо пустая строка
+ */
+export function formatDieAdjustments(
+  adjustments: readonly DieAdjustment[],
+): string {
+  const groups = (['reroll', 'minimum'] as const).flatMap((kind) => {
+    const dice = adjustments.filter((die) => die.kind === kind);
+
+    if (dice.length === 0) {
+      return [];
+    }
+
+    const list = dice
+      .map((die) => `${die.before}${DIE_ADJUSTMENT_ARROW}${die.after}`)
+      .join(', ');
+
+    // У подъёма до наименьшего значения порог один на часть — он в подписи
+    const label =
+      kind === 'minimum'
+        ? `${DIE_ADJUSTMENT_LABELS.minimum} ${Math.max(...dice.map((die) => die.after))}`
+        : DIE_ADJUSTMENT_LABELS.reroll;
+
+    return [`${label}: ${list}`];
+  });
+
+  return groups.length > 0 ? ` (${groups.join('; ')})` : '';
+}
+
+/**
+ * Порог из строк ключа кости урона оружия: наибольшее значение строк, чьё
+ * условие выполнено в броске.
+ *
+ * @param effects - эффекты бросающего (с аурами)
+ * @param key - ключ переброса или наименьшего значения
+ * @param rollContext - контекст броска оружием
+ * @param formulaContext - числа бросающего
+ * @returns порог либо `undefined`, если строк нет
+ */
+export function resolveWeaponDiceThreshold(
+  effects: readonly ActiveEffect[],
+  key: typeof DAMAGE_DICE_REROLL_KEY | typeof DAMAGE_DICE_MIN_DIE_KEY,
+  rollContext: RollContext,
+  formulaContext: FormulaContext,
+): number | undefined {
+  const values = collectRollTimeChanges(effects, key, rollContext)
+    .map(({ change }) =>
+      Math.trunc(resolveChangeValue(change.value, formulaContext) ?? 0),
+    )
+    .filter((value) => value > 0);
+
+  return values.length > 0 ? Math.max(...values) : undefined;
 }
 
 /**

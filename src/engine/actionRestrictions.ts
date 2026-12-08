@@ -81,7 +81,7 @@ import {
   spellUsesSlot,
 } from './effectCastRule.js';
 import { collectActiveEffects, resolveActorStats } from './effectPipeline.js';
-import { readTriggerUsage } from './effectTriggerUsage.js';
+import { readTriggerUsage, writeTriggerUsage } from './effectTriggerUsage.js';
 import { SPELL_SCHOOL_KEYS, SPELL_SCHOOL_LABELS } from './spellTypes.js';
 
 /** Флаги ограничения действий */
@@ -107,6 +107,15 @@ export const ACTION_RESTRICTION_FLAGS = {
   /** Нельзя концентрироваться */
   noConcentration: 'concentration.blocked',
 } as const satisfies Record<string, EffectFlagKey>;
+
+/**
+ * Флаг «безоружный удар бонусным действием в свой ход» («Боевые искусства»
+ * монаха). Не запрет, а разрешение: удар кулаком спрашивает, действием или
+ * бонусным действием он идёт (`planWeaponAttack`), а трата бонусного
+ * действия у носителя с флагом пишется в счётчики хода — иначе не узнать,
+ * свободно ли оно.
+ */
+export const UNARMED_BONUS_ACTION_FLAG: EffectFlagKey = 'unarmed.bonusAction';
 
 /** Запрет колдовства: что запрещено и чем */
 type SpellcastingRestriction =
@@ -219,18 +228,73 @@ function findBlockingFlag(
  */
 type TurnSpendCost = Extract<EffectActionCost, 'action' | 'bonus' | 'move'>;
 
+/** Начало ключей всех отметок траты хода в общих счётчиках носителя */
+const TURN_SPEND_KEY_PREFIX = 'turnSpend|';
+
 /** Ключи счётчиков трат хода в общих счётчиках носителя */
 const TURN_SPEND_KEYS: Record<TurnSpendCost, string> = {
-  action: 'turnSpend|action',
-  bonus: 'turnSpend|bonus',
-  move: 'turnSpend|move',
+  action: `${TURN_SPEND_KEY_PREFIX}action`,
+  bonus: `${TURN_SPEND_KEY_PREFIX}bonus`,
+  move: `${TURN_SPEND_KEY_PREFIX}move`,
 };
 
 /** Трата, которой объявляют второй удар под «одной атакой за ход» */
 const BONUS_ACTION_COST: TurnSpendCost = 'bonus';
 
 /** Ключ счётчика атак действием «Атака» за ход */
-const ATTACK_SPEND_KEY = 'turnSpend|attack';
+const ATTACK_SPEND_KEY = `${TURN_SPEND_KEY_PREFIX}attack`;
+
+/**
+ * Ключ счётчика ударов из запаса бесплатных ударов за ход («Шквал ударов»):
+ * запас минус потраченное — сколько ударов ещё не стоят хода. Счётчик хода
+ * обнуляет сервер в конце хода, сам запас лежит на эффекте до конца хода
+ */
+const FREE_STRIKE_SPEND_KEY = `${TURN_SPEND_KEY_PREFIX}freeStrike`;
+
+/**
+ * Счётчики трат хода носителя, которые сейчас что-то значат. Вне боя хода
+ * нет: отметка, оставшаяся от прошлого боя (бой удалили посреди хода, а
+ * обнуляет её только конец хода), не запрещает и не считается — иначе
+ * заклинание «после попадания» молча не накладывалось бы до следующего боя.
+ *
+ * @param entity - носитель
+ * @param inCombat - участвует ли носитель в идущем бою
+ * @returns счётчики; вне боя — пусто
+ */
+function readTurnSpendLedger(
+  entity: DnDSceneEntity,
+  inCombat: boolean,
+): EffectTriggerUsageLedger {
+  return inCombat ? readTriggerUsage(entity) : {};
+}
+
+/**
+ * Снимает с носителя отметки трат хода — в начале его хода. Обычно их
+ * обнуляет конец хода, но бой, удалённый посреди хода, оставляет их, и в
+ * новом бою первый ход носителя начинался бы с «бонусное действие уже
+ * потрачено». Новый ход траты прошлого не наследует. Пишет в сущность сервера,
+ * как и остальной сброс счётчиков на границе хода.
+ *
+ * @param entity - носитель, чей ход начинается
+ * @returns `true`, если что-то снято
+ */
+export function clearTurnSpends(entity: DnDSceneEntity): boolean {
+  const ledger = readTriggerUsage(entity);
+
+  const kept = Object.fromEntries(
+    Object.entries(ledger).filter(
+      ([key]) => !key.startsWith(TURN_SPEND_KEY_PREFIX),
+    ),
+  );
+
+  if (Object.keys(kept).length === Object.keys(ledger).length) {
+    return false;
+  }
+
+  writeTriggerUsage(entity, kept);
+
+  return true;
+}
 
 /** Трата, которой совершается действие «Атака» */
 const ATTACK_ACTION_COST: RestrictedActionCost = 'action';
@@ -305,13 +369,13 @@ function wasSpent(ledger: EffectTriggerUsageLedger, key: string): boolean {
  * Флаг «за ход одно из», если он запрещает трату: в этот ход уже была другая
  * трата из его набора.
  *
- * @param entity - носитель
+ * @param ledger - счётчики трат хода носителя ({@link readTurnSpendLedger})
  * @param flags - действующие флаги
  * @param cost - трата
  * @returns флаг либо `undefined`
  */
 function findTurnSpendBlock(
-  entity: DnDSceneEntity,
+  ledger: EffectTriggerUsageLedger,
   flags: ReadonlySet<string>,
   cost: EffectActionCost,
 ): EffectFlagKey | undefined {
@@ -327,8 +391,6 @@ function findTurnSpendBlock(
     return undefined;
   }
 
-  const ledger = readTriggerUsage(entity);
-
   return rules.find((rule) =>
     rule.costs.some(
       (other) => other !== cost && wasSpent(ledger, TURN_SPEND_KEYS[other]),
@@ -342,30 +404,36 @@ function findTurnSpendBlock(
  *
  * @param entity - носитель
  * @param flags - действующие флаги носителя
+ * @param inCombat - участвует ли носитель в идущем бою; вне боя хода нет, и
+ *   отметки трат не считаются
  * @returns `true`, если перемещение в этот ход недоступно
  */
 export function isTurnMovementSpent(
   entity: DnDSceneEntity,
   flags: ReadonlySet<string>,
+  inCombat = true,
 ): boolean {
-  return findTurnSpendBlock(entity, flags, 'move') !== undefined;
+  return (
+    findTurnSpendBlock(readTurnSpendLedger(entity, inCombat), flags, 'move')
+    !== undefined
+  );
 }
 
 /**
  * Флаг «одна атака», если он запрещает удар: атака действием «Атака» в этот
  * ход уже была.
  *
- * @param entity - носитель
+ * @param ledger - счётчики трат хода носителя ({@link readTurnSpendLedger})
  * @param flags - действующие флаги
  * @returns флаг либо `undefined`
  */
 function findAttackSpendBlock(
-  entity: DnDSceneEntity,
+  ledger: EffectTriggerUsageLedger,
   flags: ReadonlySet<string>,
 ): EffectFlagKey | undefined {
   const flag = ACTION_RESTRICTION_FLAGS.oneAttackPerAction;
 
-  return flags.has(flag) && wasSpent(readTriggerUsage(entity), ATTACK_SPEND_KEY)
+  return flags.has(flag) && wasSpent(ledger, ATTACK_SPEND_KEY)
     ? flag
     : undefined;
 }
@@ -382,9 +450,33 @@ export interface ActionSpendOptions {
 }
 
 /**
+ * Потрачено ли в этот ход бонусное действие — по счётчикам хода носителя.
+ * Трату бонусного действия `recordActionSpend` пишет всегда (в бою): каст на
+ * бонусное действие, кнопка умения с этой ценой, удар бонусным действием.
+ * Вне боя хода нет — бонусное действие свободно, что бы ни осталось в
+ * счётчиках от прошлого боя.
+ *
+ * @param entity - носитель
+ * @param inCombat - участвует ли носитель в идущем бою
+ * @returns `true`, если трата бонусного действия в этом ходу записана
+ */
+export function isBonusActionSpent(
+  entity: DnDSceneEntity,
+  inCombat = true,
+): boolean {
+  return wasSpent(
+    readTurnSpendLedger(entity, inCombat),
+    TURN_SPEND_KEYS[BONUS_ACTION_COST],
+  );
+}
+
+/**
  * Счётчики носителя после траты хода — для записи боевым каналом. Пишется
  * только там, где трату считают: у носителя с правилом «за ход одно из» — трата
- * из его набора, у носителя с «одной атакой» — атака действием.
+ * из его набора, у носителя с «одной атакой» — атака действием, а бонусное
+ * действие — у всех: оно одно на ход, и по записи заклинание «сразу после
+ * попадания» его уже не предлагает. Сама запись ничего не запрещает: запрет
+ * дают только флаги носителя.
  *
  * @param entity - носитель
  * @param cost - трата
@@ -404,13 +496,14 @@ export function recordActionSpend(
 
   const oneAttack = flags.has(ACTION_RESTRICTION_FLAGS.oneAttackPerAction);
 
-  // Под «одной атакой за ход» бонусное действие тоже считают: второй удар
-  // объявляют бонусным действием, и оно у бьющего одно на ход
+  // Бонусное действие считают всегда: оно одно на ход. По записи второй удар
+  // объявляют бонусным действием под «одной атакой за ход», безоружный удар
+  // «Боевых искусств» решает, спрашивать ли цену, а заклинание «сразу после
+  // попадания» не предлагается после другого бонусного действия
   const countsCost =
     EXCLUSIVE_SPEND_RULES.some(
       (rule) => flags.has(rule.flag) && rule.costs.includes(cost),
-    )
-    || (oneAttack && cost === BONUS_ACTION_COST);
+    ) || cost === BONUS_ACTION_COST;
 
   const keys = [
     ...(countsCost ? [TURN_SPEND_KEYS[cost]] : []),
@@ -459,12 +552,15 @@ function nameFlagSource(
  * @param entity - носитель
  * @param cost - трата
  * @param ambientEffects - ауры чужих токенов, накрывающие носителя
+ * @param inCombat - участвует ли носитель в идущем бою; вне боя траты хода не
+ *   считаются (запреты флагами действуют и вне боя)
  * @returns причина запрета либо `null`, если трата доступна
  */
 export function resolveActionCostBlock(
   entity: DnDSceneEntity,
   cost: EffectActionCost | undefined,
   ambientEffects: readonly ActiveEffect[] = [],
+  inCombat = true,
 ): ActionCostBlock | null {
   if (!isRestrictedActionCost(cost)) {
     return null;
@@ -473,7 +569,8 @@ export function resolveActionCostBlock(
   const flags = resolveActorStats(entity, ambientEffects).activeFlags;
 
   const flag =
-    findBlockingFlag(flags, cost) ?? findTurnSpendBlock(entity, flags, cost);
+    findBlockingFlag(flags, cost)
+    ?? findTurnSpendBlock(readTurnSpendLedger(entity, inCombat), flags, cost);
 
   if (!flag) {
     return null;
@@ -538,6 +635,12 @@ export interface EntityActionBlocks {
   slotLevels: SlotLevelBlocks;
   /** Почему недоступна вторая атака действием «Атака» */
   attack?: string;
+  /**
+   * Бонусное действие этого хода уже потрачено (`isBonusActionSpent`): само
+   * по себе ничего не запрещает, но заклинание «сразу после попадания» его
+   * уже не предлагает. Вне боя — никогда
+   */
+  bonusActionSpent?: true;
 }
 
 /** Лимит круга ячейки с причиной */
@@ -559,7 +662,11 @@ const RESTRICTION_REASON_PREFIXES = {
   slotBelow: 'Ячейки ниже круга недоступны',
   attack: 'Вторая атака за ход недоступна',
   opportunityAttack: 'Провоцированные атаки недоступны',
+  freeStrikes: 'Удар из запаса недоступен: запас ударов этого хода исчерпан',
 } as const;
+
+/** Чем занято бонусное действие, когда его уже потратили в этом ходу */
+const BONUS_ACTION_SPENT_SOURCE = 'уже потрачено в этом ходу';
 
 /**
  * Флаг запрета заклинаний школы.
@@ -603,13 +710,17 @@ function resolveSlotLevelBlocks(
  *
  * @param entity - носитель
  * @param ambientEffects - ауры чужих токенов, накрывающие носителя
+ * @param inCombat - участвует ли носитель в идущем бою; вне боя траты хода не
+ *   считаются — ни для запретов, ни для «бонусное действие потрачено»
  * @returns запреты по тратам
  */
 export function resolveEntityActionBlocks(
   entity: DnDSceneEntity,
   ambientEffects: readonly ActiveEffect[] = [],
+  inCombat = true,
 ): EntityActionBlocks {
   const flags = resolveActorStats(entity, ambientEffects).activeFlags;
+  const ledger = readTurnSpendLedger(entity, inCombat);
   const byCost: Partial<Record<RestrictedActionCost, string>> = {};
   const spellcasting: Partial<Record<SpellcastingRestriction, string>> = {};
   const schools: Partial<Record<SpellSchool, string>> = {};
@@ -628,7 +739,7 @@ export function resolveEntityActionBlocks(
 
   for (const cost of RESTRICTED_ACTION_COSTS) {
     const flag =
-      findBlockingFlag(flags, cost) ?? findTurnSpendBlock(entity, flags, cost);
+      findBlockingFlag(flags, cost) ?? findTurnSpendBlock(ledger, flags, cost);
 
     if (flag) {
       byCost[cost] = formatActionCostBlock({
@@ -656,7 +767,7 @@ export function resolveEntityActionBlocks(
     }
   }
 
-  const attackFlag = findAttackSpendBlock(entity, flags);
+  const attackFlag = findAttackSpendBlock(ledger, flags);
 
   return {
     byCost,
@@ -667,6 +778,9 @@ export function resolveEntityActionBlocks(
       ? {
           attack: `${RESTRICTION_REASON_PREFIXES.attack}: ${sourceOf(attackFlag)}`,
         }
+      : {}),
+    ...(wasSpent(ledger, TURN_SPEND_KEYS[BONUS_ACTION_COST])
+      ? { bonusActionSpent: true }
       : {}),
   };
 }
@@ -775,15 +889,17 @@ export type SpellCastBlockSource = Partial<
  * @param entity - заклинатель
  * @param spell - заклинание
  * @param ambientEffects - ауры чужих токенов, накрывающие заклинателя
+ * @param inCombat - участвует ли заклинатель в идущем бою
  * @returns причина словами либо `null`, если каст доступен
  */
 export function resolveSpellCastBlock(
   entity: DnDSceneEntity,
   spell: SpellCastBlockSource,
   ambientEffects: readonly ActiveEffect[] = [],
+  inCombat = true,
 ): string | null {
   return findSpellCastBlock(
-    resolveEntityActionBlocks(entity, ambientEffects),
+    resolveEntityActionBlocks(entity, ambientEffects, inCombat),
     spell,
   );
 }
@@ -827,15 +943,17 @@ function findAttackBlock(
  * @param entity - кто бьёт
  * @param ambientEffects - ауры чужих токенов, накрывающие его
  * @param cost - чем совершается удар; по умолчанию — действием «Атака»
+ * @param inCombat - участвует ли бьющий в идущем бою
  * @returns причина словами либо `null`, если удар доступен
  */
 export function resolveWeaponAttackBlock(
   entity: DnDSceneEntity,
   ambientEffects: readonly ActiveEffect[] = [],
   cost: RestrictedActionCost = WEAPON_ATTACK_COST,
+  inCombat = true,
 ): string | null {
   return findAttackBlock(
-    resolveEntityActionBlocks(entity, ambientEffects),
+    resolveEntityActionBlocks(entity, ambientEffects, inCombat),
     cost,
   );
 }
@@ -851,6 +969,27 @@ export interface WeaponAttackPlan {
    * ход», а бонусное действие у бьющего есть
    */
   canDeclareBonus: boolean;
+  /**
+   * Безоружный удар носителя с {@link UNARMED_BONUS_ACTION_FLAG}: бонусное
+   * действие свободно — спросить, чем бить. Нет — спрашивать не о чем
+   */
+  askActionOrBonus?: boolean;
+  /**
+   * Безоружный удар из запаса бесплатных ударов («Шквал ударов»): хода не
+   * тратит и цену не спрашивает, тратит единицу запаса
+   */
+  freeStrike?: true;
+}
+
+/** Что ещё известно об ударе */
+export interface WeaponAttackPlanOptions {
+  /** Удар — безоружный: его можно бить бонусным действием по флагу */
+  unarmed?: boolean;
+  /**
+   * Бьющий участвует в идущем бою; нет поля — считается, что да. Вне боя
+   * отметки трат хода от прошлого боя ничего не запрещают и не считаются
+   */
+  inCombat?: boolean;
 }
 
 /**
@@ -862,19 +1001,53 @@ export interface WeaponAttackPlan {
  * без оружия монаха) — отличить такой удар от действия «Атака» сама система
  * не может.
  *
+ * Безоружный удар носителя с {@link UNARMED_BONUS_ACTION_FLAG} в свой ход
+ * идёт и бонусным действием: пока бонусное свободно, бьющего спрашивают,
+ * чем он бьёт. Спрашивают и после первой атаки действием: атак внутри
+ * действия система не считает, и удар «Дополнительной атаки» от удара
+ * бонусным действием отличает только сам бьющий. Иначе — как у любого удара.
+ *
  * @param entity - кто бьёт
  * @param isOwnTurn - идёт ли его ход; вне боя хода нет — считается своим
  * @param ambientEffects - ауры чужих токенов, накрывающие его
+ * @param options - безоружный ли удар и идёт ли у бьющего бой
  * @returns трата, причина запрета и можно ли объявить бонусное действие
  */
 export function planWeaponAttack(
   entity: DnDSceneEntity,
   isOwnTurn: boolean,
   ambientEffects: readonly ActiveEffect[] = [],
+  options: WeaponAttackPlanOptions = {},
 ): WeaponAttackPlan {
-  const blocks = resolveEntityActionBlocks(entity, ambientEffects);
+  const inCombat = options.inCombat ?? true;
+  const blocks = resolveEntityActionBlocks(entity, ambientEffects, inCombat);
   const cost = resolveAttackCost(WEAPON_ATTACK_COST, isOwnTurn);
   const blocked = findAttackBlock(blocks, cost);
+
+  // Флаги строками: ключ состояния недееспособности — тот же, что у флага
+  const flags: ReadonlySet<string> = resolveActorStats(
+    entity,
+    ambientEffects,
+  ).activeFlags;
+
+  // Удар из запаса «Шквала ударов» — не действие «Атака»: ни цены, ни
+  // вопроса, ни правил «одной атаки»; недееспособный не бьёт и так
+  if (
+    options.unarmed === true
+    && isOwnTurn
+    && findFreeStrikeBlock(entity, flags, ambientEffects, inCombat) === null
+  ) {
+    return { cost, blocked: null, canDeclareBonus: false, freeStrike: true };
+  }
+
+  if (
+    options.unarmed === true
+    && isOwnTurn
+    && blocked === null
+    && canStrikeUnarmedAsBonus(entity, blocks, ambientEffects)
+  ) {
+    return { cost, blocked, canDeclareBonus: false, askActionOrBonus: true };
+  }
 
   return {
     cost,
@@ -882,13 +1055,176 @@ export function planWeaponAttack(
     canDeclareBonus:
       blocked !== null
       && blocks.byCost[cost] === undefined
-      && findAttackBlock(blocks, WEAPON_DECLARED_ATTACK_COST) === null
-      // Бонусное действие одно на ход: объявить им можно один удар
-      && !wasSpent(
-        readTriggerUsage(entity),
-        TURN_SPEND_KEYS[BONUS_ACTION_COST],
-      ),
+      && findDeclaredBonusBlock(blocks) === null,
   };
+}
+
+/**
+ * Почему удар нельзя объявить бонусным действием: бонусное запрещено, а
+ * если нет — одно на ход и уже потрачено (объявить им можно один удар).
+ *
+ * @param blocks - запреты бьющего (с потраченным бонусным действием)
+ * @returns причина словами либо `null`, если объявить можно
+ */
+function findDeclaredBonusBlock(blocks: EntityActionBlocks): string | null {
+  return (
+    findAttackBlock(blocks, WEAPON_DECLARED_ATTACK_COST)
+    ?? (blocks.bonusActionSpent
+      ? formatActionCostBlock({
+          cost: WEAPON_DECLARED_ATTACK_COST,
+          sourceName: BONUS_ACTION_SPENT_SOURCE,
+        })
+      : null)
+  );
+}
+
+/**
+ * Почему удар из запаса бесплатных ударов («Шквал ударов») сейчас не
+ * совершить: недееспособный не бьёт, а запас этого хода мог кончиться.
+ *
+ * @param entity - кто бьёт
+ * @param flags - его действующие флаги
+ * @param ambientEffects - ауры чужих токенов, накрывающие его
+ * @param inCombat - участвует ли он в идущем бою
+ * @returns причина словами либо `null`, если удар из запаса доступен
+ */
+function findFreeStrikeBlock(
+  entity: DnDSceneEntity,
+  flags: ReadonlySet<string>,
+  ambientEffects: readonly ActiveEffect[],
+  inCombat: boolean,
+): string | null {
+  if (flags.has(INCAPACITATED_CONDITION_KEY)) {
+    return formatActionCostBlock({
+      cost: ATTACK_ACTION_COST,
+      sourceName: nameFlagSource(
+        [...collectActiveEffects(entity), ...ambientEffects],
+        INCAPACITATED_CONDITION_KEY,
+      ),
+    });
+  }
+
+  return resolveUnarmedFreeStrikesLeft(entity, ambientEffects, inCombat) > 0
+    ? null
+    : RESTRICTION_REASON_PREFIXES.freeStrikes;
+}
+
+/** Удар, чья цена решена при открытии окна броска */
+export interface DecidedWeaponStrike {
+  /** Чем удар совершается: действием «Атака», реакцией, бонусным действием */
+  cost: RestrictedActionCost;
+  /** Удар из запаса бесплатных ударов: хода не тратит */
+  freeStrike?: boolean;
+}
+
+/**
+ * Почему удар, цену которого решили при открытии окна броска, нельзя
+ * совершить сейчас — перепроверка в момент броска. Окно могло простоять:
+ * бьющий стал недееспособным, ход заняло другое действие, запас «Шквала»
+ * ушёл другим окном. Правило то же, что у {@link planWeaponAttack} при
+ * открытии: запрет самой траты, «одна атака за ход» у удара действием,
+ * потраченное бонусное действие у объявленного бонусным удара, запас у удара
+ * из запаса. Цена не пересчитывается — она уже решена (и спрошена) при
+ * открытии.
+ *
+ * @param entity - кто бьёт, каким он стал к броску
+ * @param strike - решённая цена удара
+ * @param ambientEffects - ауры чужих токенов, накрывающие его
+ * @param inCombat - участвует ли он в идущем бою
+ * @returns причина словами либо `null`, если удар идёт
+ */
+export function resolveDecidedStrikeBlock(
+  entity: DnDSceneEntity,
+  strike: DecidedWeaponStrike,
+  ambientEffects: readonly ActiveEffect[] = [],
+  inCombat = true,
+): string | null {
+  if (strike.freeStrike === true) {
+    return findFreeStrikeBlock(
+      entity,
+      resolveActorStats(entity, ambientEffects).activeFlags,
+      ambientEffects,
+      inCombat,
+    );
+  }
+
+  const blocks = resolveEntityActionBlocks(entity, ambientEffects, inCombat);
+
+  return strike.cost === WEAPON_DECLARED_ATTACK_COST
+    ? findDeclaredBonusBlock(blocks)
+    : findAttackBlock(blocks, strike.cost);
+}
+
+/**
+ * Сколько бесплатных безоружных ударов у носителя осталось в этом ходу:
+ * запас эффектов ({@link UNARMED_FREE_STRIKES_KEY}) минус удары, уже взятые
+ * из него в этом ходу.
+ *
+ * @param entity - кто бьёт
+ * @param ambientEffects - ауры чужих токенов, накрывающие его
+ * @param inCombat - участвует ли бьющий в идущем бою; вне боя взятые из запаса
+ *   удары прошлого боя не считаются
+ * @returns число ударов; запаса нет — 0
+ */
+export function resolveUnarmedFreeStrikesLeft(
+  entity: DnDSceneEntity,
+  ambientEffects: readonly ActiveEffect[] = [],
+  inCombat = true,
+): number {
+  const pool = Math.trunc(
+    resolveActorStats(entity, ambientEffects).unarmedFreeStrikes,
+  );
+
+  if (pool <= 0) {
+    return 0;
+  }
+
+  const used =
+    readTurnSpendLedger(entity, inCombat)[FREE_STRIKE_SPEND_KEY]?.used ?? 0;
+
+  return Math.max(0, pool - used);
+}
+
+/**
+ * Счётчики носителя после удара из запаса бесплатных ударов — для записи
+ * боевым каналом.
+ *
+ * @param entity - кто ударил
+ * @returns новые счётчики
+ */
+export function recordUnarmedFreeStrike(
+  entity: DnDSceneEntity,
+): EffectTriggerUsageLedger {
+  const ledger = { ...readTriggerUsage(entity) };
+
+  ledger[FREE_STRIKE_SPEND_KEY] = {
+    used: (ledger[FREE_STRIKE_SPEND_KEY]?.used ?? 0) + 1,
+    per: 'turn',
+  };
+
+  return ledger;
+}
+
+/**
+ * Может ли безоружный удар идти бонусным действием: у бьющего есть флаг, а
+ * бонусное действие не потрачено и не запрещено.
+ *
+ * @param entity - кто бьёт
+ * @param blocks - его запреты (с потраченным бонусным действием)
+ * @param ambientEffects - ауры чужих токенов, накрывающие его
+ * @returns `true`, если удар можно сделать бонусным действием
+ */
+function canStrikeUnarmedAsBonus(
+  entity: DnDSceneEntity,
+  blocks: EntityActionBlocks,
+  ambientEffects: readonly ActiveEffect[],
+): boolean {
+  const flags = resolveActorStats(entity, ambientEffects).activeFlags;
+
+  return (
+    flags.has(UNARMED_BONUS_ACTION_FLAG)
+    && findDeclaredBonusBlock(blocks) === null
+  );
 }
 
 /**

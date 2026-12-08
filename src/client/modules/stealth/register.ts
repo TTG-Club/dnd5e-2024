@@ -2,7 +2,8 @@
  * Под-модуль системы D&D 5e: ЗАСАДА.
  *
  * Регистрирует полку действий системы слева от панели быстрого доступа:
- * «Атака» (пока недоступна), «Прыжок» (режим прыжка у ядра, `jumpAction.ts`),
+ * «Безоружная атака» (безоружный удар общим путём удара оружием,
+ * `unarmedStrikeAction.ts`), «Прыжок» (режим прыжка у ядра, `jumpAction.ts`),
  * «Полёт» и «Левитация», если эти виды у героя есть (`flightAction.ts`),
  * «Спрятаться» и «Поиск». «Спрятаться» в засаде горит, и нажатие на неё
  * выводит из засады. «Поиск» ищет за выделенную фишку — так ищет и игрок, и
@@ -27,6 +28,11 @@ import {
   buildJumpShelfButton,
   JUMP_SHELF_BUTTON_BASE,
 } from '../../composables/jumpAction';
+import {
+  buildUnarmedStrikeShelfButton,
+  buildUnarmedStrikeShelfButtonBase,
+  startUnarmedStrike,
+} from '../../composables/unarmedStrikeAction';
 import { useWorldEntities } from '../../composables/useWorldEntities';
 import { ACTION_SHELF_BUTTONS, HIDE_ICON } from '../../ui/stealth/hideLabels';
 
@@ -39,7 +45,7 @@ import { ACTION_SHELF_BUTTONS, HIDE_ICON } from '../../ui/stealth/hideLabels';
  */
 function runWithLiveEntity(
   entityId: string,
-  action: (entity: DnDSceneEntity) => boolean,
+  action: (entity: DnDSceneEntity) => void,
 ): void {
   const entity = useWorldEntities().findCurrentDndEntity(entityId);
 
@@ -47,16 +53,6 @@ function runWithLiveEntity(
     action(entity);
   }
 }
-
-/** «Атака» — одна и та же и у героя, и без него: пока в разработке */
-const ATTACK_SHELF_BUTTON = {
-  id: ACTION_SHELF_BUTTONS.attackId,
-  icon: ACTION_SHELF_BUTTONS.attackIcon,
-  label: ACTION_SHELF_BUTTONS.attack,
-  hotkey: ACTION_SHELF_BUTTONS.attackHotkey,
-  disabled: true,
-  disabledReason: ACTION_SHELF_BUTTONS.inDevelopment,
-} satisfies ActionShelfButton;
 
 /** Неизменная часть кнопки «Спрятаться» */
 const HIDE_SHELF_BUTTON_BASE = {
@@ -89,7 +85,7 @@ const NO_HERO_STATE = {
  */
 function buildIdleShelfButtons(): ActionShelfButton[] {
   return [
-    ATTACK_SHELF_BUTTON,
+    { ...buildUnarmedStrikeShelfButtonBase(), ...NO_HERO_STATE },
     { ...JUMP_SHELF_BUTTON_BASE, ...NO_HERO_STATE },
     {
       ...HIDE_SHELF_BUTTON_BASE,
@@ -118,7 +114,9 @@ export function register(api: ClientSystemAPI): void {
       const hidden = findHiddenEffect(entity) !== undefined;
 
       return [
-        ATTACK_SHELF_BUTTON,
+        buildUnarmedStrikeShelfButton(entity, () =>
+          runWithLiveEntity(entity.id, startUnarmedStrike),
+        ),
         buildJumpShelfButton(api, entity),
         ...buildFlightShelfButtons(api, entity, context.tokenId),
         {

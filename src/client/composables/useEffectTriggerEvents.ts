@@ -1,5 +1,6 @@
 import type { IncomingAttackContext } from '@vtt/shared';
 import type {
+  AbilityType,
   AttackRollMode,
   DnDSceneEntity,
   EffectTriggerAttackRole,
@@ -106,6 +107,18 @@ interface AttackRollSide {
   otherId?: string;
 }
 
+/** Чем бьют: условия об атаке читают вид */
+interface AttackRollKind {
+  /** Тип атаки; нет — вид атаки условиям неизвестен */
+  attackType?: IncomingAttackContext['attackType'];
+  /** Безоружный удар: «безоружная» вместо «оружием» */
+  unarmed?: boolean;
+  /** Характеристика, которой считается атака, — для «атака Силой» */
+  ability?: AbilityType;
+  /** Удар из запаса бесплатных ударов («Шквал ударов») */
+  flurry?: boolean;
+}
+
 /**
  * Прогоняет срабатывания броска атаки у одной стороны и отправляет итог.
  *
@@ -114,14 +127,14 @@ interface AttackRollSide {
  *
  * @param side - сторона атаки
  * @param rollMode - режим броска для условий «с преимуществом»
- * @param attackType - чем бьют: условия об атаке читают вид
+ * @param attackKind - чем бьют: условия об атаке читают вид
  * @returns эффекты стороны, израсходованные броском, — какими были до него;
  *   расхода не было — пусто
  */
 function settleAttackRollSide(
   side: AttackRollSide,
   rollMode: AttackRollMode,
-  attackType?: IncomingAttackContext['attackType'],
+  attackKind: AttackRollKind = {},
 ): HeldAttackEffect[] {
   const { entityId, role } = side;
 
@@ -146,8 +159,16 @@ function settleAttackRollSide(
         hasAdvantage: rollMode === 'advantage',
         hasDisadvantage: rollMode === 'disadvantage',
       },
-      ...(attackType
-        ? { attack: { kinds: toTriggerAttackKinds(attackType) } }
+      ...(attackKind.attackType
+        ? {
+            attack: {
+              kinds: toTriggerAttackKinds(attackKind.attackType, {
+                unarmed: attackKind.unarmed,
+              }),
+              ...(attackKind.ability ? { ability: attackKind.ability } : {}),
+              ...(attackKind.flurry === true ? { flurry: true } : {}),
+            },
+          }
         : {}),
     });
 
@@ -182,6 +203,10 @@ function settleAttackRollSide(
  * @param options.projectile - цели — назначенные цели снарядов
  * @param options.rollMode - режим броска атаки
  * @param options.attackType - чем бьют: условия об атаке читают вид
+ * @param options.unarmed - безоружный удар: вид атаки «безоружная», а не
+ *   «оружием»
+ * @param options.ability - характеристика, которой считается атака
+ * @param options.flurry - удар из запаса бесплатных ударов
  * @returns снимок броска: цели (для сообщения серверу после урона) и
  *   эффекты сторон, израсходованные броском, — по ним считается этот удар
  */
@@ -191,6 +216,9 @@ export function dispatchAttackRollTriggers(
     projectile: boolean;
     rollMode: AttackRollMode;
     attackType?: IncomingAttackContext['attackType'];
+    unarmed?: boolean;
+    ability?: AbilityType;
+    flurry?: boolean;
   },
 ): AttackRollSnapshot {
   const targetIds = listAttackTargetIds(options.projectile);
@@ -202,11 +230,12 @@ export function dispatchAttackRollTriggers(
    * @param side - сторона атаки
    */
   const settle = (side: AttackRollSide): void => {
-    const consumed = settleAttackRollSide(
-      side,
-      options.rollMode,
-      options.attackType,
-    );
+    const consumed = settleAttackRollSide(side, options.rollMode, {
+      attackType: options.attackType,
+      unarmed: options.unarmed,
+      ability: options.ability,
+      flurry: options.flurry,
+    });
 
     if (consumed.length > 0) {
       held.set(side.entityId, consumed);
@@ -244,6 +273,8 @@ export function dispatchAttackRollTriggers(
  * @param critical - попадание критическое: урон срабатываний цели этой атаки
  *   удвоит кости
  * @param sneakAttack - в урон вошли кости Скрытой атаки
+ * @param attackKind - чем бьют: вид атаки, характеристика, удар из запаса —
+ *   для условий срабатываний сервера
  */
 export function reportAttackRoll(
   attackerId: string,
@@ -252,6 +283,7 @@ export function reportAttackRoll(
   landed?: boolean,
   critical = false,
   sneakAttack = false,
+  attackKind: AttackRollKind = {},
 ): void {
   const attacker = findDndWorldEntity(attackerId);
 
@@ -275,6 +307,17 @@ export function reportAttackRoll(
         landed,
         critical,
         sneakAttack,
+        {
+          ...(attackKind.attackType
+            ? {
+                kinds: toTriggerAttackKinds(attackKind.attackType, {
+                  unarmed: attackKind.unarmed,
+                }),
+              }
+            : {}),
+          ability: attackKind.ability,
+          flurry: attackKind.flurry,
+        },
       ),
     );
   }

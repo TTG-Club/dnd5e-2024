@@ -21,6 +21,7 @@
   import { useSpeciesCatalog } from '../../../composables/useSpeciesCatalog';
   import { copySpeciesToWorkshop } from '../../../composables/workshopCopy';
   import { useWorldDistance } from '../../../composables/worldDistance';
+  import { WindowHeaderButton } from '../../window';
   import {
     COPY_TO_ITEMS_LABEL,
     CREATURE_SIZE_LABELS,
@@ -351,31 +352,19 @@
         size="sm"
       />
 
-      <UTooltip
+      <WindowHeaderButton
         v-if="showCopyButton"
-        :text="COPY_TO_ITEMS_LABEL"
-      >
-        <UButton
-          icon="tabler:copy"
-          size="xs"
-          color="primary"
-          variant="soft"
-          @click.left.exact.prevent="emit('copy')"
-        />
-      </UTooltip>
+        icon="tabler:copy"
+        :label="COPY_TO_ITEMS_LABEL"
+        @click="emit('copy')"
+      />
 
-      <UTooltip
+      <WindowHeaderButton
         v-if="showSelectButton"
-        :text="SELECT_FOR_ACTOR_LABEL"
-      >
-        <UButton
-          icon="tabler:check"
-          size="xs"
-          color="primary"
-          variant="soft"
-          @click.left.exact.prevent="emit('select')"
-        />
-      </UTooltip>
+        icon="tabler:check"
+        :label="SELECT_FOR_ACTOR_LABEL"
+        @click="emit('select')"
+      />
     </template>
 
     <template #body>

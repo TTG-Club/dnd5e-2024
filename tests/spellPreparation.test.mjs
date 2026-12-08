@@ -19,6 +19,7 @@ const engine = await loadEngineBundle(
       export { CANTRIP_SPELL_LEVEL } from './src/engine/spellTypes.ts';
       export * from './src/engine/preparedSpells.ts';
       export * from './src/engine/preparedLimit.ts';
+      export { getCustomBonusLevels } from './src/engine/classTypes.ts';
     `,
 );
 
@@ -778,7 +779,8 @@ const preparationHarnessBundle = await build({
           triggerSaveIfNotEdit, toast, ACTOR_SPELLS_TAB_LABELS,
           resolvedStats } = context;
         const { CANTRIP_SPELL_LEVEL, getClassPreparedValue, getPreparedLimitBreakdown,
-          countsTowardCantrips, countsTowardPreparedSpells, isSpellReady } = engine;
+          countsTowardCantrips, countsTowardPreparedSpells, isSpellReady,
+          getCustomBonusLevels } = engine;
         ${[
           'spellcastingBonusContext',
           'preparedSpellsLimit',

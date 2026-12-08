@@ -32,7 +32,10 @@ import type {
 // `BaseActiveEffect`): они живут в ядре системного контракта (`../contracts/*`),
 // D&D наследует базу и реэкспортит формы для своих потребителей.
 import type { CreatureCategory } from './creatureTypes.js';
-import type { DnDCustomBonusContext } from './customBonuses.js';
+import type {
+  DnDCustomBonusContext,
+  DnDCustomBonusHitPoints,
+} from './customBonuses.js';
 import type { EffectCastRule } from './effectCastRuleTypes.js';
 import type { EffectChangeStep } from './effectChangeSteps.js';
 import type { EffectPaid, EffectPay } from './effectPayTypes.js';
@@ -116,12 +119,15 @@ import {
   EFFECT_TRIGGER_REST_TYPES,
   EFFECT_TRIGGER_SAVE_MODES,
   EFFECT_TRIGGER_TURN_OWNERS,
+  explainTriggerVariantsIssue,
   MAX_AREA_CHOICE_FORMULA_LENGTH,
   MAX_NOTIFY_TEXT_LENGTH,
   MAX_TRIGGER_CHANCE_PERCENT,
   MAX_TRIGGER_CHOICE_COUNT,
   MAX_TRIGGER_MOVE_DISTANCE,
   MAX_TRIGGER_PATH_FEET,
+  MAX_TRIGGER_VARIANT_LABEL_LENGTH,
+  MAX_TRIGGER_VARIANTS,
   MIN_REVIVE_HP,
   MIN_TRIGGER_CHANCE_PERCENT,
   MIN_TRIGGER_CHOICE_COUNT,
@@ -144,6 +150,7 @@ import {
   MIN_SPELL_SLOT_LEVEL,
 } from './spellSlotTable.js';
 import { CANTRIP_SPELL_LEVEL, SPELL_SCHOOL_LABELS } from './spellTypes.js';
+import { UNARMED_STRIKE_BASE_TYPE } from './unarmedStrike.js';
 
 export type {
   AreaEffectTrigger,
@@ -249,12 +256,54 @@ export const WEAPON_DAMAGE_DICE_KEY = 'weapon.damageDice';
 
 /**
  * Ключ замены характеристики атаки и урона оружия. Значение — ключ
- * характеристики либо {@link WEAPON_SPELL_ABILITY_VALUE}.
+ * характеристики либо {@link WEAPON_SPELL_ABILITY_VALUE}. Список через
+ * запятую (`strength, dexterity`) — «лучшая из перечисленных»: берётся та,
+ * у которой модификатор больше, своя характеристика оружия тоже участвует.
+ * Одно слово в режиме «Повысить до» — то же сравнение со своей.
  */
 export const WEAPON_ATTACK_ABILITY_KEY = 'weapon.attackAbility';
 
-/** Ключ замены типа урона оружия — ключ типа урона (`force`) */
+/**
+ * Ключ замены типа урона оружия — ключ типа урона (`force`). Список через
+ * запятую (`force, weapon`) — тип на выбор бьющего в окне броска;
+ * {@link WEAPON_OWN_DAMAGE_TYPE_VALUE} в списке — свой тип оружия.
+ */
 export const WEAPON_DAMAGE_TYPE_KEY = 'weapon.damageType';
+
+/** Значение «свой тип урона оружия» в списке {@link WEAPON_DAMAGE_TYPE_KEY} */
+export const WEAPON_OWN_DAMAGE_TYPE_VALUE = 'weapon';
+
+/** Подпись значения {@link WEAPON_OWN_DAMAGE_TYPE_VALUE} */
+export const WEAPON_OWN_DAMAGE_TYPE_LABEL = 'Свой тип оружия';
+
+/** Разделитель значений-списков у замен оружия */
+export const WEAPON_OVERRIDE_LIST_SEPARATOR = ',';
+
+/**
+ * Значения списка замены оружия: `strength, dexterity` → два ключа. Одно
+ * слово — список из одного.
+ *
+ * @param value - значение строки
+ * @returns непустые значения по порядку, без повторов
+ */
+export function splitWeaponOverrideList(value: string): string[] {
+  const entries = value
+    .split(WEAPON_OVERRIDE_LIST_SEPARATOR)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+
+  return [...new Set(entries)];
+}
+
+/**
+ * Собирает значение-список замены оружия — так его пишет окно эффекта.
+ *
+ * @param values - выбранные значения
+ * @returns строка значения (`strength, dexterity`)
+ */
+export function joinWeaponOverrideList(values: readonly string[]): string {
+  return values.join(`${WEAPON_OVERRIDE_LIST_SEPARATOR} `);
+}
 
 /**
  * Ключ «тип урона своих заклинаний — на выбор»: значение — ключ типа урона
@@ -264,6 +313,38 @@ export const WEAPON_DAMAGE_TYPE_KEY = 'weapon.damageType';
  * читает каст (`spellDamageRetype.ts`).
  */
 export const SPELL_DAMAGE_TYPE_KEY = 'spell.damageType';
+
+/**
+ * Ключ строки изменения, меняющей тип существа. Значение — ключ типа из
+ * справочника `CREATURE_CATEGORIES` (`undead`), а не формула; читает его
+ * `creatureTypeGate.ts`.
+ */
+export const CREATURE_TYPE_CHANGE_KEY = 'creatureType';
+
+/**
+ * Ключ строки изменения, ДОБАВЛЯЮЩЕЙ тип существа: «получаете тип существа
+ * цели в дополнение к собственному». Отдельный ключ, а не режим: у строки
+ * `creatureType` режим не читается, и старые записи с режимом «Добавить»
+ * продолжают тип заменять.
+ */
+export const CREATURE_TYPE_EXTRA_CHANGE_KEY = 'creatureType.extra';
+
+/** Ключи, чьё значение — тип существа из справочника, а режим не читается */
+const CREATURE_TYPE_VALUE_KEYS: ReadonlySet<string> = new Set([
+  CREATURE_TYPE_CHANGE_KEY,
+  CREATURE_TYPE_EXTRA_CHANGE_KEY,
+]);
+
+/**
+ * Задаётся ли значение строки типом существа: тип либо заменяется, либо
+ * добавляется — по ключу, режим строки на него не влияет.
+ *
+ * @param key - ключ строки эффекта
+ * @returns `true` для `creatureType` и `creatureType.extra`
+ */
+export function isCreatureTypeChangeKey(key: string): boolean {
+  return CREATURE_TYPE_VALUE_KEYS.has(key);
+}
 
 /**
  * Значение «заклинательная характеристика наложившего». При сотворении оно
@@ -277,6 +358,40 @@ export const WEAPON_SPELL_ABILITY_LABEL = 'Заклинательная хара
 
 /** Тип урона «Дубинки» во втором варианте */
 export const SHILLELAGH_DAMAGE_TYPE = 'force';
+
+/**
+ * Кость безоружного удара «Боевых искусств» монаха по уровню в классе: к6,
+ * к8 с 5-го, к10 с 11-го, к12 с 17-го. Режим строки — «Повысить до».
+ */
+export const MARTIAL_ARTS_DICE_FORMULA =
+  '1к(6 + 2 * steps(@classLevel, 5, 11, 17))';
+
+/** Кость безоружного удара «Драчуна в таверне» */
+export const TAVERN_BRAWLER_DICE = '1к4';
+
+/** Кости стиля «Безоружный бой»: к6, а без оружия и щита в руках — к8 */
+export const UNARMED_FIGHTING_DICE = {
+  armed: '1к6',
+  freeHands: '1к8',
+} as const;
+
+/** Значение «лучшая из Силы и Ловкости» у характеристики оружия */
+export const STRENGTH_OR_DEXTERITY_VALUE = 'strength, dexterity';
+
+/**
+ * Ключ запаса бесплатных безоружных ударов носителя: «Шквал ударов» — два
+ * удара, три с 10-го уровня. Строка лежит на эффекте, который кнопка умения
+ * кладёт на носителя до конца хода; удар кулаком, пока запас есть, хода не
+ * тратит и не спрашивает цену, а списывает единицу запаса (счётчик хода).
+ * Число листа — сумма строк, формулой.
+ */
+export const UNARMED_FREE_STRIKES_KEY = 'unarmed.freeStrikes';
+
+/** Запас «Шквала ударов» по уровню монаха: 2, с 10-го уровня — 3 */
+export const FLURRY_OF_BLOWS_STRIKES_FORMULA = '2 + steps(@classLevel, 10)';
+
+/** Тип урона «Усиленных ударов»: силовой или свой тип удара — на выбор */
+export const EMPOWERED_STRIKES_DAMAGE_TYPES = `force${WEAPON_OVERRIDE_LIST_SEPARATOR} ${WEAPON_OWN_DAMAGE_TYPE_VALUE}`;
 
 /** Ключи, которые заменяют свойства оружия, а не прибавляют число */
 export type WeaponOverrideKey =
@@ -299,6 +414,17 @@ const WEAPON_OVERRIDE_KEY_SET: ReadonlySet<string> = new Set([
  */
 export function isWeaponOverrideKey(key: string): key is WeaponOverrideKey {
   return WEAPON_OVERRIDE_KEY_SET.has(key);
+}
+
+/**
+ * Выбирает ли окно эффекта значение строки несколькими пунктами списка:
+ * характеристика оружия («лучшая из») и тип урона оружия («на выбор»).
+ *
+ * @param key - ключ строки эффекта
+ * @returns `true`, если поле значения — множественный выбор
+ */
+export function isMultiOptionValueKey(key: string): boolean {
+  return key === WEAPON_ATTACK_ABILITY_KEY || key === WEAPON_DAMAGE_TYPE_KEY;
 }
 
 /**
@@ -413,6 +539,22 @@ export const SNEAK_ATTACK_MIN_DIE_KEY = 'sneakAttack.minDie';
  */
 export const SNEAK_ATTACK_SAVE_DOUBLE_KEY = 'sneakAttack.saveDouble';
 
+/**
+ * Ключ переброса костей урона оружия: значение — до какого числа кость
+ * перебрасывается, один раз, новое значение обязательно («Драчун в таверне» —
+ * `1`, при безоружном ударе). Из нескольких строк берётся наибольшее.
+ * Касается костей самого оружия (и кулака), не прибавок эффектов. Читает окно
+ * броска, а не лист; условие строки проверяется при открытии окна.
+ */
+export const DAMAGE_DICE_REROLL_KEY = 'damageDice.reroll';
+
+/**
+ * Ключ наименьшего значения костей урона оружия: «1 и 2 считайте за 3»
+ * («Сражение большим оружием» — `3`). Как `sneakAttack.minDie`, но для костей
+ * самого оружия. Из нескольких строк берётся наибольшее.
+ */
+export const DAMAGE_DICE_MIN_DIE_KEY = 'damageDice.minDie';
+
 /** Сл спасбросков от умений Скрытой атаки: 8 + Ловкость + бонус мастерства */
 export const SNEAK_ATTACK_SAVE_DC_FORMULA = '8 + @prof + @mod.dex';
 
@@ -451,6 +593,8 @@ export function isSneakAttackKey(key: string): boolean {
  * атаки, каст заклинания.
  */
 const OFF_SHEET_CHANGE_KEYS: ReadonlySet<string> = new Set([
+  DAMAGE_DICE_REROLL_KEY,
+  DAMAGE_DICE_MIN_DIE_KEY,
   TEMP_HP_GAIN_KEY,
   ATTACK_REACH_KEY,
   SPELL_DAMAGE_TYPE_KEY,
@@ -469,7 +613,8 @@ export function isOffSheetChangeKey(key: string): boolean {
 
 /**
  * Задаётся ли значение строки словом из списка или костью, а не формулой:
- * замены свойств оружия и тип урона заклинаний.
+ * замены свойств оружия, тип урона заклинаний, характеристика спасброска
+ * «Смертельного удара» и тип существа.
  *
  * @param key - ключ строки эффекта
  * @returns `true`, если значение формулой не проверяют
@@ -479,6 +624,7 @@ export function isOptionValueKey(key: string): boolean {
     isWeaponOverrideKey(key)
     || key === SPELL_DAMAGE_TYPE_KEY
     || key === SNEAK_ATTACK_SAVE_DOUBLE_KEY
+    || isCreatureTypeChangeKey(key)
   );
 }
 
@@ -529,7 +675,10 @@ export type EffectTargetKey =
   | typeof SNEAK_ATTACK_CUNNING_STRIKE_COUNT_KEY
   | typeof SNEAK_ATTACK_RIDER_KEY
   | typeof SNEAK_ATTACK_MIN_DIE_KEY
-  | typeof SNEAK_ATTACK_SAVE_DOUBLE_KEY;
+  | typeof SNEAK_ATTACK_SAVE_DOUBLE_KEY
+  | typeof UNARMED_FREE_STRIKES_KEY
+  | typeof DAMAGE_DICE_REROLL_KEY
+  | typeof DAMAGE_DICE_MIN_DIE_KEY;
 
 /**
  * Ключ строки модификатора: известный ключ движка либо ПУСТАЯ строка — «ключ
@@ -674,6 +823,18 @@ export const EFFECT_TARGET_SUGGESTIONS: Array<{
   { value: WEAPON_ATTACK_ABILITY_KEY, label: 'Оружие: характеристика атаки' },
   { value: WEAPON_DAMAGE_TYPE_KEY, label: 'Оружие: тип урона' },
   {
+    value: DAMAGE_DICE_REROLL_KEY,
+    label: 'Кости урона оружия: переброс до числа (один раз)',
+  },
+  {
+    value: DAMAGE_DICE_MIN_DIE_KEY,
+    label: 'Кости урона оружия: наименьшее значение',
+  },
+  {
+    value: UNARMED_FREE_STRIKES_KEY,
+    label: 'Безоружный удар: запас бесплатных ударов (Шквал ударов)',
+  },
+  {
     value: SPELL_DAMAGE_TYPE_KEY,
     label: 'Заклинания: тип урона на выбор при касте',
   },
@@ -747,6 +908,16 @@ export const CARRIER_ARMOR_CONDITION_PREFIX = 'self.armor === ';
  */
 export const CARRIER_TOOL_CONDITION_PREFIX = 'self.tool === ';
 
+/**
+ * Приставка условия «оружие в руках носителя»: `self.weapon === "none"` — в
+ * руках нет оружия, `"any"` — есть. В руках — надетое оружие (то же правило,
+ * что у действия «Уронить из рук»). Считается по листу, как доспех.
+ */
+export const CARRIER_WEAPON_CONDITION_PREFIX = 'self.weapon === ';
+
+/** Условие «в руках нет оружия» */
+export const NO_HELD_WEAPON_CONDITION = `${CARRIER_WEAPON_CONDITION_PREFIX}"none"`;
+
 /** Вид инструмента «набор отравителя» — для приёма «Отравить» */
 export const POISONERS_KIT_TOOL = 'poisoners-kit';
 
@@ -797,6 +968,38 @@ export function parseWeaponBaseTypeCondition(
 export const SHILLELAGH_WEAPON_CONDITION = `${WEAPON_BASE_TYPE_CONDITION_PREFIX}"club, quarterstaff"`;
 
 /**
+ * Условие «оружие — безоружный удар» для замен свойств оружия: кость,
+ * характеристика и тип урона кулака («Боевые искусства», «Драчун в таверне»).
+ * Вид `unarmed-strike` не лежит в справочнике видов оружия и владений — он
+ * есть только у удара, собранного движком.
+ */
+export const UNARMED_STRIKE_WEAPON_CONDITION = `${WEAPON_BASE_TYPE_CONDITION_PREFIX}"${UNARMED_STRIKE_BASE_TYPE}"`;
+
+/**
+ * Условие «атака — безоружный удар» у бонусов и флагов броска: бонус по
+ * `attack.melee` / `damage.melee` с ним ложится только на кулак. Проверяется
+ * в броске (`RollContext.unarmedAttack`).
+ */
+export const UNARMED_ATTACK_CONDITION = 'attack.unarmed === true';
+
+/** Условие «атака — не безоружный удар»: оружием или действием существа */
+export const NOT_UNARMED_ATTACK_CONDITION = 'attack.unarmed === false';
+
+/**
+ * Условие «удар из запаса бесплатных ударов» («Шквал ударов»): бонусы броска
+ * и срабатывания «при попадании ударом Шквала» (приёмы «Открытой ладони»).
+ * Проверяется в броске (`RollContext.flurryStrike`) и в событии броска атаки.
+ */
+export const FLURRY_STRIKE_CONDITION = 'attack.flurry === true';
+
+/**
+ * Часть условия срабатываний «идёт ход носителя»: в бою — его ход, вне боя —
+ * всегда. «Только в свой ход» («удар и захват» Борца) — провоцированная
+ * атака в чужой ход его не включает.
+ */
+export const SELF_TURN_CONDITION = 'self.turn === true';
+
+/**
  * Приставка условия «у оружия броска есть свойство»: `weapon.property === "thrown"`.
  * Проверяется в броске — у атаки не оружием свойств нет, и условие не выполняется.
  */
@@ -826,6 +1029,63 @@ export const WEAPON_RANGE_CONDITION_PREFIX = 'weapon.rangeType === ';
 /** Условие «оружие дальнобойное» (по самому оружию, не по виду атаки) */
 export const RANGED_WEAPON_CONDITION = `${WEAPON_RANGE_CONDITION_PREFIX}"ranged"`;
 
+/**
+ * Приставка условия «категория оружия»: `weapon.category === "simple"` —
+ * простое, воинское и прочие ключи справочника категорий. У действия
+ * существа и у безоружного удара категории нет — условие не выполняется.
+ */
+export const WEAPON_CATEGORY_CONDITION_PREFIX = 'weapon.category === ';
+
+/** Что сверяет часть условия о свойствах оружия */
+export type WeaponTraitField = 'category' | 'property' | 'rangeType';
+
+/** Часть условия о свойствах оружия: категория, свойство или дальность */
+export interface WeaponTraitCondition {
+  field: WeaponTraitField;
+  value: string;
+}
+
+/** Приставки частей условия о свойствах оружия */
+const WEAPON_TRAIT_PREFIXES: ReadonlyArray<[WeaponTraitField, string]> = [
+  ['category', WEAPON_CATEGORY_CONDITION_PREFIX],
+  ['property', WEAPON_PROPERTY_CONDITION_PREFIX],
+  ['rangeType', WEAPON_RANGE_CONDITION_PREFIX],
+];
+
+/**
+ * Часть условия о свойствах оружия: `weapon.category === "martial"`,
+ * `weapon.property === "light"`, `weapon.rangeType === "melee"`. Её понимают
+ * и бросок, и замены свойств оружия (`weapon.*`): каждое оружие листа
+ * сверяется с ней само.
+ *
+ * @param condition - часть условия
+ * @returns сверка либо `undefined`, если часть из другого семейства
+ */
+export function parseWeaponTraitCondition(
+  condition: string,
+): WeaponTraitCondition | undefined {
+  const trimmed = condition.trim();
+
+  for (const [field, prefix] of WEAPON_TRAIT_PREFIXES) {
+    if (trimmed.startsWith(prefix)) {
+      const value = trimmed
+        .slice(prefix.length)
+        .trim()
+        .replace(/^["']|["']$/g, '');
+
+      return value ? { field, value } : undefined;
+    }
+  }
+
+  return undefined;
+}
+
+/** Оружие монаха 2024, первая строка: простое рукопашное */
+export const MONK_SIMPLE_WEAPON_CONDITION = `${WEAPON_CATEGORY_CONDITION_PREFIX}"simple" && ${WEAPON_RANGE_CONDITION_PREFIX}"melee"`;
+
+/** Оружие монаха 2024, вторая строка: воинское рукопашное со свойством «Лёгкое» */
+export const MONK_MARTIAL_LIGHT_WEAPON_CONDITION = `${WEAPON_CATEGORY_CONDITION_PREFIX}"martial" && ${WEAPON_RANGE_CONDITION_PREFIX}"melee" && ${WEAPON_PROPERTY_CONDITION_PREFIX}"light"`;
+
 /** Условие «бросок с преимуществом» */
 export const ROLL_ADVANTAGE_CONDITION = 'roll.hasAdvantage === true';
 
@@ -845,6 +1105,13 @@ export const ROLL_NO_DISADVANTAGE_CONDITION = 'roll.hasDisadvantage === false';
  * («+1к6 урона этим ножом, если идёт Скрытая атака»).
  */
 export const SNEAK_ATTACK_APPLIED_CONDITION = 'attack.sneakAttack === true';
+
+/**
+ * Условие строки «цель схвачена мной»: «Борец» — преимущество по своему
+ * схваченному, стиль «Безоружный бой» — урон схваченному. Лежит здесь, а не в
+ * конвейере: её читают и библиотека условий, и словарь срабатываний.
+ */
+export const GRAPPLED_BY_SELF_CONDITION = 'target.grappledBySelf';
 
 /**
  * Приставка условия «идёт раунд боя N» — та же строка, что у срабатываний
@@ -983,6 +1250,21 @@ export const CONDITION_AND_SEPARATOR = '&&';
  * она считается только в броске.
  */
 export const CONDITION_OR_SEPARATOR = '||';
+
+/** Условие листа «без доспеха и без щита» — монах, «Защита без доспехов» */
+export const NO_ARMOR_NO_SHIELD_CONDITION = `${CARRIER_ARMOR_CONDITION_PREFIX}"none" ${CONDITION_AND_SEPARATOR} ${CARRIER_ARMOR_CONDITION_PREFIX}"noShield"`;
+
+/**
+ * Условие замен «Боевых искусств»: безоружный удар носителя без доспеха и
+ * без щита. Часть о листе считается при сборке замены.
+ */
+export const MARTIAL_ARTS_WEAPON_CONDITION = `${UNARMED_STRIKE_WEAPON_CONDITION} ${CONDITION_AND_SEPARATOR} ${NO_ARMOR_NO_SHIELD_CONDITION}`;
+
+/**
+ * Условие к8 стиля «Безоружный бой»: безоружный удар, в руках нет оружия и
+ * щита. Части о листе считаются при сборке замены.
+ */
+export const UNARMED_FIGHTING_FREE_HANDS_CONDITION = `${UNARMED_STRIKE_WEAPON_CONDITION} ${CONDITION_AND_SEPARATOR} ${NO_HELD_WEAPON_CONDITION} ${CONDITION_AND_SEPARATOR} ${CARRIER_ARMOR_CONDITION_PREFIX}"noShield"`;
 
 /**
  * Части составного условия.
@@ -1187,9 +1469,68 @@ export const EFFECT_CONDITION_SUGGESTIONS: readonly EffectLibrarySuggestion[] =
         // Только для замен свойств оружия (`weapon.*`): каждое оружие листа
         // сверяется со списком само
         {
+          value: UNARMED_ATTACK_CONDITION,
+          label: 'Атака: безоружный удар',
+          hint: 'Бонус к рукопашной атаке или урону — только кулаку.',
+        },
+        {
+          value: NOT_UNARMED_ATTACK_CONDITION,
+          label: 'Атака: не безоружный удар',
+          hint: 'Оружием или действием существа — но не кулаком.',
+        },
+        {
+          value: FLURRY_STRIKE_CONDITION,
+          label: 'Атака: удар из запаса (Шквал ударов)',
+          hint: 'Удар кулаком, который не стоил хода: его дал запас бесплатных ударов.',
+        },
+        {
+          value: `${WEAPON_CATEGORY_CONDITION_PREFIX}"simple"`,
+          label: 'Оружие: простое',
+        },
+        {
+          value: `${WEAPON_CATEGORY_CONDITION_PREFIX}"martial"`,
+          label: 'Оружие: воинское',
+        },
+        {
+          value: `${WEAPON_RANGE_CONDITION_PREFIX}"melee"`,
+          label: 'Оружие: рукопашное',
+          hint: 'По самому оружию: брошенный кинжал — тоже рукопашное.',
+        },
+        {
+          value: `${WEAPON_PROPERTY_CONDITION_PREFIX}"light"`,
+          label: 'Оружие: лёгкое',
+        },
+        {
+          value: MONK_SIMPLE_WEAPON_CONDITION,
+          label: 'Оружие монаха: простое рукопашное',
+          hint: 'Для замен «Оружие: …» Боевых искусств; вторая строка — воинское лёгкое.',
+        },
+        {
+          value: MONK_MARTIAL_LIGHT_WEAPON_CONDITION,
+          label: 'Оружие монаха: воинское рукопашное лёгкое',
+          hint: 'Для замен «Оружие: …» Боевых искусств; первая строка — простое рукопашное.',
+        },
+        {
           value: SHILLELAGH_WEAPON_CONDITION,
           label: 'Оружие: дубинка или боевой посох (Дубинка)',
           hint: 'Для замен «Оружие: …». Виды — ключами через запятую в кавычках.',
+        },
+        {
+          value: UNARMED_STRIKE_WEAPON_CONDITION,
+          label: 'Оружие: безоружный удар',
+          hint: 'Для замен «Оружие: …»: кость, характеристика и тип урона кулака.',
+        },
+        {
+          value: UNARMED_FIGHTING_FREE_HANDS_CONDITION,
+          label:
+            'Оружие: безоружный удар, в руках нет оружия и щита (Безоружный бой)',
+          hint: 'Для замен «Оружие: …». Оружие в руках — надетое; считается по листу.',
+        },
+        {
+          value: MARTIAL_ARTS_WEAPON_CONDITION,
+          label:
+            'Оружие: безоружный удар без доспеха и без щита (Боевые искусства)',
+          hint: 'Для замен «Оружие: …». Доспех и щит считаются по листу.',
         },
       ],
       ROLL_CONDITION_HINT,
@@ -1223,7 +1564,16 @@ export const EFFECT_CONDITION_SUGGESTIONS: readonly EffectLibrarySuggestion[] =
         },
         { value: 'self.armor === "noShield"', label: 'Носитель: без щита' },
         {
-          value: `${CARRIER_ARMOR_CONDITION_PREFIX}"none" ${CONDITION_AND_SEPARATOR} ${CARRIER_ARMOR_CONDITION_PREFIX}"noShield"`,
+          value: NO_HELD_WEAPON_CONDITION,
+          label: 'Носитель: без оружия в руках',
+          hint: 'В руках — надетое оружие. Стиль «Безоружный бой»: вместе с «без щита».',
+        },
+        {
+          value: `${CARRIER_WEAPON_CONDITION_PREFIX}"any"`,
+          label: 'Носитель: с оружием в руках',
+        },
+        {
+          value: NO_ARMOR_NO_SHIELD_CONDITION,
           label: 'Носитель: без доспеха и без щита',
           hint:
             `Условия соединяются «${CONDITION_AND_SEPARATOR}» — нужны все сразу. `
@@ -1258,6 +1608,11 @@ export const EFFECT_CONDITION_SUGGESTIONS: readonly EffectLibrarySuggestion[] =
         {
           value: 'target.markedBySelf',
           label: 'Цель помечена мной (Метка охотника, Сглаз)',
+        },
+        {
+          value: GRAPPLED_BY_SELF_CONDITION,
+          label: 'Цель схвачена мной (Борец)',
+          hint: 'Состояние «Схвачен» на цели наложено носителем: захватом безоружного удара или срабатыванием.',
         },
       ],
       ROLL_CONDITION_HINT,
@@ -1498,6 +1853,21 @@ export const EFFECT_VALUE_SUGGESTIONS: readonly EffectLibrarySuggestion[] = [
       hint:
         'У умения класса — уровень в этом классе: у мультиклассера он меньше '
         + 'общего. У своего эффекта — общий уровень.',
+    },
+    {
+      value: '@classLevel.fighter',
+      label: 'Уровень в названном классе',
+      hint:
+        'После точки — ключ класса; дефис в ключе пишется как _ '
+        + '(@classLevel.psi_warrior). Класса у листа нет — 0.',
+    },
+    { value: '@hp.value', label: 'Текущие хиты' },
+    {
+      value: '@hp.max',
+      label: 'Максимум хитов',
+      hint:
+        'По записи листа, без прибавок эффектов: эффект на максимум хитов '
+        + 'иначе зависел бы от самого себя.',
     },
   ]),
 
@@ -1829,6 +2199,7 @@ export type EffectFlagKey =
   | 'actions.oneAttackPerAction'
   | 'actions.noOpportunityAttack'
   | 'hide.bonusAction'
+  | 'unarmed.bonusAction'
   | 'spellcasting.blocked'
   | 'spellcasting.noVerbal'
   | 'spellcasting.noMagicAction'
@@ -1975,6 +2346,8 @@ const BASE_EFFECT_FLAG_LABELS: Record<
     'Не может совершать провоцированные атаки (остальные реакции доступны)',
   'hide.bonusAction':
     'Засада бонусным действием (Хитрое действие, Проворный побег)',
+  'unarmed.bonusAction':
+    'Безоружный удар бонусным действием в свой ход (Боевые искусства)',
   'spellcasting.blocked': 'Не может накладывать заклинания',
   'spellcasting.noVerbal':
     'Не может накладывать заклинания с вербальным компонентом',
@@ -3201,6 +3574,15 @@ export interface ActiveEffect extends BaseActiveEffect {
   turnCurrent?: true;
 
   /**
+   * Эффект «до хода» ждал границы хода в идущем бою (`settleEffectsByWorldTime`
+   * ставит отметку, пока якорь — участник боя). Бой кончился или удалён, а
+   * граница так и не пришла: такой эффект кончается вместе с боем — иначе
+   * «до конца хода» («Шквал ударов») висел бы вне боя, пока стоят часы. Ставит
+   * и читает только система; новое наложение отметку снимает
+   */
+  turnWaitedInCombat?: true;
+
+  /**
    * Складывается с одноимёнными: повторное наложение не заменяет прежнее, а
    * ложится рядом («урон кумулятивный», «каждое попадание — ещё −1 к КД»).
    * Без поля действует общее правило: одноимённый эффект обновляется.
@@ -3454,14 +3836,81 @@ export interface WeaponOverrideEntry {
   key: WeaponOverrideKey;
   /** Новое значение строкой: кость, ключ характеристики или типа урона */
   value: string;
+  /**
+   * Режим строки. «Повысить до» (`upgrade`) у кости берёт большую по
+   * среднему, у характеристики — лучшую со своей; остальные режимы заменяют.
+   * Нет — запись старого вида, заменяет
+   */
+  mode?: EffectChangeMode;
   /** Виды оружия из условия `weapon.baseType`; нет — любое оружие */
   baseTypes?: string[];
+  /**
+   * Категория, свойства и дальность из условия (`weapon.category`,
+   * `weapon.property`, `weapon.rangeType`): нужны все; нет — любые
+   */
+  weaponTraits?: WeaponTraitCondition[];
   /** Эффект лежит на самом предмете — замена только для него */
   itemId?: string;
   /** Порядок применения: при равном побеждает последняя */
   priority: number;
   /** Название эффекта — для подписи в разборе */
   sourceName: string;
+}
+
+/**
+ * Бонус атаки или урона оружия с условием, которое известно без броска:
+ * только об оружии (вид удара, вид, категория, свойство, дальность) и о листе
+ * носителя. Часть о листе конвейер уже проверил; части об оружии каждое
+ * оружие листа сверяет само (`weaponConditions.ts`) — и в разборе, и тем
+ * самым в броске, который берёт модификатор из разбора.
+ */
+export interface WeaponConditionalBonus {
+  /** К чему бонус: к атаке или к урону */
+  kind: 'attack' | 'damage';
+  /**
+   * Ветки оружия по дальности, которым бонус идёт: `damage.all` — обеим,
+   * `attack.melee` — рукопашной
+   */
+  ranges: ReadonlyArray<'melee' | 'ranged'>;
+  /** Вклад числом — формула посчитана числами листа */
+  value: number;
+  /** Название эффекта — строка разбора */
+  sourceName: string;
+  /** Части условия об оружии: нужны все */
+  weaponConditions: string[];
+}
+
+/**
+ * Вклад одного эффекта в плоский бонус атаки или урона оружия — для разбора
+ * по источникам. Сумма вкладов по ключу равна числу в статах.
+ */
+export interface EffectBonusSource {
+  /**
+   * Куда идёт вклад: `attack.melee`, `damage.ranged`; урон «при атаке
+   * характеристикой» — `damage.melee:strength`
+   */
+  key: string;
+  /** Название эффекта */
+  sourceName: string;
+  /** Вклад в число */
+  value: number;
+}
+
+/** Разделитель ключа вклада и характеристики */
+const ABILITY_DAMAGE_SOURCE_SEPARATOR = ':';
+
+/**
+ * Ключ вклада в урон «при атаке характеристикой»: `damage.melee:strength`.
+ *
+ * @param range - рукопашный или дальнобойный урон
+ * @param ability - характеристика атаки
+ * @returns ключ вклада
+ */
+export function buildAbilityDamageSourceKey(
+  range: 'melee' | 'ranged',
+  ability: AbilityType,
+): string {
+  return `damage.${range}${ABILITY_DAMAGE_SOURCE_SEPARATOR}${ability}`;
 }
 
 /**
@@ -3519,6 +3968,12 @@ export interface ResolvedActorStats {
    * «Улучшенного крита» Чемпиона)
    */
   critThreshold: number;
+  /**
+   * Запас бесплатных безоружных ударов до конца хода
+   * ({@link UNARMED_FREE_STRIKES_KEY}, «Шквал ударов»); потраченные удары
+   * считает счётчик хода носителя, а не это число
+   */
+  unarmedFreeStrikes: number;
   /** Бонусы к атаке */
   attackBonuses: {
     melee: number;
@@ -3546,6 +4001,19 @@ export interface ResolvedActorStats {
    * предмету (`weaponOverrides.ts`).
    */
   weaponOverrides: WeaponOverrideEntry[];
+  /**
+   * Вклады эффектов в плоские бонусы атаки и урона оружия — по источнику.
+   * Рядом с суммами `attackBonuses` / `damageBonuses` / `abilityDamageBonuses`,
+   * а не вместо них: суммы читают все прежние потребители. Нет — статы
+   * собраны не конвейером, разбор покажет одну строку «Эффекты»
+   */
+  effectBonusSources?: EffectBonusSource[];
+  /**
+   * Бонусы атаки и урона оружия с условием об оружии и листе («+1 к атаке
+   * безоружным ударом»): в суммы `attackBonuses` / `damageBonuses` не входят —
+   * каждое оружие берёт свои в разборе. Нет — таких бонусов нет
+   */
+  weaponConditionalBonuses?: WeaponConditionalBonus[];
   /** DC спасброска заклинаний */
   spellSaveDC: number;
   /** Активные булевые флаги от всех эффектов */
@@ -3575,6 +4043,15 @@ export interface ResolvedActorStats {
    * итоговым модификаторам он показал бы другое число.
    */
   abilityBonusContext: DnDCustomBonusContext;
+
+  /**
+   * Хиты сущности: текущие и временные по записи, максимум — с эффектами и
+   * Телосложением сверх листа (то же число, что `resolveEntityMaxHp`).
+   * Нужны своим бонусам атаки и урона оружия (источник «Хиты»). Нет —
+   * статы собраны не конвейером или у записи нет хитов: источник тогда
+   * недоступен.
+   */
+  entityHitPoints?: DnDCustomBonusHitPoints;
 }
 
 // ── Константы ─────────────────────────────────────────────────
@@ -3866,6 +4343,21 @@ const EffectTriggerGateSchema = z
   .optional()
   .catch(undefined);
 
+/**
+ * Zod-схема списка флагов эффекта.
+ *
+ * Неизвестные флаги ОТБРАСЫВАЮТСЯ, а не роняют разбор. Строгий вариант был
+ * опасен: `ActiveEffectsArraySchema` разбирается целиком, поэтому один
+ * хоумбрю-флаг из старого мира (или введённый в поле флага руками) отменял
+ * разбор ВСЕГО списка эффектов — `validateActor` бросал, и лист переставал
+ * сохраняться, а `applyCombatState` молча отказывался записывать урон.
+ * Отброшенный флаг и раньше ничего не делал: движок сверяет флаги по этому же
+ * списку, так что потери поведения нет — только потеря сохранения ушла.
+ */
+const EffectFlagsSchema = z
+  .array(z.string())
+  .transform((flags) => flags.filter(isEffectFlagKey));
+
 /** Zod-схемы действий срабатывания, кроме наложения состояния */
 const EFFECT_TRIGGER_PLAIN_ACTION_SCHEMAS = [
   z.object({
@@ -3882,6 +4374,7 @@ const EFFECT_TRIGGER_PLAIN_ACTION_SCHEMAS = [
     duration: EffectDurationSchema.optional().catch(undefined),
     durationFormula: TriggerFormulaSchema.optional().catch(undefined),
     stack: z.literal(true).optional().catch(undefined),
+    flags: EffectFlagsSchema.optional().catch(undefined),
     on: EffectTriggerGateSchema,
   }),
   z.object({
@@ -4043,21 +4536,6 @@ const MoveCostFeetSchema = z.preprocess(
 export function isEffectFlagKey(value: string): value is EffectFlagKey {
   return Object.hasOwn(EFFECT_FLAG_LABELS, value);
 }
-
-/**
- * Zod-схема списка флагов эффекта.
- *
- * Неизвестные флаги ОТБРАСЫВАЮТСЯ, а не роняют разбор. Строгий вариант был
- * опасен: `ActiveEffectsArraySchema` разбирается целиком, поэтому один
- * хоумбрю-флаг из старого мира (или введённый в поле флага руками) отменял
- * разбор ВСЕГО списка эффектов — `validateActor` бросал, и лист переставал
- * сохраняться, а `applyCombatState` молча отказывался записывать урон.
- * Отброшенный флаг и раньше ничего не делал: движок сверяет флаги по этому же
- * списку, так что потери поведения нет — только потеря сохранения ушла.
- */
-const EffectFlagsSchema = z
-  .array(z.string())
-  .transform((flags) => flags.filter(isEffectFlagKey));
 
 /** Наименьшая своя Сл навыка: меньше — у навыка Сл проверки */
 export const MIN_ESCAPE_SKILL_DC = 1;
@@ -4337,11 +4815,42 @@ const EffectTriggerActionSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
-/** Zod-схема срабатывания */
-const EffectTriggerSchema = z.object({
-  ...effectTriggerShape,
+/**
+ * Zod-схема варианта срабатывания «на выбор». Битый вариант выбрасывает всё
+ * срабатывание, а не только себя: без него вопрос предлагал бы не то, что
+ * записал автор.
+ */
+const EffectTriggerVariantSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().trim().min(1).max(MAX_TRIGGER_VARIANT_LABEL_LENGTH),
+  condition: z.string().min(1).optional().catch(undefined),
+  save: EffectTriggerSaveSchema.optional(),
   actions: z.array(EffectTriggerActionSchema).min(1),
+  pay: EffectPaySchema,
 });
+
+/**
+ * Zod-схема срабатывания. Действия — свои либо в вариантах; что с чем
+ * несовместимо, решает {@link explainTriggerVariantsIssue} — то же правило,
+ * что у окна.
+ */
+const EffectTriggerSchema = z
+  .object({
+    ...effectTriggerShape,
+    actions: z.array(EffectTriggerActionSchema),
+    variants: z
+      .array(EffectTriggerVariantSchema)
+      .min(1)
+      .max(MAX_TRIGGER_VARIANTS)
+      .optional(),
+  })
+  .superRefine((trigger, context) => {
+    const issue = explainTriggerVariantsIssue(trigger);
+
+    if (issue) {
+      context.addIssue({ code: 'custom', message: issue });
+    }
+  });
 
 /**
  * Zod-схема списка срабатываний.
@@ -4448,6 +4957,7 @@ export const ActiveEffectSchema = z.object({
   escape: EffectEscapeSchema.optional().catch(undefined),
   castRule: EffectCastRuleSchema,
   turnCurrent: z.literal(true).optional().catch(undefined),
+  turnWaitedInCombat: z.literal(true).optional().catch(undefined),
   stackable: z.literal(true).optional().catch(undefined),
   stages: z
     .array(EffectStageSchema)

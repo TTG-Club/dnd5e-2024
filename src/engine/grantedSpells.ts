@@ -15,6 +15,7 @@ import type { AbilityType } from './types.js';
 
 import { generateId } from '@vtt/shared';
 
+import { ABILITY_OPTIONS, isAbilityType } from './consts.js';
 import { countsTowardPreparedSpells } from './preparedSpells.js';
 
 // ── Типы ──────────────────────────────────────────────────────
@@ -65,6 +66,8 @@ export interface GrantedSpellSource {
    * листа, и запись круга выше при разборе отбрасывается. Заговор проходит всегда.
    */
   maxLevel?: number;
+  /** Ресурс листа для наложения без ячейки (см. {@link GrantedSpellRef.freeCastCounter}) */
+  freeCastCounter?: string;
 }
 
 /**
@@ -105,6 +108,95 @@ export interface ClassSpellListRequest {
   featureKey?: string;
 }
 
+/**
+ * Начало ключа вопроса «какая характеристика» у группы выдачи заклинаний. Ключ
+ * выдуманный, в записи его нет: под ним лист хранит ответ игрока, и по нему
+ * вопрос группы отличается от выбора характеристики самой записи — ответ ложится
+ * только на заклинания своей группы.
+ */
+export const GRANTED_SPELL_ABILITY_CHOICE_KEY_PREFIX = 'grantedSpellAbility#';
+
+/** Поля характеристики у группы выдачи: и у перечисленных, и у списка класса. */
+export interface GrantedSpellAbilityFields {
+  /** Одна характеристика группы — выбирать нечего */
+  spellcastingAbility?: AbilityType;
+  /** Характеристики на выбор игрока */
+  spellcastingAbilityOptions?: ReadonlyArray<AbilityType>;
+}
+
+/**
+ * Характеристики группы, из которых выбирает игрок, — в порядке листа и без
+ * повторов. Порядок общий, чтобы «Мудрость или Интеллект» и «Интеллект или
+ * Мудрость» были одним вопросом.
+ *
+ * @param group - группа выдачи
+ * @returns варианты выбора; пусто — характеристика задана жёстко или не задана
+ */
+export function listGrantedSpellAbilityOptions(
+  group: GrantedSpellAbilityFields,
+): AbilityType[] {
+  if (group.spellcastingAbility) {
+    return [];
+  }
+
+  const listed = new Set<string>(group.spellcastingAbilityOptions ?? []);
+
+  return ABILITY_OPTIONS.map((option) => option.value).filter((ability) =>
+    listed.has(ability),
+  );
+}
+
+/**
+ * Ключ вопроса «какая характеристика» для набора вариантов. Группы с одним и тем
+ * же набором делят ключ: это одна фраза книги, и отвечать на неё дважды незачем.
+ *
+ * @param options - варианты из {@link listGrantedSpellAbilityOptions}
+ * @returns ключ вопроса
+ */
+export function grantedSpellAbilityChoiceKey(
+  options: ReadonlyArray<AbilityType>,
+): string {
+  return `${GRANTED_SPELL_ABILITY_CHOICE_KEY_PREFIX}${options.join('-')}`;
+}
+
+/**
+ * Характеристика заклинаний группы выдачи: заданная жёстко либо названная
+ * игроком из её вариантов.
+ *
+ * Ответ вне вариантов группы не принимается: набор могли сузить уже после того,
+ * как игрок ответил. Ответа нет — `undefined`, и характеристику берут выше, у
+ * записи или класса: так считаются и персонажи, созданные до появления вопроса.
+ *
+ * @param group - группа выдачи; не задана — характеристики нет
+ * @param answers - ответы игрока: ключ выбора → значения
+ * @returns характеристика группы либо `undefined`
+ */
+export function resolveGrantedSpellGroupAbility(
+  group: GrantedSpellAbilityFields | undefined,
+  answers: Record<string, string[]> | undefined,
+): AbilityType | undefined {
+  if (!group) {
+    return undefined;
+  }
+
+  if (group.spellcastingAbility) {
+    return group.spellcastingAbility;
+  }
+
+  const options = listGrantedSpellAbilityOptions(group);
+  const [only] = options;
+
+  // Один вариант — не вопрос: сайт пишет его прежним полем, но запись, собранная
+  // иначе, не должна из-за этого остаться без характеристики
+  if (options.length === 1) {
+    return only;
+  }
+
+  const answer = answers?.[grantedSpellAbilityChoiceKey(options)]?.[0];
+
+  return isAbilityType(answer) && options.includes(answer) ? answer : undefined;
+}
+
 /** Заклинания одного пака — вход разворота списков классов. */
 export interface ClassSpellPack {
   packId: string;
@@ -127,6 +219,8 @@ export interface ResolvedGrantedSpell {
   featureKey?: string;
   /** Заклинание назвал сам игрок (см. {@link GrantedSpellSource.chosenByPlayer}) */
   chosenByPlayer?: boolean;
+  /** Ресурс листа для наложения без ячейки (см. {@link GrantedSpellRef.freeCastCounter}) */
+  freeCastCounter?: string;
 }
 
 /**
@@ -213,11 +307,14 @@ export interface SheetClassFeature extends LeveledFeatureWithGrantedSpells {
  *
  * @param features - все умения класса и активного подкласса
  * @param classLevel - получаемый уровень класса
+ * @param answers - ответы игрока на выборы уровня: из них берётся характеристика
+ *   группы, у которой она на выбор
  * @returns плоский список связей без дубликатов по ID заклинания
  */
 export function collectGrantedSpellSourcesForClassLevel(
   features: ReadonlyArray<LeveledFeatureWithGrantedSpells>,
   classLevel: number,
+  answers?: Record<string, string[]>,
 ): GrantedSpellSource[] {
   const sources: GrantedSpellSource[] = [];
   const seenSpellIds = new Set<string>();
@@ -263,8 +360,12 @@ export function collectGrantedSpellSourcesForClassLevel(
           group?.alwaysPrepared
           ?? feature.featData?.grantedSpellsAlwaysPrepared,
         castingAbility:
-          group?.spellcastingAbility ?? feature.featData?.spellcastingAbility,
+          resolveGrantedSpellGroupAbility(group, answers)
+          ?? feature.featData?.spellcastingAbility,
         grantKind: 'class',
+        ...(group?.freeCastCounter
+          ? { freeCastCounter: group.freeCastCounter }
+          : {}),
       });
     }
   }
@@ -324,6 +425,8 @@ export interface ClassSpellListOffer {
  *   учитывается
  * @param preparedLimit.before - до получения уровня
  * @param preparedLimit.after - после получения уровня
+ * @param answers - ответы игрока на выборы уровня: из них берётся характеристика
+ *   группы, у которой она на выбор
  * @returns предложения по умениям; умения без открывшихся групп пропущены
  */
 export function collectClassSpellListOffers(
@@ -331,6 +434,7 @@ export function collectClassSpellListOffers(
   classLevel: number,
   slotLevels: { before: number; after: number },
   preparedLimit?: { before: number | null; after: number | null },
+  answers?: Record<string, string[]>,
 ): ClassSpellListOffer[] {
   const offers: ClassSpellListOffer[] = [];
 
@@ -373,7 +477,7 @@ export function collectClassSpellListOffers(
         level: group.level,
         maxLevel: group.fromSlots ? slotLevels.after : group.maxLevel,
         alwaysPrepared: group.alwaysPrepared,
-        castingAbility: group.spellcastingAbility,
+        castingAbility: resolveGrantedSpellGroupAbility(group, answers),
         grantKind: 'class',
         featureKey: feature.key,
       });
@@ -545,6 +649,83 @@ function borrowPreparation(spell: Spell, featureName: string): Spell {
 }
 
 /**
+ * Отдаёт записи листа связь «без ячейки за счёт ресурса» от чужой выдачи —
+ * тем же правилом, что {@link borrowPreparation}: запись остаётся за прежним
+ * источником (список класса, другое умение, книга игрока), а связь помнит
+ * давшее её умение и снимается вместе с ним
+ * ({@link removeGrantedSpellsByFeatureNames}).
+ *
+ * Запись самого дающего умения не трогается: её связь своя
+ * (`Spell.freeCastCounter`), её ставят выдача и сверка. Умение уже давало
+ * связь — ключ счётчика обновляется на месте, порядок очереди не меняется.
+ *
+ * @param spell - запись листа с тем же названием, что у выдаваемого заклинания
+ * @param featureName - название умения, выдающего заклинание со связью
+ * @param counterKey - ключ счётчика листа; пусто — умение связь не даёт и
+ *   снимает данную им раньше
+ * @returns запись со связью; без изменений — тот же объект
+ */
+function lendFreeCast(
+  spell: Spell,
+  featureName: string,
+  counterKey: string | undefined,
+): Spell {
+  if (spell.grantedByFeature === featureName) {
+    return spell;
+  }
+
+  const links = spell.borrowedFreeCast ?? [];
+  const current = links.find((link) => link.featureName === featureName);
+
+  if (current?.counterKey === counterKey) {
+    return spell;
+  }
+
+  if (!counterKey) {
+    // Умение связь больше не даёт: данную раньше снимаем, иначе ресурс
+    // остался бы привязан к записи после правки умения автором
+    return current
+      ? withoutFreeCastLinks(spell, new Set([featureName]))
+      : spell;
+  }
+
+  const borrowedFreeCast = current
+    ? links.map((link) =>
+        link.featureName === featureName ? { featureName, counterKey } : link,
+      )
+    : [...links, { featureName, counterKey }];
+
+  return { ...spell, borrowedFreeCast };
+}
+
+/**
+ * Снимает с записи связи «без ячейки», данные снимаемыми умениями. Своя связь
+ * записи не трогается.
+ *
+ * @param spell - заклинание листа
+ * @param removedNames - названия снимаемых умений
+ * @returns запись без снятых связей; без изменений — тот же объект
+ */
+function withoutFreeCastLinks(
+  spell: Spell,
+  removedNames: ReadonlySet<string>,
+): Spell {
+  const { borrowedFreeCast: links, ...withoutLinks } = spell;
+
+  if (!links) {
+    return spell;
+  }
+
+  const kept = links.filter((link) => !removedNames.has(link.featureName));
+
+  if (kept.length === links.length) {
+    return spell;
+  }
+
+  return kept.length > 0 ? { ...spell, borrowedFreeCast: kept } : withoutLinks;
+}
+
+/**
  * Дало ли умение записи отметку «Подготавливать не нужно» взаймы. Нужен тому,
  * кто снимает и тут же возвращает выдачу без компендиума (правка черты на
  * листе): такую запись надо назвать в повторной выдаче, иначе отметка уйдёт.
@@ -594,9 +775,29 @@ export function collectCarriedFeatureSpells(
       ];
     }
 
-    return isPreparationBorrowedFrom(spell, oldFeatureName)
-      ? [{ spell, featureName: newFeatureName, alwaysPrepared: true }]
-      : [];
+    const preparationBorrowed = isPreparationBorrowedFrom(
+      spell,
+      oldFeatureName,
+    );
+
+    const freeCastLink = spell.borrowedFreeCast?.find(
+      (link) => link.featureName === oldFeatureName,
+    );
+
+    if (!preparationBorrowed && !freeCastLink) {
+      return [];
+    }
+
+    // Связь «без ячейки» называется так же, как отметка: снятие умения её
+    // уберёт, и вернуть её может только повторная выдача
+    return [
+      {
+        spell,
+        featureName: newFeatureName,
+        ...(preparationBorrowed ? { alwaysPrepared: true } : {}),
+        ...(freeCastLink ? { freeCastCounter: freeCastLink.counterKey } : {}),
+      },
+    ];
   });
 }
 
@@ -608,7 +809,8 @@ export function collectCarriedFeatureSpells(
  * никогда не совпадает). Каждое добавленное заклинание получает
  * `grantedByFeature` с названием умения-источника. Запись, которая на листе уже
  * есть, второй раз не кладётся; если выдача освобождает от подготовки, отметку
- * получает она — правило одно на умения класса, вид, предысторию и черту.
+ * получает она; так же она получает и связь «без ячейки за счёт ресурса»
+ * (`borrowedFreeCast`) — правило одно на умения класса, вид, предысторию и черту.
  *
  * Подготовка берётся у источника: врождённые заклинания вида готовить не нужно,
  * а черта решает сама — по умолчанию заклинание ложится в книгу наравне с
@@ -657,22 +859,30 @@ export function appendGrantedSpells(
     // Заклинание, которое игрок положил в книгу сам, остаётся его: сделай его
     // выданным — и откат источника унёс бы запись игрока с листа. Но отметку
     // «не готовить» выдача ему отдаёт: иначе заклинание домена, выбранное раньше
-    // самим игроком, так и занимало бы место в пределе подготовки
+    // самим игроком, так и занимало бы место в пределе подготовки. Связь «без
+    // ячейки за счёт ресурса» доходит до записи тем же займом: «Удар паладина»
+    // выдаёт кару, уже лежащую на листе из списка класса
     if (existingIndex !== undefined) {
-      if (granted.alwaysPrepared === true) {
-        const existing = result[existingIndex];
-        const marked = borrowPreparation(existing, granted.featureName);
+      const existing = result[existingIndex];
 
-        // Место освободилось — займёт его игрок сам либо выбранное ниже
-        if (
-          countsTowardPreparedSpells(existing)
-          && !countsTowardPreparedSpells(marked)
-        ) {
-          preparedCount -= 1;
-        }
+      const prepared =
+        granted.alwaysPrepared === true
+          ? borrowPreparation(existing, granted.featureName)
+          : existing;
 
-        result[existingIndex] = marked;
+      const marked = granted.freeCastCounter
+        ? lendFreeCast(prepared, granted.featureName, granted.freeCastCounter)
+        : prepared;
+
+      // Место освободилось — займёт его игрок сам либо выбранное ниже
+      if (
+        countsTowardPreparedSpells(existing)
+        && !countsTowardPreparedSpells(marked)
+      ) {
+        preparedCount -= 1;
       }
+
+      result[existingIndex] = marked;
 
       continue;
     }
@@ -694,6 +904,9 @@ export function appendGrantedSpells(
         : {}),
       grantedByFeature: granted.featureName,
       ...(grantKind ? { grantKind } : {}),
+      ...(granted.freeCastCounter
+        ? { freeCastCounter: granted.freeCastCounter }
+        : {}),
     };
 
     const preparedByChoice: Spell = { ...spell, prepared: true };
@@ -736,7 +949,9 @@ export function appendGrantedSpells(
  * записи», отметка досылается здесь же: умение, чей уровень класса назван
  * (`classLevel`), отдаёт её одноимённой записи другого источника — если само
  * заклинание на этом уровне уже открыто. Без уровня ничего не досылается: по
- * одному названию не понять, дорос ли персонаж до заклинания.
+ * одному названию не понять, дорос ли персонаж до заклинания. Тем же путём
+ * такая запись получает связь «без ячейки за счёт ресурса» из записи умения
+ * (и теряет её, если автор связь снял).
  *
  * @param spells - заклинания листа
  * @param features - умения классов и подклассов персонажа
@@ -787,26 +1002,38 @@ export function syncClassGrantedSpells(
     const needsKind = spell.grantKind === undefined;
     const needsPrepared = alwaysPrepared === true && !spell.alwaysPrepared;
 
-    if (!needsKind && !needsPrepared) {
+    // Связь «без ячейки за счёт ресурса» идёт за записью умения: автор её
+    // завёл или снял — лист, собранный раньше, получает то же при сверке
+    const freeCastCounter = reference?.freeCastCounter;
+
+    const needsFreeCast =
+      reference !== undefined && freeCastCounter !== spell.freeCastCounter;
+
+    if (!needsKind && !needsPrepared && !needsFreeCast) {
       return spell;
     }
 
     changed = true;
 
+    const { freeCastCounter: _previous, ...withoutFreeCast } = spell;
+
     return {
-      ...spell,
+      ...(needsFreeCast ? withoutFreeCast : spell),
       grantKind: 'class',
       ...(needsPrepared ? { alwaysPrepared: true, prepared: true } : {}),
+      ...(needsFreeCast && freeCastCounter ? { freeCastCounter } : {}),
     };
   });
 
   for (const feature of featureByName.values()) {
-    for (const spellName of collectOpenedPreparedNames(feature)) {
+    for (const reference of collectOpenedReferences(feature)) {
+      const spellName = normalizeSpellName(reference.name);
+
       const sameName = synced.filter(
         (spell) => normalizeSpellName(spell.name) === spellName,
       );
 
-      // Своя запись умения на листе есть — отметку несёт она
+      // Своя запись умения на листе есть — отметку и связь несёт она
       if (
         sameName.length === 0
         || sameName.some((spell) => spell.grantedByFeature === feature.name)
@@ -814,10 +1041,26 @@ export function syncClassGrantedSpells(
         continue;
       }
 
-      const marked = borrowPreparation(sameName[0], feature.name);
+      const [target] = sameName;
 
-      if (marked !== sameName[0]) {
-        synced[synced.indexOf(sameName[0])] = marked;
+      const alwaysPrepared =
+        (reference.alwaysPrepared
+          ?? feature.featData?.grantedSpellsAlwaysPrepared) === true;
+
+      const prepared = alwaysPrepared
+        ? borrowPreparation(target, feature.name)
+        : target;
+
+      // Связь «без ячейки» идёт за записью умения: завёл автор — запись листа
+      // из списка класса её получает, снял — теряет
+      const marked = lendFreeCast(
+        prepared,
+        feature.name,
+        reference.freeCastCounter,
+      );
+
+      if (marked !== target) {
+        synced[synced.indexOf(target)] = marked;
         changed = true;
       }
     }
@@ -827,14 +1070,16 @@ export function syncClassGrantedSpells(
 }
 
 /**
- * Названия заклинаний, которые умение класса уже выдало персонажу без
- * подготовки: уровень умения и уровень самого заклинания не выше уровня
- * персонажа в классе. Заклинание, чей уровень выдачи не найден, пропускается.
+ * Ссылки на заклинания, которые умение класса уже выдало персонажу: уровень
+ * умения и уровень самого заклинания не выше уровня персонажа в классе.
+ * Заклинание, чей уровень выдачи не найден, пропускается.
  *
  * @param feature - умение класса с уровнем персонажа в этом классе
- * @returns нормализованные названия; уровень класса не назван — пусто
+ * @returns ссылки блоба даров; уровень класса не назван — пусто
  */
-function collectOpenedPreparedNames(feature: SheetClassFeature): string[] {
+function collectOpenedReferences(
+  feature: SheetClassFeature,
+): GrantedSpellRef[] {
   const classLevel = feature.classLevel;
   const gainedAtLevel = feature.level ?? 1;
 
@@ -852,15 +1097,10 @@ function collectOpenedPreparedNames(feature: SheetClassFeature): string[] {
     }
   }
 
-  return (feature.featData?.grantedSpells ?? [])
-    .filter(
-      (reference) =>
-        reference.spellId !== undefined
-        && openedIds.has(reference.spellId)
-        && (reference.alwaysPrepared
-          ?? feature.featData?.grantedSpellsAlwaysPrepared) === true,
-    )
-    .map((reference) => normalizeSpellName(reference.name));
+  return (feature.featData?.grantedSpells ?? []).filter(
+    (reference) =>
+      reference.spellId !== undefined && openedIds.has(reference.spellId),
+  );
 }
 
 /**
@@ -870,7 +1110,8 @@ function collectOpenedPreparedNames(feature: SheetClassFeature): string[] {
  * заклинания, у которых `grantedByFeature` совпадает с одним из названий
  * умений, исключаются из списка. Запись, которой снимаемое умение лишь дало
  * отметку «Подготавливать не нужно», остаётся на листе: отметка уходит вместе с
- * последним давшим её умением, и запись возвращается к прежней подготовке.
+ * последним давшим её умением, и запись возвращается к прежней подготовке. Так
+ * же уходит и данная умением связь «без ячейки за счёт ресурса».
  *
  * @param spells - текущий список заклинаний актора
  * @param featureNames - названия умений, чьи заклинания нужно убрать
@@ -887,7 +1128,12 @@ export function removeGrantedSpellsByFeatureNames(
       (spell) =>
         !spell.grantedByFeature || !namesToRemove.has(spell.grantedByFeature),
     )
-    .map((spell) => returnBorrowedPreparation(spell, namesToRemove));
+    .map((spell) =>
+      withoutFreeCastLinks(
+        returnBorrowedPreparation(spell, namesToRemove),
+        namesToRemove,
+      ),
+    );
 }
 
 /**

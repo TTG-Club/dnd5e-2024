@@ -15,6 +15,7 @@ import { promptGmRollRequest } from './composables/gmRollRequest';
 import { promptInitiativeRoll } from './composables/initiativeRollPrompt';
 import { promptRequestedRoll } from './composables/requestedRollPrompt';
 import { DND_GROUP_RESTS } from './composables/restWorldTime';
+import { registerSystemIcons } from './icons/systemIcons';
 import { registerDnd5eMacros } from './macros/dnd5eMacros';
 import { registerSystemDataSync } from './systemDataSync';
 import ActorDeleteConfirmModal from './ui/actor/ActorDeleteConfirmModal.vue';
@@ -23,6 +24,7 @@ import QuickSpellsModal from './ui/actor/QuickSpellsModal.vue';
 import CreatureDeleteConfirmModal from './ui/creature/CreatureDeleteConfirmModal.vue';
 import QuickCreatureActionsModal from './ui/creature/QuickCreatureActionsModal.vue';
 import ActiveEffectFormModal from './ui/effect/ActiveEffectFormModal.vue';
+import { DND_AREA_EFFECT_TEMPLATES } from './ui/effect/areaEffectTemplates';
 import SelectedEntityEscapeBar from './ui/effect/SelectedEntityEscapeBar.vue';
 
 /**
@@ -137,6 +139,8 @@ export function registerClientSystem(api: ClientSystemAPI) {
     promptGmRollRequest,
     // Отдых всей группы из меню игровых часов ведущего (VTTG 0.9.743)
     groupRests: DND_GROUP_RESTS,
+    // Быстрые шаблоны эффектов в окне настроек области (VTTG 0.9.1041)
+    areaEffectTemplates: DND_AREA_EFFECT_TEMPLATES,
   });
 
   // Кубики D&D 5e (VTTG 0.9.926+): панель кубиков остаётся обычной (к4…к100),
@@ -146,6 +150,9 @@ export function registerClientSystem(api: ClientSystemAPI) {
   // Система «владеет» своими модалками (лист, просмотрщики, кубики) — регистрируем
   // их в реестре модалок, чтобы ModalContainer резолвил их через реестр.
   registerDnd5eModals(api);
+
+  // Свои значки — раньше под-модулей: их кнопки берут имена значков из набора
+  registerSystemIcons(api);
 
   // Содержательные под-модули: персонаж (лист), предметы (типы + карточки),
   // существа (карточка) — каждый в своей папке `modules/<domain>/register.ts`.

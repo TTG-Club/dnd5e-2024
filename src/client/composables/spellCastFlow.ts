@@ -22,6 +22,7 @@ import type {
   RollContext,
   Spell,
   SpellCastPlan,
+  SpellFreeCast,
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackRollSnapshot } from './attackRollSnapshot';
@@ -36,6 +37,7 @@ import type {
   SpellDamagePartInput,
 } from './useSpellResolution';
 
+import { useModalManager } from '@/shared_ui/composables/useModalManager';
 import { useActionPromptStore } from '@/stores/actionPromptStore';
 import { useChatStore } from '@/stores/chatStore';
 import { useProjectileStore } from '@/stores/projectileStore';
@@ -57,6 +59,7 @@ import {
   getSpellPrimaryDamageType,
   getTotalLevel,
   hasTargetToken,
+  isAfterHitSpell,
   isDndActor,
   isDndSceneEntity,
   isSpellAreaPlacedAtRange,
@@ -74,6 +77,7 @@ import {
   resolveSpellcastingAbility,
   resolveSpellCastPlan,
   resolveSpellDamageFormula,
+  resolveSpellFreeCast,
   resolveSpellSaveDC,
   retypeCasterSpellDamage,
   SPELL_ATTACK_KEY,
@@ -81,17 +85,21 @@ import {
   withFlatDamageBonus,
   withFlatFormulaBonus,
   withLiveSpellUses,
+  withSpentFreeCast,
   withSpentSpellSlot,
   withSpentSpellUse,
 } from '@vtt/shared/system/dnd.js';
 
 import {
   ACTOR_SPELLS_TAB_LABELS,
+  AFTER_HIT_SPELL_LABELS,
   DAMAGE_ONLY_ROLL_TITLE_PREFIX,
   SPELL_CAST_PROMPT_ID_PREFIX,
+  SPELL_FREE_CAST_LABELS,
   SPELL_MENU_LABELS,
   SPELL_ROLL_BUTTON_LABELS,
 } from '../ui/actor/constants';
+import { EFFECT_QUESTION_PROMPT_MODAL } from '../ui/effect/constants';
 import { recordEntityActionSpend } from './actionSpend';
 import { chooseAreaCastLevel } from './areaCastLevelChoice';
 import { resolveTargetedAttackRoll } from './attackRollMode';
@@ -107,6 +115,7 @@ import {
   openDiceRollWindow,
 } from './diceRollWindow';
 import { runWithEffectVariants } from './effectVariantChoice';
+import { isEntityInCombat } from './encounterTurn';
 import { changeEntitySheet } from './entitySheetWrite';
 import { refuseWhilePaused } from './pauseLock';
 import {
@@ -184,6 +193,8 @@ export interface SpellCasterPort {
   spendSlot: (castLevel: number, isPactSlot: boolean) => void;
   /** Списывает заряд заклинания с зарядами (врождённого) */
   spendUse: (spell: Spell) => void;
+  /** Списывает единицу ресурса листа за наложение без ячейки */
+  spendFreeCast: (counterKey: string) => void;
   /** Каст не начался: говорит почему */
   refuse: (spell: Spell, refusal: SpellCastRefusal) => void;
 }
@@ -228,6 +239,16 @@ export function createSpellCasterPort(
         spells: withSpentSpellUse(caster.spells ?? [], spell.id),
       }));
     },
+    spendFreeCast: (counterKey) => {
+      changeEntitySheet(actorId, (caster) =>
+        isDndActor(caster)
+          ? {
+              ...caster,
+              system: withSpentFreeCast(caster.system, counterKey),
+            }
+          : null,
+      );
+    },
     refuse,
   };
 }
@@ -238,6 +259,24 @@ export interface SpellCastTemplate {
   id: string;
 }
 
+/**
+ * Каст «сразу после попадания» (`afterHitSpellCast.ts`): заклинание идёт по
+ * цели удара, а его урон — урон этой атаки
+ */
+export interface AfterHitCast {
+  /** Цель удара: каст ложится только на неё */
+  targetId: string;
+  /** Удар был критическим: кости урона заклинания удваиваются */
+  critical: boolean;
+  /**
+   * Сообщение чата с броском удара. Урон заклинания — урон этой атаки: он
+   * дописывается в карточку удара своим дополнением с записью урона, и под ним
+   * работают те же «Отменить», «Половина» и «Не крит», что под уроном удара.
+   * Нет — итог заклинания идёт отдельной карточкой
+   */
+  attackMessageId?: string;
+}
+
 /** Что известно о касте, когда открывается окно */
 export interface SpellCastWindowOptions {
   /** Шаблон области */
@@ -246,7 +285,17 @@ export interface SpellCastWindowOptions {
   lockedLevel?: number;
   /** Цели эффекта, выбранные до окна */
   effectTargets?: SpellEffectTargets;
+  /** Каст сразу после попадания; нет — обычный каст */
+  afterHit?: AfterHitCast;
+  /** Наложение без ячейки за счёт ресурса листа; нет — ячейкой */
+  freeCast?: SpellFreeCast;
 }
+
+/** Чем каст отличается от обычного: «после попадания» и «без ячейки» */
+export type SpellCastExtras = Pick<
+  SpellCastWindowOptions,
+  'afterHit' | 'freeCast'
+>;
 
 /**
  * Каст, окно которого открыто: числа заклинателя, план, собранные формулы и
@@ -271,6 +320,8 @@ export interface SpellCastSession {
   }) => SpellDamagePartInput[];
   template?: SpellCastTemplate;
   effectTargets?: SpellEffectTargets;
+  /** Каст сразу после попадания; нет — обычный каст */
+  afterHit?: AfterHitCast;
   /** Изменяемое по ходу каста */
   state: {
     /** Заклинание — после выбора типа урона окном */
@@ -305,7 +356,11 @@ export function resolveCastableSpellLevels(
 
   // «Не может использовать ячейки 7-го круга и выше» сужает выбор круга
   return limitCastLevels(
-    resolveEntityActionBlocks(caster, listAmbientEffects(caster.id)),
+    resolveEntityActionBlocks(
+      caster,
+      listAmbientEffects(caster.id),
+      isEntityInCombat(caster.id),
+    ),
     spell,
     listSlotSpellLevels(caster, spell),
   );
@@ -360,7 +415,11 @@ export function findSpellCastRefusal(
 
   // Ячейки есть, но все под запретом круга — причина словами
   const levelBlock = findCastLevelBlock(
-    resolveEntityActionBlocks(caster, listAmbientEffects(caster.id)),
+    resolveEntityActionBlocks(
+      caster,
+      listAmbientEffects(caster.id),
+      isEntityInCombat(caster.id),
+    ),
     spell,
     listSlotSpellLevels(caster, spell),
   );
@@ -374,6 +433,45 @@ export function findSpellCastRefusal(
         title: ACTOR_SPELLS_TAB_LABELS.noSlotsTitle,
         description: `${ACTOR_SPELLS_TAB_LABELS.noSlotsTextPrefix}${spell.level}${ACTOR_SPELLS_TAB_LABELS.noSlotsTextSuffix}`,
       };
+}
+
+/**
+ * Почему заклинатель не может потратить на каст ход прямо сейчас: запрет
+ * траты или колдовства (`findSpellCastBlock`) либо, у заклинания «сразу после
+ * попадания», уже потраченное в этом ходу бонусное действие. Траты хода
+ * считаются только в бою: вне боя отметка прошлого боя каст не держит.
+ *
+ * @param caster - заклинатель
+ * @param spell - заклинание
+ * @returns причина либо `null`
+ */
+function findSpellTurnRefusal(
+  caster: DnDActor,
+  spell: Spell,
+): SpellCastRefusal | null {
+  const blocks = resolveEntityActionBlocks(
+    caster,
+    listAmbientEffects(caster.id),
+    isEntityInCombat(caster.id),
+  );
+
+  const blocked = findSpellCastBlock(blocks, spell);
+
+  if (blocked) {
+    return {
+      title: ACTOR_SPELLS_TAB_LABELS.castBlockedTitle,
+      description: blocked,
+    };
+  }
+
+  // Бонусное действие хода уже ушло (кара этого хода, другое бонусное
+  // действие): второго нет
+  return isAfterHitSpell(spell) && blocks.bonusActionSpent
+    ? {
+        title: ACTOR_SPELLS_TAB_LABELS.castBlockedTitle,
+        description: AFTER_HIT_SPELL_LABELS.bonusSpentText,
+      }
+    : null;
 }
 
 /**
@@ -405,17 +503,13 @@ export function startSpellCast(
     return;
   }
 
-  // Запрет трат хода («Электрошок» — нет реакций) — до выбора варианта
-  const blocked = findSpellCastBlock(
-    resolveEntityActionBlocks(caster, listAmbientEffects(caster.id)),
-    sourceSpell,
-  );
+  // Запрет трат хода («Электрошок» — нет реакций, бонусное действие уже
+  // ушло) — до выбора варианта: окно, которое всё равно откажет, не
+  // открывается
+  const turnRefusal = findSpellTurnRefusal(caster, sourceSpell);
 
-  if (blocked) {
-    port.refuse(sourceSpell, {
-      title: ACTOR_SPELLS_TAB_LABELS.castBlockedTitle,
-      description: blocked,
-    });
+  if (turnRefusal) {
+    port.refuse(sourceSpell, turnRefusal);
 
     return;
   }
@@ -429,16 +523,87 @@ export function startSpellCast(
       const spell = withLiveSpellUses(caster.spells, chosenSpell);
       const availableLevels = resolveCastableSpellLevels(caster, spell);
       const refusal = findSpellCastRefusal(caster, spell, availableLevels);
+      const freeCast = resolveSpellFreeCast(caster, spell);
 
-      if (refusal) {
+      // Нет ячеек, но есть ресурс «без ячейки» — каст идёт без ячейки
+      if (refusal && !freeCast) {
         port.refuse(spell, refusal);
 
         return;
       }
 
-      chooseSpellCastTargets(spell, caster, port, availableLevels);
+      if (!freeCast) {
+        chooseSpellCastTargets(spell, caster, port, availableLevels);
+
+        return;
+      }
+
+      chooseSpellCastPayment(spell, freeCast, refusal === null, (useFree) => {
+        if (useFree) {
+          chooseSpellCastTargets(spell, caster, port, [spell.level], {
+            freeCast,
+          });
+
+          return;
+        }
+
+        chooseSpellCastTargets(spell, caster, port, availableLevels);
+      });
     },
   );
+}
+
+/**
+ * Чем платить за каст, когда у заклинания есть ресурс «без ячейки»: плашка
+ * вопроса «Ячейкой» / «Без ячейки: <ресурс> 1/1». Ячеек нет — вопроса нет,
+ * каст идёт без ячейки. Закрытая плашка — отказ от каста.
+ *
+ * @param spell - заклинание
+ * @param freeCast - ресурс с остатком
+ * @param hasSlots - есть ячейки, которыми заклинание можно наложить
+ * @param proceed - продолжение: `true` — без ячейки
+ */
+function chooseSpellCastPayment(
+  spell: Spell,
+  freeCast: SpellFreeCast,
+  hasSlots: boolean,
+  proceed: (useFree: boolean) => void,
+): void {
+  if (!hasSlots) {
+    proceed(true);
+
+    return;
+  }
+
+  useModalManager().openModal(EFFECT_QUESTION_PROMPT_MODAL, {
+    allowMultiple: true,
+    question: SPELL_FREE_CAST_LABELS.question,
+    options: [
+      {
+        id: SPELL_FREE_CAST_LABELS.slotOptionId,
+        label: SPELL_FREE_CAST_LABELS.slotOption,
+      },
+      {
+        id: SPELL_FREE_CAST_LABELS.freeOptionId,
+        label: formatSpellFreeCastOption(freeCast),
+      },
+    ],
+    sourceName: spell.name,
+    onAnswer: (optionId: string) =>
+      proceed(optionId === SPELL_FREE_CAST_LABELS.freeOptionId),
+    onCancel: () => {},
+  });
+}
+
+/**
+ * Подпись варианта «без ячейки» — одна на вопрос каста и вопрос после
+ * попадания: «без ячейки: Удар паладина 1/1».
+ *
+ * @param freeCast - ресурс с остатком
+ * @returns подпись варианта
+ */
+export function formatSpellFreeCastOption(freeCast: SpellFreeCast): string {
+  return `${SPELL_FREE_CAST_LABELS.optionPrefix}${freeCast.name} ${freeCast.current}/${freeCast.max}`;
 }
 
 /**
@@ -592,12 +757,14 @@ export function startSpellDamageRoll(
  * @param caster - заклинатель
  * @param port - заклинатель-порт
  * @param availableLevels - доступные круги
+ * @param extras - каст без ячейки; нет — обычный
  */
 function chooseSpellCastTargets(
   spell: Spell,
   caster: DnDActor,
   port: SpellCasterPort,
   availableLevels: number[],
+  extras: SpellCastExtras = {},
 ): void {
   if (
     needsSpellEffectTargets(spell, Math.max(spell.level, ...availableLevels))
@@ -607,7 +774,7 @@ function chooseSpellCastTargets(
       caster.id,
       availableLevels,
       (level, targets) => {
-        proceedWithSpellCast(spell, port, level, targets);
+        proceedWithSpellCast(spell, port, level, targets, extras);
       },
     );
 
@@ -638,7 +805,7 @@ function chooseSpellCastTargets(
   // Область: круг до шаблона (область растёт от круга), затем шаблон
   if (spell.areaOfEffect) {
     chooseAreaCastLevel(spell, availableLevels, (castLevel) => {
-      proceedWithSpellCast(spell, port, castLevel);
+      proceedWithSpellCast(spell, port, castLevel, undefined, extras);
     });
 
     return;
@@ -649,7 +816,7 @@ function chooseSpellCastTargets(
       casterLevel,
       availableSpellLevels: availableLevels,
       onConfirm: (selectedLevel) => {
-        proceedWithSpellCast(spell, port, selectedLevel);
+        proceedWithSpellCast(spell, port, selectedLevel, undefined, extras);
       },
     });
 
@@ -671,7 +838,14 @@ function chooseSpellCastTargets(
         color: 'primary',
         onClick: () => {
           promptStore.removePrompt(promptId);
-          proceedWithSpellCast(spell, port);
+
+          proceedWithSpellCast(
+            spell,
+            port,
+            extras.freeCast ? spell.level : undefined,
+            undefined,
+            extras,
+          );
         },
       },
       {
@@ -695,12 +869,15 @@ function chooseSpellCastTargets(
  * @param port - заклинатель
  * @param lockedLevel - круг, выбранный до окна
  * @param effectTargets - цели эффекта, выбранные до окна
+ * @param extras - каст сразу после попадания (цель и крит удара) и без
+ *   ячейки (ресурс листа)
  */
 export function proceedWithSpellCast(
   sourceSpell: Spell,
   port: SpellCasterPort,
   lockedLevel?: number,
   effectTargets?: SpellEffectTargets,
+  extras: SpellCastExtras = {},
 ): void {
   const caster = port.readCaster();
 
@@ -713,11 +890,14 @@ export function proceedWithSpellCast(
     caster,
     {
       ...(lockedLevel === undefined ? {} : { lockedLevel }),
-      availableLevels: resolveCastableSpellLevels(caster, sourceSpell),
+      // Без ячейки — только базовый круг заклинания
+      availableLevels: extras.freeCast
+        ? [sourceSpell.level]
+        : resolveCastableSpellLevels(caster, sourceSpell),
       spendTurn: () => spendSpellCastTurn(sourceSpell, port),
     },
     (spell, castLevel) => {
-      proceedWithPaidSpellCast(spell, port, castLevel, effectTargets);
+      proceedWithPaidSpellCast(spell, port, castLevel, effectTargets, extras);
     },
   );
 }
@@ -746,25 +926,26 @@ function spendSpellCastTurn(spell: Spell, port: SpellCasterPort): void {
  *
  * @param spell - заклинание
  * @param port - заклинатель
+ * @param freeCast - каст без ячейки: тратится ресурс листа
  * @returns `false`, если каста не будет
  */
-function commitSpellCastStart(spell: Spell, port: SpellCasterPort): boolean {
+function commitSpellCastStart(
+  spell: Spell,
+  port: SpellCasterPort,
+  freeCast?: SpellFreeCast,
+): boolean {
   const caster = port.readCaster();
 
   if (!caster) {
     return false;
   }
 
-  const castBlock = findSpellCastBlock(
-    resolveEntityActionBlocks(caster, listAmbientEffects(caster.id)),
-    spell,
-  );
+  // Ход мог уйти, пока окно стояло: бонусное действие — на кару другого
+  // окна того же хода
+  const turnRefusal = findSpellTurnRefusal(caster, spell);
 
-  if (castBlock) {
-    port.refuse(spell, {
-      title: ACTOR_SPELLS_TAB_LABELS.castBlockedTitle,
-      description: castBlock,
-    });
+  if (turnRefusal) {
+    port.refuse(spell, turnRefusal);
 
     return false;
   }
@@ -780,10 +961,24 @@ function commitSpellCastStart(spell: Spell, port: SpellCasterPort): boolean {
     return false;
   }
 
+  // Ресурс «без ячейки» мог уйти другим окном, пока это стояло
+  if (freeCast && !resolveSpellFreeCast(caster, spell)) {
+    port.refuse(spell, {
+      title: ACTOR_SPELLS_TAB_LABELS.noUsesTitle,
+      description: SPELL_FREE_CAST_LABELS.exhaustedText,
+    });
+
+    return false;
+  }
+
   spendSpellCastTurn(spell, port);
 
   if (spell.uses && spell.uses.recovery !== 'atWill') {
     port.spendUse(spell);
+  }
+
+  if (freeCast) {
+    port.spendFreeCast(freeCast.counterKey);
   }
 
   // Каст состоялся: засада кончается заклинанием с вербальным компонентом,
@@ -800,15 +995,17 @@ function commitSpellCastStart(spell: Spell, port: SpellCasterPort): boolean {
  * @param port - заклинатель
  * @param lockedLevel - круг, выбранный до окна
  * @param effectTargets - цели эффекта, выбранные до окна
+ * @param extras - каст после попадания и без ячейки
  */
 function proceedWithPaidSpellCast(
   spell: Spell,
   port: SpellCasterPort,
   lockedLevel?: number,
   effectTargets?: SpellEffectTargets,
+  extras: SpellCastExtras = {},
 ): void {
   if (!spell.areaOfEffect) {
-    openSpellCastWindow(spell, port, { lockedLevel, effectTargets });
+    openSpellCastWindow(spell, port, { lockedLevel, effectTargets, ...extras });
 
     return;
   }
@@ -828,6 +1025,7 @@ function proceedWithPaidSpellCast(
       openSpellCastWindow(spell, port, {
         template: { id: templateId },
         lockedLevel,
+        ...extras,
       }),
     getSpellMaxRangeOnScene(spell),
     isSpellAreaPlacedAtRange(spell),
@@ -1117,6 +1315,35 @@ function resolveSpellTargets(
 }
 
 /**
+ * Снимок удара, после которого наложено заклинание «сразу после попадания»:
+ * по нему итог заклинания дописывается в карточку удара тем же путём, каким
+ * туда ложится урон самого удара, — дополнением с записью урона.
+ *
+ * Эффектов, израсходованных броском удара, в снимке нет: их уже учёл урон
+ * удара, а Скрытая атака и её приёмы остаются за записью удара — отмена урона
+ * заклинания их не возвращает.
+ *
+ * @param session - каст
+ * @returns снимок; не «после попадания» или карточки удара нет — `undefined`
+ */
+function afterHitStrikeSnapshot(
+  session: SpellCastSession,
+): AttackRollSnapshot | undefined {
+  const { afterHit } = session;
+
+  if (!afterHit?.attackMessageId) {
+    return undefined;
+  }
+
+  return {
+    attackerId: session.port.casterId,
+    targetIds: [afterHit.targetId],
+    held: new Map(),
+    chatMessageId: afterHit.attackMessageId,
+  };
+}
+
+/**
  * Многочастный бросок: доводит каст и применяет части оркестратором.
  *
  * @param session - каст
@@ -1132,10 +1359,14 @@ export function settleSpellRollParts(
 
   const template = claimCastTemplate(session);
 
+  // Урон «после попадания» — урон удара: без своего броска атаки он идёт в
+  // карточку удара (запись урона и кнопки под ним)
+  const strike = attack ?? afterHitStrikeSnapshot(session);
+
   // Многочастный бросок тоже доводит каст: окно зовёт только его
   afterSpellCast(finishSpellCast(session, template), () => {
     const socket = useChatStore().getSocket();
-    const actors = listAttackResolutionEntities(attack);
+    const actors = listAttackResolutionEntities(strike);
 
     if (actors.length === 0 || !socket) {
       return;
@@ -1155,7 +1386,7 @@ export function settleSpellRollParts(
         actors,
         socket,
         casterId: session.port.casterId,
-        attack,
+        attack: strike,
       },
       parts,
       {
@@ -1292,7 +1523,7 @@ export function openSpellCastWindow(
     return null;
   }
 
-  const { template, lockedLevel, effectTargets } = options;
+  const { template, lockedLevel, effectTargets, afterHit, freeCast } = options;
 
   // Повторный каст того же заклинания заменяет своё прежнее окно. Закрыть
   // его надо до сборки нового: выбор снарядов один на приложение, и прежнее
@@ -1339,6 +1570,9 @@ export function openSpellCastWindow(
     hasBonusDamage,
     isInnate,
     hasTemplate: template !== undefined,
+    // Урон «после попадания» — урон этой атаки: записью с частями, у
+    // которой под уроном работают «Половина» и «Не крит»
+    forceMultiPart: afterHit !== undefined,
   });
 
   // Выбранная цель — для @target-токенов одиночной цели; у области ветки
@@ -1394,6 +1628,7 @@ export function openSpellCastWindow(
     evaluateSpellBonusParts,
     template,
     effectTargets,
+    ...(afterHit ? { afterHit } : {}),
     state: { spell: sourceSpell, attackLanded: false, applied: false },
   };
 
@@ -1420,12 +1655,49 @@ export function openSpellCastWindow(
 
   const isCurrentProjectileCast = createProjectileCastValidator(hasProjectiles);
 
+  // Каст «после попадания» ложится только на цель удара: сменили цель, пока
+  // окно стояло, — бросок не идёт и объясняет почему
+  const validateCastRoll = afterHit
+    ? (): boolean => {
+        if (useTargetStore().getTargetActor()?.id === afterHit.targetId) {
+          return isCurrentProjectileCast();
+        }
+
+        port.refuse(sourceSpell, {
+          title: AFTER_HIT_SPELL_LABELS.targetChangedTitle,
+          description: AFTER_HIT_SPELL_LABELS.targetChangedText,
+        });
+
+        return false;
+      }
+    : isCurrentProjectileCast;
+
+  // Заголовок окна; у крита «после попадания» — с пометкой: кости удвоятся;
+  // без ячейки — с названием ресурса
+  const criticalNote = afterHit?.critical
+    ? AFTER_HIT_SPELL_LABELS.criticalTitleSuffix
+    : '';
+
+  const freeCastNote = freeCast
+    ? `${SPELL_FREE_CAST_LABELS.titleSuffixPrefix}${freeCast.name}${SPELL_FREE_CAST_LABELS.titleSuffixEnd}`
+    : '';
+
+  const castTitle = `${ACTOR_SPELLS_TAB_LABELS.rollTitlePrefix}${sourceSpell.name}${criticalNote}${freeCastNote}`;
+
+  // Цели эффекта, выбранные до окна, сверяют ячейку круга; без ячейки
+  // сверять нечего — ресурс проверяет расход
+  const validateEffectTargets =
+    effectTargets && freeCast
+      ? (castLevel: number): boolean =>
+          effectTargets.validate(castLevel, false, false)
+      : effectTargets?.validate;
+
   // Каст без окна броска: заговор и врождённое — сразу, уровневое — окном
   // выбора круга
   if (plan.window === 'none') {
     runWithDamageTypeChoices(sourceSpell, (chosen) => {
       // Ход и заряд — когда выбор сделан: закрытая плашка ничего не тратит
-      if (!commitSpellCastStart(sourceSpell, port)) {
+      if (!commitSpellCastStart(sourceSpell, port, freeCast)) {
         abandonSpellCast(session, isCurrentProjectileCast);
 
         return;
@@ -1455,15 +1727,16 @@ export function openSpellCastWindow(
   const releaseUnload = (): void =>
     window.removeEventListener(PAGE_UNLOAD_EVENT, handleUnload);
 
-  const slotProps = buildSpellSlotProps(session, caster, lockedLevel);
+  const slotProps = buildSpellSlotProps(session, caster, lockedLevel, freeCast);
 
   /** Бросок окна подтверждён: ход и заряд заклинания */
-  const commitCast = (): boolean => commitSpellCastStart(sourceSpell, port);
+  const commitCast = (): boolean =>
+    commitSpellCastStart(sourceSpell, port, freeCast);
 
   if (plan.window === 'confirm') {
     const confirmOpened = openDiceRollWindow(
       {
-        title: `${ACTOR_SPELLS_TAB_LABELS.rollTitlePrefix}${sourceSpell.name}`,
+        title: castTitle,
         rollLabel: sourceSpell.name,
         actorName: caster.name,
         rollButtonText: SPELL_MENU_LABELS.cast,
@@ -1478,7 +1751,7 @@ export function openSpellCastWindow(
       {
         sourceKey,
         onClose: handleModalClose,
-        validateRoll: effectTargets?.validate ?? isCurrentProjectileCast,
+        validateRoll: validateEffectTargets ?? validateCastRoll,
         commit: commitCast,
       },
     );
@@ -1519,7 +1792,7 @@ export function openSpellCastWindow(
 
   const rollOpened = openDiceRollWindow(
     {
-      title: `${ACTOR_SPELLS_TAB_LABELS.rollTitlePrefix}${sourceSpell.name}`,
+      title: castTitle,
       rollLabel: sourceSpell.name,
       actorName: caster.name,
       rollButtonText: SPELL_ROLL_BUTTON_LABELS[plan.rollKind ?? 'damage'],
@@ -1586,6 +1859,9 @@ export function openSpellCastWindow(
         : undefined,
       ...slotProps,
       spellScalingDice: sourceSpell.scaling?.additionalDice,
+      // Урон «после попадания» по критическому удару: кости удваиваются тем же
+      // правилом, что кости оружия
+      ...(afterHit?.critical ? { criticalDamage: true } : {}),
       onRoll: (
         rolledTotal: number,
         chosenDamageType?: string,
@@ -1598,7 +1874,7 @@ export function openSpellCastWindow(
     {
       sourceKey,
       onClose: handleModalClose,
-      validateRoll: isCurrentProjectileCast,
+      validateRoll: validateCastRoll,
       commit: commitCast,
     },
   );
@@ -1615,16 +1891,29 @@ export function openSpellCastWindow(
  * @param session - каст
  * @param caster - заклинатель
  * @param lockedLevel - круг, выбранный до окна
+ * @param freeCast - каст без ячейки: круг базовый, ячейка не тратится
  * @returns свойства окна
  */
 function buildSpellSlotProps(
   session: SpellCastSession,
   caster: DnDActor,
   lockedLevel: number | undefined,
+  freeCast?: SpellFreeCast,
 ): SpellSlotWindowProps {
   const spell = session.state.spell;
   const isInnate = Boolean(spell.uses);
   const pactSlotInfo = getPactSlotInfo(caster.system?.classes ?? []);
+
+  // Без ячейки — базовый круг, закреплён; ячейку списывать некому
+  if (freeCast) {
+    return {
+      spellLevel: spell.level > 0 ? spell.level : undefined,
+      availableSpellLevels: [spell.level],
+      spellLevelLocked: true,
+      pactSlotLevel: 0,
+      onSpellSlotConsume: undefined,
+    };
+  }
 
   let availableLevels = [0];
 
@@ -1637,7 +1926,10 @@ function buildSpellSlotProps(
   }
 
   return {
-    spellLevel: lockedLevel ?? (spell.level > 0 ? spell.level : undefined),
+    // Круг самого заклинания, а не закреплённый: от него окно считает
+    // усиление костей урона. С закреплённым кругом база совпадала с выбором,
+    // и «Огненный шар» 4-м кругом через плашку круга бросал кости 3-го
+    spellLevel: spell.level > 0 ? spell.level : undefined,
     availableSpellLevels: availableLevels,
     spellLevelLocked: lockedLevel !== undefined,
     pactSlotLevel: pactSlotInfo.max > 0 ? pactSlotInfo.level : 0,

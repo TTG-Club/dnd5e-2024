@@ -6,6 +6,7 @@
     DnDCarryingCapacity,
     DnDCurrency,
     DnDGameItem,
+    DnDUnarmedStrikeSettings,
   } from '@vtt/shared/system/dnd.js';
 
   import type { SheetTabEntry, SheetTabTone } from './sheetTabsModel';
@@ -197,6 +198,18 @@
     handleUpdate({ system: { ...props.actor.system, carryingCapacity } });
   }
 
+  /**
+   * Кладёт настройку безоружного удара в блок `system` актора; без настройки
+   * поле убирается — удар считается по правилам.
+   *
+   * @param unarmedStrikeSettings - новая настройка удара
+   */
+  function handleUnarmedStrikeSettingsUpdate(
+    unarmedStrikeSettings: DnDUnarmedStrikeSettings | undefined,
+  ): void {
+    handleUpdate({ system: { ...props.actor.system, unarmedStrikeSettings } });
+  }
+
   function getExtensionProps(
     ext: ExtensionRegistration,
   ): Record<string, unknown> {
@@ -235,10 +248,12 @@
       show-currency
       show-carrying-capacity
       show-add-button
+      show-unarmed-strike
       allow-hotbar-drag
       @update:equipment="handleEquipmentUpdate"
       @update:currency="handleCurrencyUpdate"
       @update:carrying-capacity="handleCarryingCapacityUpdate"
+      @update:unarmed-strike-settings="handleUnarmedStrikeSettingsUpdate"
       @immediate-save="emit('immediate-save')"
     />
 

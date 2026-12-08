@@ -211,6 +211,11 @@ const UNGUARDED_REASONS = {
   createCreatureSpellCasterPort:
     'фабрика порта: пишет только охраняемый разбор каста',
   createWeaponAttackPort: 'фабрика порта: пишет только охраняемый удар',
+  buildUnarmedStrikeShelfButton:
+    'кнопка полки: сама ничего не пишет, нажатие идёт охраняемым ударом оружием',
+  buildUnarmedStrikeShelfButtonBase: 'ничего не пишет',
+  summarizeUnarmedStrike:
+    'ничего не пишет: итог удара подписями для подсказки и окна',
   hasActionSelfEffects: 'ничего не пишет',
   isItemTransferDrop: 'ничего не пишет: только читает нагрузку события',
   describeItemTransfer:
@@ -812,6 +817,7 @@ describe('несохранённый лист и концентрация: от�
       spendShotAmmunition: () => assert.fail('боеприпас не тратится'),
       runWithWeaponAttackCost: (attacker, name) =>
         costs.push([attacker.id, name]),
+      isUnarmedStrikeWeapon: () => false,
     };
 
     const createWeaponAttackPort = await loadHandler(

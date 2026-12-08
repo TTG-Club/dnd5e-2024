@@ -32,7 +32,7 @@
   } from '@vtt/shared/system/dnd.js';
 
   import { FORM_FIELD_LABELS } from '../../actor/constants';
-  import FieldHint from '../../actor/FieldHint.vue';
+  import { SettingsGroup, SettingsRow } from '../../entity-settings';
   import {
     CAST_RULE_ANY_COMPONENT,
     CAST_RULE_COMPONENT_OPTIONS,
@@ -163,130 +163,99 @@
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
-    <USwitch
-      v-model="enabled"
+  <SettingsGroup>
+    <SettingsRow
       :label="EFFECT_CAST_RULE_LABELS.toggle"
-      :description="EFFECT_CAST_RULE_LABELS.toggleHint"
-    />
+      :hint="EFFECT_CAST_RULE_LABELS.toggleHint"
+    >
+      <USwitch v-model="enabled" />
+    </SettingsRow>
 
     <template v-if="enabled">
-      <div class="flex flex-wrap items-end gap-3">
-        <UFormField class="w-48">
-          <template #label>
-            <span class="flex items-center gap-1">
-              {{ EFFECT_CAST_RULE_LABELS.maxSlotLevel }}
-
-              <FieldHint :text="EFFECT_CAST_RULE_LABELS.maxSlotLevelHint" />
-            </span>
-          </template>
-
-          <UInputNumber
-            v-model="maxSlotLevel"
-            :min="MIN_SPELL_SLOT_LEVEL"
-            :max="MAX_SPELL_SLOT_LEVEL"
-            size="sm"
-            class="w-full"
-          />
-        </UFormField>
-
-        <UFormField class="w-48">
-          <template #label>
-            <span class="flex items-center gap-1">
-              {{ EFFECT_CAST_RULE_LABELS.minSlotLevel }}
-
-              <FieldHint :text="EFFECT_CAST_RULE_LABELS.minSlotLevelHint" />
-            </span>
-          </template>
-
-          <UInputNumber
-            v-model="minSlotLevel"
-            :min="MIN_SPELL_SLOT_LEVEL"
-            :max="MAX_SPELL_SLOT_LEVEL"
-            size="sm"
-            class="w-full"
-          />
-        </UFormField>
-
-        <UFormField class="w-48">
-          <template #label>
-            <span class="flex items-center gap-1">
-              {{ EFFECT_CAST_RULE_LABELS.failChance }}
-
-              <FieldHint :text="EFFECT_CAST_RULE_LABELS.failChanceHint" />
-            </span>
-          </template>
-
-          <UInputNumber
-            v-model="failChance"
-            :min="MIN_CAST_FAIL_CHANCE"
-            :max="MAX_CAST_FAIL_CHANCE"
-            size="sm"
-            class="w-full"
-          />
-        </UFormField>
-      </div>
-
-      <USwitch
-        v-model="hasFailSave"
-        :label="EFFECT_CAST_RULE_LABELS.failSaveToggle"
-        :description="EFFECT_CAST_RULE_LABELS.failSaveToggleHint"
-      />
-
-      <div
-        v-if="hasFailSave"
-        class="flex flex-wrap items-end gap-3"
+      <SettingsRow
+        :label="EFFECT_CAST_RULE_LABELS.maxSlotLevel"
+        :hint="EFFECT_CAST_RULE_LABELS.maxSlotLevelHint"
       >
-        <UFormField
-          :label="FORM_FIELD_LABELS.ability"
-          class="w-48"
-        >
+        <UInputNumber
+          v-model="maxSlotLevel"
+          :min="MIN_SPELL_SLOT_LEVEL"
+          :max="MAX_SPELL_SLOT_LEVEL"
+          class="w-28"
+        />
+      </SettingsRow>
+
+      <SettingsRow
+        :label="EFFECT_CAST_RULE_LABELS.minSlotLevel"
+        :hint="EFFECT_CAST_RULE_LABELS.minSlotLevelHint"
+      >
+        <UInputNumber
+          v-model="minSlotLevel"
+          :min="MIN_SPELL_SLOT_LEVEL"
+          :max="MAX_SPELL_SLOT_LEVEL"
+          class="w-28"
+        />
+      </SettingsRow>
+
+      <SettingsRow
+        :label="EFFECT_CAST_RULE_LABELS.failChance"
+        :hint="EFFECT_CAST_RULE_LABELS.failChanceHint"
+      >
+        <UInputNumber
+          v-model="failChance"
+          :min="MIN_CAST_FAIL_CHANCE"
+          :max="MAX_CAST_FAIL_CHANCE"
+          class="w-28"
+        />
+      </SettingsRow>
+
+      <SettingsRow
+        :label="EFFECT_CAST_RULE_LABELS.failSaveToggle"
+        :hint="EFFECT_CAST_RULE_LABELS.failSaveToggleHint"
+      >
+        <USwitch v-model="hasFailSave" />
+      </SettingsRow>
+
+      <template v-if="hasFailSave">
+        <SettingsRow :label="FORM_FIELD_LABELS.ability">
           <USelect
             v-model="failSaveAbility"
             :items="ABILITY_OPTIONS"
             value-key="value"
-            size="sm"
-            class="w-full"
+            class="w-56"
             :portal="false"
           />
-        </UFormField>
+        </SettingsRow>
 
-        <SaveDcField
-          v-model="failSaveDc"
-          v-model:formula="failSaveDcFormula"
-          formula-allowed
-          :label="EFFECT_CAST_RULE_LABELS.failSaveDc"
-          :auto-allowed="autoDcAllowed"
-          :auto-label="EFFECT_SOURCE_DC_LABELS[layout.context]"
-          :auto-value="sourceSaveDc"
-        />
-      </div>
+        <SettingsRow :label="EFFECT_CAST_RULE_LABELS.failSaveDc">
+          <SaveDcField
+            v-model="failSaveDc"
+            v-model:formula="failSaveDcFormula"
+            formula-allowed
+            :auto-allowed="autoDcAllowed"
+            :auto-label="EFFECT_SOURCE_DC_LABELS[layout.context]"
+            :auto-value="sourceSaveDc"
+          />
+        </SettingsRow>
+      </template>
 
-      <div
-        v-if="hasFailure"
-        class="flex flex-wrap items-end gap-3"
-      >
-        <UFormField
-          :label="EFFECT_CAST_RULE_LABELS.failComponent"
-          class="w-64"
-        >
+      <template v-if="hasFailure">
+        <SettingsRow :label="EFFECT_CAST_RULE_LABELS.failComponent">
           <USelect
             v-model="failComponent"
             :items="CAST_RULE_COMPONENT_OPTIONS"
             value-key="value"
-            size="sm"
-            class="w-full"
+            class="w-64"
             :portal="false"
           />
-        </UFormField>
+        </SettingsRow>
 
-        <USwitch
-          v-model="failLosesSlot"
-          class="mb-2"
+        <SettingsRow
           :label="EFFECT_CAST_RULE_LABELS.failLosesSlot"
-          :description="EFFECT_CAST_RULE_LABELS.failLosesSlotHint"
-        />
-      </div>
+          :hint="EFFECT_CAST_RULE_LABELS.failLosesSlotHint"
+        >
+          <USwitch v-model="failLosesSlot" />
+        </SettingsRow>
+      </template>
     </template>
-  </div>
+  </SettingsGroup>
 </template>

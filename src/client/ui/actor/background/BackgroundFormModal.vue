@@ -54,6 +54,7 @@
     STARTING_EQUIPMENT_EDITOR_LABELS,
     WINDOW_TAB_CONTENT_CLASS,
   } from '../constants';
+  import { buildCounterOptions } from '../counterEditorTypes';
   import EntityEffectsEditor from '../EntityEffectsEditor.vue';
   import {
     buildFeatData,
@@ -168,6 +169,11 @@
 
   // Расширенные «дары что угодно» (как у черты).
   const grants = ref<EditableFeatGrants>(createEmptyFeatGrants());
+
+  /** Ресурсы записи для «без ячейки за счёт ресурса» у выдачи заклинаний */
+  const counterOptions = computed(() =>
+    buildCounterOptions(grants.value.counters),
+  );
 
   /** Ключи занятых выборов: все они лежат в одном списке блоба. */
   const takenChoiceKeys = computed(() => [...usedChoiceKeys(grants.value)]);
@@ -777,6 +783,7 @@
                 v-model="grants.grantedSpellGroups"
                 :available-spells="availableSpells"
                 :socket="socket"
+                :counter-options="counterOptions"
                 @open-spell="openSpellDetail"
               />
             </FormSection>

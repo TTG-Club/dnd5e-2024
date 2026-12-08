@@ -40,6 +40,7 @@ import {
   SOURCE_SAVE_DC,
 } from './activeEffectTypes.js';
 import { combineRollMode } from './attackUtils.js';
+import { GRAPPLED_CONDITION_KEY } from './conditionKeys.js';
 import { buildConditionActiveEffect } from './conditionTemplates.js';
 import { SKILLS_LABELS } from './consts.js';
 import { resolveSaveDc } from './effectSaveDcOwner.js';
@@ -76,9 +77,6 @@ export const EFFECT_ESCAPE_ROLL_MODE_LABELS: Record<
   advantage: 'С преимуществом',
   disadvantage: 'С помехой',
 };
-
-/** Состояние захвата: к нему относятся флаги «вырваться из захвата» */
-const GRAPPLED_CONDITION_KEY = 'grappled';
 
 /** Флаги вырывающегося: любая проверка «вырваться» и только из захвата */
 const ESCAPER_ROLL_FLAGS: Record<
@@ -379,11 +377,14 @@ export function buildEscapeAftermath(
  *
  * @param effect - эффект
  * @param actor - кто действует, если известен
+ * @param inCombat - участвует ли он в идущем бою: вне боя траты хода не
+ *   считаются
  * @returns причина либо `null`, если кнопка действует
  */
 export function describeEscapeUnavailable(
   effect: ActiveEffect,
   actor?: DnDSceneEntity,
+  inCombat = true,
 ): string | null {
   const { escape } = effect;
 
@@ -397,7 +398,9 @@ export function describeEscapeUnavailable(
       : 'Сл источника неизвестна — проверка не против чего бросать';
   }
 
-  const block = actor ? resolveActionCostBlock(actor, escape.cost) : null;
+  const block = actor
+    ? resolveActionCostBlock(actor, escape.cost, [], inCombat)
+    : null;
 
   return block ? formatActionCostBlock(block) : null;
 }

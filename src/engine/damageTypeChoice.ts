@@ -27,6 +27,7 @@ import type { DamageTypeChoice } from './formulaTokens.js';
 import type { DamagePart } from './types.js';
 
 import { listCreatureDamageAlternatives } from './creatureDamageAlternatives.js';
+import { listTriggerBranches } from './effectTriggerTypes.js';
 import {
   damageTypeChoiceKey,
   hasDamageTypeChoiceToken,
@@ -77,11 +78,13 @@ function listPartFormulas(part: DamagePart): string[] {
  * @returns формулы эффекта
  */
 function listEffectFormulas(effect: ActiveEffect): string[] {
-  const triggerParts = (effect.triggers ?? []).flatMap((trigger) =>
-    trigger.actions.flatMap((action) =>
-      action.type === 'damage' ? action.parts : [],
-    ),
-  );
+  const triggerParts = (effect.triggers ?? [])
+    .flatMap(listTriggerBranches)
+    .flatMap((trigger) =>
+      trigger.actions.flatMap((action) =>
+        action.type === 'damage' ? action.parts : [],
+      ),
+    );
 
   return [
     ...(effect.damageParts ?? []).flatMap(listPartFormulas),

@@ -465,6 +465,9 @@ export function collectSpeciesGrantedSpellSources(
         packId: ref.packId,
         // Врождённые заклинания вида доступны без подготовки по правилу источника.
         alwaysPrepared: ref.alwaysPrepared ?? true,
+        ...(ref.freeCastCounter
+          ? { freeCastCounter: ref.freeCastCounter }
+          : {}),
       });
     }
   };

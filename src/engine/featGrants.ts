@@ -51,10 +51,14 @@ import {
 } from './counterResource.js';
 import {
   ABILITY_INCREASE_CHOICE_KEY,
+  collectGrantedSpellAbilityChoices,
   openFeatChoicesAtLevel,
 } from './featChoices.js';
 import { hasSpellcastingFeature } from './featPrerequisites.js';
-import { normalizeSpellName } from './grantedSpells.js';
+import {
+  normalizeSpellName,
+  resolveGrantedSpellGroupAbility,
+} from './grantedSpells.js';
 import { buildResolvedFormulaContext } from './resolvedFormulaContext.js';
 import { getMaxSpellSlotLevel } from './spellSlotTable.js';
 
@@ -394,7 +398,11 @@ export function collectFeatGrantedSpellSources(
     // заводится, чтобы один набор заклинаний считался не так, как другой
     group?: Pick<
       GrantedSpellRef,
-      'alwaysPrepared' | 'fromSlots' | 'spellcastingAbility'
+      | 'alwaysPrepared'
+      | 'fromSlots'
+      | 'freeCastCounter'
+      | 'spellcastingAbility'
+      | 'spellcastingAbilityOptions'
     >,
     // Ответ игрока на выбор, а не выдача записи: мастер класса кладёт такое
     // заклинание подготовленным, пока есть место
@@ -431,9 +439,14 @@ export function collectFeatGrantedSpellSources(
       packId,
       alwaysPrepared:
         group?.alwaysPrepared ?? feat.featData?.grantedSpellsAlwaysPrepared,
-      castingAbility: group?.spellcastingAbility ?? castingAbility,
+      // Характеристика группы — заданная либо названная игроком из её вариантов
+      castingAbility:
+        resolveGrantedSpellGroupAbility(group, feat.choices) ?? castingAbility,
       ...(chosenByPlayer ? { chosenByPlayer: true } : {}),
       ...(maxLevel === undefined ? {} : { maxLevel }),
+      ...(group?.freeCastCounter
+        ? { freeCastCounter: group.freeCastCounter }
+        : {}),
     };
 
     sourceIndexById.set(spellId, sources.length);
@@ -623,7 +636,8 @@ export function collectFeatGrantedClassSpellRequests(
       // Значения группы старше значений записи — см. {@link collectFeatGrantedSpellSources}
       alwaysPrepared:
         group.alwaysPrepared ?? feat.featData?.grantedSpellsAlwaysPrepared,
-      castingAbility: group.spellcastingAbility ?? castingAbility,
+      castingAbility:
+        resolveGrantedSpellGroupAbility(group, feat.choices) ?? castingAbility,
     });
   }
 
@@ -927,8 +941,9 @@ export function collectFeatAbilityIncreaseChoice(
 
 /**
  * Все выборы, на которые черта ждёт ответа прямо сейчас: заданные автором и
- * открытые на уровне персонажа плюс заведённый листом выбор под повышение
- * характеристики. Выбор с уровнем открытия выше текущего отложен — его спросит
+ * открытые на уровне персонажа плюс заведённые листом — характеристика групп
+ * выдачи заклинаний, где она на выбор, и выбор под повышение характеристики.
+ * Выбор с уровнем открытия выше текущего отложен — его спросит
  * повышение уровня ({@link collectFeatsAwaitingLeveledChoices}).
  *
  * @param featData - блоб даров черты
@@ -945,6 +960,7 @@ export function resolveFeatChoicesToAsk(
       featData?.choices,
       getTotalLevel(actor.system.classes),
     ),
+    ...collectGrantedSpellAbilityChoices(featData),
     ...(abilityChoice ? [abilityChoice] : []),
   ];
 }

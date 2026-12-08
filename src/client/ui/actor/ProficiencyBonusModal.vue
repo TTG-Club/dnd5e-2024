@@ -27,11 +27,13 @@
     toStoredProficiencySettings,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import {
     MODAL_BUTTON_LABELS,
     PROFICIENCY_SETTINGS_LABELS,
   } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
+  import CustomBonusSaveError from './CustomBonusSaveError.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
 
   interface Props {
@@ -158,8 +160,17 @@
     formatSignedNumber(breakdown.value.bonus),
   );
 
+  /** Запрет «Применить», пока формула своего бонуса не разбирается */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    draftBonuses.value,
+  ]);
+
   /** Отдаёт выправленную настройку наверх и закрывает окно */
   function applySettings(): void {
+    if (isSaveBlocked.value) {
+      return;
+    }
+
     emit('apply', toStoredProficiencySettings(draftSettings.value));
 
     isOpen.value = false;
@@ -244,8 +255,8 @@
             от мастерства ссылался бы сам на себя -->
           <CustomBonusRows
             v-model="draftBonuses"
+            scope="proficiency"
             :context="bonusContext"
-            :with-proficiency="false"
           />
         </div>
 
@@ -287,6 +298,8 @@
           {{ PROFICIENCY_SETTINGS_LABELS.hint }}
         </p>
 
+        <CustomBonusSaveError :error="saveError" />
+
         <!-- Кнопки -->
         <div class="flex justify-end gap-2 pt-2">
           <UButton
@@ -301,6 +314,7 @@
           <UButton
             color="primary"
             size="sm"
+            :disabled="isSaveBlocked"
             @click.left.exact.prevent="applySettings"
           >
             {{ MODAL_BUTTON_LABELS.apply }}

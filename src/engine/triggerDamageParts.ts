@@ -12,6 +12,11 @@
 import type { EffectTrigger } from './effectTriggerTypes.js';
 import type { DamagePart } from './types.js';
 
+import {
+  listTriggerBranches,
+  mapTriggerBranches,
+} from './effectTriggerTypes.js';
+
 /**
  * Есть ли у срабатываний часть урона или лечения, которая проходит проверку.
  *
@@ -23,11 +28,13 @@ export function someTriggerDamagePart(
   triggers: readonly EffectTrigger[] | undefined,
   test: (part: DamagePart) => boolean,
 ): boolean {
-  return (triggers ?? []).some((trigger) =>
-    trigger.actions.some(
-      (action) => action.type === 'damage' && action.parts.some(test),
-    ),
-  );
+  return (triggers ?? [])
+    .flatMap(listTriggerBranches)
+    .some((trigger) =>
+      trigger.actions.some(
+        (action) => action.type === 'damage' && action.parts.some(test),
+      ),
+    );
 }
 
 /**
@@ -42,10 +49,27 @@ export function mapTriggerDamageParts(
   trigger: EffectTrigger,
   mapPart: (part: DamagePart) => DamagePart,
 ): EffectTrigger {
-  if (!trigger.actions.some((action) => action.type === 'damage')) {
+  if (!someTriggerDamagePart([trigger], () => true)) {
     return trigger;
   }
 
+  // Варианты «на выбор» несут свои действия
+  return mapTriggerBranches(trigger, (branch) =>
+    mapBranchDamageParts(branch, mapPart),
+  );
+}
+
+/**
+ * Ветка срабатывания с изменёнными частями урона и лечения.
+ *
+ * @param trigger - ветка срабатывания (без вариантов)
+ * @param mapPart - что сделать с частью
+ * @returns ветка с новыми частями
+ */
+function mapBranchDamageParts(
+  trigger: EffectTrigger,
+  mapPart: (part: DamagePart) => DamagePart,
+): EffectTrigger {
   return {
     ...trigger,
     actions: trigger.actions.map((action) =>

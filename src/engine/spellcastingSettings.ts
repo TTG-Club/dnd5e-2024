@@ -28,6 +28,7 @@ import {
   getCustomBonusesValue,
   parseCustomBonuses,
   toStoredCustomBonus,
+  withCustomBonusScope,
 } from './customBonuses.js';
 
 /**
@@ -100,7 +101,7 @@ export function getSpellcastingValueBreakdown(
   const base = isCustomBase ? customBase : params.ruleValue;
 
   const bonus = getCustomBonusesValue(
-    params.context,
+    withCustomBonusScope(params.context, 'spellcasting'),
     params.settings?.bonuses ?? [],
   );
 

@@ -6,10 +6,14 @@
  */
 
 import type { AttackRollMode } from './attackUtils.js';
+import type { TriggerAttackKind } from './triggerConditions.js';
+import type { AbilityType } from './types.js';
 
 import { z } from 'zod';
 
 import { ATTACK_ROLL_MODES } from './attackUtils.js';
+import { isAbilityType } from './consts.js';
+import { TRIGGER_ATTACK_KINDS } from './triggerConditions.js';
 
 /** Сколько кастов заканчивает одно событие */
 const MAX_EVENT_CAST_IDS = 16;
@@ -29,6 +33,9 @@ const EndCastsEventSchema = z.object({
 
 /** Сколько целей у одного броска атаки */
 const MAX_ATTACK_TARGETS = 16;
+
+/** Сколько видов атаки у одного броска: каждый вид — не больше раза */
+const MAX_ATTACK_KINDS = TRIGGER_ATTACK_KINDS.length;
 
 /** Zod-схема события «бросок атаки состоялся» */
 const AttackRollEventSchema = z.object({
@@ -52,6 +59,19 @@ const AttackRollEventSchema = z.object({
    * наносите урон Скрытой атакой». Поля нет — не было (и у клиентов старше)
    */
   sneakAttack: z.boolean().optional(),
+  /**
+   * Чем бьют: рукопашная или дальнобойная, оружием, безоружная, заклинанием —
+   * для условия «вид атаки» у срабатываний сервера. Поля нет — вид неизвестен
+   * (клиенты старше поля), и части условия о виде НЕ выполняются
+   */
+  kinds: z.array(z.enum(TRIGGER_ATTACK_KINDS)).max(MAX_ATTACK_KINDS).optional(),
+  /** Характеристика, которой считается атака, — для «атака Силой» */
+  ability: z.custom<AbilityType>(isAbilityType).optional(),
+  /**
+   * Удар из запаса бесплатных ударов («Шквал ударов») — для приёмов «Открытой
+   * ладони». Поля нет — удар обычный
+   */
+  flurry: z.boolean().optional(),
 });
 
 /** Сколько сущностей накрывает один шаблон кнопки «При действии» */
@@ -110,6 +130,16 @@ export function buildEndCastsEvent(
   return { type: 'endCasts', casterId, castIds: [...castIds] };
 }
 
+/** Что ещё известно о броске атаки: для условий срабатываний сервера */
+export interface AttackRollEventDetails {
+  /** Вид атаки: рукопашная или дальнобойная, оружием или безоружная */
+  kinds?: readonly TriggerAttackKind[];
+  /** Характеристика, которой считается атака */
+  ability?: AbilityType;
+  /** Удар из запаса бесплатных ударов («Шквал ударов») */
+  flurry?: boolean;
+}
+
 /**
  * Событие «бросок атаки состоялся»: сервер выполнит срабатывания атаки со
  * спасброском, уроном и действиями другой стороне.
@@ -121,6 +151,8 @@ export function buildEndCastsEvent(
  * @param critical - попадание критическое; пишется только у попавшего броска
  * @param sneakAttack - в урон вошли кости Скрытой атаки; пишется только у
  *   попавшего броска
+ * @param details - вид атаки, её характеристика и удар из запаса; пустое не
+ *   пишется
  * @returns событие для `system:client-event`
  */
 export function buildAttackRollEvent(
@@ -130,7 +162,10 @@ export function buildAttackRollEvent(
   landed?: boolean,
   critical = false,
   sneakAttack = false,
+  details: AttackRollEventDetails = {},
 ): SystemClientEvent {
+  const kinds = details.kinds ?? [];
+
   return {
     type: 'attackRoll',
     attackerId,
@@ -139,6 +174,9 @@ export function buildAttackRollEvent(
     ...(landed === undefined ? {} : { landed }),
     ...(landed === true && critical ? { critical } : {}),
     ...(landed === true && sneakAttack ? { sneakAttack } : {}),
+    ...(kinds.length > 0 ? { kinds: [...kinds] } : {}),
+    ...(details.ability ? { ability: details.ability } : {}),
+    ...(details.flurry === true ? { flurry: true } : {}),
   };
 }
 

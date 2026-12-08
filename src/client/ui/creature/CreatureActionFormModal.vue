@@ -214,6 +214,17 @@
   /** «Раз в N ходов» — только без перезарядки: вместе они не сочетаются */
   const isCooldownShown = computed(() => form.recharge === 'none');
 
+  /**
+   * Поле «раз в N ходов» заполнено. Не сравнение с `null`: стёртое с
+   * клавиатуры поле отдаёт `undefined`, и кнопка сброса висела бы у пустого
+   */
+  const isCooldownSet = computed(() => typeof form.cooldownTurns === 'number');
+
+  /** Снимает «раз в N ходов»: пустое поле значит «ограничения нет» */
+  function clearCooldownTurns(): void {
+    form.cooldownTurns = null;
+  }
+
   /** Список перезарядки для формы: выбор «перезарядки нет» идёт первым */
   const rechargeItems = computed<
     { label: string; value: CreatureRecharge | 'none' }[]
@@ -688,12 +699,26 @@
                 :label="CREATURE_ACTION_LIMIT_LABELS.cooldownField"
                 :help="CREATURE_ACTION_LIMIT_LABELS.cooldownHint"
               >
-                <UInputNumber
-                  v-model="form.cooldownTurns"
-                  :min="MIN_COOLDOWN_TURNS"
-                  :max="MAX_COOLDOWN_TURNS"
-                  class="w-32"
-                />
+                <!-- Меньше двух ходов поле не опускается, и пустым его
+                  кнопками не сделать: снять ограничение можно только сбросом -->
+                <div class="flex items-center gap-2">
+                  <UInputNumber
+                    v-model="form.cooldownTurns"
+                    :min="MIN_COOLDOWN_TURNS"
+                    :max="MAX_COOLDOWN_TURNS"
+                    :placeholder="CREATURE_ACTION_LIMIT_LABELS.cooldownEmpty"
+                    class="w-32"
+                  />
+
+                  <UButton
+                    v-if="isCooldownSet"
+                    icon="tabler:x"
+                    color="neutral"
+                    variant="ghost"
+                    :label="CREATURE_ACTION_LIMIT_LABELS.cooldownClear"
+                    @click.left.exact.prevent="clearCooldownTurns"
+                  />
+                </div>
               </UFormField>
 
               <UFormField

@@ -17,7 +17,10 @@
     SPELL_ROW_DETAIL_LABELS,
     SPELL_ROW_TOOLTIP_UI,
   } from './constants';
-  import { formatSpellRowCastingTime } from './utils/spellRowDetails';
+  import {
+    describeSpellRowCastingTimeHint,
+    formatSpellRowCastingTime,
+  } from './utils/spellRowDetails';
 
   /** Кусок подписи: текст и, если он сокращён, полная подсказка */
   interface SubtitlePart {
@@ -81,7 +84,7 @@
       {
         key: 'castingTime',
         text: formatSpellRowCastingTime(props.spell),
-        hint: '',
+        hint: describeSpellRowCastingTimeHint(props.spell),
       },
     ];
 

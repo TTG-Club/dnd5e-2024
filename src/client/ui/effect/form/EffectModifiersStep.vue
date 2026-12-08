@@ -39,10 +39,11 @@
   } from '@vtt/shared/system/dnd.js';
 
   import { SCROLLABLE_DROPDOWN_UI } from '../../actor/constants';
-  import FieldHint from '../../actor/FieldHint.vue';
+  import { SettingsGroup, SettingsRow } from '../../entity-settings';
   import {
     CONDITION_PRESET_ICON,
     DEFAULT_CONDITION_CREATURE_TYPE,
+    EFFECT_ADVANCED_LABELS,
     EFFECT_MODIFIERS_STEP_LABELS,
     EFFECT_ROLL_CONDITION_ALWAYS,
   } from '../constants';
@@ -52,12 +53,26 @@
   } from '../effectFormOptions';
   import EffectChangeRows from './EffectChangeRows.vue';
   import EffectFlagRows from './EffectFlagRows.vue';
+  import EffectFormBlock from './EffectFormBlock.vue';
 
   const props = defineProps<{
     /** Раскладка окна */
     layout: EffectFormLayout;
-    /** Показывать приоритет у всех модификаторов */
-    showPriorityField: boolean;
+    /**
+     * Кому достаётся то, что меняет эффект: «Что получает цель». Не задан —
+     * эффект действует на носителя, и пояснять нечего
+     */
+    title?: string;
+  }>();
+
+  /** Показывать приоритет у всех модификаторов */
+  const showPriorityField = defineModel<boolean>('showPriorityField', {
+    required: true,
+  });
+
+  defineSlots<{
+    /** Разделы вкладки между списками и редкими настройками */
+    sections?: () => unknown;
   }>();
 
   const effect = defineModel<ActiveEffect>('effect', { required: true });
@@ -300,6 +315,9 @@
     });
   }
 
+  /** Тип существа берётся из выбора владельца: список типов не действует */
+  const hasConditionChoiceKey = computed(() => conditionChoiceKey.value !== '');
+
   const conditionImmunities = conditionListModel('conditionImmunities');
   const suppressConditions = conditionListModel('suppressConditions');
 
@@ -341,120 +359,148 @@
 </script>
 
 <template>
-  <div
-    v-if="conditionName"
-    class="flex flex-wrap items-center gap-2"
+  <p
+    v-if="title"
+    class="px-1 font-serif text-sm tracking-wide text-muted"
   >
-    <UBadge
-      color="primary"
-      variant="subtle"
-      size="lg"
-      icon="tabler:heart-broken"
-    >
-      {{ EFFECT_MODIFIERS_STEP_LABELS.conditionPrefix }}{{ conditionName }}
-    </UBadge>
+    {{ title }}
+  </p>
 
-    <UDropdownMenu
-      v-if="conditionPresetItems.length > 0"
-      :items="conditionPresetItems"
-      :ui="SCROLLABLE_DROPDOWN_UI"
+  <SettingsGroup v-if="conditionName || conditionPresetItems.length > 0">
+    <SettingsRow
+      v-if="conditionName"
+      :label="EFFECT_MODIFIERS_STEP_LABELS.conditionPresetTitle"
     >
+      <UBadge
+        color="primary"
+        variant="subtle"
+        size="lg"
+        icon="tabler:heart-broken"
+      >
+        {{ conditionName }}
+      </UBadge>
+
+      <UDropdownMenu
+        v-if="conditionPresetItems.length > 0"
+        :items="conditionPresetItems"
+        :content="{ align: 'end' }"
+        :ui="SCROLLABLE_DROPDOWN_UI"
+      >
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :icon="CONDITION_PRESET_ICON"
+          :label="EFFECT_MODIFIERS_STEP_LABELS.conditionPresetChange"
+          :title="EFFECT_MODIFIERS_STEP_LABELS.conditionPresetChangeHint"
+        />
+      </UDropdownMenu>
+
       <UButton
         color="neutral"
         variant="ghost"
         size="xs"
-        :icon="CONDITION_PRESET_ICON"
-        :label="EFFECT_MODIFIERS_STEP_LABELS.conditionPresetChange"
-        :title="EFFECT_MODIFIERS_STEP_LABELS.conditionPresetChangeHint"
+        icon="tabler:x"
+        :title="EFFECT_MODIFIERS_STEP_LABELS.conditionRemoveHint"
+        :aria-label="EFFECT_MODIFIERS_STEP_LABELS.conditionRemove"
+        @click.left.exact.prevent="removeCondition"
       />
-    </UDropdownMenu>
+    </SettingsRow>
 
-    <UButton
-      color="neutral"
-      variant="ghost"
-      size="xs"
-      icon="tabler:x"
-      :label="EFFECT_MODIFIERS_STEP_LABELS.conditionRemove"
-      :title="EFFECT_MODIFIERS_STEP_LABELS.conditionRemoveHint"
-      @click.left.exact.prevent="removeCondition"
-    />
-  </div>
-
-  <div
-    v-else-if="conditionPresetItems.length > 0"
-    class="flex items-center justify-between gap-2"
-  >
-    <span class="flex items-center gap-1 text-xs font-medium text-default">
-      {{ EFFECT_MODIFIERS_STEP_LABELS.conditionPresetTitle }}
-
-      <FieldHint :text="EFFECT_MODIFIERS_STEP_LABELS.conditionPresetHint" />
-    </span>
-
-    <UDropdownMenu
-      :items="conditionPresetItems"
-      :content="{ align: 'end' }"
-      :ui="SCROLLABLE_DROPDOWN_UI"
+    <SettingsRow
+      v-else
+      :label="EFFECT_MODIFIERS_STEP_LABELS.conditionPresetTitle"
+      :hint="EFFECT_MODIFIERS_STEP_LABELS.conditionPresetHint"
     >
-      <UButton
-        color="primary"
-        variant="soft"
-        size="xs"
-        :icon="CONDITION_PRESET_ICON"
-        :label="EFFECT_MODIFIERS_STEP_LABELS.conditionPresetPick"
+      <UDropdownMenu
+        :items="conditionPresetItems"
+        :content="{ align: 'end' }"
+        :ui="SCROLLABLE_DROPDOWN_UI"
+      >
+        <UButton
+          color="primary"
+          variant="soft"
+          size="sm"
+          :icon="CONDITION_PRESET_ICON"
+          :label="EFFECT_MODIFIERS_STEP_LABELS.conditionPresetPick"
+        />
+      </UDropdownMenu>
+    </SettingsRow>
+  </SettingsGroup>
+
+  <EffectFormBlock>
+    <EffectChangeRows
+      v-model:changes="changes"
+      :show-priority-field="showPriorityField"
+    />
+  </EffectFormBlock>
+
+  <EffectFormBlock>
+    <EffectFlagRows
+      v-model:flags="flags"
+      :condition-preset-items="conditionPresetItems"
+    />
+  </EffectFormBlock>
+
+  <SettingsGroup v-if="layout.showConditionImmunities">
+    <SettingsRow
+      :label="EFFECT_MODIFIERS_STEP_LABELS.immunitiesTitle"
+      :hint="EFFECT_MODIFIERS_STEP_LABELS.immunitiesHint"
+    >
+      <USelectMenu
+        v-model="conditionImmunities"
+        :items="conditionOptions"
+        value-key="value"
+        label-key="label"
+        multiple
+        class="w-72"
+        :placeholder="EFFECT_MODIFIERS_STEP_LABELS.immunitiesPlaceholder"
+        :portal="false"
       />
-    </UDropdownMenu>
-  </div>
+    </SettingsRow>
 
-  <!-- Поля в строку; окно сужают — переносятся друг под друга. Перенос по
-       ширине окна, а не экрана: окно двигают и тянут отдельно от экрана -->
-  <div class="flex flex-wrap gap-x-3 gap-y-1.5">
-    <UFormField class="min-w-56 flex-1">
-      <template #label>
-        <span class="flex items-center gap-1">
-          {{ EFFECT_MODIFIERS_STEP_LABELS.rollConditionTitle }}
+    <SettingsRow
+      :label="EFFECT_MODIFIERS_STEP_LABELS.suppressTitle"
+      :hint="EFFECT_MODIFIERS_STEP_LABELS.suppressHint"
+    >
+      <USelectMenu
+        v-model="suppressConditions"
+        :items="conditionOptions"
+        value-key="value"
+        label-key="label"
+        multiple
+        class="w-72"
+        :placeholder="EFFECT_MODIFIERS_STEP_LABELS.suppressPlaceholder"
+        :portal="false"
+      />
+    </SettingsRow>
+  </SettingsGroup>
 
-          <FieldHint :text="EFFECT_MODIFIERS_STEP_LABELS.rollConditionHint" />
-        </span>
-      </template>
+  <!-- Разделы окна про то же «что меняет»: ступени, свет, особые правила.
+       Стоят до редких настроек — условия броска и приоритета -->
+  <slot name="sections" />
 
+  <SettingsGroup>
+    <SettingsRow
+      :label="EFFECT_MODIFIERS_STEP_LABELS.rollConditionTitle"
+      :hint="EFFECT_MODIFIERS_STEP_LABELS.rollConditionHint"
+    >
       <USelectMenu
         v-model="rollCondition"
         :items="rollConditionOptions"
         value-key="value"
         label-key="label"
-        class="w-full"
+        class="w-80"
         :portal="false"
       />
-    </UFormField>
+    </SettingsRow>
 
-    <UFormField class="min-w-56 flex-1">
-      <template #label>
-        <span class="flex items-center gap-1">
-          {{ EFFECT_MODIFIERS_STEP_LABELS.savedRollTitle }}
-
-          <FieldHint :text="EFFECT_MODIFIERS_STEP_LABELS.savedRollHint" />
-        </span>
-      </template>
-
-      <UInput
-        v-model="savedRoll"
-        :placeholder="EFFECT_MODIFIERS_STEP_LABELS.savedRollPlaceholder"
-        class="w-full"
-      />
-    </UFormField>
-
-    <UFormField
+    <SettingsRow
       v-if="typeCondition"
-      class="min-w-56 flex-1"
+      :label="EFFECT_MODIFIERS_STEP_LABELS.creatureTypesTitle"
+      :hint="EFFECT_MODIFIERS_STEP_LABELS.creatureTypesHint"
+      stacked
     >
-      <template #label>
-        <span class="flex items-center gap-1">
-          {{ EFFECT_MODIFIERS_STEP_LABELS.creatureTypesTitle }}
-
-          <FieldHint :text="EFFECT_MODIFIERS_STEP_LABELS.creatureTypesHint" />
-        </span>
-      </template>
-
       <div class="flex flex-wrap items-center gap-3">
         <USelectMenu
           v-model="conditionTypes"
@@ -463,7 +509,7 @@
           label-key="label"
           multiple
           class="min-w-56 flex-1"
-          :disabled="conditionChoiceKey !== ''"
+          :disabled="hasConditionChoiceKey"
           :portal="false"
         />
 
@@ -480,85 +526,39 @@
           />
         </UTooltip>
       </div>
-    </UFormField>
+    </SettingsRow>
 
-    <UFormField
+    <SettingsRow
       v-if="hasAdjacentAllyCondition"
-      class="min-w-56 flex-1"
+      :label="EFFECT_MODIFIERS_STEP_LABELS.adjacentAllyTitle"
+      :hint="EFFECT_MODIFIERS_STEP_LABELS.adjacentAllyHint"
     >
-      <template #label>
-        <span class="flex items-center gap-1">
-          {{ EFFECT_MODIFIERS_STEP_LABELS.adjacentAllyTitle }}
-
-          <FieldHint :text="EFFECT_MODIFIERS_STEP_LABELS.adjacentAllyHint" />
-        </span>
-      </template>
-
       <USelectMenu
         v-model="adjacentAllyCondition"
         :items="ADJACENT_ALLY_CONDITION_OPTIONS"
         value-key="value"
         label-key="label"
-        class="w-full"
+        class="w-72"
         :portal="false"
       />
-    </UFormField>
-  </div>
+    </SettingsRow>
 
-  <EffectChangeRows
-    v-model:changes="changes"
-    :show-priority-field="showPriorityField"
-  />
-
-  <EffectFlagRows
-    v-model:flags="flags"
-    :condition-preset-items="conditionPresetItems"
-  />
-
-  <div
-    v-if="layout.showConditionImmunities"
-    class="flex flex-wrap gap-x-3 gap-y-1.5"
-  >
-    <UFormField class="min-w-56 flex-1">
-      <template #label>
-        <span class="flex items-center gap-1">
-          {{ EFFECT_MODIFIERS_STEP_LABELS.immunitiesTitle }}
-
-          <FieldHint :text="EFFECT_MODIFIERS_STEP_LABELS.immunitiesHint" />
-        </span>
-      </template>
-
-      <USelectMenu
-        v-model="conditionImmunities"
-        :items="conditionOptions"
-        value-key="value"
-        label-key="label"
-        multiple
-        class="w-full"
-        :placeholder="EFFECT_MODIFIERS_STEP_LABELS.immunitiesPlaceholder"
-        :portal="false"
+    <SettingsRow
+      :label="EFFECT_MODIFIERS_STEP_LABELS.savedRollTitle"
+      :hint="EFFECT_MODIFIERS_STEP_LABELS.savedRollHint"
+    >
+      <UInput
+        v-model="savedRoll"
+        :placeholder="EFFECT_MODIFIERS_STEP_LABELS.savedRollPlaceholder"
+        class="w-56"
       />
-    </UFormField>
+    </SettingsRow>
 
-    <UFormField class="min-w-56 flex-1">
-      <template #label>
-        <span class="flex items-center gap-1">
-          {{ EFFECT_MODIFIERS_STEP_LABELS.suppressTitle }}
-
-          <FieldHint :text="EFFECT_MODIFIERS_STEP_LABELS.suppressHint" />
-        </span>
-      </template>
-
-      <USelectMenu
-        v-model="suppressConditions"
-        :items="conditionOptions"
-        value-key="value"
-        label-key="label"
-        multiple
-        class="w-full"
-        :placeholder="EFFECT_MODIFIERS_STEP_LABELS.suppressPlaceholder"
-        :portal="false"
-      />
-    </UFormField>
-  </div>
+    <SettingsRow
+      :label="EFFECT_ADVANCED_LABELS.priorityField"
+      :hint="EFFECT_ADVANCED_LABELS.priorityFieldHint"
+    >
+      <USwitch v-model="showPriorityField" />
+    </SettingsRow>
+  </SettingsGroup>
 </template>

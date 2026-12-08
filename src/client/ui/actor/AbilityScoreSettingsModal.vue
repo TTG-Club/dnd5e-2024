@@ -21,11 +21,13 @@
   import { Z_INDEX } from '@/shared_ui/consts';
   import {
     calculateAbilityModifier,
+    getCustomBonusDisplayLabel,
     getCustomBonusesValue,
     getCustomBonusValue,
     toStoredCustomBonus,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import {
     ABILITY_LABELS,
     ABILITY_SETTINGS_LABELS,
@@ -33,6 +35,7 @@
     MODAL_BUTTON_LABELS,
   } from './constants';
   import CustomBonusRows from './CustomBonusRows.vue';
+  import CustomBonusSaveError from './CustomBonusSaveError.vue';
   import { formatSignedNumber } from './utils/formatSignedNumber';
 
   interface Props {
@@ -122,7 +125,10 @@
     }
 
     for (const bonus of draftBonuses.value) {
-      const label = bonus.label.trim() || CUSTOM_BONUS_LABELS.unnamed;
+      const label = getCustomBonusDisplayLabel(
+        bonus,
+        CUSTOM_BONUS_LABELS.unnamed,
+      );
 
       parts.push(
         `${label} ${formatSignedNumber(
@@ -134,7 +140,16 @@
     return parts.join(' · ');
   });
 
+  /** Запрет «Применить», пока формула своего бонуса не разбирается */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    draftBonuses.value,
+  ]);
+
   function applyChanges(): void {
+    if (isSaveBlocked.value) {
+      return;
+    }
+
     emit('apply', {
       ability: props.ability,
       bonuses: draftBonuses.value.map(toStoredCustomBonus),
@@ -167,6 +182,7 @@
 
           <CustomBonusRows
             v-model="draftBonuses"
+            scope="abilityScore"
             :context="context"
           />
 
@@ -209,6 +225,8 @@
           </div>
         </div>
 
+        <CustomBonusSaveError :error="saveError" />
+
         <!-- Кнопки -->
         <div class="flex justify-end gap-2 pt-2">
           <UButton
@@ -223,6 +241,7 @@
           <UButton
             color="primary"
             size="sm"
+            :disabled="isSaveBlocked"
             @click.left.exact.prevent="applyChanges"
           >
             {{ MODAL_BUTTON_LABELS.apply }}

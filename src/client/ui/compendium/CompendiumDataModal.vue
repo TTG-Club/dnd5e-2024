@@ -76,7 +76,6 @@
     COMPENDIUM_LABELS,
     COMPENDIUM_SPELL_KIND,
     GRANTED_SPELL_FEATURE_PREFIX,
-    HEADER_ROUND_BUTTON_CLASS,
     LIST_ROW_CHILDREN_CLASS,
     LIST_ROW_LEADING_SPACER_CLASS,
     PINNED_SPELL_FEATURE_PREFIX,
@@ -88,6 +87,7 @@
     FILTER_PANEL_STORAGE_KEYS,
     filterPanelStorageKey,
   } from '../actor/utils/pickerFilters';
+  import { WindowHeaderButton } from '../window';
   import {
     COMPENDIUM_AUTHORING_LABELS,
     COMPENDIUM_SOURCE_FILTER_ID,
@@ -2226,20 +2226,12 @@
       v-if="authoring"
       #header-actions
     >
-      <!-- Та же круглая кнопка-шестерёнка, что в шапке листа персонажа и
-        существа: действие одно — «настроить», и выглядеть оно должно одинаково -->
-      <button
-        type="button"
-        :class="HEADER_ROUND_BUTTON_CLASS"
-        :title="COMPENDIUM_AUTHORING_LABELS.configureView"
-        :aria-label="COMPENDIUM_AUTHORING_LABELS.configureView"
-        @click.left.exact.prevent="configureSectionView"
-      >
-        <UIcon
-          name="tabler:settings-filled"
-          class="h-4 w-4"
-        />
-      </button>
+      <!-- Круглая кнопка шапки окна, как «свернуть» и «закрыть» рядом с ней -->
+      <WindowHeaderButton
+        icon="tabler:settings-filled"
+        :label="COMPENDIUM_AUTHORING_LABELS.configureView"
+        @click="configureSectionView"
+      />
     </template>
 
     <template #body>

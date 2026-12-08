@@ -25,6 +25,7 @@ import {
   calculateProficiencyBonus,
   classKeyFromUrl,
   collectFeatChoiceProficiencies,
+  collectGrantedSpellAbilityChoices,
   expandWeaponPropertyProficiencies,
   getTotalLevel,
   getVisibleFeatChoices,
@@ -165,13 +166,15 @@ export function useBackgroundWizard(
    * характеристика».
    */
   const preparedFeatChoices = computed<FeatChoice[]>(() =>
-    prepareFeatChoices(
+    prepareFeatChoices([
       // Выбор с уровнем открытия выше текущего отложен до повышения уровня
-      openFeatChoicesAtLevel(
+      ...openFeatChoicesAtLevel(
         grantedFeatData.value?.choices,
         getTotalLevel(actorRef.value.system.classes),
       ),
-    ),
+      // Характеристика групп выдачи, где она на выбор игрока
+      ...collectGrantedSpellAbilityChoices(grantedFeatData.value),
+    ]),
   );
 
   /**

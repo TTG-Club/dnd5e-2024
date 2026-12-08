@@ -26,6 +26,7 @@
   import { useSourceLabels } from '../../../composables/useSourceLabel';
   import { useWeaponProficiencyLabels } from '../../../composables/useWeaponProficiencyLabels';
   import { copySubclassToWorkshop } from '../../../composables/workshopCopy';
+  import { WindowHeaderButton } from '../../window';
   import {
     ABILITY_DELIMITER_LABELS,
     ABILITY_LABELS,
@@ -588,31 +589,19 @@
         size="sm"
       />
 
-      <UTooltip
+      <WindowHeaderButton
         v-if="showCopyButton"
-        :text="headerCopyLabel"
-      >
-        <UButton
-          icon="tabler:copy"
-          size="xs"
-          color="primary"
-          variant="soft"
-          @click.left.exact.prevent="copyFromHeader"
-        />
-      </UTooltip>
+        icon="tabler:copy"
+        :label="headerCopyLabel"
+        @click="copyFromHeader"
+      />
 
-      <UTooltip
+      <WindowHeaderButton
         v-if="showSelectButton"
-        :text="SELECT_FOR_ACTOR_LABEL"
-      >
-        <UButton
-          icon="tabler:check"
-          size="xs"
-          color="primary"
-          variant="soft"
-          @click.left.exact.prevent="emit('select')"
-        />
-      </UTooltip>
+        icon="tabler:check"
+        :label="SELECT_FOR_ACTOR_LABEL"
+        @click="emit('select')"
+      />
     </template>
 
     <template #body>

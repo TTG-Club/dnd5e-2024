@@ -38,6 +38,7 @@ import {
   getCustomBonusesValue,
   parseCustomBonuses,
   toStoredCustomBonus,
+  withCustomBonusScope,
 } from './customBonuses.js';
 
 /** Основа пассивного значения навыка: к ней прибавляется значение навыка */
@@ -208,7 +209,10 @@ export function getCustomSkillValue(
   return (
     (context.abilityMods[skill.ability] ?? 0)
     + getProficiencyContribution(context.proficiencyBonus, skill.proficiency)
-    + getCustomBonusesValue(context, skill.bonuses)
+    + getCustomBonusesValue(
+      withCustomBonusScope(context, 'skill'),
+      skill.bonuses,
+    )
   );
 }
 

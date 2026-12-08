@@ -61,7 +61,7 @@ import {
 import { EFFECT_ESCAPE_PROMPT_LABELS } from '../ui/effect/escapeLabels';
 import { recordEntityActionSpend } from './actionSpend';
 import { DAMAGE_CHAT_OPTIONS } from './damageChatMessage';
-import { isEntityOwnTurn } from './encounterTurn';
+import { isEntityInCombat, isEntityOwnTurn } from './encounterTurn';
 import { changeEntityCombatState } from './entityCombatWrite';
 import { controlsEntityAsUser } from './gmApprovalRequest';
 import { refuseWhilePaused } from './pauseLock';
@@ -402,7 +402,11 @@ export function runEscapeAs(
   }
 
   // Причину отказа показывают, а не глотают: иначе кнопка молча не работает
-  const unavailable = describeEscapeUnavailable(effect, actor.entity);
+  const unavailable = describeEscapeUnavailable(
+    effect,
+    actor.entity,
+    isEntityInCombat(actor.entity.id),
+  );
 
   if (unavailable !== null) {
     warnEscapeUnavailable(unavailable);

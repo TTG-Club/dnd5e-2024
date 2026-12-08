@@ -24,6 +24,7 @@ import type {
   SenseType,
   WeaponOverrideEntry,
   WeaponOverrideKey,
+  WeaponTraitCondition,
 } from './activeEffectTypes.js';
 import type { ArmorConditionKind, CarrierArmorState } from './armorState.js';
 import type { CreatureCategory } from './creatureTypes.js';
@@ -43,6 +44,7 @@ import type {
   MovementType,
   SkillType,
 } from './types.js';
+import type { ConditionWeapon } from './weaponConditions.js';
 
 import { isCreatureEntity, isRecord } from '@vtt/shared';
 
@@ -50,14 +52,19 @@ import {
   ABILITY_CHECK_KEY,
   ATTACK_ABILITY_CONDITION_PREFIX,
   ATTACKS_AGAINST_KEY,
+  buildAbilityDamageSourceKey,
   CARRIER_ARMOR_CONDITION_PREFIX,
   CARRIER_TOOL_CONDITION_PREFIX,
+  CARRIER_WEAPON_CONDITION_PREFIX,
   COMBAT_ROUND_AT_LEAST_CONDITION_PREFIX,
   COMBAT_ROUND_CONDITION_PREFIX,
   CONCENTRATION_SAVE_KEY,
+  CONDITION_AND_SEPARATOR,
   conditionHolds,
   DEATH_SAVE_KEY,
   DEFAULT_CRIT_THRESHOLD,
+  FLURRY_STRIKE_CONDITION,
+  GRAPPLED_BY_SELF_CONDITION,
   hasConditionAlternatives,
   INCOMING_ATTACKER_IS_SOURCE_CONDITION,
   INCOMING_ATTACKER_NOT_SOURCE_CONDITION,
@@ -73,6 +80,7 @@ import {
   JUMP_HIGH_KEY,
   JUMP_LONG_KEY,
   parseWeaponBaseTypeCondition,
+  parseWeaponTraitCondition,
   ROLL_ADVANTAGE_CONDITION,
   ROLL_DISADVANTAGE_CONDITION,
   ROLL_NO_DISADVANTAGE_CONDITION,
@@ -87,9 +95,8 @@ import {
   TARGET_IS_SOURCE_CONDITION,
   TARGET_NOT_ACTED_CONDITION,
   TARGET_NOT_SOURCE_CONDITION,
+  UNARMED_FREE_STRIKES_KEY,
   WEAPON_DAMAGE_DICE_KEY,
-  WEAPON_PROPERTY_CONDITION_PREFIX,
-  WEAPON_RANGE_CONDITION_PREFIX,
 } from './activeEffectTypes.js';
 import { isArmorProficient } from './armorProficiency.js';
 import {
@@ -105,8 +112,11 @@ import {
   isProficiencyLevel,
 } from './calculations.js';
 import { bindOwnerTokens } from './classEffectScope.js';
-import { getTotalLevel } from './classTypes.js';
-import { INCAPACITATED_CONDITION_KEY } from './conditionKeys.js';
+import { getCustomBonusLevels, getTotalLevel } from './classTypes.js';
+import {
+  GRAPPLED_CONDITION_KEY,
+  INCAPACITATED_CONDITION_KEY,
+} from './conditionKeys.js';
 import {
   ABILITY_KEYS,
   BASE_UNARMORED_AC,
@@ -132,6 +142,7 @@ import {
   parseAbilityBonuses,
   parseCustomBonuses,
   parseMovementBonuses,
+  withCustomBonusScope,
 } from './customBonuses.js';
 import { DEFENSIBLE_DAMAGE_TYPES } from './damageConstants.js';
 import { collectStaticDamageDefenses } from './damageUtils.js';
@@ -160,6 +171,11 @@ import {
   parseSavingThrowSettings,
 } from './savingThrows.js';
 import {
+  resolveBaseMaxHp,
+  resolveEntityCurrentHp,
+  resolveEntityTempHp,
+} from './sheetHitPoints.js';
+import {
   getSkillEffectKey,
   getSkillSetting,
   getSkillSettingAbility,
@@ -177,6 +193,11 @@ import {
 } from './spellcastingSettings.js';
 import { findSpellcastingAbility } from './spellUtils.js';
 import { resolveTokenDarkvision } from './visionUtils.js';
+import {
+  buildWeaponConditionFacts,
+  isWeaponConditionPart,
+  weaponConditionPartHolds,
+} from './weaponConditions.js';
 
 export type { IncomingAttackContext };
 
@@ -419,10 +440,13 @@ export function prepareBaseData(
     senses,
     hitPointsMax: resolveHitPointsMax(system.hitPoints),
     critThreshold: DEFAULT_CRIT_THRESHOLD,
+    unarmedFreeStrikes: 0,
     attackBonuses: { melee: 0, ranged: 0, spell: 0 },
     damageBonuses: { melee: 0, ranged: 0, spell: 0 },
     abilityDamageBonuses: { melee: {}, ranged: {} },
     weaponOverrides: [],
+    effectBonusSources: [],
+    weaponConditionalBonuses: [],
     spellSaveDC: 0,
     activeFlags: new Set<EffectFlagKey>(),
     damageDefenses: {
@@ -805,6 +829,7 @@ function applyChangesPass(
         change,
         effect,
         formulaContext,
+        carrier,
       );
 
       if (entry) {
@@ -824,7 +849,30 @@ function applyChangesPass(
         abilityScope,
         change,
         formulaContext,
+        effect.name,
       );
+
+      continue;
+    }
+
+    // Бонус оружия с условием об оружии и листе известен без броска: каждое
+    // оружие возьмёт его в своём разборе, а бросок — из разбора
+    const weaponSheet = readWeaponSheetCondition(effect, change);
+
+    if (weaponSheet) {
+      if (
+        weaponSheet.carrierParts.every((part) =>
+          carrierConditionPartMatches(part, carrier),
+        )
+      ) {
+        recordWeaponConditionalBonus(
+          modifiedStats,
+          change,
+          effect.name,
+          weaponSheet.weaponParts,
+          formulaContext,
+        );
+      }
 
       continue;
     }
@@ -849,17 +897,239 @@ function applyChangesPass(
       continue;
     }
 
+    // Бонус атаки и урона оружия записывается и вкладом своего эффекта:
+    // разбор оружия покажет его строкой с названием
+    if (isWeaponBonusKey(change.key)) {
+      const before = getStatValue(modifiedStats, change.key);
+
+      applyChange(modifiedStats, change, formulaContext);
+
+      recordEffectBonusSource(
+        modifiedStats,
+        change.key,
+        effect.name,
+        getStatValue(modifiedStats, change.key) - before,
+      );
+
+      continue;
+    }
+
     applyChange(modifiedStats, change, formulaContext);
   }
+}
+
+/** Ключ «весь наносимый урон»: подходит любому виду урона */
+export const ALL_DAMAGE_KEY = 'damage.all';
+
+/** Ключи плоских бонусов оружия, которые разбор показывает по источникам */
+type WeaponBonusKey =
+  'attack.melee' | 'attack.ranged' | 'damage.melee' | 'damage.ranged';
+
+/** Множество {@link WeaponBonusKey} для быстрой проверки ключа строки */
+const WEAPON_BONUS_KEYS: ReadonlySet<string> = new Set<WeaponBonusKey>([
+  'attack.melee',
+  'attack.ranged',
+  'damage.melee',
+  'damage.ranged',
+]);
+
+/**
+ * Бонус ли это атаки или урона оружия.
+ *
+ * @param key - ключ строки
+ * @returns `true` для рукопашных и дальнобойных бонусов атаки и урона
+ */
+function isWeaponBonusKey(key: string): key is WeaponBonusKey {
+  return WEAPON_BONUS_KEYS.has(key);
+}
+
+/** Условие бонуса оружия, известное без броска: части об оружии и о листе */
+interface WeaponSheetCondition {
+  /** Части об оружии: каждое оружие листа сверяет их само */
+  weaponParts: string[];
+  /** Части о носителе: проверяются по листу */
+  carrierParts: string[];
+}
+
+/**
+ * Условие бонуса оружия, которое известно без броска: каждая часть — об
+ * оружии или о носителе, и хоть одна — об оружии (условие только о носителе
+ * уже считается в суммах листа). «Или» по листу не считается — такое условие
+ * остаётся броску, как и любая часть о цели, броске или ходе.
+ *
+ * Условие строки складывается с условием эффекта, если эффект «только в
+ * бросках»: «+1 к атаке» на эффекте с условием «безоружная атака» — то же,
+ * что строка с этим условием.
+ *
+ * Один ответ на лист и бросок: конвейер по нему кладёт бонус в разбор
+ * оружия, а бросок ({@link evaluateConditionalBonuses}) по нему же его
+ * пропускает — бонус не считается дважды и не теряется.
+ *
+ * @param effect - эффект строки
+ * @param change - строка
+ * @returns части условия либо `undefined`, если строка не такая
+ */
+function readWeaponSheetCondition(
+  effect: Pick<ActiveEffect, 'rollCondition'>,
+  change: EffectChange,
+): WeaponSheetCondition | undefined {
+  if (
+    (!isWeaponBonusKey(change.key) && change.key !== ALL_DAMAGE_KEY)
+    || isDiceFormulaValue(change.value)
+    || readAbilityDamageScope(change) !== undefined
+  ) {
+    return undefined;
+  }
+
+  const conditions = [
+    isRollOnlyEffect(effect) ? effect.rollCondition : undefined,
+    change.condition,
+  ].filter(
+    (condition): condition is string =>
+      condition !== undefined && condition.trim().length > 0,
+  );
+
+  if (
+    conditions.length === 0
+    || conditions.some((condition) => hasConditionAlternatives(condition))
+  ) {
+    return undefined;
+  }
+
+  const parts = conditions.flatMap(splitConditionParts);
+  const weaponParts = parts.filter(isWeaponConditionPart);
+  const carrierParts = parts.filter(isCarrierConditionPart);
+
+  return weaponParts.length > 0
+    && weaponParts.length + carrierParts.length === parts.length
+    ? { weaponParts, carrierParts }
+    : undefined;
+}
+
+/**
+ * Считается ли строка в разборе оружия на листе, а не в броске: бонус атаки
+ * или урона оружия с условием только об оружии и листе.
+ *
+ * @param effect - эффект строки
+ * @param change - строка
+ * @returns `true`, если строка уже сидит в разборе оружия
+ */
+export function isWeaponSheetChange(
+  effect: Pick<ActiveEffect, 'rollCondition'>,
+  change: EffectChange,
+): boolean {
+  return readWeaponSheetCondition(effect, change) !== undefined;
+}
+
+/** Обе ветки оружия по дальности */
+const WEAPON_RANGES: ReadonlyArray<'melee' | 'ranged'> = ['melee', 'ranged'];
+
+/**
+ * Записывает бонус оружия с условием об оружии в статы листа.
+ *
+ * @param stats - статы (клон этого расчёта)
+ * @param change - строка
+ * @param sourceName - название эффекта
+ * @param weaponConditions - части условия об оружии
+ * @param formulaContext - числа листа для формулы
+ */
+function recordWeaponConditionalBonus(
+  stats: ResolvedActorStats,
+  change: EffectChange,
+  sourceName: string,
+  weaponConditions: string[],
+  formulaContext: FormulaContext,
+): void {
+  const value = resolveChangeValue(change.value, formulaContext) ?? 0;
+
+  if (value === 0 || !Number.isFinite(value)) {
+    return;
+  }
+
+  // «Весь наносимый урон» идёт урону оружия любой дальности
+  const [kind, range] = change.key.split('.');
+
+  stats.weaponConditionalBonuses = [
+    ...(stats.weaponConditionalBonuses ?? []),
+    {
+      kind: kind === 'attack' ? 'attack' : 'damage',
+      ranges: range === 'melee' || range === 'ranged' ? [range] : WEAPON_RANGES,
+      value,
+      sourceName,
+      weaponConditions,
+    },
+  ];
+}
+
+/**
+ * Эффект «только в бросках», чьё условие — только об оружии и листе, в
+ * части бонусов оружия известен без броска. Копия для листа несёт лишь эти
+ * строки с условием эффекта, перенесённым в строку, — конвейер положит их в
+ * разбор оружия (часть о листе он проверит там же, как у любой такой
+ * строки). Флаги и прочие строки такого эффекта остаются броску.
+ *
+ * @param effect - эффект носителя
+ * @returns копия для листа либо `undefined`, если класть нечего
+ */
+function liftWeaponSheetEffect(effect: ActiveEffect): ActiveEffect | undefined {
+  if (!isRollOnlyEffect(effect) || effect.rollCondition === undefined) {
+    return undefined;
+  }
+
+  const changes = effect.changes.flatMap((change) => {
+    const condition = readWeaponSheetCondition(effect, change);
+
+    return condition
+      ? [
+          {
+            ...change,
+            condition: [
+              ...condition.weaponParts,
+              ...condition.carrierParts,
+            ].join(` ${CONDITION_AND_SEPARATOR} `),
+          },
+        ]
+      : [];
+  });
+
+  return changes.length > 0
+    ? { ...effect, rollCondition: undefined, flags: [], changes }
+    : undefined;
+}
+
+/**
+ * Записывает вклад эффекта в бонус оружия. Ноль не пишется.
+ *
+ * @param stats - статы (клон этого расчёта)
+ * @param key - куда идёт вклад
+ * @param sourceName - название эффекта
+ * @param value - вклад
+ */
+function recordEffectBonusSource(
+  stats: ResolvedActorStats,
+  key: string,
+  sourceName: string,
+  value: number,
+): void {
+  if (value === 0 || !Number.isFinite(value)) {
+    return;
+  }
+
+  stats.effectBonusSources = [
+    ...(stats.effectBonusSources ?? []),
+    { key, sourceName, value },
+  ];
 }
 
 /**
  * Запись замены свойства оружия из строки `weapon.*`.
  *
- * Условие у такой строки допустимо только по виду оружия: оружие листа
- * сверяется с ним само, а другие условия (бросок, цель) замене кости не
- * подходят — строка с ними не применяется, как и любое непонятое условие.
- * Несколько частей `&&` оставляют виды, названные во всех.
+ * Условие у такой строки допустимо по виду оружия и о самом носителе. Вид
+ * оружие листа сверяет само; условие носителя (доспех, щит, тип, вид,
+ * инструмент) считается здесь — по листу, как у любой строки листа: не
+ * выполнено — записи нет. Условия броска и цели замене не подходят — строка
+ * с ними не применяется, как и любое непонятое условие. Несколько частей `&&`
+ * оставляют виды, названные во всех, и требуют всех условий носителя.
  *
  * Кость считается числами носителя здесь же: `@level` в ней — уровень того,
  * кто бьёт. Эффект заклинания приходит уже с числами заклинателя (их
@@ -869,6 +1139,7 @@ function applyChangesPass(
  * @param change - строка эффекта
  * @param effect - эффект строки
  * @param formulaContext - числа носителя
+ * @param carrier - свойства носителя для условий `self.*`
  * @returns запись либо `undefined`, если строка неприменима
  */
 function buildWeaponOverrideEntry(
@@ -876,6 +1147,7 @@ function buildWeaponOverrideEntry(
   change: EffectChange,
   effect: ActiveEffect,
   formulaContext: FormulaContext,
+  carrier: CarrierContext | undefined,
 ): WeaponOverrideEntry | undefined {
   const rawValue = change.value.trim();
 
@@ -896,10 +1168,30 @@ function buildWeaponOverrideEntry(
 
   let baseTypes: string[] | undefined;
 
+  const weaponTraits: WeaponTraitCondition[] = [];
+
   for (const part of splitConditionParts(change.condition ?? '')) {
+    // Категория, свойство и дальность оружия: каждое оружие листа сверяется
+    // с ними само («оружие монаха» — простое рукопашное)
+    const trait = parseWeaponTraitCondition(part);
+
+    if (trait) {
+      weaponTraits.push(trait);
+
+      continue;
+    }
+
     const partTypes = parseWeaponBaseTypeCondition(part);
 
     if (!partTypes) {
+      // Условие о носителе от броска не зависит: доспех и щит видны по листу
+      if (
+        isCarrierConditionPart(part)
+        && carrierConditionPartMatches(part, carrier)
+      ) {
+        continue;
+      }
+
       return undefined;
     }
 
@@ -911,7 +1203,9 @@ function buildWeaponOverrideEntry(
   return {
     key,
     value,
+    mode: change.mode,
     baseTypes,
+    ...(weaponTraits.length > 0 ? { weaponTraits } : {}),
     itemId: effect.carriedItemId,
     priority: change.priority,
     sourceName: effect.name,
@@ -1002,6 +1296,33 @@ export interface RollContext {
    */
   weaponRangeType?: 'melee' | 'ranged';
   /**
+   * Категория оружия броска — для условия `weapon.category` («простое
+   * оружие»). Не задано — бросок не оружием или категории нет
+   */
+  weaponCategory?: string;
+  /**
+   * Вид оружия броска — для условия `weapon.baseType` («дубинка или боевой
+   * посох»). Не задано — бросок не оружием, условие не выполняется
+   */
+  weaponBaseType?: string;
+  /**
+   * Модификаторы броска взяты из разбора оружия на листе
+   * (`describeWeaponAttack` / `describeWeaponDamage`). В разборе уже сидят
+   * условные бонусы, чьё условие — только об оружии и листе
+   * ({@link isWeaponSheetChange}); бросок их второй раз не прибавляет
+   */
+  weaponBreakdown?: boolean;
+  /**
+   * Бросок — безоружный удар: для условий `attack.unarmed === true / false`.
+   * Не задано — бросок не кулаком
+   */
+  unarmedAttack?: boolean;
+  /**
+   * Удар из запаса бесплатных ударов («Шквал ударов»): для условия
+   * `attack.flurry === true`. Не задано — удар обычный
+   */
+  flurryStrike?: boolean;
+  /**
    * В этой атаке идёт Скрытая атака — для зависимых строк (условие
    * `attack.sneakAttack === true`). Ставит тот, кто её решил
    * (`resolveSneakAttack`): условия выполнены, переключатель включён, лимит
@@ -1026,6 +1347,11 @@ export interface RollContext {
     extraCreatureTypes?: readonly CreatureCategory[];
     /** Кто пометил цель (`mark.bySource`) — для условия `target.markedBySelf` */
     markedBy?: readonly string[];
+    /**
+     * Кто держит цель в захвате (источники её состояния «Схвачен») — для
+     * условия `target.grappledBySelf`
+     */
+    grappledBy?: readonly string[];
     /** Сущность цели — защитные эффекты цели в броске атаки */
     entityId?: string;
     /**
@@ -1084,6 +1410,34 @@ function scopeRollContext(
 }
 
 /**
+ * Поля контекста броска об оружии: предмет («только этим предметом»),
+ * свойства («метательным оружием»), дальность самого оружия, вид, признак
+ * безоружного удара и отметка «модификаторы — из разбора оружия». Один
+ * сборщик на все пути удара оружием.
+ *
+ * @param weapon - оружие броска
+ * @returns поля контекста броска
+ */
+export function buildWeaponRollContext(
+  weapon: ConditionWeapon,
+): Pick<
+  RollContext,
+  | 'itemId'
+  | 'weaponProperties'
+  | 'weaponRangeType'
+  | 'weaponCategory'
+  | 'weaponBaseType'
+  | 'unarmedAttack'
+  | 'weaponBreakdown'
+> {
+  return {
+    itemId: weapon.id,
+    ...buildWeaponConditionFacts(weapon),
+    weaponBreakdown: true,
+  };
+}
+
+/**
  * Свойства носителя, по которым считаются условия семейства `self.*`.
  *
  * Все они известны по самому листу и от броска не зависят, поэтому и живут
@@ -1106,6 +1460,11 @@ export interface CarrierContext {
    * «Отравить» Хитрого удара требует набор отравителя при себе
    */
   toolKeys?: readonly string[];
+  /**
+   * В руках есть оружие (надетое) — для `self.weapon === "none"` («Безоружный
+   * бой»: к8, когда руки свободны от оружия и щита)
+   */
+  holdsWeapon?: boolean;
 }
 
 /**
@@ -1122,6 +1481,11 @@ export function buildCarrierContext(carrier: DnDSceneEntity): CarrierContext {
     armor: getCarrierArmorState(carrier),
     toolKeys: (carrier.equipment ?? []).flatMap((equipmentItem) =>
       equipmentItem.baseToolType ? [equipmentItem.baseToolType] : [],
+    ),
+    // Надетое оружие — в руках: то же правило, что у «Уронить из рук»
+    holdsWeapon: (carrier.equipment ?? []).some(
+      (equipmentItem) =>
+        equipmentItem.type === 'weapon' && equipmentItem.equipped === true,
     ),
   };
 }
@@ -1165,6 +1529,24 @@ export function listEntityMarkSources(entity: DnDSceneEntity): string[] {
     !isEffectDormant(effect)
     && effect.sourceActorId
     && effect.flags.includes(MARK_FLAG)
+      ? [effect.sourceActorId]
+      : [],
+  );
+}
+
+/**
+ * Кто держит сущность в захвате: источники её действующих эффектов с
+ * состоянием «Схвачен». Захват, повешенный рукой, источника не знает — его
+ * здесь нет.
+ *
+ * @param entity - цель
+ * @returns идентификаторы держащих
+ */
+export function listEntityGrapplers(entity: DnDSceneEntity): string[] {
+  return (entity.activeEffects ?? []).flatMap((effect) =>
+    !isEffectDormant(effect)
+    && effect.sourceActorId
+    && effect.conditionKey === GRAPPLED_CONDITION_KEY
       ? [effect.sourceActorId]
       : [],
   );
@@ -1255,6 +1637,7 @@ function isCarrierConditionPart(part: string): boolean {
     || part.startsWith(CARRIER_ARMOR_CONDITION_PREFIX)
     || parseCarrierSpeciesCondition(part) !== undefined
     || parseQuotedCondition(part, CARRIER_TOOL_CONDITION_PREFIX) !== undefined
+    || parseQuotedCondition(part, CARRIER_WEAPON_CONDITION_PREFIX) !== undefined
   );
 }
 
@@ -1297,6 +1680,22 @@ function carrierConditionPartMatches(
   carrier: CarrierContext | undefined,
 ): boolean {
   const wantedTool = parseQuotedCondition(part, CARRIER_TOOL_CONDITION_PREFIX);
+
+  const wantedWeapon = parseQuotedCondition(
+    part,
+    CARRIER_WEAPON_CONDITION_PREFIX,
+  );
+
+  // Оружие в руках известно только с носителем: без него и с незнакомым
+  // значением часть не выполняется
+  if (wantedWeapon !== undefined) {
+    const wantsWeapon = wantedWeapon === 'any';
+
+    return (
+      (wantsWeapon || wantedWeapon === 'none')
+      && carrier?.holdsWeapon === wantsWeapon
+    );
+  }
 
   if (wantedTool !== undefined) {
     return carrier?.toolKeys?.includes(wantedTool) ?? false;
@@ -1530,6 +1929,18 @@ export function evaluateConditionPart(
     return rollContext.sneakAttack === true;
   }
 
+  // Вид удара, вид, категория, свойства и дальность оружия — тем же правилом,
+  // что в разборе оружия на листе
+  const weaponPart = weaponConditionPartHolds(trimmed, rollContext);
+
+  if (weaponPart !== undefined) {
+    return weaponPart;
+  }
+
+  if (trimmed === FLURRY_STRIKE_CONDITION) {
+    return rollContext.flurryStrike === true;
+  }
+
   if (trimmed === TARGET_NOT_ACTED_CONDITION) {
     return rollContext.target?.hasActed === false;
   }
@@ -1541,24 +1952,6 @@ export function evaluateConditionPart(
       rollContext.combatRound !== undefined
       && combatRound(rollContext.combatRound)
     );
-  }
-
-  const weaponRange = parseQuotedCondition(
-    trimmed,
-    WEAPON_RANGE_CONDITION_PREFIX,
-  );
-
-  if (weaponRange) {
-    return rollContext.weaponRangeType === weaponRange;
-  }
-
-  const weaponProperty = parseQuotedCondition(
-    trimmed,
-    WEAPON_PROPERTY_CONDITION_PREFIX,
-  );
-
-  if (weaponProperty) {
-    return rollContext.weaponProperties?.includes(weaponProperty) ?? false;
   }
 
   // Условия по состоянию HP цели
@@ -1576,6 +1969,13 @@ export function evaluateConditionPart(
     const selfId = rollContext.self?.entityId;
 
     return Boolean(selfId && target?.markedBy?.includes(selfId));
+  }
+
+  // Захват: цель схвачена тем, кто сейчас бросает
+  if (trimmed === GRAPPLED_BY_SELF_CONDITION) {
+    const selfId = rollContext.self?.entityId;
+
+    return Boolean(selfId && target?.grappledBy?.includes(selfId));
   }
 
   // Цель броска — тот, кто наложил этот эффект, либо не он. Без цели или
@@ -2035,9 +2435,6 @@ function resolveConditionalValue(
   return Number.isNaN(plainValue) ? 0 : plainValue;
 }
 
-/** Ключ «весь наносимый урон»: подходит любому виду урона */
-export const ALL_DAMAGE_KEY = 'damage.all';
-
 /** Ключ урона «только этим предметом»: считается лишь у эффекта на предмете */
 export const WEAPON_DAMAGE_KEY = 'damage.weapon';
 
@@ -2164,6 +2561,10 @@ export function evaluateConditionalBonuses(
         // Бонус «при атаке Силой» уже сидит в разборе урона оружия — в броске
         // его второй раз не считаем
         || readAbilityDamageScope(change) !== undefined
+        // Бонус с условием об оружии и листе тоже уже в разборе оружия, из
+        // которого бросок оружием берёт модификатор
+        || (rollContext.weaponBreakdown === true
+          && isWeaponSheetChange(effect, change))
       ) {
         continue;
       }
@@ -2322,12 +2723,14 @@ export function readAbilityDamageScope(
  * @param scope - урон и характеристика бонуса
  * @param change - строка эффекта
  * @param formulaContext - контекст формул
+ * @param sourceName - название эффекта — вкладом в разбор урона
  */
 function addAbilityDamageBonus(
   stats: ResolvedActorStats,
   scope: AbilityDamageScope,
   change: EffectChange,
   formulaContext: FormulaContext,
+  sourceName: string,
 ): void {
   if (isDiceFormulaValue(change.value)) {
     return;
@@ -2342,6 +2745,13 @@ function addAbilityDamageBonus(
   const bonuses = stats.abilityDamageBonuses[scope.range];
 
   bonuses[scope.ability] = (bonuses[scope.ability] ?? 0) + value;
+
+  recordEffectBonusSource(
+    stats,
+    buildAbilityDamageSourceKey(scope.range, scope.ability),
+    sourceName,
+    value,
+  );
 }
 
 /** Определяет бонусы, которые нельзя вычислять как постоянное число листа. */
@@ -2984,6 +3394,8 @@ function getStatValue(
       return stats.hitPointsMax;
     case 'critThreshold':
       return stats.critThreshold;
+    case UNARMED_FREE_STRIKES_KEY:
+      return stats.unarmedFreeStrikes;
     case 'initiative':
       return stats.initiative;
     case 'proficiencyBonus':
@@ -3098,6 +3510,10 @@ function setStatValue(
       stats.critThreshold = statValue;
 
       break;
+    case UNARMED_FREE_STRIKES_KEY:
+      stats.unarmedFreeStrikes = statValue;
+
+      break;
     case 'initiative':
       stats.initiative = statValue;
 
@@ -3168,13 +3584,14 @@ function resolveDamageDefenses(
  * суммарный уровень, а не пишется в лист на повышении.
  *
  * @param entity - актор или существо
+ * @param stats - уже посчитанные статы сущности; нет — считаются здесь
  * @returns насколько эффекты меняют максимум хитов (может быть отрицательной)
  */
 export function resolveMaxHitPointsDelta(
   entity: DnDActor | DnDCreature,
+  stats: ResolvedActorStats = resolveActorStats(entity),
 ): number {
   const baseMax = resolveHitPointsMax(entity.system.hitPoints);
-  const stats = resolveActorStats(entity);
   const effectsDelta = stats.hitPointsMax - baseMax;
 
   // Хиты существа заданы статблоком целиком, уровней у него нет
@@ -3575,6 +3992,7 @@ export function prepareDerivedData(
   derivedStats.abilityBonusContext = {
     abilityMods: { ...derivedStats.abilityMods },
     proficiencyBonus: derivedStats.proficiencyBonus,
+    ...getCustomBonusLevels(actor),
   };
 
   const abilityBonuses = parseAbilityBonuses(
@@ -3593,7 +4011,7 @@ export function prepareDerivedData(
     }
 
     const bonusValue = getCustomBonusesValue(
-      derivedStats.abilityBonusContext,
+      withCustomBonusScope(derivedStats.abilityBonusContext, 'abilityScore'),
       bonuses,
     );
 
@@ -3625,11 +4043,16 @@ export function prepareDerivedData(
 
   // Числа, от которых считаются свои бонусы листа. Собираются один раз и
   // передаются во все расчёты ниже: бонус берёт отсюда либо модификатор своей
-  // характеристики, либо бонус мастерства
+  // характеристики, либо бонус мастерства, либо уровни персонажа. Итогов
+  // навыков и максимума хитов здесь нет и быть не может: они считаются после
+  // (таблица `CUSTOM_BONUS_SCOPE_SOURCES` их этим числам и не предлагает)
   const bonusContext: DnDCustomBonusContext = {
     abilityMods: derivedStats.abilityMods,
     proficiencyBonus: derivedStats.proficiencyBonus,
+    ...getCustomBonusLevels(actor),
   };
+
+  const saveBonusContext = withCustomBonusScope(bonusContext, 'savingThrow');
 
   // 4. Спасброски
   const savingThrowSettings = parseSavingThrowSettings(
@@ -3638,7 +4061,7 @@ export function prepareDerivedData(
 
   // Бонусы ко всем шести считаются один раз: они у листа общие
   const commonSaveBonus = getCustomBonusesValue(
-    bonusContext,
+    saveBonusContext,
     savingThrowSettings?.common ?? [],
   );
 
@@ -3675,7 +4098,7 @@ export function prepareDerivedData(
     const ruleSave =
       derivedStats.abilityMods[saveAbility]
       + profBonus
-      + getCustomBonusesValue(bonusContext, savingThrowSetting.bonuses)
+      + getCustomBonusesValue(saveBonusContext, savingThrowSetting.bonuses)
       + commonSaveBonus;
 
     derivedStats.saves[abilityKey] = applyDerivedChanges(
@@ -3752,7 +4175,10 @@ export function prepareDerivedData(
     const ruleSkill =
       derivedStats.abilityMods[baseAbility]
       + profContribution
-      + getCustomBonusesValue(bonusContext, skillSetting.bonuses)
+      + getCustomBonusesValue(
+        withCustomBonusScope(bonusContext, 'skill'),
+        skillSetting.bonuses,
+      )
       + derivedStats.abilityCheckBonus;
 
     derivedStats.skills[skillKey] = applyDerivedChanges(
@@ -3771,7 +4197,7 @@ export function prepareDerivedData(
     derivedStats.abilityMods[initAbility]
     + (system.initiativeBonus ?? 0)
     + getCustomBonusesValue(
-      bonusContext,
+      withCustomBonusScope(bonusContext, 'initiative'),
       parseCustomBonuses(
         isRecord(system) ? system.initiativeBonuses : undefined,
       ),
@@ -3942,7 +4368,7 @@ export function prepareDerivedData(
     calculatedAC
     + shieldBonus
     + getCustomBonusesValue(
-      bonusContext,
+      withCustomBonusScope(bonusContext, 'armorClass'),
       parseCustomBonuses(
         isRecord(system) ? system.armorClassBonuses : undefined,
       ),
@@ -3994,7 +4420,7 @@ export function prepareDerivedData(
     }
 
     derivedStats.movement[movementKey] += getCustomBonusesValue(
-      bonusContext,
+      withCustomBonusScope(bonusContext, 'movement'),
       bonuses,
     );
   }
@@ -4103,22 +4529,62 @@ export function resolveActorStats(
     effectAppliesOnSheet(effect, carrier),
   );
 
+  // Бонусы оружия у эффектов «только в бросках», чьё условие — об оружии и
+  // листе: известны без броска и идут в разбор оружия
+  const weaponSheetEffects = activeEffects.flatMap((effect) => {
+    const lifted = liftWeaponSheetEffect(effect);
+
+    return lifted ? [lifted] : [];
+  });
+
   // Фаза 2: применение эффектов к базовым значениям
   const modifiedStats = applyActiveEffects(
     baseStats,
-    sheetEffects,
+    [...sheetEffects, ...weaponSheetEffects],
     formulaContext,
     carrier,
   );
 
   // Фаза 3: производные данные — считаются по правилам, поверх ложатся
   // изменения производных ключей (спасброски, навыки, КД, Сл заклинаний…)
-  return prepareDerivedData(
+  const stats = prepareDerivedData(
     modifiedStats,
     actor,
     collectDerivedChanges(sheetEffects, carrier),
     formulaContext,
   );
+
+  const entityHitPoints = resolveStatsHitPoints(actor, stats);
+
+  return entityHitPoints ? { ...stats, entityHitPoints } : stats;
+}
+
+/**
+ * Хиты сущности для готовых статов: текущие и временные по записи, максимум —
+ * с эффектами и Телосложением сверх листа, ровно как `resolveEntityMaxHp`.
+ * Считаются здесь, а не у разбора оружия: статы уже под рукой, и второй
+ * прогон пайплайна ради максимума не нужен.
+ *
+ * @param actor - персонаж или существо
+ * @param stats - его итоговые статы
+ * @returns хиты; у записи без хитов — `undefined`
+ */
+function resolveStatsHitPoints(
+  actor: DnDActor | DnDCreature,
+  stats: ResolvedActorStats,
+): ResolvedActorStats['entityHitPoints'] {
+  if (!isRecord(actor.system.hitPoints)) {
+    return undefined;
+  }
+
+  return {
+    value: resolveEntityCurrentHp(actor),
+    max: Math.max(
+      0,
+      resolveBaseMaxHp(actor) + resolveMaxHitPointsDelta(actor, stats),
+    ),
+    temp: resolveEntityTempHp(actor),
+  };
 }
 
 /**
@@ -4164,6 +4630,7 @@ function cloneResolvedStats(stats: ResolvedActorStats): ResolvedActorStats {
     senses: { ...stats.senses },
     hitPointsMax: stats.hitPointsMax,
     critThreshold: stats.critThreshold,
+    unarmedFreeStrikes: stats.unarmedFreeStrikes,
     attackBonuses: { ...stats.attackBonuses },
     damageBonuses: { ...stats.damageBonuses },
     abilityDamageBonuses: {
@@ -4171,6 +4638,8 @@ function cloneResolvedStats(stats: ResolvedActorStats): ResolvedActorStats {
       ranged: { ...stats.abilityDamageBonuses.ranged },
     },
     weaponOverrides: [...stats.weaponOverrides],
+    effectBonusSources: [...(stats.effectBonusSources ?? [])],
+    weaponConditionalBonuses: [...(stats.weaponConditionalBonuses ?? [])],
     spellSaveDC: stats.spellSaveDC,
     activeFlags: new Set(stats.activeFlags),
     damageDefenses: {
@@ -4180,9 +4649,12 @@ function cloneResolvedStats(stats: ResolvedActorStats): ResolvedActorStats {
     },
     overriddenKeys: new Set(stats.overriddenKeys),
     abilityBonusContext: {
+      ...stats.abilityBonusContext,
       abilityMods: { ...stats.abilityBonusContext.abilityMods },
-      proficiencyBonus: stats.abilityBonusContext.proficiencyBonus,
     },
+    ...(stats.entityHitPoints
+      ? { entityHitPoints: { ...stats.entityHitPoints } }
+      : {}),
   };
 }
 

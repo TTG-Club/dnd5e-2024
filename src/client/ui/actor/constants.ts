@@ -18,9 +18,9 @@ import type {
   ClassFeatureChoiceReplacement,
   CounterRecoveryChoice,
   CounterRestKey,
+  DnDCustomBonusSourceKind,
   GmApprovalVerdict,
   HitDie,
-  HpDisplayMode,
   PersonalityTextFieldKey,
   ProficiencyLevel,
   RestType,
@@ -244,12 +244,31 @@ export const COMPENDIUM_PACK_BUTTON_CLASS =
 export const LIST_ROW_FLAT_CLASS = 'px-2 hover:bg-primary/10';
 
 /**
- * Оформление круглой кнопки в шапке окна: настройки, свернуть, закрыть. Одно на
- * лист персонажа, лист существа и окно раздела компендиума — кнопки шапки
- * означают везде одно и то же и не должны выглядеть по-разному.
+ * Подложка кнопок шапки листа. Полупрозрачная и с сильным размытием: под шапкой
+ * лежит фоновая картинка, размытие гасит её детали, и значки с подписями не
+ * теряются на светлых местах.
  */
-export const HEADER_ROUND_BUTTON_CLASS =
-  'flex h-8 w-8 items-center justify-center rounded-full border border-default/50 bg-elevated/30 text-muted transition-colors hover:bg-accented/50 hover:text-highlighted';
+export const HEADER_BUTTON_SURFACE_CLASS =
+  'border border-default/50 bg-elevated/60 backdrop-blur-md';
+
+/**
+ * Оформление круглой кнопки в шапке листа: настройки, свернуть, закрыть. Одно на
+ * лист персонажа и лист существа. Подложка плотнее, чем у кнопок шапки обычного
+ * окна (`WINDOW_HEADER_BUTTON_CLASS`): под шапкой листа лежит картинка.
+ */
+export const HEADER_ROUND_BUTTON_CLASS = `flex h-8 w-8 items-center justify-center rounded-full ${HEADER_BUTTON_SURFACE_CLASS} text-muted transition-colors hover:bg-accented hover:text-highlighted`;
+
+/** Кнопки отдыха в шапке листа персонажа и листа существа */
+export const HEADER_REST_BUTTON_CLASS = `${HEADER_BUTTON_SURFACE_CLASS} text-muted hover:bg-accented hover:text-highlighted`;
+
+/** Кнопка замка (режим правки) в шапке листа; цвет значка — `HEADER_EDIT_MODE_ICON_CLASSES` */
+export const HEADER_EDIT_TOGGLE_CLASS = `flex h-8 w-8 items-center justify-center rounded-full ${HEADER_BUTTON_SURFACE_CLASS} transition-colors hover:bg-accented`;
+
+/** Цвет значка замка: акцентный, пока замок снят */
+export const HEADER_EDIT_MODE_ICON_CLASSES = {
+  active: 'text-primary',
+  idle: 'text-muted hover:text-highlighted',
+} as const;
 
 /**
  * Та же строка на листе персонажа: там она стоит порознь с соседями, и без
@@ -475,6 +494,9 @@ export const ABILITY_LABEL_GEAR_SPACE = 18;
  * существа: окно броска у них одно, и вразнобой кнопка читалась бы как разная.
  */
 export const DICE_ROLL_DEFAULT_BUTTON = 'Бросить';
+
+/** Формула одной кости для переброса: дальше идёт грань («1d6») */
+export const SINGLE_DIE_PREFIX = '1d';
 
 /** Надпись на кнопке броска урона — она одна у заклинаний и действий */
 export const SPELL_DAMAGE_ROLL_BUTTON = 'Бросить урон';
@@ -1141,8 +1163,13 @@ export const FILTER_CHIP_SELECTED_CLASS =
 /** Подписи строк своего бонуса — они одни у всех настроек листа */
 export const CUSTOM_BONUS_LABELS: Record<
   | 'source'
-  | 'flatSource'
-  | 'proficiencySource'
+  | 'option'
+  | 'formula'
+  | 'formulaPlaceholder'
+  | 'formulaFunctions'
+  | 'inactive'
+  | 'inactiveSource'
+  | 'inactiveValue'
   | 'labelPlaceholder'
   | 'add'
   | 'remove'
@@ -1150,12 +1177,41 @@ export const CUSTOM_BONUS_LABELS: Record<
   string
 > = {
   source: 'Источник бонуса',
-  flatSource: 'Своё число',
-  proficiencySource: 'Бонус мастерства',
+  option: 'Что именно берётся',
+  formula: 'Формула бонуса',
+  formulaPlaceholder: 'Например, floor(@level / 2)',
+  formulaFunctions:
+    'Можно + − * / и скобки, min(a, b), max(a, b), floor(x), ceil(x), '
+    + 'abs(x), steps(x, порог, …). Дробь округляется вниз.',
+  inactive:
+    'Здесь этот бонус не действует и считается нулём: его число в этом окне '
+    + 'ещё не известно.',
+  inactiveSource: 'не действует здесь',
+  /** Вклад недействующего бонуса: числа нет, а не ноль */
+  inactiveValue: '—',
   labelPlaceholder: 'Откуда бонус',
   add: 'Добавить бонус',
   remove: 'Удалить бонус',
   unnamed: 'Свой бонус',
+};
+
+/**
+ * Токены формулы своего бонуса по источникам — подсказка поля формулы.
+ * Показываются только токены источников, доступных в окне.
+ */
+export const CUSTOM_BONUS_FORMULA_TOKEN_HINTS: Readonly<
+  Record<Exclude<DnDCustomBonusSourceKind, 'flat' | 'formula'>, string>
+> = {
+  ability: '@mod.str … @mod.cha — модификатор характеристики',
+  proficiency: '@prof — бонус мастерства',
+  level: '@level — уровень персонажа',
+  classLevel:
+    '@classLevel.<класс> — уровень в классе (@classLevel.fighter; дефис '
+    + 'в ключе пишется как _)',
+  hitPoints:
+    '@hp.value, @hp.max, @hp.temp — текущие, максимальные и '
+    + 'временные хиты',
+  skill: '@skill.<навык> — итог навыка (@skill.athletics, @skill.stealth)',
 };
 
 /** Подписи настройки бонуса мастерства */
@@ -1583,13 +1639,21 @@ export const FEATURE_ORIGIN_HINTS: Record<FeatureOriginKey, string> = {
  */
 export const SHEET_ROLL_HINT_LABEL = 'нажмите, чтобы бросить';
 
+/** Фоновая картинка шапки листа персонажа (файл приложения VTTG) */
+export const ACTOR_SHEET_BACKGROUND_URL = '/assets/modals/actor_bg.webp';
+
+/** Фоновая картинка шапки листа существа (файл приложения VTTG) */
+export const CREATURE_SHEET_BACKGROUND_URL = '/assets/modals/creature_bg.webp';
+
 /**
  * Фоновая картинка листа персонажа и листа существа. Картинка в родном
- * размере и прибита к левому верхнему углу: при `object-cover` она
+ * размере и прибита к правому верхнему углу: при `object-cover` она
  * растягивалась вслед за окном и съезжала относительно текста листа.
+ * Сама картинка — угловая виньетка с прозрачным затуханием влево и вниз,
+ * поэтому её размер не зависит от ширины окна.
  */
 export const SHEET_BACKGROUND_IMAGE_CLASS =
-  'pointer-events-none absolute inset-0 h-full w-full object-none object-left-top opacity-8';
+  'pointer-events-none absolute inset-0 h-full w-full object-none object-right-top opacity-20';
 
 /**
  * Высота плитки параметра строки. Задана явно, а не набирается из строк
@@ -1924,6 +1988,18 @@ export const SPELL_ROW_DETAIL_LABELS = {
   minuteSuffix: ' мин',
   hourSuffix: ' ч',
 } as const;
+
+/**
+ * Короткое время накладывания для строки листа там, где в книге целое
+ * предложение. Полная фраза остаётся в карточке заклинания и в подсказке над
+ * этим куском строки. «После попадания» должно читаться сразу: иначе кару не
+ * отличить от обычного бонусного заклинания.
+ */
+export const SPELL_ROW_CASTING_TIME_LABELS: Partial<
+  Record<SpellCastingTimeUnit, string>
+> = {
+  'bonus-action-after-hit': 'Бонусное действие после попадания',
+};
 
 /** Подсказки строки заклинания в несколько строк — как у шапки `FormSection` */
 export const SPELL_ROW_TOOLTIP_UI = { content: 'h-auto max-w-72 py-1.5' };
@@ -2580,19 +2656,12 @@ export function clampVisionAngle(value: number): number {
  * «Виден всем» — про персонажа и про существо там сказано по-разному.
  */
 export const TOKEN_SETTINGS_LABELS = {
-  tabGeneral: 'Общее',
-  tabToken: 'Токен',
+  tabMain: 'Основное',
+  tabAppearance: 'Токен',
+  tabImage: 'Картинка',
   tabVision: 'Зрение',
-  tabLighting: 'Освещение',
-  ownerNone: 'Не назначен',
-  ownerUnknown: 'Неизвестный пользователь',
-  /** Роль в подписи пользователя: мастер мира */
-  roleGm: 'GM',
-  /** Роль в подписи пользователя: обычный игрок */
-  rolePlayer: 'Игрок',
-  owner: 'Владелец',
+  tabLighting: 'Свет',
   savedTitle: 'Настройки сохранены',
-  savedOwnerPrefix: 'Владелец: ',
   errorSave: 'Не удалось сохранить настройки',
   visibleToAll: 'Виден всем',
   autoSaves: 'Авто-спасброски',
@@ -2614,18 +2683,20 @@ export const TOKEN_SETTINGS_LABELS = {
   hpBar: 'Полоска',
   hpState: 'Состояние',
   hpHidden: 'Скрыть',
-  tokenSize: 'Размер токена',
-  disposition: 'Отношение токена (Disposition)',
+  tokenSize: 'Размер',
+  disposition: 'Отношение',
   dispositionFriendly: 'Дружелюбный',
   dispositionNeutral: 'Нейтральный',
   dispositionHostile: 'Враждебный',
   dispositionHint:
     'Влияет на автоматический расчёт радиусов аур. Враждебный по умолчанию.',
-  preview: 'Превью',
-  previewMove: 'Перемещение',
-  previewZoom: 'Колесо: Зум',
+  previewMove: 'Тяните картинку',
+  previewZoom: 'Колесо — масштаб',
   previewFrame: 'Рамка',
-  imageRotation: 'Поворот изображения',
+  imageScale: 'Масштаб',
+  imageScaleReset: 'Сбросить масштаб',
+  imagePositionReset: 'Вернуть картинку в центр',
+  imageRotation: 'Поворот',
   imageRotationHint:
     'Разворачивает саму картинку внутри токена. Направление взгляда токена на '
     + 'сцене задаётся отдельно — потягиванием за стрелку.',
@@ -2636,21 +2707,25 @@ export const TOKEN_SETTINGS_LABELS = {
     + 'движении он сам разворачивается по ходу. Без неё ни стрелки, ни поворота.',
   facingForcedHint:
     'Включено всегда: угол обзора меньше 360°, и сектору нужно направление.',
-  tokenImage: 'Изображение токена',
-  imageUrl: 'URL изображения',
+  imageUrl: 'Адрес картинки',
+  imageUrlPlaceholder: 'https://...',
+  browseFiles: 'Выбрать файл',
+  browseFilesHide: 'Скрыть файлы',
   visionEnabled: 'Зрение включено',
   visionEnabledHint: 'Токен будет ограничен зрением',
   vision: 'Зрение',
   visionRangeHint:
-    'Дальность (0 — без предела). При глобальном освещении сцены '
-    + 'не действует: днём видно всё до стен',
+    'Как далеко токен видит днём (0 — без предела). При глобальном освещении '
+    + 'сцены не действует: днём видно всё до стен',
   visionAngle: 'Угол обзора',
   visionAngleFull: 'Круговой',
   visionAngleHint:
     'Сектор, который токен видит перед собой. 360° — круговое зрение. Сектор '
     + 'смотрит туда же, куда стрелка направления токена на сцене.',
   darkvision: 'Тёмное зрение',
-  darkvisionRangeHint: 'Дальность зрения в темноте',
+  darkvisionRangeHint:
+    'Как далеко токен видит в темноте (эльфы, дварфы). Без тёмного зрения '
+    + 'ночью видны только освещённые области',
   /**
    * Итог тёмного зрения на сцене, когда его меняют эффекты: поле выше — база
    * токена, а сцена видит базу вместе с эффектами, предметами и умениями
@@ -2658,45 +2733,15 @@ export const TOKEN_SETTINGS_LABELS = {
   darkvisionScenePrefix: 'На сцене с эффектами, предметами и умениями: ',
   /** Эффект дал тёмное зрение токену с выключенным зрением */
   darkvisionSceneEnables: ' Зрение на сцене включают эффекты.',
-  hintPrefix: 'Подсказка:',
-  hintVision: 'Зрение: как далеко токен видит в дневном режиме',
-  hintDarkvision:
-    'Тёмное зрение: как далеко токен видит в темноте (эльфы, дварфы)',
-  hintNoDarkvision:
-    'Без тёмного зрения в ночи токен видит только освещённые области',
 } as const;
 
-/** Вариант выбора вида ХП над токеном в настройках токена */
-export interface TokenHpDisplayOption {
-  /** Вид ХП; `undefined` — свой не выбран, токен показывает ХП как в мире */
-  mode: HpDisplayMode | undefined;
-  label: string;
-  icon: string;
-}
-
-/** Варианты вида ХП над токеном — одни и те же у персонажа и существа */
-export const TOKEN_HP_DISPLAY_OPTIONS: readonly TokenHpDisplayOption[] = [
-  {
-    mode: undefined,
-    label: TOKEN_SETTINGS_LABELS.hpWorld,
-    icon: 'tabler:world',
-  },
-  { mode: 'bar', label: TOKEN_SETTINGS_LABELS.hpBar, icon: 'tabler:chart-bar' },
-  {
-    mode: 'text',
-    label: TOKEN_SETTINGS_LABELS.hpState,
-    icon: 'tabler:text-size',
-  },
-  {
-    mode: 'none',
-    label: TOKEN_SETTINGS_LABELS.hpHidden,
-    icon: 'tabler:eye-off',
-  },
-];
+/** Значок на месте картинки токена персонажа, когда картинки нет */
+export const ACTOR_TOKEN_PLACEHOLDER_ICON = 'tabler:user';
 
 /** Подписи окна настроек, свои у листа персонажа */
 export const ACTOR_SETTINGS_LABELS = {
   title: 'Настройки персонажа',
+  entityId: 'ID персонажа',
   visibleToAllHint:
     'Игроки смогут видеть этого персонажа, но не смогут управлять им.',
   creatureType: 'Тип существа',
@@ -3086,8 +3131,9 @@ export const GRANTED_SPELL_GROUPS_LABELS = {
   ability: 'Характеристика',
   abilityHint:
     'От какой характеристики считаются Сл и атака ЭТИХ заклинаний. Пусто — от '
-    + 'класса, чья это магия. У группы, а не у записи целиком: один набор '
-    + 'заклинаний может считаться от одной характеристики, другой — от другой.',
+    + 'класса, чья это магия; одна — от неё; несколько — игрок выберет одну из '
+    + 'них при взятии. У группы, а не у записи целиком: один набор заклинаний '
+    + 'может считаться от одной характеристики, другой — от другой.',
   abilityPlaceholder: 'От класса',
   alwaysPrepared: 'Подготавливать не нужно',
   fromSlots: 'Открывается, когда есть ячейка круга заклинания',
@@ -3712,6 +3758,12 @@ export const SHEET_HEADER_CLASSES = {
     'flex min-h-9 items-center justify-center @2xl:min-h-11 @2xl:justify-start',
   name: 'text-center font-serif text-2xl tracking-wide text-highlighted @2xl:text-left @2xl:text-3xl',
   /**
+   * Третья строка под именем (опыт персонажа, опасность существа). Высота
+   * задана явно и одна на оба листа: строки разного устройства, и без этого
+   * шапка существа выходила на 4 px ниже шапки персонажа.
+   */
+  metaRow: 'h-6',
+  /**
    * Обёртка кнопок: на узкой шапке — верхний ряд, на широкой её как бы нет
    * (`contents`), и обе группы встают по углам сами.
    */
@@ -4224,6 +4276,18 @@ export const ROLL_SWITCH_BUTTON_STYLES = {
   idle: { color: 'neutral', variant: 'ghost' },
 } as const;
 
+/**
+ * Сетка кнопок переключателя окна броска: по две в ряд, а три пункта
+ * («Урон / Захват / Толчок») — в один ряд, без висящей третьей кнопки
+ */
+export const ROLL_SWITCH_GRID_CLASSES = {
+  pair: 'grid-cols-2',
+  triple: 'grid-cols-3',
+} as const;
+
+/** Сколько пунктов переключателя встают в один ряд по три */
+export const ROLL_SWITCH_TRIPLE_COUNT = 3;
+
 /** Префикс окна распределения снарядов, привязанного к сессии карты. */
 export const PROJECTILE_MODAL_KEY_PREFIX = 'projectile';
 
@@ -4292,6 +4356,51 @@ export const SPELL_CAST_LEVEL_PROMPT_LABELS = {
   detailSeparator: ' — ',
   confirm: 'Наложить этим кругом',
   cancel: 'Отменить каст',
+} as const;
+
+/**
+ * Подписи вопроса и отказов заклинания «сразу после попадания»
+ * (`afterHitSpellCast.ts`): кары паладина и любое заклинание с этим временем
+ * накладывания
+ */
+export const AFTER_HIT_SPELL_LABELS = {
+  /** Чей вопрос — заголовок плашки */
+  sourceName: 'Попадание',
+  question:
+    'Сотворить заклинание после попадания? Оно ляжет на цель этого удара и займёт бонусное действие.',
+  /** Пометка вопроса у критического удара */
+  criticalSummary: 'критическое попадание — кости урона заклинания удвоятся',
+  /** Между заклинанием и тем, чем за него платят: «Божественная кара — 2-й круг» */
+  optionSeparator: ' — ',
+  /** Пометка в заголовке окна броска у критического удара */
+  criticalTitleSuffix: ' (критическое попадание)',
+  targetChangedTitle: 'Цель удара сменилась',
+  targetChangedText:
+    'заклинание после попадания ложится только на цель этого удара — выберите её снова',
+  bonusSpentText: 'бонусное действие в этом ходу уже потрачено',
+} as const;
+
+/**
+ * Подписи наложения без ячейки за счёт ресурса листа (`freeCastCounter`
+ * выдачи заклинания): вопрос каста, вариант вопроса после попадания,
+ * заголовок окна
+ */
+export const SPELL_FREE_CAST_LABELS = {
+  question: 'Чем сотворить заклинание?',
+  slotOption: 'Ячейкой',
+  slotOptionId: 'slot',
+  freeOptionId: 'free',
+  /** Вариант «без ячейки: Удар паладина 1/1» */
+  optionPrefix: 'без ячейки: ',
+  /** Пометка в заголовке окна: «(без ячейки: Удар паладина)» */
+  titleSuffixPrefix: ' (без ячейки: ',
+  titleSuffixEnd: ')',
+  exhaustedText: 'ресурс для сотворения без ячейки уже потрачен',
+  /** Поле группы выдачи заклинаний в формах записей */
+  fieldLabel: 'Без ячейки за счёт ресурса',
+  fieldHint:
+    'Заклинания группы можно сотворить без ячейки базовым кругом, потратив единицу выбранного ресурса этой записи. Сколько раз и когда возвращается — задаёт сам ресурс.',
+  fieldNone: 'Только ячейками',
 } as const;
 
 /**
@@ -4772,8 +4881,8 @@ export const SPELLCASTING_SETTINGS_LABELS = {
   /** Расчёт по правилам в описании галки: между частями идёт само число */
   ruleValuePrefix: 'По правилам: ',
   bonusesHint:
-    'Свой бонус берётся от характеристики, от бонуса мастерства либо задаётся '
-    + 'числом — и ложится поверх основы.',
+    'Свой бонус берётся от характеристики, от бонуса мастерства, от уровня, '
+    + 'задаётся числом или формулой — и ложится поверх основы.',
   /** Числа у листа нет: ни характеристики заклинаний, ни своего значения */
   none: '—',
 } as const;
@@ -5139,6 +5248,71 @@ export const ACTOR_EQUIPMENT_TAB_LABELS = {
   buy: 'Купить',
   /** Цена в строке окна у записи без цены */
   noCost: '—',
+} as const;
+
+/**
+ * Подписи безоружного удара: строка вкладки снаряжения
+ * (`UnarmedStrikeRow`) и окно его настройки (`UnarmedStrikeModal`).
+ * Название удара — `UNARMED_STRIKE_NAME` движка: оно же в чате и окне броска.
+ */
+export const UNARMED_STRIKE_LABELS = {
+  /** Подпись под названием в строке листа */
+  subtitle: 'Рукопашная атака без оружия',
+  /** Нажатие на строку листа: подпись для скринридера */
+  settings: 'Настроить безоружный удар',
+  /** Итог атаки в шапке окна: дальше идёт бонус со знаком */
+  attackSummaryPrefix: 'Атака ',
+  /** Итог урона в шапке окна: дальше идут формула и тип урона */
+  damageSummaryPrefix: 'Урон ',
+  /** Разделитель итогов атаки и урона в шапке окна */
+  summarySeparator: ' · ',
+  /** Итог Сл захвата и толчка в шапке окна: дальше идёт число */
+  maneuverSummaryPrefix: 'Захват и толчок Сл ',
+  maneuverTitle: 'Захват и толчок',
+  maneuverHint:
+    'Варианты удара без броска атаки: цель совершает спасбросок Силы или '
+    + 'Ловкости (берётся лучший) против 8 + модификатор характеристики удара '
+    + '+ бонус мастерства. Характеристика — та же, что у атаки удара.',
+  maneuverDc: 'Сл спасброска цели',
+  attackTitle: 'Атака',
+  damageTitle: 'Урон',
+  attackHint:
+    'По правилам: модификатор Силы и бонус мастерства — владение безоружным '
+    + 'ударом есть всегда. Ниже — каждое слагаемое итога.',
+  damageHint:
+    'По правилам: 1 + модификатор Силы, дробящий урон. Ниже — каждое '
+    + 'слагаемое прибавки к урону.',
+  /** Строка итога под разбором */
+  total: 'Итого',
+  /** Разбор пуст: у слагаемого нет ни одной строки */
+  noParts: 'Слагаемых нет',
+  attackBonusesTitle: 'Свои бонусы к атаке',
+  damageBonusesTitle: 'Свои бонусы к урону',
+  bonusesHint:
+    'Свой бонус берётся от характеристики, бонуса мастерства, навыка, хитов, '
+    + 'уровня, задаётся числом или формулой. Каждый бонус виден своей строкой '
+    + 'с пометкой в разборе атаки и урона в этом окне.',
+} as const;
+
+/** Подписи окна захвата и толчка безоружным ударом */
+export const UNARMED_MANEUVER_WINDOW_LABELS = {
+  /** Заголовок: «Безоружный удар: захват · Сл 13» */
+  title: (strikeName: string, maneuver: string, dc: number): string =>
+    `${strikeName}: ${maneuver.toLowerCase()} · Сл ${dc}`,
+  /** Подпись броска в чате: «Безоружный удар: Захват» */
+  rollLabel: (strikeName: string, maneuver: string): string =>
+    `${strikeName}: ${maneuver}`,
+  /** Кнопка приёма: броска нет, кнопка подтверждает приём */
+  button: {
+    grapple: 'Схватить',
+    shove: 'Толкнуть',
+  },
+} as const;
+
+/** Нижние границы размера окна настройки безоружного удара */
+export const UNARMED_STRIKE_MODAL_SIZE = {
+  minWidth: 520,
+  minHeight: 480,
 } as const;
 
 /**
@@ -5709,6 +5883,9 @@ export const SPELL_DETAIL_LABELS = {
 
 /** Значок того, кто бросает, — над формулой окна броска */
 export const DICE_ROLL_ACTOR_ICON = 'tabler:user';
+
+/** Значок отказа броска в самом окне: ход занят, заряд ушёл */
+export const DICE_ROLL_REFUSAL_ICON = 'tabler:alert-triangle';
 
 /** Значки плашки Скрытой атаки в окне атаки */
 export const SNEAK_ATTACK_PANEL_ICONS = {
@@ -6502,7 +6679,11 @@ export const WEAPON_FORM_LABELS = {
  * не хватало только потолка высоты.
  */
 export const SCROLLABLE_DROPDOWN_UI = {
-  content: 'max-h-[70vh]',
+  // Потолок — меньшее из 70% экрана и места, которое осталось до края экрана
+  // с той стороны, куда меню открылось: длинное меню у кнопки внизу окна
+  // иначе уезжало верхом за экран, и первые пункты было не достать
+  content:
+    'max-h-[min(70vh,var(--reka-dropdown-menu-content-available-height))]',
   viewport: 'overflow-y-auto',
 } as const;
 

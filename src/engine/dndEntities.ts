@@ -162,8 +162,6 @@ export interface WeaponBaseTypeDefinition {
   category: WeaponCategory;
   /** Тип боя: ближний или дальний */
   rangeType: WeaponRangeType;
-  /** Иконка Tabler (напр. 'tabler:sword') */
-  icon: string;
   /** Ключ оружейного приёма этого вида оружия */
   mastery?: string;
   /**
@@ -680,6 +678,19 @@ export interface SpellBorrowedPreparation {
   wasPrepared: boolean;
 }
 
+/**
+ * Связь «без ячейки за счёт ресурса», которую записи листа дала чужая выдача:
+ * «Удар паладина» выдал «Божественную кару», уже лежащую на листе из списка
+ * класса. Запись остаётся за прежним источником, а связь помнит, кто её дал, —
+ * с этим умением она и снимается.
+ */
+export interface SpellBorrowedFreeCast {
+  /** Название умения, давшего связь: тем же ключом выдача и снимается */
+  featureName: string;
+  /** Ключ счётчика листа (`system.classCounters[].counterKey`) */
+  counterKey: string;
+}
+
 export interface Spell {
   id: string;
   name: string;
@@ -811,6 +822,12 @@ export interface Spell {
   /** Всегда подготовлено (например, сигнатурные от подкласса) */
   alwaysPrepared?: boolean;
   /**
+   * Ключ счётчика листа (`system.classCounters[].counterKey`), за счёт
+   * которого заклинание можно наложить без ячейки базовым кругом. Ставит выдача
+   * записи (`GrantedSpellRef.freeCastCounter`); нет — только ячейками.
+   */
+  freeCastCounter?: string;
+  /**
    * Название умения, которое автоматически предоставило заклинание
    * (напр. «Избранный враг»). Заполняется при выдаче через `grantedSpells`
    * и используется для отображения источника и отката при замене источника.
@@ -828,6 +845,12 @@ export interface Spell {
    * записи. Поля нет — отметка своя: от источника записи или поставлена руками.
    */
   borrowedPreparation?: SpellBorrowedPreparation;
+  /**
+   * Связи «без ячейки», данные чужими выдачами, в порядке выдачи. Своя связь
+   * записи — {@link freeCastCounter}; наложение без ячейки берёт первую
+   * непустую: сперва свою, затем эти по порядку.
+   */
+  borrowedFreeCast?: SpellBorrowedFreeCast[];
   // --- Метаданные ---
   /** Ключ источника-книги — аббревиатура в нижнем регистре (напр. 'phb', 'dmg') */
   sourceKey?: string;

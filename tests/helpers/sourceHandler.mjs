@@ -163,6 +163,14 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
   // Окно того же источника у фикстур не открыто: заменять нечего
   ports.closeRollWindow ??= () => false;
 
+  // Заклинаний «сразу после попадания» у фикстур удара нет: вопрос после
+  // урона удара не задаётся (своё поведение — `afterHitSpells.test.mjs`)
+  ports.offerAfterHitSpells ??= () => {};
+
+  // Ресурса «без ячейки» у заклинаний фикстур нет: каст идёт ячейкой, как
+  // раньше (своё поведение — `afterHitSpells.test.mjs`)
+  ports.resolveSpellFreeCast ??= () => null;
+
   ports.buildRollSourceKey ??= (entityId, kind, sourceId) =>
     [entityId, kind, sourceId].join(':');
 

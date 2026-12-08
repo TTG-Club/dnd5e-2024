@@ -118,7 +118,7 @@
 
 <template>
   <div
-    class="group flex cursor-pointer items-center justify-between rounded px-2 py-1.5 transition-colors hover:bg-accented/30"
+    class="group flex cursor-pointer items-center justify-between gap-2 rounded px-2 py-1.5 transition-colors hover:bg-accented/30"
     :class="rowClass"
     @click.left.exact.prevent="handleClick"
   >

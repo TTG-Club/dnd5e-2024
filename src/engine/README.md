@@ -190,7 +190,10 @@ calculateWeaponAttackModifier(actor, weapon, resolvedStats?)
    ├─ weapon.magicBonus (при isMagical)                    ← магический бонус
    ├─ getWeaponAmmunitionParts(weapon)                     ← боеприпас
    ├─ resolvedStats.attackBonuses[melee|ranged]            ← Active Effects
-   └─ weapon.attackCustomBonuses[]                         ← свои бонусы оружия
+   ├─ resolvedStats.weaponConditionalBonuses (attack)      ← эффекты с условием только
+   │                                                          об оружии и листе: сверяет
+   │                                                          weaponConditions.ts
+   └─ weapon.attackCustomBonuses[]                         ← свои бонусы оружия (в т. ч. формулы: навык, хиты, уровни — README, § «Свои бонусы «от чего угодно»»)
 
 calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
 └─ sum(describeWeaponDamage(actor, weapon, resolvedStats))
@@ -205,8 +208,14 @@ calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
    ├─ getWeaponAmmunitionParts(weapon)    ← боеприпас
    ├─ resolvedStats.damageBonuses[melee|ranged]
    │  (+ abilityDamageBonuses: урон «при атаке характеристикой»)
+   │  (+ weaponConditionalBonuses (damage): условие об оружии и листе)
    └─ weapon.damageCustomBonuses[]
 ```
+
+Бросок оружием берёт модификатор отсюда и прибавляет только условные бонусы,
+которых в разборе нет (`evaluateConditionalBonuses` пропускает строки
+`isWeaponSheetChange`, когда в контексте `weaponBreakdown`): число листа и
+бросок совпадают, бонус не считается дважды.
 
 Реализация — `calculations.ts`.
 

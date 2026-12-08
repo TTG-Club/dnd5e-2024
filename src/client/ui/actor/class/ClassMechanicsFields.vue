@@ -2,6 +2,7 @@
   import type { TypedWebSocketClient } from '@vtt/shared';
   import type { ActiveEffect } from '@vtt/shared/system/dnd.js';
 
+  import type { CounterOption } from '../counterEditorTypes';
   import type { EditableFeatGrants } from '../feat/featEditorTypes';
   import type { SpellOption } from '../grantedSpellsEditorTypes';
   import type { ClassMechanicsTitles } from './classEditorTypes';
@@ -15,6 +16,10 @@
     SPELL_CHOICE_LABELS,
     SPELL_LIST_LABELS,
   } from '../constants';
+  import {
+    buildCounterOptions,
+    mergeCounterOptions,
+  } from '../counterEditorTypes';
   import CounterRowsEditor from '../CounterRowsEditor.vue';
   import EditorNestedSection from '../EditorNestedSection.vue';
   import EntityEffectsEditor from '../EntityEffectsEditor.vue';
@@ -51,6 +56,10 @@
       /** Заклинания компендиума по пакам — для подсказок связывания. */
       availableSpells?: SpellOption[];
       /**
+       * Ресурсы записи — для «без ячейки за счёт ресурса» у выдачи заклинаний.
+       */
+      counterOptions?: CounterOption[];
+      /**
        * Сокет для окна выбора заклинания из компендиума. Без него добавить
        * заклинание нечем: другого способа завести запись у редактора нет.
        */
@@ -62,7 +71,12 @@
        */
       withTableColumn?: boolean;
     }>(),
-    { availableSpells: () => [], socket: null, withTableColumn: false },
+    {
+      availableSpells: () => [],
+      socket: null,
+      withTableColumn: false,
+      counterOptions: () => [],
+    },
   );
 
   /** Дары записи строками — тем же блоком, что у черты. */
@@ -76,6 +90,17 @@
   const emit = defineEmits<{
     'open-spell': [spellId: string, packId?: string];
   }>();
+
+  /**
+   * Ресурсы для «без ячейки за счёт ресурса»: переданные записью и свои
+   * ресурсы этого умения или варианта, ещё не сохранённые в запись.
+   */
+  const spellCounterOptions = computed(() =>
+    mergeCounterOptions(
+      props.counterOptions,
+      buildCounterOptions(grants.value.counters),
+    ),
+  );
 
   /** Занятые ключи выборов: два выбора с одним ключом схлопнулись бы в один. */
   const takenChoiceKeys = computed(() => [...usedChoiceKeys(grants.value)]);
@@ -160,6 +185,7 @@
         v-model="grants.grantedSpellGroups"
         :available-spells="props.availableSpells"
         :socket="props.socket"
+        :counter-options="spellCounterOptions"
         @open-spell="forwardOpenSpell"
       />
     </EditorNestedSection>

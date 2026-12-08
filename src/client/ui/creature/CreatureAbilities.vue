@@ -21,6 +21,7 @@
     calculateAbilityModifier,
     getActorAbilityModifiers,
     getCreatureProficiencyBonus,
+    getCustomBonusDisplayLabel,
     getCustomBonusesValue,
     getCustomBonusValue,
     resolveAbilityCheckModifier,
@@ -177,7 +178,7 @@
 
       if (value !== 0) {
         sources.push({
-          name: bonus.label.trim() || CUSTOM_BONUS_LABELS.unnamed,
+          name: getCustomBonusDisplayLabel(bonus, CUSTOM_BONUS_LABELS.unnamed),
           value,
         });
       }

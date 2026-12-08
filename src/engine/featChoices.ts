@@ -43,7 +43,11 @@ import {
   DEFENSIBLE_DAMAGE_TYPES,
   isDefensibleDamageType,
 } from './damageConstants.js';
-import { RITUAL_CASTING_TIME } from './spellTypes.js';
+import {
+  grantedSpellAbilityChoiceKey,
+  listGrantedSpellAbilityOptions,
+} from './grantedSpells.js';
+import { matchesCastingTimeUnit, RITUAL_CASTING_TIME } from './spellTypes.js';
 import { WEAPON_MASTERIES, weaponMasteryName } from './weaponMasteries.js';
 import {
   expandWeaponPropertyProficiencies,
@@ -489,10 +493,12 @@ export function matchesFeatSpellFilter(
   }
 
   if (filter?.castingTime) {
+    // «Бонусное действие» берёт и кары «после попадания»: их оплачивают тем же
+    // бонусным действием
     const matchesTime =
       filter.castingTime === RITUAL_CASTING_TIME
         ? spell.ritual
-        : spell.castingTimeUnit === filter.castingTime;
+        : matchesCastingTimeUnit(spell.castingTimeUnit, filter.castingTime);
 
     if (!matchesTime) {
       return false;
@@ -991,6 +997,80 @@ export function prepareFeatChoices(
   choices: ReadonlyArray<FeatChoice> | undefined,
 ): FeatChoice[] {
   return orderSpellChoices(withSpellClassChoice(choices ?? []));
+}
+
+/**
+ * Набор характеристик одной строкой — для сравнения наборов без оглядки на порядок.
+ *
+ * @param abilities - характеристики набора
+ * @returns ключи характеристик по алфавиту через запятую
+ */
+function abilitySetKey(abilities: ReadonlyArray<string>): string {
+  return [...abilities].sort().join(',');
+}
+
+/**
+ * Вопросы «какая характеристика» для групп выдачи, у которых их несколько на
+ * выбор: «Интеллект, Мудрость или Харизма (на ваш выбор)».
+ *
+ * В записи этих вопросов нет — лист заводит их сам, как вопрос про класс
+ * ({@link FEAT_SPELL_CLASS_CHOICE_KEY}). Группы с одним набором вариантов
+ * спрашиваются одним вопросом. Набор, совпавший с выбором характеристики самой
+ * записи, своего вопроса не получает: его заклинания считаются от ответа на
+ * вопрос записи, и спрашивать то же самое дважды незачем.
+ *
+ * Уровень открытия группы на вопрос не влияет: характеристику называют при
+ * взятии записи, а не когда дойдёт очередь до её заклинаний.
+ *
+ * @param featData - блоб даров записи либо только его группы выдачи: у умения
+ *   класса списки классов лежат полем самой записи, без блоба
+ * @returns вопросы в порядке появления групп; пусто — спрашивать нечего
+ */
+export function collectGrantedSpellAbilityChoices(
+  featData:
+    | Pick<FeatData, 'choices' | 'grantedClassSpells' | 'grantedSpells'>
+    | null
+    | undefined,
+): FeatChoice[] {
+  const groups = [
+    ...(featData?.grantedSpells ?? []),
+    ...(featData?.grantedClassSpells ?? []),
+  ];
+
+  const ownSets = new Set(
+    (featData?.choices ?? [])
+      .filter((choice) => choice.type === 'spellcastingAbility')
+      .map((choice) =>
+        abilitySetKey(
+          choice.options?.length
+            ? choice.options.map((option) => option.value)
+            : SPELLCASTING_ABILITIES,
+        ),
+      ),
+  );
+
+  const byKey = new Map<string, FeatChoice>();
+
+  for (const group of groups) {
+    const options = listGrantedSpellAbilityOptions(group);
+
+    if (options.length < 2 || ownSets.has(abilitySetKey(options))) {
+      continue;
+    }
+
+    const key = grantedSpellAbilityChoiceKey(options);
+
+    if (!byKey.has(key)) {
+      byKey.set(key, {
+        key,
+        type: 'spellcastingAbility',
+        count: 1,
+        options: options.map((value) => ({ value })),
+      });
+    }
+  }
+
+  return [...byKey.values()];
 }
 
 /**

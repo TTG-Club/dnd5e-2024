@@ -27,6 +27,7 @@
     toStoredCustomBonus,
   } from '@vtt/shared/system/dnd.js';
 
+  import { useCustomBonusSaveError } from '../../composables/useCustomBonusSaveError';
   import {
     ACTOR_LEFT_PANEL_LABELS,
     BONUS_INPUT_FORMAT_OPTIONS,
@@ -34,6 +35,7 @@
     MODAL_BUTTON_LABELS,
   } from '../actor/constants';
   import CustomBonusRows from '../actor/CustomBonusRows.vue';
+  import CustomBonusSaveError from '../actor/CustomBonusSaveError.vue';
   import { formatSignedNumber } from '../actor/utils/formatSignedNumber';
   import {
     CREATURE_COMBAT_LABELS,
@@ -211,8 +213,17 @@
     return `${CREATURE_HIT_POINTS_LABELS.dieBySize} (${sizePart}), ${basePart}, ${CREATURE_HIT_POINTS_LABELS.plusCustomBonuses}.`;
   });
 
+  /** Запрет «Применить», пока формула своего бонуса не разбирается */
+  const { saveError, isSaveBlocked } = useCustomBonusSaveError(() => [
+    draftBonuses.value,
+  ]);
+
   /** Применяет изменения очков здоровья */
   function applyHitPoints() {
+    if (isSaveBlocked.value) {
+      return;
+    }
+
     emit('apply', {
       current: editHp.current,
       max: editHp.max,
@@ -414,9 +425,12 @@
 
           <CustomBonusRows
             v-model="draftBonuses"
+            scope="creatureHitPoints"
             :context="context"
           />
         </div>
+
+        <CustomBonusSaveError :error="saveError" />
 
         <!-- Кнопки -->
         <div class="flex justify-end gap-2 pt-2">
@@ -432,6 +446,7 @@
           <UButton
             color="primary"
             size="sm"
+            :disabled="isSaveBlocked"
             @click.left.exact.prevent="applyHitPoints"
           >
             {{ MODAL_BUTTON_LABELS.apply }}

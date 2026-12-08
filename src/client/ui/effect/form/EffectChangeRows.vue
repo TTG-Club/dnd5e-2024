@@ -30,6 +30,7 @@
     EFFECT_MODIFIER_MENU,
     EFFECT_TARGET_LIBRARY,
     EFFECT_VALUE_SUGGESTIONS,
+    findEffectChangeValueError,
     getChangeValueOptions,
     getEffectChangeModeChoice,
     getEffectChangeShownValue,
@@ -38,15 +39,15 @@
     isEffectModifierSubmenu,
     isEffectTargetKey,
     isIgnoredAlternativesCondition,
+    isMultiOptionValueKey,
     isNoOpEffectChange,
-    isOptionValueKey,
     isRollTimeDiceKey,
+    joinWeaponOverrideList,
     MAX_EFFECT_CHANGE_STEP,
     SNEAK_ATTACK_DAMAGE_KEY,
     SNEAK_ATTACK_DICE_KEY,
+    splitWeaponOverrideList,
     toStoredEffectChangeValue,
-    validateChangeOptionValue,
-    validateFormula,
   } from '@vtt/shared/system/dnd.js';
 
   import { useWorldDistance } from '../../../composables/worldDistance';
@@ -86,45 +87,6 @@
   const openLibrary = ref<{ kind: ChangeLibraryKind; index: number } | null>(
     null,
   );
-
-  /**
-   * Ошибка значения строки — подписью под полем.
-   *
-   * Нечитаемое значение («40 фт», опечатка) движок не применяет, и понять это
-   * по листу невозможно. Сохранять такую строку не запрещаем — иначе старые
-   * записи стало бы не сохранить, — но молчать о ней нельзя. Строка без ключа
-   * заведена ради условия, значения у неё ещё нет.
-   *
-   * @param change - строка модификатора
-   * @returns текст ошибки либо `undefined`
-   */
-  function valueError(change: EffectChange): string | undefined {
-    if (change.key === '') {
-      return undefined;
-    }
-
-    // Замена свойства оружия и тип урона заклинаний — не формула: кость или
-    // слово из списка
-    if (isOptionValueKey(change.key)) {
-      return validateChangeOptionValue(change.key, change.value);
-    }
-
-    // Кость числом не считается: её катает бросок — если он у ключа вообще
-    // есть. Кость в «Классе доспеха» движок молча пропустил бы
-    if (isDiceFormulaValue(change.value)) {
-      if (!isRollTimeDiceKey(change.key)) {
-        return EFFECT_CHANGE_ROW_LABELS.diceNotRolledError;
-      }
-
-      return change.mode === 'add'
-        ? undefined
-        : EFFECT_CHANGE_ROW_LABELS.diceModeError;
-    }
-
-    const result = validateFormula(change.value);
-
-    return result.valid ? undefined : result.error;
-  }
 
   /**
    * Подсказка под шагом строки. Шаг двигает число; у формулы и пустого
@@ -229,8 +191,16 @@
         keyLabel: change.key
           ? describeEffectChangeKey(change.key)
           : EFFECT_CHANGE_ROW_LABELS.keyPlaceholder,
-        valueError: valueError(change),
+        // Нечитаемое значение («40 фт», опечатка) движок не применяет:
+        // сохранять не запрещаем — старые записи стало бы не сохранить, — но
+        // молчать о нём нельзя
+        valueError: findEffectChangeValueError(change),
         valueOptions: getChangeValueOptions(change.key),
+        // Характеристика и тип урона оружия — несколькими пунктами: «лучшая
+        // из» и «тип на выбор»; одно значение — замена, как раньше
+        multiValue: isMultiOptionValueKey(change.key)
+          ? splitWeaponOverrideList(change.value)
+          : undefined,
         // «Вычесть» — только в форме: в данных это «Добавить» с минусом
         modeChoice: getEffectChangeModeChoice(change),
         shownValue: getEffectChangeShownValue(change),
@@ -358,6 +328,16 @@
         value: toStoredEffectChangeValue(change, String(value)),
       });
     }
+  }
+
+  /**
+   * Меняет значение-список строки: выбранные пункты через запятую.
+   *
+   * @param index - номер строки
+   * @param values - выбранные значения
+   */
+  function updateMultiValue(index: number, values: string[]): void {
+    updateChange(index, { value: joinWeaponOverrideList(values) });
   }
 
   /**
@@ -520,7 +500,7 @@
 <template>
   <div class="flex flex-col gap-2">
     <div class="flex items-center justify-between gap-2">
-      <span class="text-xs font-medium text-default">
+      <span class="text-sm text-toned">
         {{ EFFECT_MODIFIERS_STEP_LABELS.changesTitle }}
       </span>
 
@@ -620,7 +600,23 @@
       <UFormField :error="row.valueError">
         <div class="flex flex-col gap-1">
           <UTooltip
-            v-if="row.valueOptions"
+            v-if="row.valueOptions && row.multiValue"
+            :text="EFFECT_CHANGE_ROW_LABELS.multiValue"
+          >
+            <USelect
+              :model-value="row.multiValue"
+              :items="row.valueOptions"
+              value-key="value"
+              multiple
+              size="sm"
+              class="w-full"
+              :portal="false"
+              @update:model-value="updateMultiValue(row.index, $event)"
+            />
+          </UTooltip>
+
+          <UTooltip
+            v-else-if="row.valueOptions"
             :text="EFFECT_CHANGE_ROW_LABELS.value"
           >
             <USelect

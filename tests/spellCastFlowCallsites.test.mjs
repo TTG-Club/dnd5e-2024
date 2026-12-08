@@ -138,6 +138,7 @@ const FLOW_FUNCTIONS = [
   'chooseSpellCastTargets',
   'proceedWithSpellCast',
   'spendSpellCastTurn',
+  'findSpellTurnRefusal',
   'commitSpellCastStart',
   'proceedWithPaidSpellCast',
   'resolveSpellCasterSource',
@@ -149,6 +150,7 @@ const FLOW_FUNCTIONS = [
   'claimChosenTargets',
   'settleSpellRoll',
   'resolveSpellTargets',
+  'afterHitStrikeSnapshot',
   'settleSpellRollParts',
   'settleSpellProjectileAttack',
   'settleNoRollSpellCast',
@@ -270,6 +272,7 @@ async function loadCastEnvironment(entities, { windowOpens = true } = {}) {
     }),
     collectEffectsWithAuras: () => [],
     listAmbientEffects: () => [],
+    isEntityInCombat: () => true,
     resolveTargetedAttackRoll: () => ({ mode: 'normal' }),
     buildRollBonusEvaluator: () => () => [],
     collectProjectileRollBonuses: () => new Map(),
@@ -319,6 +322,9 @@ async function loadCastEnvironment(entities, { windowOpens = true } = {}) {
     isDnDActorEntity: (entity) => entity?.entityType === 'actor',
     isDnDCreatureEntity: (entity) => entity?.entityType === 'creature',
   };
+
+  // Отказ при броске окна в само окно здесь не смотрится — только уведомление
+  ports.showRefusalInRollWindow = () => false;
 
   for (const name of ['refuseAction', 'refuseSpellCast']) {
     ports[name] = await loadHandler(REFUSAL_PATH, name, ports);

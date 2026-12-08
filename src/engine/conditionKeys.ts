@@ -66,6 +66,12 @@ export const SURPRISED_CONDITION_KEY = 'surprised';
  */
 export const PRONE_CONDITION_KEY = 'prone';
 
+/**
+ * «Схвачен» (Grappled): его накладывает захват безоружного удара, по нему
+ * читаются «вырваться из захвата» и условие «цель схвачена мной».
+ */
+export const GRAPPLED_CONDITION_KEY = 'grappled';
+
 /** Полный список ключей состояний — единственный источник правды. */
 export const CONDITION_KEYS = [
   'blinded',
@@ -74,7 +80,7 @@ export const CONDITION_KEYS = [
   'deafened',
   'exhaustion',
   'frightened',
-  'grappled',
+  GRAPPLED_CONDITION_KEY,
   HIDDEN_CONDITION_KEY,
   'incapacitated',
   'invisible',
