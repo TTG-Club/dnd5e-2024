@@ -3629,3 +3629,409 @@ describe('окно настройки и чат безоружного удар�
     assert.equal('icon' in strike.sentCards()[0], false);
   });
 });
+
+/** Помощник окна броска: открытие, проверка перед броском, отказ в окне */
+const DICE_WINDOW_PATH = 'src/client/composables/diceRollWindow.ts';
+
+/** Отказ действия: уведомление и строка в окне броска */
+const ACTION_REFUSAL_PATH = 'src/client/composables/actionRefusal.ts';
+
+/** Цена удара оружием и её трата */
+const ACTION_SPEND_PATH = 'src/client/composables/actionSpend.ts';
+
+/**
+ * Удар оружием настоящими путями клиента: цена удара при открытии
+ * (`runWithWeaponAttackCost`), окно броска с расходом удара
+ * (`openDiceRollWindow`) и отказ (`refuseWeaponAttack` → `refuseAction` →
+ * `showRefusalInRollWindow`). Окна удара и приёма открываются тем же
+ * помощником окна, что у листа; бросок — проверкой окна перед броском.
+ *
+ * @param {object} attacker - кто бьёт
+ * @returns {Promise<object>} удар, мир, окна, расход и отказы
+ */
+async function loadDecidedStrikePaths(attacker) {
+  const world = new Map([[attacker.id, attacker]]);
+  const windows = [];
+  const questions = [];
+  const refusals = [];
+  const spent = [];
+  const toasts = [];
+
+  let attackChoice = { rollSwitches: [], inPlace: false };
+
+  const ports = {
+    ...engine,
+    checkingWindowId: null,
+    sourceWindows: new Map(),
+    REFUSAL_PROP: 'refusal',
+    DICE_ROLL_MODAL: 'DiceRollModal',
+    CLOSE_LISTENER_PROP: 'onUpdate:open',
+    DICE_ROLL_MODAL_KEY_PREFIX: 'roll',
+    EFFECT_QUESTION_PROMPT_MODAL: 'EffectQuestionPromptModal',
+    WEAPON_ATTACK_COST_PROMPT_LABELS: {
+      questionSuffix: '?',
+      bonus: 'Бонусным действием',
+      chatSuffix: ' — бонусным действием',
+    },
+    ACTION_REFUSAL_LABELS: { sourceSeparator: ': ' },
+    ACTOR_EQUIPMENT_TAB_LABELS: { attackBlockedTitle: 'Сейчас не ударить' },
+    generateId: (prefix) => `${prefix}-${windows.length}`,
+    useModalManager: () => ({
+      openModal: (name, props) => {
+        if (name === 'DiceRollModal') {
+          windows.push(props);
+        } else {
+          questions.push(props);
+        }
+
+        return `modal-${windows.length}`;
+      },
+      getModal: () => undefined,
+      closeModal: () => {},
+      updateModalProps: (_modalId, props) => refusals.push(props.refusal),
+    }),
+    useSystemToastStore: () => ({ add: (toast) => toasts.push(toast) }),
+    useChatStore: () => ({ sendMessage: () => {} }),
+    refuseWhileSheetEditing: () => false,
+    refuseWhilePaused: () => false,
+    isEntityOwnTurn: () => true,
+    isEntityInCombat: () => true,
+    listAmbientEffects: () => [],
+    useWorldEntities: () => ({
+      findCurrentDndEntity: (entityId) => world.get(entityId),
+    }),
+    warnOpportunityAttack: () => {},
+    prepareAmmunitionShot: (_entity, weapon) => ({ weapon }),
+    useTargetStore: () => ({ targetTokenId: null }),
+    recordEntityActionSpend: (_entityId, cost) => spent.push(`turn:${cost}`),
+    recordEntityFreeStrike: () => spent.push('free'),
+    applyWeaponAttackParts: () => {},
+    resolveWeaponChatIcon: () => undefined,
+    runWeaponAttackChoices: (weapon, _attackerId, proceed) =>
+      proceed(weapon, attackChoice),
+  };
+
+  for (const name of [
+    'showRefusalInRollWindow',
+    'buildBeforeRoll',
+    'findOpenSourceWindow',
+    'closeRollWindow',
+    'openDiceRollWindow',
+  ]) {
+    ports[name] = await loadHandler(DICE_WINDOW_PATH, name, ports);
+  }
+
+  for (const name of ['refuseAction', 'refuseWeaponAttack']) {
+    ports[name] = await loadHandler(ACTION_REFUSAL_PATH, name, ports);
+  }
+
+  ports.runWithWeaponAttackCost = await loadHandler(
+    ACTION_SPEND_PATH,
+    'runWithWeaponAttackCost',
+    ports,
+  );
+
+  // Окно удара и окно приёма — настоящий помощник окна с расходом удара
+  const openStrikeWindow = (_weapon, _attacker, _port, options) =>
+    ports.openDiceRollWindow({}, { commit: options.commit });
+
+  ports.openWeaponAttackRoll = openStrikeWindow;
+  ports.openUnarmedManeuverWindow = openStrikeWindow;
+
+  const startWeaponAttack = await loadHandler(
+    WEAPON_ATTACK_PATH,
+    'startWeaponAttack',
+    ports,
+  );
+
+  const port = {
+    attackerId: attacker.id,
+    readAttacker: () => world.get(attacker.id),
+    spendAmmunition: () => spent.push('ammo'),
+    refuse: ports.refuseWeaponAttack,
+  };
+
+  return {
+    world,
+    windows,
+    questions,
+    refusals,
+    spent,
+    toasts,
+    /**
+     * Удар: открывает окно (или вопрос о цене).
+     *
+     * @param {object} weapon - чем бьют
+     * @param {object} [choice] - выбор перед ударом (приём)
+     */
+    strike: (weapon, choice = { rollSwitches: [], inPlace: false }) => {
+      attackChoice = choice;
+      startWeaponAttack(weapon, port);
+    },
+    /**
+     * Нажатие «Бросить» в последнем окне.
+     *
+     * @returns {boolean} пошёл ли бросок
+     */
+    roll: () => windows.at(-1).beforeRoll(0, false, false),
+    /**
+     * Меняет бьющего в мире, пока окно стоит.
+     *
+     * @param {Function} change - новая сущность от прежней
+     */
+    change: (change) => world.set(attacker.id, change(world.get(attacker.id))),
+  };
+}
+
+/**
+ * Бьющий с эффектами сверх своих.
+ *
+ * @param {object} entity - бьющий
+ * @param {object[]} effects - добавленные эффекты
+ * @returns {object} новая сущность
+ */
+function withEffects(entity, effects) {
+  return {
+    ...entity,
+    activeEffects: [...(entity.activeEffects ?? []), ...effects],
+  };
+}
+
+/** «Недееспособный» — состояние шаблоном системы */
+function incapacitated() {
+  return engine.buildConditionActiveEffect(engine.INCAPACITATED_CONDITION_KEY);
+}
+
+describe('удар из уже открытого окна перепроверяет запреты при броске', () => {
+  it('[US43] «Недееспособный», пока окно стоит: бросок отказывает в окне и ничего не тратит — мечом, кулаком и приёмом', async () => {
+    for (const [weapon, choice] of [
+      [LONGSWORD, undefined],
+      [engine.buildUnarmedStrikeWeapon(createActor()), undefined],
+      [
+        engine.buildUnarmedStrikeWeapon(createActor()),
+        { rollSwitches: [], inPlace: false, unarmedMode: 'grapple' },
+      ],
+    ]) {
+      const paths = await loadDecidedStrikePaths(createActor());
+
+      paths.strike(weapon, choice);
+      assert.equal(paths.windows.length, 1, weapon.name);
+
+      paths.change((entity) => withEffects(entity, [incapacitated()]));
+
+      // Два нажатия подряд — оба отказывают, удара нет
+      assert.equal(paths.roll(), false);
+      assert.equal(paths.roll(), false);
+      assert.deepEqual(paths.spent, []);
+
+      // Причина — в самом окне, тем же текстом, что у отказа при открытии
+      assert.equal(paths.refusals.length, 2);
+      assert.equal(paths.refusals[0].title, 'Сейчас не ударить');
+      assert.match(paths.refusals[0].description, /^Действие недоступно: /u);
+
+      // Новое окно с тем же состоянием не открывается — правило одно
+      paths.strike(weapon, choice);
+      assert.equal(paths.windows.length, 1);
+
+      assert.equal(
+        paths.toasts.at(-1).description,
+        paths.refusals[0].description,
+      );
+    }
+  });
+
+  it('[US43] без новых запретов бросок идёт и тратит ход один раз; попадание и урон — один бросок окна', async () => {
+    const paths = await loadDecidedStrikePaths(createActor());
+
+    paths.strike(LONGSWORD);
+
+    assert.equal(paths.roll(), true);
+    assert.deepEqual(paths.spent, ['turn:action']);
+
+    // Повторная проверка того же окна (урон после попадания идёт тем же
+    // броском) хода снова не тратит и сама себя не запрещает
+    assert.equal(paths.roll(), true);
+    assert.deepEqual(paths.spent, ['turn:action']);
+    assert.deepEqual(paths.refusals, []);
+  });
+
+  it('[US43] «одна атака за ход»: удар, объявленный бонусным действием, отказывает, если бонусное ушло другим окном', async () => {
+    const maim = createEffect('Изувечен', {
+      flags: [engine.ACTION_RESTRICTION_FLAGS.oneAttackPerAction],
+    });
+
+    const fighter = createActor({ activeEffects: [maim] });
+
+    fighter.system.effectUsage = engine.recordActionSpend(fighter, 'action', {
+      attack: true,
+    });
+
+    const paths = await loadDecidedStrikePaths(fighter);
+
+    paths.strike(LONGSWORD);
+
+    // Атака действием уже была — бьющего спрашивают о бонусном действии
+    const [question] = paths.questions;
+
+    question.onAnswer(engine.WEAPON_DECLARED_ATTACK_COST);
+    assert.equal(paths.windows.length, 1);
+
+    // Пока окно стояло, бонусное действие ушло другим окном
+    paths.change((entity) =>
+      engine.withTriggerUsage(
+        entity,
+        engine.recordActionSpend(entity, 'bonus'),
+      ),
+    );
+
+    assert.equal(paths.roll(), false);
+    assert.deepEqual(paths.spent, []);
+
+    assert.equal(
+      paths.refusals[0].description,
+      'Бонусное действие недоступно: уже потрачено в этом ходу',
+    );
+  });
+
+  it('[US43] удар из запаса «Шквала»: недееспособный и опустевший запас — отказ в окне; иначе тратится единица запаса', async () => {
+    const pooled = () => withEffects(monk({ level: 5 }), [flurryPool()]);
+
+    const paths = await loadDecidedStrikePaths(pooled());
+    const fist = engine.buildUnarmedStrikeWeapon(pooled());
+
+    paths.strike(fist);
+    paths.change((entity) => withEffects(entity, [incapacitated()]));
+
+    assert.equal(paths.roll(), false);
+    assert.match(paths.refusals[0].description, /^Действие недоступно: /u);
+
+    // Запас этого хода ушёл другим окном
+    const drained = await loadDecidedStrikePaths(pooled());
+
+    drained.strike(fist);
+
+    drained.change((entity) => {
+      const strikes = engine.resolveUnarmedFreeStrikesLeft(entity);
+
+      return Array.from({ length: strikes }).reduce(
+        (current) =>
+          engine.withTriggerUsage(
+            current,
+            engine.recordUnarmedFreeStrike(current),
+          ),
+        entity,
+      );
+    });
+
+    assert.equal(drained.roll(), false);
+
+    assert.match(
+      drained.refusals[0].description,
+      /запас ударов этого хода исчерпан/u,
+    );
+
+    const free = await loadDecidedStrikePaths(pooled());
+
+    free.strike(fist);
+    assert.equal(free.roll(), true);
+    assert.deepEqual(free.spent, ['free']);
+  });
+});
+
+describe('эффект «до хода» после удалённого боя', () => {
+  /** Игровое время сверки, секунды */
+  const CLOCK = 1000;
+
+  /**
+   * Контекст сверки по часам: участник ли сущность идущего боя.
+   *
+   * @param {boolean} inCombat - идёт ли бой с ней
+   * @returns {object} контекст ядра
+   */
+  const clockContext = (inCombat) => ({ isInCombat: () => inCombat });
+
+  it('[US44] «Шквал ударов», наложенный в бою: бой удалён посреди хода — эффект снимается первой же сверкой, удары вне боя — не из запаса', () => {
+    const system = new engine.Dnd5eVttSystem();
+    const fighter = withEffects(monk({ level: 5 }), [flurryPool()]);
+
+    // В бою эффект ждёт границы хода — часы его не ведут, только отмечают
+    assert.equal(
+      system.expireTimedEffects(fighter, CLOCK, clockContext(true)).changed,
+      true,
+    );
+
+    assert.equal(fighter.activeEffects[0].turnWaitedInCombat, true);
+    assert.equal(fighter.activeEffects[0].duration.expiresAt, undefined);
+
+    // Повторная сверка в бою ничего не меняет
+    assert.equal(
+      system.expireTimedEffects(fighter, CLOCK, clockContext(true)).changed,
+      false,
+    );
+
+    assert.equal(engine.resolveUnarmedFreeStrikesLeft(fighter) > 0, true);
+
+    // Бой удалён: граница хода так и не пришла — эффект кончается с боем
+    assert.equal(
+      system.expireTimedEffects(fighter, CLOCK, clockContext(false)).changed,
+      true,
+    );
+
+    assert.deepEqual(fighter.activeEffects, []);
+    assert.equal(engine.resolveUnarmedFreeStrikesLeft(fighter, [], false), 0);
+
+    assert.equal(
+      engine.planWeaponAttack(fighter, true, [], {
+        unarmed: true,
+        inCombat: false,
+      }).freeStrike,
+      undefined,
+    );
+  });
+
+  it('[US44] эффект «до хода», наложенный вне боя, по-прежнему идёт по часам; новое наложение снимает отметку прошлого боя', () => {
+    const system = new engine.Dnd5eVttSystem();
+    const outside = withEffects(monk({ level: 5 }), [flurryPool()]);
+
+    system.expireTimedEffects(outside, CLOCK, clockContext(false));
+
+    const [running] = outside.activeEffects;
+
+    assert.equal(running.turnWaitedInCombat, undefined);
+    assert.equal(typeof running.duration.expiresAt, 'number');
+
+    // Срок по часам вышел — снимается, как раньше
+    system.expireTimedEffects(
+      outside,
+      running.duration.expiresAt,
+      clockContext(false),
+    );
+
+    assert.deepEqual(outside.activeEffects, []);
+
+    // Отметка ожидания в бою не переживает новое наложение
+    const stamped = engine.stampTurnDuration(
+      { ...flurryPool(), turnWaitedInCombat: true },
+      { carrierId: 'monk', activeTurnActorId: null },
+    );
+
+    assert.equal(stamped.turnWaitedInCombat, undefined);
+  });
+
+  it('[US44] переключатель («Ярость») и выключенный эффект боем не снимаются — их срок ведёт не часы', () => {
+    const system = new engine.Dnd5eVttSystem();
+
+    const rage = createEffect('Ярость', {
+      duration: { type: 'turn', turnAnchor: 'carrier', turnTiming: 'end' },
+      activation: { mode: 'toggle' },
+    });
+
+    const fighter = withEffects(monk(), [rage]);
+
+    system.expireTimedEffects(fighter, CLOCK, clockContext(true));
+    system.expireTimedEffects(fighter, CLOCK, clockContext(false));
+
+    assert.equal(fighter.activeEffects.length, 1);
+    assert.equal(fighter.activeEffects[0].turnWaitedInCombat, undefined);
+  });
+});

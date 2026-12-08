@@ -94,6 +94,10 @@ function createPorts(current) {
     resolveWeaponSaveDc: engine.resolveWeaponSaveDc,
     resolveWeaponAttackAbility: () => 'strength',
     recordEntityFreeStrike: () => {},
+    // Запретов у бьющего нет: перепроверка при броске пропускает удар (само
+    // правило — в сценариях удара, US43)
+    resolveDecidedStrikeBlock: () => null,
+    isEntityInCombat: () => true,
     isUnarmedStrikeWeapon: engine.isUnarmedStrikeWeapon,
     // Своего значка карточки чата у оружия нет — значок вида атаки
     resolveWeaponChatIcon: () => undefined,

@@ -662,7 +662,11 @@ const RESTRICTION_REASON_PREFIXES = {
   slotBelow: 'Ячейки ниже круга недоступны',
   attack: 'Вторая атака за ход недоступна',
   opportunityAttack: 'Провоцированные атаки недоступны',
+  freeStrikes: 'Удар из запаса недоступен: запас ударов этого хода исчерпан',
 } as const;
+
+/** Чем занято бонусное действие, когда его уже потратили в этом ходу */
+const BONUS_ACTION_SPENT_SOURCE = 'уже потрачено в этом ходу';
 
 /**
  * Флаг запрета заклинаний школы.
@@ -1031,8 +1035,7 @@ export function planWeaponAttack(
   if (
     options.unarmed === true
     && isOwnTurn
-    && !flags.has(INCAPACITATED_CONDITION_KEY)
-    && resolveUnarmedFreeStrikesLeft(entity, ambientEffects, inCombat) > 0
+    && findFreeStrikeBlock(entity, flags, ambientEffects, inCombat) === null
   ) {
     return { cost, blocked: null, canDeclareBonus: false, freeStrike: true };
   }
@@ -1052,10 +1055,104 @@ export function planWeaponAttack(
     canDeclareBonus:
       blocked !== null
       && blocks.byCost[cost] === undefined
-      && findAttackBlock(blocks, WEAPON_DECLARED_ATTACK_COST) === null
-      // Бонусное действие одно на ход: объявить им можно один удар
-      && blocks.bonusActionSpent !== true,
+      && findDeclaredBonusBlock(blocks) === null,
   };
+}
+
+/**
+ * Почему удар нельзя объявить бонусным действием: бонусное запрещено, а
+ * если нет — одно на ход и уже потрачено (объявить им можно один удар).
+ *
+ * @param blocks - запреты бьющего (с потраченным бонусным действием)
+ * @returns причина словами либо `null`, если объявить можно
+ */
+function findDeclaredBonusBlock(blocks: EntityActionBlocks): string | null {
+  return (
+    findAttackBlock(blocks, WEAPON_DECLARED_ATTACK_COST)
+    ?? (blocks.bonusActionSpent
+      ? formatActionCostBlock({
+          cost: WEAPON_DECLARED_ATTACK_COST,
+          sourceName: BONUS_ACTION_SPENT_SOURCE,
+        })
+      : null)
+  );
+}
+
+/**
+ * Почему удар из запаса бесплатных ударов («Шквал ударов») сейчас не
+ * совершить: недееспособный не бьёт, а запас этого хода мог кончиться.
+ *
+ * @param entity - кто бьёт
+ * @param flags - его действующие флаги
+ * @param ambientEffects - ауры чужих токенов, накрывающие его
+ * @param inCombat - участвует ли он в идущем бою
+ * @returns причина словами либо `null`, если удар из запаса доступен
+ */
+function findFreeStrikeBlock(
+  entity: DnDSceneEntity,
+  flags: ReadonlySet<string>,
+  ambientEffects: readonly ActiveEffect[],
+  inCombat: boolean,
+): string | null {
+  if (flags.has(INCAPACITATED_CONDITION_KEY)) {
+    return formatActionCostBlock({
+      cost: ATTACK_ACTION_COST,
+      sourceName: nameFlagSource(
+        [...collectActiveEffects(entity), ...ambientEffects],
+        INCAPACITATED_CONDITION_KEY,
+      ),
+    });
+  }
+
+  return resolveUnarmedFreeStrikesLeft(entity, ambientEffects, inCombat) > 0
+    ? null
+    : RESTRICTION_REASON_PREFIXES.freeStrikes;
+}
+
+/** Удар, чья цена решена при открытии окна броска */
+export interface DecidedWeaponStrike {
+  /** Чем удар совершается: действием «Атака», реакцией, бонусным действием */
+  cost: RestrictedActionCost;
+  /** Удар из запаса бесплатных ударов: хода не тратит */
+  freeStrike?: boolean;
+}
+
+/**
+ * Почему удар, цену которого решили при открытии окна броска, нельзя
+ * совершить сейчас — перепроверка в момент броска. Окно могло простоять:
+ * бьющий стал недееспособным, ход заняло другое действие, запас «Шквала»
+ * ушёл другим окном. Правило то же, что у {@link planWeaponAttack} при
+ * открытии: запрет самой траты, «одна атака за ход» у удара действием,
+ * потраченное бонусное действие у объявленного бонусным удара, запас у удара
+ * из запаса. Цена не пересчитывается — она уже решена (и спрошена) при
+ * открытии.
+ *
+ * @param entity - кто бьёт, каким он стал к броску
+ * @param strike - решённая цена удара
+ * @param ambientEffects - ауры чужих токенов, накрывающие его
+ * @param inCombat - участвует ли он в идущем бою
+ * @returns причина словами либо `null`, если удар идёт
+ */
+export function resolveDecidedStrikeBlock(
+  entity: DnDSceneEntity,
+  strike: DecidedWeaponStrike,
+  ambientEffects: readonly ActiveEffect[] = [],
+  inCombat = true,
+): string | null {
+  if (strike.freeStrike === true) {
+    return findFreeStrikeBlock(
+      entity,
+      resolveActorStats(entity, ambientEffects).activeFlags,
+      ambientEffects,
+      inCombat,
+    );
+  }
+
+  const blocks = resolveEntityActionBlocks(entity, ambientEffects, inCombat);
+
+  return strike.cost === WEAPON_DECLARED_ATTACK_COST
+    ? findDeclaredBonusBlock(blocks)
+    : findAttackBlock(blocks, strike.cost);
 }
 
 /**
@@ -1126,8 +1223,7 @@ function canStrikeUnarmedAsBonus(
 
   return (
     flags.has(UNARMED_BONUS_ACTION_FLAG)
-    && findAttackBlock(blocks, WEAPON_DECLARED_ATTACK_COST) === null
-    && blocks.bonusActionSpent !== true
+    && findDeclaredBonusBlock(blocks) === null
   );
 }
 

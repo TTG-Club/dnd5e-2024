@@ -140,12 +140,25 @@ describe('сроки эффектов по игровым часам', () => {
   it('бессрочный эффект и «до конца хода» в бою часы не трогают', () => {
     const system = new engine.Dnd5eVttSystem();
 
+    // «До конца хода» в бою получает только отметку ожидания границы — один
+    // раз; срока по часам у него нет
+    const waiting = heroWith(CARRIER_TURN_END);
+
+    assert.equal(
+      system.expireTimedEffects(waiting, NOW, IN_COMBAT_CONTEXT).changed,
+      true,
+    );
+
+    assert.equal(waiting.activeEffects[0].turnWaitedInCombat, true);
+    assert.equal(waiting.activeEffects[0].duration.expiresAt, undefined);
+
     for (const duration of [
       { type: 'permanent' },
       { type: 'special' },
-      { type: 'turn', turnAnchor: 'carrier', turnTiming: 'end' },
+      CARRIER_TURN_END,
     ]) {
-      const hero = heroWith(duration);
+      const hero = duration === CARRIER_TURN_END ? waiting : heroWith(duration);
+
       const effects = hero.activeEffects;
 
       assert.deepEqual(
@@ -192,7 +205,7 @@ describe('сроки эффектов по игровым часам', () => {
     );
   });
 
-  it('в бою момент окончания с часов снимается, после боя срок идёт заново', () => {
+  it('в бою момент окончания с часов снимается; бой кончился раньше границы хода — эффект кончается с ним', () => {
     const system = new engine.Dnd5eVttSystem();
     const hero = heroWith(CARRIER_TURN_END);
 
@@ -210,11 +223,11 @@ describe('сроки эффектов по игровым часам', () => {
       'без работы сущность не пишется',
     );
 
-    // Бой кончился, так и не дойдя до хода: раунд по часам с этого момента
-    const combatEnd = NOW + 10 * ROUND;
-
-    system.expireTimedEffects(hero, combatEnd, OUT_OF_COMBAT_CONTEXT);
-    assert.equal(hero.activeEffects[0].duration.expiresAt, combatEnd + ROUND);
+    // Бой кончился (или удалён), так и не дойдя до хода: «до конца хода» в
+    // бою, которого больше нет, уже наступило — эффект снимается, а не живёт
+    // вне боя ещё раунд по часам (часы могут и стоять)
+    system.expireTimedEffects(hero, NOW + 10 * ROUND, OUT_OF_COMBAT_CONTEXT);
+    assert.deepEqual(hero.activeEffects, []);
   });
 
   describe('вялость «Ускорения»', () => {

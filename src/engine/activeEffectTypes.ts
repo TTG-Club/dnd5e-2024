@@ -3574,6 +3574,15 @@ export interface ActiveEffect extends BaseActiveEffect {
   turnCurrent?: true;
 
   /**
+   * Эффект «до хода» ждал границы хода в идущем бою (`settleEffectsByWorldTime`
+   * ставит отметку, пока якорь — участник боя). Бой кончился или удалён, а
+   * граница так и не пришла: такой эффект кончается вместе с боем — иначе
+   * «до конца хода» («Шквал ударов») висел бы вне боя, пока стоят часы. Ставит
+   * и читает только система; новое наложение отметку снимает
+   */
+  turnWaitedInCombat?: true;
+
+  /**
    * Складывается с одноимёнными: повторное наложение не заменяет прежнее, а
    * ложится рядом («урон кумулятивный», «каждое попадание — ещё −1 к КД»).
    * Без поля действует общее правило: одноимённый эффект обновляется.
@@ -4948,6 +4957,7 @@ export const ActiveEffectSchema = z.object({
   escape: EffectEscapeSchema.optional().catch(undefined),
   castRule: EffectCastRuleSchema,
   turnCurrent: z.literal(true).optional().catch(undefined),
+  turnWaitedInCombat: z.literal(true).optional().catch(undefined),
   stackable: z.literal(true).optional().catch(undefined),
   stages: z
     .array(EffectStageSchema)

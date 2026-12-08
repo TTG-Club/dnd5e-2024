@@ -40,6 +40,7 @@ import {
   isTargetAtFullHp,
   isUnarmedManeuver,
   isUnarmedStrikeWeapon,
+  resolveDecidedStrikeBlock,
   resolveWeaponAttackAbility,
   resolveWeaponSaveDc,
   withLoadedAmmunition,
@@ -69,7 +70,7 @@ import {
   prepareAmmunitionShot,
   spendShotAmmunition,
 } from './effectActivationUse';
-import { resolveCombatRound } from './encounterTurn';
+import { isEntityInCombat, resolveCombatRound } from './encounterTurn';
 import { refuseWhilePaused } from './pauseLock';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
 import { refuseWhileSheetEditing } from './sheetEditLock';
@@ -79,6 +80,7 @@ import { useBonusDamageParts } from './useBonusDamageParts';
 import {
   buildEntityFormulaContext,
   collectEffectsWithAuras,
+  listAmbientEffects,
   resolveEntityStats,
 } from './useResolvedStats';
 import {
@@ -254,8 +256,28 @@ export function startWeaponAttack(
           }
 
           // Боеприпас и действие хода тратятся, когда бросок пошёл, а не при
-          // открытии окна
+          // открытии окна. Окно могло простоять: бьющий стал недееспособным,
+          // ход заняло другое действие, запас «Шквала» ушёл другим окном —
+          // тогда отказ с причиной (ляжет и в само окно), и ничего не
+          // тратится. Цена удара уже решена — перепроверяется она же
           const commit = (): boolean => {
+            const current = port.readAttacker();
+
+            const blocked = current
+              ? resolveDecidedStrikeBlock(
+                  current,
+                  { cost: attackCost, freeStrike },
+                  listAmbientEffects(current.id),
+                  isEntityInCombat(current.id),
+                )
+              : null;
+
+            if (blocked) {
+              port.refuse(blocked);
+
+              return false;
+            }
+
             if (ammunitionId) {
               port.spendAmmunition(ammunitionId);
             }

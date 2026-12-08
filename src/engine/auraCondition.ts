@@ -101,6 +101,7 @@ export const AURA_CONDITION_DROPPED_FIELDS = [
   'exhaustionLevel',
   'escape',
   'turnCurrent',
+  'turnWaitedInCombat',
   'castRule',
   'stages',
   'stageIndex',
