@@ -704,9 +704,17 @@
 
   const isLanguagesOpen = ref(false);
 
-  function onLanguagesApply(selected: string[]) {
+  /** Ни языков, ни примечания к ним — блок показывает «пусто» */
+  const hasNoLanguages = computed(
+    () =>
+      !localCreature.value?.system.languages?.length
+      && !localCreature.value?.system.languagesNote,
+  );
+
+  function onLanguagesApply(selected: string[], note: string) {
     if (localCreature.value) {
       localCreature.value.system.languages = selected;
+      localCreature.value.system.languagesNote = note;
       isDirty.value = true;
       handleImmediateSave();
     }
@@ -1027,7 +1035,10 @@
       conditionImmunities:
         isEditing || Boolean(defenses?.conditionImmunities.length),
       skills: isEditing || skillBadges.value.length > 0,
-      languages: isEditing || Boolean(system?.languages?.length),
+      languages:
+        isEditing
+        || Boolean(system?.languages?.length)
+        || Boolean(system?.languagesNote),
       environments:
         isEditing
         || Boolean(system?.environments?.length)
@@ -2221,13 +2232,17 @@
             />
 
             <span
-              v-if="
-                !localCreature.system.languages
-                || localCreature.system.languages.length === 0
-              "
+              v-if="hasNoLanguages"
               class="text-xs text-dimmed italic"
             >
               {{ CREATURE_SHEET_LABELS.empty }}
+            </span>
+
+            <span
+              v-if="localCreature.system.languagesNote"
+              class="w-full text-sm text-toned"
+            >
+              {{ localCreature.system.languagesNote }}
             </span>
           </div>
         </FieldsetLabel>
@@ -2553,6 +2568,7 @@
     v-if="localCreature"
     v-model:open="isLanguagesOpen"
     :selected="localCreature.system.languages || []"
+    :note="localCreature.system.languagesNote ?? ''"
     @apply="onLanguagesApply"
   />
 

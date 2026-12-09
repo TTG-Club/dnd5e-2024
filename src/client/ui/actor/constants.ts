@@ -3916,6 +3916,10 @@ export const PROFICIENCY_MODAL_LABELS = {
   languagesCustomTitle: 'Свои языки',
   languagesCustomPlaceholder: 'Название языка',
   languagesCustomEmpty: 'Своих языков нет',
+  /** Примечание к языкам существа: то, что статблок пишет текстом */
+  languagesNoteTitle: 'Примечание',
+  languagesNotePlaceholder:
+    'Например: плюс пять других языков, телепатия 120 фт.',
   /** Подпись кнопки удаления своего языка — дальше идёт его название */
   languageRemovePrefix: 'Убрать язык «',
   languageRemoveSuffix: '»',
