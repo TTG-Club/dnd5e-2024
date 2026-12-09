@@ -1099,6 +1099,42 @@ it('a spell narrowed to a chosen variant still matches its full record on the sh
   );
 });
 
+it('a record without active effects matches itself: Prayer of Healing heals the chosen targets', () => {
+  // Выгрузка компендиума не пишет пустой список эффектов — ключа нет вовсе.
+  // Свежая запись сверялась суженной с `?? []`, и снимок каста с ней не
+  // совпадал никогда: «Молебен лечения» отказывал «заклинание изменилось»
+  const caster = runtime.fixture.world.actors[0];
+
+  const { activeEffects: _omitted, ...prayerOfHealing } = {
+    ...bless,
+    id: 'prayer-of-healing',
+    name: 'Молебен лечения',
+    level: 2,
+    targetCount: 5,
+    scaling: undefined,
+    damageParts: [{ formula: '2d8@heal', target: 'selected' }],
+  };
+
+  // Ячейки 2 круга — у жреца с 3 уровня
+  caster.system.classes = [{ ...caster.system.classes[0], level: 3 }];
+  caster.spells = [{ ...prayerOfHealing, prepared: true }];
+
+  const selection = startSelection(prayerOfHealing);
+
+  selection.store.toggleTarget('ally');
+  assert.equal(selection.prompt.props.onConfirm(2), true);
+  assert.equal(selection.selected.targets.validate(2, true, false), true);
+
+  assert.equal(
+    runtime.refusals.some(
+      ({ description }) =>
+        description === runtime.SPELL_EFFECT_TARGET_LABELS.spellChanged,
+    ),
+    false,
+    'каст не отклонён',
+  );
+});
+
 it('a chosen variant removed from the record invalidates captured targets', () => {
   const caster = runtime.fixture.world.actors[0];
   const fullSpell = guidanceSpell(['acrobatics', 'arcana']);

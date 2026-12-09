@@ -69,7 +69,10 @@ function serializeEffectCastDefinition(spell: Spell): string {
     saveEffect: spell.saveEffect,
     scaling: spell.scaling,
     cantripScalingTiers: spell.cantripScalingTiers,
-    activeEffects: spell.activeEffects,
+    // Нет эффектов и пустой список — одно и то же: выгрузка компендиума пустой
+    // список не пишет, а свежая запись сверяется суженной через `?? []`, и
+    // «Молебен лечения» без эффектов не совпадал бы с собой никогда
+    activeEffects: spell.activeEffects ?? [],
     uses: spell.uses
       ? { max: spell.uses.max, recovery: spell.uses.recovery }
       : undefined,
