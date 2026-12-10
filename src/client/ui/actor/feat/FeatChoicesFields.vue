@@ -24,7 +24,7 @@
   import ChoicePickerField from '../ChoicePickerField.vue';
   import { FEAT_CHOICES_LABELS } from '../constants';
   import { compareSpellOptions } from '../utils/compareSpellOptions';
-  import { spellCircleLabel } from '../utils/spellCircleLabel';
+  import { spellPickerOption } from '../utils/spellPickerOption';
 
   /**
    * Список выборов черты с уже разрешёнными пулами вариантов.
@@ -60,6 +60,17 @@
      * «Посвящённого в магию (Волшебник)» — пул сужается до её класса.
      */
     namedClassKeys?: ReadonlyArray<string>;
+    /**
+     * Наибольший круг ячеек для выбора «не выше доступных ячеек». Не задан —
+     * считается по листу ({@link actor}). Мастер класса передаёт круг на
+     * получаемом уровне: лист этот уровень ещё не получил.
+     */
+    maxSpellSlotLevel?: number;
+    /**
+     * Значения, которых в пуле быть не должно: замена заклинания на новом
+     * уровне не предлагает взять то, что уже выбрано.
+     */
+    excludedValues?: ReadonlyArray<string>;
   }>();
 
   /** Сделанный выбор: ключ выбора → выбранные значения */
@@ -107,6 +118,8 @@
         selections: selections.value,
         namedClassKeys: props.namedClassKeys,
         weapons: weaponOptions.value,
+        maxSpellSlotLevel: props.maxSpellSlotLevel,
+        excludedValues: props.excludedValues,
       });
 
       return {
@@ -169,13 +182,7 @@
       prepared !== undefined && !selected.includes(option.value);
 
     return {
-      value: option.value,
-      name,
-      nameEn: spell.nameEn,
-      badge: spellCircleLabel(spell.level),
-      sourceKey: spell.sourceKey,
-      source: spell.source,
-      spell,
+      ...spellPickerOption(spell, name),
       ...(isOnSheet
         ? {
             disabled: true,
@@ -251,6 +258,15 @@
           size="sm"
         >
           {{ FEAT_CHOICES_LABELS.rechoose }}
+        </UBadge>
+
+        <UBadge
+          v-if="entry.choice.rechooseOnLevelUp"
+          color="neutral"
+          variant="subtle"
+          size="sm"
+        >
+          {{ FEAT_CHOICES_LABELS.rechooseOnLevelUp }}
         </UBadge>
       </template>
 

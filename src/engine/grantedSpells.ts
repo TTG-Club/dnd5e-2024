@@ -1137,6 +1137,46 @@ export function removeGrantedSpellsByFeatureNames(
 }
 
 /**
+ * Убирает с листа одно заклинание, выданное умением: при замене выбранного
+ * заклинания на новом уровне («Магические открытия» барда) уходит ровно оно, а
+ * остальная выдача умения остаётся.
+ *
+ * Сверка по названию — другой связи у записи листа нет: id компендиума при
+ * выдаче не сохраняется (см. {@link syncClassGrantedSpells}). Запись, которой
+ * умение лишь дало отметку «Подготавливать не нужно» (заклинание игрок положил
+ * сам раньше), остаётся и возвращается к прежней подготовке — так же, как при
+ * откате всего умения ({@link removeGrantedSpellsByFeatureNames}).
+ *
+ * @param spells - текущий список заклинаний актора
+ * @param featureName - название умения, выдавшего заклинание
+ * @param spellName - название заклинания
+ * @returns новый список заклинаний (исходный не мутируется)
+ */
+export function removeGrantedSpellOfFeature(
+  spells: Spell[],
+  featureName: string,
+  spellName: string,
+): Spell[] {
+  const target = normalizeSpellName(spellName);
+  const removedNames = new Set([featureName]);
+
+  return spells
+    .filter(
+      (spell) =>
+        spell.grantedByFeature !== featureName
+        || normalizeSpellName(spell.name) !== target,
+    )
+    .map((spell) =>
+      normalizeSpellName(spell.name) === target
+        ? withoutFreeCastLinks(
+            returnBorrowedPreparation(spell, removedNames),
+            removedNames,
+          )
+        : spell,
+    );
+}
+
+/**
  * Снимает с записи отметку «Подготавливать не нужно», данную снимаемыми
  * умениями. Пока отметку держит ещё хоть одно умение, она остаётся.
  *

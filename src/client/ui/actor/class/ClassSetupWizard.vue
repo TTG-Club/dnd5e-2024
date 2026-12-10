@@ -41,7 +41,6 @@
   import { useClassCatalog } from '../../../composables/useClassCatalog';
   import { useEntityDetailModals } from '../../../composables/useEntityDetailModals';
   import { useFeatChoiceFeats } from '../../../composables/useFeatChoiceFeats';
-  import { useFeatChoiceSpells } from '../../../composables/useFeatChoiceSpells';
   import { useGrantedSpellsResolver } from '../../../composables/useGrantedSpellsResolver';
   import { resolveStartingEquipment } from '../../../composables/useStartingEquipment';
   import {
@@ -59,6 +58,7 @@
   import WizardStepProficiencies from './wizard/WizardStepProficiencies.vue';
   import WizardStepSavingThrows from './wizard/WizardStepSavingThrows.vue';
   import WizardStepSkills from './wizard/WizardStepSkills.vue';
+  import WizardStepSpellSwap from './wizard/WizardStepSpellSwap.vue';
 
   const props = defineProps<{
     open: boolean;
@@ -157,7 +157,6 @@
 
     wizardState,
     canProceed,
-    preparedFeatChoices,
     asiFeatChoice,
     asiTakenFeat,
     featChoiceProficiencyBonus,
@@ -166,6 +165,11 @@
     classSpellListOffers,
     preparedSpellsAtLevel,
     preparedSpellsRoom,
+    featChoiceMaxSpellSlotLevel,
+    spellSwapOffers,
+    // Каталог заклинаний грузит мастер: замена сверяет по нему, что снимать с
+    // листа, ещё до записи
+    featChoiceSpells,
     grantedFeatsByRow,
 
     nextStep,
@@ -179,6 +183,7 @@
     compendiumFeats,
     toRef(props, 'packId'),
     classDefinitionOf,
+    toRef(props, 'socket'),
   );
 
   watch(
@@ -294,18 +299,15 @@
   }
 
   /**
-   * Каталог заклинаний для выборов уровня: «Договор Гримуара» даёт выбрать три
-   * заговора, и без каталога такой вопрос остался бы без вариантов вовсе.
+   * Записывает ответы замены заклинаний.
    *
-   * От всех выборов уровня, а не только от показанных сейчас: выбор заклинания
-   * ждёт ответа про класс, и грузить каталог после ответа значило бы показать
-   * игроку пустой список.
+   * @param selections - ответы замен: ключи «какое» и «на какое» → id
    */
-  const { spells: featChoiceSpells } = useFeatChoiceSpells(
-    toRef(props, 'socket'),
-    preparedFeatChoices,
-    toRef(props, 'packId'),
-  );
+  function handleSpellSwapSelectionsUpdate(
+    selections: Record<string, string[]>,
+  ): void {
+    wizardState.spellSwapSelections = selections;
+  }
 
   /** Ответы черты, взятой вместо повышения характеристик, на её вопросы */
   const asiFeatOwnAnswers = computed(() =>
@@ -663,6 +665,7 @@
             :proficiency-bonus="featChoiceProficiencyBonus"
             :spells="featChoiceSpells"
             :granted-spells="resolvedGrantedSpells"
+            :max-spell-slot-level="featChoiceMaxSpellSlotLevel"
             @update:feature-choices="handleFeatureChoicesUpdate"
             @update:feature-replacements="handleFeatureReplacementsUpdate"
             @update:subclass-key="wizardState.subclassKey = $event"
@@ -687,6 +690,18 @@
             @update:picks="handleClassSpellListPicksUpdate"
           />
 
+          <!-- Замена одного выбранного раньше заклинания -->
+          <WizardStepSpellSwap
+            v-if="activeStepKey === 'spellSwap'"
+            :offers="spellSwapOffers"
+            :selections="wizardState.spellSwapSelections"
+            :actor="choiceActor"
+            :proficiency-bonus="featChoiceProficiencyBonus"
+            :spells="featChoiceSpells"
+            :max-spell-slot-level="featChoiceMaxSpellSlotLevel"
+            @update:selections="handleSpellSwapSelectionsUpdate"
+          />
+
           <!-- ASI -->
           <WizardStepAsi
             v-if="activeStepKey === 'asi'"
@@ -699,6 +714,7 @@
             :feat-own-answers="asiFeatOwnAnswers"
             :proficiency-bonus="featChoiceProficiencyBonus"
             :spells="featChoiceSpells"
+            :max-spell-slot-level="featChoiceMaxSpellSlotLevel"
             @update:asi-state="handleAsiUpdate"
             @update:feat-own-answers="handleFeatOwnAnswersUpdate"
           />

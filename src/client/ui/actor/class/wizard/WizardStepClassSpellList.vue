@@ -20,7 +20,7 @@
 
   import ChoicePickerField from '../../ChoicePickerField.vue';
   import { CLASS_SPELL_LIST_LABELS } from '../../constants';
-  import { spellCircleLabel } from '../../utils/spellCircleLabel';
+  import { spellPickerOption } from '../../utils/spellPickerOption';
   import { CLASS_SPELL_LIST_DEFAULT_MODE } from './useClassWizard';
 
   const props = defineProps<{
@@ -90,15 +90,7 @@
       );
 
       const options = spells
-        .map<ChoicePickerOption>((granted) => ({
-          value: granted.spell.id,
-          name: granted.spell.name,
-          nameEn: granted.spell.nameEn,
-          badge: spellCircleLabel(granted.spell.level),
-          sourceKey: granted.spell.sourceKey,
-          source: granted.spell.source,
-          spell: granted.spell,
-        }))
+        .map<ChoicePickerOption>((granted) => spellPickerOption(granted.spell))
         .sort(compareOptions);
 
       const mode =

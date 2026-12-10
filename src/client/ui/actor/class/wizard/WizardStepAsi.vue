@@ -50,6 +50,11 @@
     proficiencyBonus: number;
     /** Заклинания каталога — пул выбора заклинания */
     spells?: ReadonlyArray<Spell>;
+    /**
+     * Наибольший круг ячеек на получаемом уровне — граница выбора «не выше
+     * доступных ячеек»: лист этот уровень ещё не получил.
+     */
+    maxSpellSlotLevel?: number;
   }>();
 
   const emit = defineEmits<{
@@ -333,6 +338,7 @@
           :actor="actor"
           :proficiency-bonus="proficiencyBonus"
           :spells="spells"
+          :max-spell-slot-level="maxSpellSlotLevel"
           @update:model-value="updateFeatOwnAnswers"
         />
       </div>
