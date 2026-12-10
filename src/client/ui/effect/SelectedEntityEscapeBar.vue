@@ -83,9 +83,13 @@
     class="escape-hud-button flex h-11 max-w-40 flex-col items-start justify-center gap-1 rounded-xl border border-muted bg-default px-3"
     @click.left.exact.prevent="handleEscape(row.id)"
   >
-    <span class="text-sm leading-none font-semibold text-warning">{{ row.label }}</span>
+    <span class="text-sm leading-none font-semibold text-warning">{{
+      row.label
+    }}</span>
 
-    <span class="max-w-full truncate text-xs leading-none text-muted">{{ row.source }}</span>
+    <span class="max-w-full truncate text-xs leading-none text-muted">{{
+      row.source
+    }}</span>
   </button>
 </template>
 

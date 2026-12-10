@@ -28,18 +28,31 @@ export interface EntityActiveEffectsOptions {
 }
 
 /**
+ * Настроенный ли это эффект, а не наложенное состояние: у применения и
+ * включения есть кнопка или переключатель, у ауры — радиус и круг
+ * получателей. Готовое состояние внутри не делает их плиткой: аура
+ * «Испуганный» спряталась бы с листа, и снять её было бы нечем.
+ *
+ * @param effect - эффект сущности
+ * @returns `true` для применения, включения и ауры
+ */
+function isConfiguredEffect(effect: ActiveEffect): boolean {
+  return effect.activation !== undefined || effect.aura !== undefined;
+}
+
+/**
  * Свой ли это эффект для листа — со строкой в списке, а не плиткой состояния.
  * Признак — опознанный ключ состояния, а не источник: длящуюся нагрузку
  * области движок тоже помечает `condition`, и по источнику она пропала бы с
- * листа совсем. Эффект с применением или включением — всегда свой, даже с
- * состоянием внутри: у него кнопка или переключатель.
+ * листа совсем. Настроенный эффект (`isConfiguredEffect`) — всегда свой, даже
+ * с состоянием внутри.
  *
  * @param effect - эффект сущности
  * @returns `true`, если эффект показывают строкой
  */
 function isCustomEffect(effect: ActiveEffect): boolean {
   return (
-    effect.activation !== undefined
+    isConfiguredEffect(effect)
     || resolveEffectConditionKey(effect) === undefined
   );
 }
@@ -83,8 +96,9 @@ export function listSelfEscapeEffects(
 }
 
 /**
- * Список эффектов без наложенного состояния. Шаблоны применения и включения с
- * этим состоянием — не наложенное состояние, плитка их не снимает.
+ * Список эффектов без наложенного состояния. Шаблоны применения, включения и
+ * ауры с этим состоянием — не наложенное состояние, плитка их не снимает:
+ * у них своя строка с удалением.
  *
  * @param effects - эффекты сущности
  * @param key - ключ снимаемого состояния
@@ -96,8 +110,7 @@ export function dropConditionEffects(
 ): ActiveEffect[] {
   return effects.filter(
     (effect) =>
-      effect.activation !== undefined
-      || resolveEffectConditionKey(effect) !== key,
+      isConfiguredEffect(effect) || resolveEffectConditionKey(effect) !== key,
   );
 }
 
