@@ -57,9 +57,13 @@
       id: effect.id,
       label: effect.escape?.label ?? DEFAULT_ESCAPE_LABEL,
       source: effect.name,
-      title: `${formatEscapeTitle(effect)}\n${formatEffectEscapeLabel(effect)}`,
+      tooltipTitle: formatEscapeTitle(effect),
+      tooltipDetail: formatEffectEscapeLabel(effect),
     }));
   });
+
+  /** Подсказка кнопки — над ней, в сторону сцены, как у панели над хотбаром */
+  const ESCAPE_TOOLTIP_CONTENT = { side: 'top', sideOffset: 8 } as const;
 
   /**
    * Открывает действие «вырваться» для эффекта выделенной сущности.
@@ -75,22 +79,34 @@
   <!-- Кнопка — продолжение панели действий ядра: та же рамка, скругление и
        сплошная подложка, внутри — лунка как у ячейки хотбара. Высота 44 px =
        ячейка хотбара (42 px) + рамка панели, края кнопки на одной линии с ней -->
-  <button
+  <UTooltip
     v-for="row in escapeRows"
     :key="row.id"
-    type="button"
-    :title="row.title"
-    class="escape-hud-button flex h-11 max-w-40 flex-col items-start justify-center gap-1 rounded-xl border border-muted bg-default px-3"
-    @click.left.exact.prevent="handleEscape(row.id)"
+    :content="ESCAPE_TOOLTIP_CONTENT"
   >
-    <span class="text-sm leading-none font-semibold text-warning">{{
-      row.label
-    }}</span>
+    <template #content>
+      <div class="flex max-w-64 flex-col gap-1 text-sm">
+        <span class="font-semibold">{{ row.tooltipTitle }}</span>
 
-    <span class="max-w-full truncate text-xs leading-none text-muted">{{
-      row.source
-    }}</span>
-  </button>
+        <span class="text-muted">{{ row.tooltipDetail }}</span>
+      </div>
+    </template>
+
+    <button
+      type="button"
+      :aria-label="row.tooltipTitle"
+      class="escape-hud-button flex h-11 max-w-40 flex-col items-start justify-center gap-1 rounded-xl border border-muted bg-default px-3"
+      @click.left.exact.prevent="handleEscape(row.id)"
+    >
+      <span class="text-sm leading-none font-semibold text-warning">{{
+        row.label
+      }}</span>
+
+      <span class="max-w-full truncate text-xs leading-none text-muted">{{
+        row.source
+      }}</span>
+    </button>
+  </UTooltip>
 </template>
 
 <style scoped>
