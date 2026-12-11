@@ -9,12 +9,15 @@
 
 import type { Ref } from 'vue';
 
+import type { TypedWebSocketClient } from '@vtt/shared';
 import type {
   AbilityType,
   ActiveEffect,
   ActorClassEntry,
   ActorCounterState,
   ActorFeatureChoiceReplacement,
+  ChoiceSpellSwap,
+  ChoiceSpellSwapOffer,
   ClassCounterDefinition,
   ClassDefinition,
   ClassFeature,
@@ -47,6 +50,8 @@ import { generateId } from '@vtt/shared';
 import {
   ABILITY_LABELS,
   appendGrantedSpells,
+  applyChoiceSpellSwapRemovals,
+  applyChoiceSpellSwapsToAnswers,
   applyFeatChoiceSelections,
   applyFeatDataProficiencies,
   buildCounterFormulaContext,
@@ -54,6 +59,7 @@ import {
   buildTakenFeat,
   calculateProficiencyBonus,
   canReplaceClassFeatureChoiceAt,
+  collectChoiceSpellSwapOffers,
   collectClassCounterDefinitions,
   collectClassOptionGrants,
   collectClassSpellListOffers,
@@ -65,6 +71,7 @@ import {
   COUNTER_FORMULA_TOKENS,
   counterAbilityModifierFormula,
   counterDefinitionRest,
+  countIncompleteChoiceSpellSwaps,
   countsTowardPreparedSpells,
   evaluateCounterMaxFormula,
   expandChoiceScaling,
@@ -91,6 +98,8 @@ import {
   isForeignSubclassCounter,
   isReferenceClassFeatureChoices,
   isTakenFeatAnswered,
+  mergeLevelChoiceAnswers,
+  narrowChoiceSpellSwapOffers,
   newClassFeatureChoicesAt,
   openClassFeatureChoices,
   prepareFeatChoices,
@@ -99,6 +108,7 @@ import {
   refreshCounterMaxima,
   refreshFeatCounters,
   resizeCounterCurrent,
+  resolveChoiceSpellSwaps,
   resolveChosenAbilities,
   resolveChosenDamageDefenses,
   resolveFeatureChoiceKeys,
@@ -109,6 +119,7 @@ import {
   withTakenFeatAnswers,
 } from '@vtt/shared/system/dnd.js';
 
+import { useFeatChoiceSpells } from '../../../../composables/useFeatChoiceSpells';
 import { useFeatChoiceWeapons } from '../../../../composables/useFeatChoiceWeapons';
 import { useSystemDataStore } from '../../../../stores/systemDataStore';
 import {
@@ -139,6 +150,7 @@ export type WizardStepKey =
   | 'skills'
   | 'features'
   | 'classSpellList'
+  | 'spellSwap'
   | 'equipment'
   | 'asi';
 
@@ -228,6 +240,13 @@ export interface WizardState {
   classSpellListModes: Record<string, ClassSpellListMode>;
   /** Заклинания, выбранные из списков класса: ключ умения → id компендиума */
   classSpellListPicks: Record<string, string[]>;
+  /**
+   * Ответы замены заклинаний: ключи «какое заменить» и «на какое» каждой замены
+   * ({@link ChoiceSpellSwapOffer}) → id заклинаний компендиума. Отдельно от
+   * `featDataChoices`: те ложатся в ответы класса как есть, а замена лишь правит
+   * уже сохранённый ответ.
+   */
+  spellSwapSelections: Record<string, string[]>;
 }
 
 /** Как умение кладёт на лист список класса: целиком или только выбранное */
@@ -438,6 +457,7 @@ const STEP_DEFINITIONS: Record<WizardStepKey, Omit<WizardStepItem, 'value'>> = {
   skills: { title: 'Навыки' },
   features: { title: 'Умения' },
   classSpellList: { title: 'Заклинания' },
+  spellSwap: { title: 'Замена заклинаний' },
   equipment: { title: 'Снаряжение' },
   asi: { title: 'Характеристики' },
 };
@@ -978,6 +998,12 @@ export function useClassWizard(
   resolveOtherClass: (
     entry: ActorClassEntry,
   ) => ClassDefinition | undefined = () => undefined,
+  /**
+   * Сокет для каталога заклинаний компендиума: из него собираются пулы выборов
+   * заклинаний, а замена заклинаний по нему же сверяет, что снимать с листа.
+   * Нет — каталог пуст.
+   */
+  socket: Ref<TypedWebSocketClient | null | undefined> = ref(null),
 ) {
   // ── Контекст ──────────────────────────────────────────────
 
@@ -1057,6 +1083,7 @@ export function useClassWizard(
     featOwnChoices: {},
     classSpellListModes: {},
     classSpellListPicks: {},
+    spellSwapSelections: {},
   });
 
   /** Активный ключ подкласса (выбранный ранее или на текущем шаге) */
@@ -1485,19 +1512,29 @@ export function useClassWizard(
    * По ним эффекты умений читают выбор токеном `@choice.<ключ>` («Гримуар
    * монстров»: умения подкласса смотрят типы, выбранные в базовом классе).
    *
+   * Ключи, исправленные заменой заклинаний, сливаются с ответами уровня, а не
+   * затираются ими: иначе новая ступень того же выбора унесла бы и замену, и
+   * всё выбранное раньше.
+   *
    * @param previous - ответы прошлых уровней
+   * @param mergedKeys - ключи, у которых ответ уровня добавляется к прошлому
    * @returns поле `choiceAnswers` либо пусто, если ответов нет
    */
   function classChoiceAnswersField(
     previous: Record<string, string[]> | undefined,
+    mergedKeys: ReadonlySet<string> = new Set(),
   ): { choiceAnswers?: Record<string, string[]> } {
-    const answers: Record<string, string[]> = { ...previous };
+    const levelAnswers = Object.fromEntries(
+      Object.entries(wizardState.featDataChoices).filter(
+        ([key, values]) => !isClassOptionChoiceKey(key) && values.length > 0,
+      ),
+    );
 
-    for (const [key, values] of Object.entries(wizardState.featDataChoices)) {
-      if (!isClassOptionChoiceKey(key) && values.length > 0) {
-        answers[key] = [...values];
-      }
-    }
+    const answers = mergeLevelChoiceAnswers(
+      previous ?? {},
+      levelAnswers,
+      mergedKeys,
+    );
 
     return Object.keys(answers).length > 0 ? { choiceAnswers: answers } : {};
   }
@@ -2042,6 +2079,51 @@ export function useClassWizard(
   );
 
   /**
+   * Наибольший круг ячеек на получаемом уровне — граница выбора «не выше
+   * доступных ячеек» («Магические открытия» барда). По листу с новым уровнем:
+   * на 6 уровне барда это 3 круг, хотя на листе ещё пятый уровень и второй круг.
+   */
+  const featChoiceMaxSpellSlotLevel = computed(() =>
+    getMaxSpellSlotLevel(pendingActor.value),
+  );
+
+  /**
+   * Замены заклинаний, которые можно сделать на этом уровне: у умений класса и
+   * подкласса, взятых раньше, чей выбор заклинаний разрешает менять одно на
+   * уровень. Только при повышении уровня уже взятого класса — у нового класса
+   * выбирать раньше было нечего.
+   *
+   * Ещё не сужены по листу ({@link spellSwapOffers}): по ним грузится каталог и
+   * решается, есть ли шаг замены, — а сузить без каталога нечем.
+   */
+  const spellSwapCandidates = computed((): ChoiceSpellSwapOffer[] => {
+    const classDef = classDefinition.value;
+    const classEntry = currentClassEntry.value;
+
+    if (!classDef || !classEntry) {
+      return [];
+    }
+
+    const features = [
+      ...classDef.features,
+      ...(activeSubclass.value?.features ?? []),
+    ].filter((feature) => !feature.isInformationalOnly);
+
+    return collectChoiceSpellSwapOffers(
+      features.map((feature) => ({
+        featureKey: feature.key,
+        featureName: feature.name,
+        featureLevel: feature.level,
+        featData: feature.featData,
+      })),
+      classEntry.choiceAnswers ?? {},
+      nextLevel.value,
+      // Взятое в шаге умений этого уровня взамен второй раз не берут
+      wizardState.featDataChoices,
+    );
+  });
+
+  /**
    * Черты, которые дары уровня выдают без выбора, со строкой уровня своего
    * источника: вопросы такой черты спрашиваются в строке того, кто её дал.
    * Строки — те же, что у выборов даров ({@link featChoiceGroups}).
@@ -2522,6 +2604,71 @@ export function useClassWizard(
     ...takenFeats.value.flatMap((taken) => taken.ownChoices),
   ]);
 
+  /**
+   * Выборы, ради которых грузится каталог заклинаний: выборы уровня и вопросы
+   * «на какое заклинание» у замен — замене каталог нужен и для названий
+   * выбранного раньше.
+   */
+  const spellCatalogChoices = computed<FeatChoice[]>(() => [
+    ...allPreparedFeatChoices.value,
+    ...spellSwapCandidates.value.map((offer) => offer.takeChoice),
+  ]);
+
+  /**
+   * Каталог заклинаний для выборов уровня: «Договор Гримуара» даёт выбрать три
+   * заговора, и без каталога такой вопрос остался бы без вариантов вовсе.
+   */
+  const { spells: featChoiceSpells } = useFeatChoiceSpells(
+    socket,
+    spellCatalogChoices,
+    packId,
+  );
+
+  /**
+   * Замены, у которых «что заменить» сужено до заклинаний, лежащих на листе
+   * выдачей своего умения: ответ класса под общим ключом мог прийти и от
+   * другого умения.
+   */
+  const spellSwapOffers = computed((): ChoiceSpellSwapOffer[] =>
+    narrowChoiceSpellSwapOffers(
+      spellSwapCandidates.value,
+      actor.value.spells ?? [],
+      featChoiceSpells.value,
+    ),
+  );
+
+  /**
+   * Замены, названные целиком и допустимые: взятое сверено с пулом «на
+   * какое» на получаемом уровне.
+   */
+  const completedSpellSwaps = computed((): ChoiceSpellSwap[] =>
+    resolveChoiceSpellSwaps(
+      spellSwapOffers.value,
+      wizardState.spellSwapSelections,
+      {
+        actor: choiceActor.value,
+        context: {
+          spells: featChoiceSpells.value,
+          weapons: weaponOptions.value,
+          maxSpellSlotLevel: featChoiceMaxSpellSlotLevel.value,
+        },
+      },
+    ),
+  );
+
+  /**
+   * Замены, у которых с листа правда уходит заклинание. Только они выдают новое
+   * и правят ответ: замена, которой снять нечего, оставила бы на листе оба.
+   */
+  const appliedSpellSwaps = computed(
+    (): ChoiceSpellSwap[] =>
+      applyChoiceSpellSwapRemovals(
+        actor.value.spells ?? [],
+        completedSpellSwaps.value,
+        featChoiceSpells.value,
+      ).appliedSwaps,
+  );
+
   /** У каждого умения набрано столько навыков, сколько оно просит */
   const areFeatureSkillsComplete = computed(() =>
     levelRows.value.every(
@@ -2610,6 +2757,18 @@ export function useClassWizard(
         collectFeatGrantedSpellSources(feat, pendingActor.value).map(
           asFeatGrant,
         ),
+      ),
+      // Заклинания, взятые заменой: тем же путём, что и выбранные в умении, —
+      // подписаны его названием, с его отметкой «Подготавливать не нужно»
+      ...appliedSpellSwaps.value.flatMap((swap) =>
+        collectFeatGrantedSpellSources(
+          {
+            name: swap.featureName,
+            featData: { type: 'feat', choices: [swap.takeChoice] },
+            choices: { [swap.takeChoice.key]: [swap.takeSpellId] },
+          },
+          pendingActor.value,
+        ).map(asClassGrant),
       ),
     ].map((source) => ({
       ...source,
@@ -2890,6 +3049,12 @@ export function useClassWizard(
       });
     }
 
+    // Замена заклинаний — после умений и списков: игрок уже видит, что уровень
+    // дал, и решает, менять ли выбранное раньше
+    if (spellSwapCandidates.value.length > 0) {
+      steps.push({ value: 'spellSwap', ...STEP_DEFINITIONS.spellSwap });
+    }
+
     // Стартовое снаряжение берут один раз — при взятии класса на 1 уровне
     if (isFirstClass.value && (classDef.startingEquipment?.length ?? 0) > 0) {
       steps.push({ value: 'equipment', ...STEP_DEFINITIONS.equipment });
@@ -2972,6 +3137,15 @@ export function useClassWizard(
 
         return totalIncrease === 2;
       }
+      // Замена необязательна, но сделанная наполовину держит шаг: убранное без
+      // взятого взамен пропало бы с листа молча
+      case 'spellSwap':
+        return (
+          countIncompleteChoiceSpellSwaps(
+            spellSwapOffers.value,
+            wizardState.spellSwapSelections,
+          ) === 0
+        );
       // Информационные шаги — всегда можно перейти
       case 'savingThrows':
       case 'proficiencies':
@@ -3024,6 +3198,7 @@ export function useClassWizard(
     wizardState.toolProficiencies = [];
     wizardState.classSpellListModes = {};
     wizardState.classSpellListPicks = {};
+    wizardState.spellSwapSelections = {};
   }
 
   // Класс приходит и ПОСЛЕ открытия: мастер открывается со скелетоном, пока
@@ -3100,6 +3275,22 @@ export function useClassWizard(
       };
     }
 
+    // Заклинания, убранные заменой, уходят с листа сразу: взятое взамен ляжет
+    // общей выдачей уровня ниже. Только применимые замены — те же, по которым
+    // выдаётся новое заклинание
+    const swapRemoval = applyChoiceSpellSwapRemovals(
+      sheet.spells ?? [],
+      appliedSpellSwaps.value,
+      featChoiceSpells.value,
+    );
+
+    const spellSwaps = swapRemoval.appliedSwaps;
+
+    if (spellSwaps.length > 0) {
+      sheet = { ...sheet, spells: swapRemoval.spells };
+      rootUpdates.spells = sheet.spells;
+    }
+
     // Снятое обязано дойти до листа, даже если уровень ничего не добавит в те
     // же списки: дальше они пишутся, только когда в них что-то прибавилось
     if (replacements.length > 0) {
@@ -3155,7 +3346,15 @@ export function useClassWizard(
           levelGained,
           replacements,
         ),
-        ...classChoiceAnswersField(classes[existingIndex].choiceAnswers),
+        // Замена заклинаний правит уже сохранённый ответ: по нему следующий
+        // уровень предложит новую замену
+        ...classChoiceAnswersField(
+          applyChoiceSpellSwapsToAnswers(
+            classes[existingIndex].choiceAnswers ?? {},
+            spellSwaps,
+          ),
+          new Set(spellSwaps.map((swap) => swap.choiceKey)),
+        ),
         ...(effectiveSpellcasting && !classes[existingIndex].spellcastingAbility
           ? {
               spellcastingAbility: effectiveSpellcasting.ability,
@@ -3923,6 +4122,9 @@ export function useClassWizard(
     classSpellListOffers,
     preparedSpellsAtLevel,
     preparedSpellsRoom,
+    featChoiceMaxSpellSlotLevel,
+    spellSwapOffers,
+    featChoiceSpells,
 
     // Навигация
     nextStep,

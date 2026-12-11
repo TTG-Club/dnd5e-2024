@@ -161,6 +161,7 @@
         :counter-options="props.counterOptions"
         :socket="props.socket"
         with-table-column
+        with-level-up-rechoose
         @open-spell="forwardOpenSpell"
       />
     </EditorNestedSection>

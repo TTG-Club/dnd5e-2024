@@ -18,14 +18,25 @@
     open: boolean;
     /** Текущие владения языками */
     selected: string[];
+    /**
+     * Примечание к языкам — только у существа: статблок пишет часть языков
+     * текстом («плюс пять других языков», телепатия). Не передано — поля нет
+     */
+    note?: string;
   }
 
   const props = defineProps<Props>();
 
   const emit = defineEmits<{
     'update:open': [value: boolean];
-    'apply': [selected: string[]];
+    'apply': [selected: string[], note: string];
   }>();
+
+  /** Показывать ли поле примечания — его передаёт только лист существа */
+  const hasNote = computed(() => props.note !== undefined);
+
+  /** Локальная копия примечания */
+  const localNote = ref('');
 
   const isOpen = computed({
     get: () => props.open,
@@ -44,6 +55,7 @@
       if (opened) {
         localSelected.value = new Set(props.selected);
         customLanguage.value = '';
+        localNote.value = props.note ?? '';
       }
     },
   );
@@ -172,7 +184,7 @@
    * Применяет выбранные владения
    */
   function applySelection(): void {
-    emit('apply', [...localSelected.value]);
+    emit('apply', [...localSelected.value], localNote.value.trim());
     isOpen.value = false;
   }
 </script>
@@ -312,6 +324,24 @@
           >
             {{ PROFICIENCY_MODAL_LABELS.languagesCustomEmpty }}
           </div>
+        </div>
+
+        <div
+          v-if="hasNote"
+          class="rounded-lg border border-default/50 bg-elevated/30 p-2"
+        >
+          <div
+            class="mb-2 border-b border-default/50 pb-2 text-center text-xs font-bold tracking-wider text-primary uppercase"
+          >
+            {{ PROFICIENCY_MODAL_LABELS.languagesNoteTitle }}
+          </div>
+
+          <UInput
+            v-model="localNote"
+            :placeholder="PROFICIENCY_MODAL_LABELS.languagesNotePlaceholder"
+            size="sm"
+            class="w-full"
+          />
         </div>
 
         <!-- Кнопки -->

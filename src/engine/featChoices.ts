@@ -47,6 +47,7 @@ import {
   grantedSpellAbilityChoiceKey,
   listGrantedSpellAbilityOptions,
 } from './grantedSpells.js';
+import { getMaxSpellSlotLevel } from './spellSlotTable.js';
 import { matchesCastingTimeUnit, RITUAL_CASTING_TIME } from './spellTypes.js';
 import { WEAPON_MASTERIES, weaponMasteryName } from './weaponMasteries.js';
 import {
@@ -393,6 +394,19 @@ export interface FeatChoicePoolContext {
    * поэтому список приходит снаружи. Пусто — выбирать нечего.
    */
   weapons?: ReadonlyArray<FeatChoiceWeaponOption>;
+  /**
+   * Наибольший круг ячеек персонажа для выбора «не выше доступных ячеек»
+   * ({@link FeatChoiceSpellFilter.fromSlots}). Не задан — считается по листу,
+   * который передан в {@link resolveFeatChoicePool}. Задают его мастер класса и
+   * замена при повышении уровня: там круг берётся по таблице класса на получаемом
+   * уровне, а лист этот уровень ещё не получил.
+   */
+  maxSpellSlotLevel?: number;
+  /**
+   * Значения, которые в пул не идут: при замене заклинания на новом уровне взамен
+   * нельзя взять то, что уже выбрано этим же выбором.
+   */
+  excludedValues?: ReadonlyArray<string>;
 }
 
 /**
@@ -410,6 +424,27 @@ function listedClassKeys(filter: FeatChoiceSpellFilter): string[] {
       keys.push(key);
     }
   }
+
+  return [...new Set(keys)];
+}
+
+/**
+ * Ключи классов из ответа на выбор списка класса ({@link FeatChoiceSpellFilter.classesFromChoiceKey}).
+ * В ответе класс лежит то ключом (`wizard`), то слагом страницы (`wizard-phb`):
+ * сверяется пул по ключу, поэтому слаг приводится к нему, а нераспознанное
+ * отбрасывается.
+ *
+ * @param answers - ответ игрока на выбор списка; нет — ответа ещё не было
+ * @returns ключи классов без повторов; пусто — список не назван
+ */
+export function answeredSpellListClassKeys(
+  answers: ReadonlyArray<string> | undefined,
+): string[] {
+  const keys = (answers ?? []).flatMap((answer) => {
+    const key = classKeyFromUrl(answer);
+
+    return key ? [key] : [];
+  });
 
   return [...new Set(keys)];
 }
@@ -434,16 +469,12 @@ function filterClassKeys(
   filter: FeatChoiceSpellFilter,
   context: FeatChoicePoolContext | undefined,
 ): string[] {
-  const answered = (
-    context?.selections?.[filter.classesFromChoiceKey ?? ''] ?? []
-  ).flatMap((answer) => {
-    const key = classKeyFromUrl(answer);
-
-    return key ? [key] : [];
-  });
+  const answered = answeredSpellListClassKeys(
+    context?.selections?.[filter.classesFromChoiceKey ?? ''],
+  );
 
   if (answered.length > 0) {
-    return [...new Set(answered)];
+    return answered;
   }
 
   const listed = listedClassKeys(filter);
@@ -461,14 +492,22 @@ function filterClassKeys(
  * Незаполненное поле фильтра не ограничивает ничего: у «Ритуального заклинателя» задано
  * только время накладывания, у «Адепта стихий» — только школа.
  *
+ * Круг «по ячейкам» ({@link FeatChoiceSpellFilter.fromSlots}) режется по
+ * `maxSpellSlotLevel`, и числовой потолок при нём не читается. Круг ячеек не
+ * передан — пул сужается до заговоров: они по правилу подходят всегда, а
+ * заклинание круга, для которого ячеек нет, легло бы на лист молча и в обход
+ * правила. Узкий пул игрок видит сразу, лишнее заклинание — нет.
+ *
  * @param spell - заклинание компендиума
  * @param filter - ограничение выбора
  * @param classKeys - ключи классов, которыми сужен пул (пусто — не ограничивает)
+ * @param maxSpellSlotLevel - наибольший круг ячеек персонажа для круга «по ячейкам»
  */
 export function matchesFeatSpellFilter(
   spell: Spell,
   filter: FeatChoiceSpellFilter | undefined,
   classKeys: ReadonlyArray<string> = [],
+  maxSpellSlotLevel: number = CANTRIP_LEVEL,
 ): boolean {
   // Заданы оба предела — это диапазон кругов: «Тронутый фейри» берёт заклинание
   // 1–2 круга. Один только `level` — точный круг: у «Посвящённого в магию» это ноль,
@@ -484,7 +523,11 @@ export function matchesFeatSpellFilter(
     }
   }
 
-  if (filter?.maxLevel !== undefined && spell.level > filter.maxLevel) {
+  // Потолок по ячейкам вытесняет числовой: выгрузка при отметке числа не шлёт, а
+  // оставшееся от старой правки записи означало бы второй ответ на тот же вопрос
+  const maxLevel = filter?.fromSlots ? maxSpellSlotLevel : filter?.maxLevel;
+
+  if (maxLevel !== undefined && spell.level > maxLevel) {
     return false;
   }
 
@@ -522,9 +565,11 @@ export function matchesFeatSpellFilter(
  */
 function spellPool(
   choice: FeatChoice,
+  actor: DnDActor,
   context: FeatChoicePoolContext | undefined,
 ): FeatChoiceOption[] {
   const catalog = context?.spells ?? [];
+  const excluded = new Set(context?.excludedValues ?? []);
 
   // Черта перечислила заклинания сама — они и есть пул: фильтр каталога тут ни
   // при чём. Так устроены ступени расширенного списка («возьмите два из пяти»),
@@ -533,6 +578,7 @@ function spellPool(
     const names = new Map(catalog.map((spell) => [spell.id, spell.name]));
 
     return choice.options
+      .filter((option) => !excluded.has(option.value))
       .map((option) => ({
         value: option.value,
         // Название из каталога свежее: в записи лежит снимок на момент сохранения
@@ -556,8 +602,18 @@ function spellPool(
 
   const classKeys = filterClassKeys(filter, context);
 
+  // Ячейки считаются, только когда круг ими и ограничен: таблица ячеек листа не
+  // бесплатна, а пул пересобирается на каждый ответ
+  const maxSpellSlotLevel = filter.fromSlots
+    ? (context?.maxSpellSlotLevel ?? getMaxSpellSlotLevel(actor))
+    : undefined;
+
   return catalog
-    .filter((spell) => matchesFeatSpellFilter(spell, filter, classKeys))
+    .filter(
+      (spell) =>
+        !excluded.has(spell.id)
+        && matchesFeatSpellFilter(spell, filter, classKeys, maxSpellSlotLevel),
+    )
     .map((spell) => ({ value: spell.id, name: spell.name }))
     .sort((first, second) =>
       (first.name ?? '').localeCompare(second.name ?? ''),
@@ -579,7 +635,7 @@ export function resolveFeatChoicePool(
   context?: FeatChoicePoolContext,
 ): FeatChoiceOption[] {
   if (choice.type === 'spell' || choice.type === 'cantrip') {
-    return spellPool(choice, context);
+    return spellPool(choice, actor, context);
   }
 
   const types = resolveFeatChoiceTypes(choice);

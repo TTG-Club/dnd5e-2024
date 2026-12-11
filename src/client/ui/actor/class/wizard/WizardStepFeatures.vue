@@ -88,6 +88,11 @@
     spells?: ReadonlyArray<Spell>;
     /** Заклинания, выданные записями этого уровня */
     grantedSpells?: ReadonlyArray<ResolvedGrantedSpell>;
+    /**
+     * Наибольший круг ячеек на получаемом уровне — граница выбора «не выше
+     * доступных ячеек»: лист этот уровень ещё не получил.
+     */
+    maxSpellSlotLevel?: number;
   }>();
 
   const emit = defineEmits<{
@@ -215,6 +220,7 @@
       selections: props.featSelections,
       spells: props.spells,
       weapons: weaponOptions.value,
+      maxSpellSlotLevel: props.maxSpellSlotLevel,
     };
 
     const variants =
@@ -250,7 +256,11 @@
           taken,
           props.featOwnAnswers,
           props.actor,
-          { spells: props.spells, weapons: weaponOptions.value },
+          {
+            spells: props.spells,
+            weapons: weaponOptions.value,
+            maxSpellSlotLevel: props.maxSpellSlotLevel,
+          },
           props.proficiencyBonus,
         ),
     ).length;
@@ -549,6 +559,7 @@
           :actor="actor"
           :proficiency-bonus="proficiencyBonus"
           :spells="spells"
+          :max-spell-slot-level="maxSpellSlotLevel"
           @update:model-value="emit('update:featSelections', $event)"
         />
 
@@ -592,6 +603,7 @@
             :actor="actor"
             :proficiency-bonus="proficiencyBonus"
             :spells="spells"
+            :max-spell-slot-level="maxSpellSlotLevel"
             @update:model-value="
               emit('update:featOwnAnswers', taken.answersKey, $event)
             "

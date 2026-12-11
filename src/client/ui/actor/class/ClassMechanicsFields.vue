@@ -70,11 +70,18 @@
        * могут и не взять, а колонка таблицы стоит у всех.
        */
       withTableColumn?: boolean;
+      /**
+       * Показывать у порций заклинаний отметку «Можно заменить при повышении
+       * уровня». Замену предлагает мастер класса только у самого умения — у
+       * варианта её нет.
+       */
+      withLevelUpRechoose?: boolean;
     }>(),
     {
       availableSpells: () => [],
       socket: null,
       withTableColumn: false,
+      withLevelUpRechoose: false,
       counterOptions: () => [],
     },
   );
@@ -207,6 +214,7 @@
         :taken-keys="takenChoiceKeys"
         :available-spells="props.availableSpells"
         :socket="props.socket"
+        :with-level-up-rechoose="props.withLevelUpRechoose"
         @open-spell="forwardOpenSpell"
       />
     </EditorNestedSection>

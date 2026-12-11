@@ -51,8 +51,20 @@
       availableSpells?: SpellOption[];
       /** WebSocket-клиент: выбор заклинания из компендиума окном */
       socket?: TypedWebSocketClient | null;
+      /**
+       * Показывать отметку «Можно заменить при повышении уровня». Замену
+       * предлагает только мастер повышения уровня класса — у умений класса и
+       * подкласса; в остальных редакторах отметка не показывается, но и не
+       * теряется: строка хранит её и пишет обратно.
+       */
+      withLevelUpRechoose?: boolean;
     }>(),
-    { takenKeys: () => [], availableSpells: () => [], socket: null },
+    {
+      takenKeys: () => [],
+      availableSpells: () => [],
+      socket: null,
+      withLevelUpRechoose: false,
+    },
   );
 
   const emit = defineEmits<{
@@ -361,6 +373,19 @@
           />
 
           <FieldHint :text="SPELL_CHOICE_LABELS.alwaysPreparedHint" />
+        </div>
+
+        <!-- Замена по одному заклинанию за уровень: «Магические открытия» барда -->
+        <div
+          v-if="withLevelUpRechoose"
+          class="mb-2 flex items-center gap-1"
+        >
+          <UCheckbox
+            v-model="row.rechooseOnLevelUp"
+            :label="SPELL_CHOICE_LABELS.rechooseOnLevelUp"
+          />
+
+          <FieldHint :text="SPELL_CHOICE_LABELS.rechooseOnLevelUpHint" />
         </div>
 
         <UButton
