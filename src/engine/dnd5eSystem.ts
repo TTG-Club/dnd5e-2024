@@ -27,6 +27,7 @@ import type {
   SystemDistanceSubject,
   SystemEntityHeight,
   SystemGridDefaults,
+  SystemLanguage,
   SystemRelatedTriggerResult,
   SystemRollResult,
   SystemTokenMovement,
@@ -237,6 +238,7 @@ import {
   takeItemFromEntity as takeItemFromEntityImpl,
   transferItem,
 } from './itemTransfer.js';
+import { listEntityLanguages, listReferenceLanguages } from './languages.js';
 import {
   buildMovementModes,
   resolveJumpDistances,
@@ -1946,7 +1948,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.1.0';
+  readonly version = '1.1.1';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3647,6 +3649,28 @@ export class Dnd5eVttSystem implements VttSystem {
       customImage: condition.customImage,
       overlay: condition.overlay,
     }));
+  }
+
+  /**
+   * Все языки справочника системы: стандартные, затем редкие.
+   *
+   * @returns языки справочника (`id` и `label` — название языка)
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getLanguages(): SystemLanguage[] {
+    return listReferenceLanguages();
+  }
+
+  /**
+   * Языки, которые знает персонаж или существо. На любой непонятный вход —
+   * пустой список, без исключений.
+   *
+   * @param entity - сущность (персонаж или существо)
+   * @returns языки сущности без повторов
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getEntityLanguages(entity: SceneEntity): SystemLanguage[] {
+    return listEntityLanguages(entity);
   }
 }
 

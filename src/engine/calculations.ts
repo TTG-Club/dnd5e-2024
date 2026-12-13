@@ -1559,6 +1559,32 @@ function parseSkillProficiencies(
 }
 
 /**
+ * Языки персонажа из сырого поля `proficiencies`. Общий язык — стартовый по
+ * правилам: у персонажа без списка языков он есть, а вот пустой список в
+ * записи — уже осознанный выбор, и его не трогаем.
+ *
+ * @param proficiencies - сырое значение поля `proficiencies`
+ * @returns названия языков как в записи (нестроковые элементы отброшены)
+ */
+export function parseActorLanguages(proficiencies: unknown): string[] {
+  const source = isRecord(proficiencies) ? proficiencies : {};
+
+  return 'languages' in source ? parseStringList(source.languages) : ['Общий'];
+}
+
+/**
+ * Языки существа из сырого поля `system`: без списка — языков нет.
+ *
+ * @param creatureSystem - сырое значение поля `system` существа
+ * @returns названия языков как в записи (нестроковые элементы отброшены)
+ */
+export function parseCreatureLanguages(creatureSystem: unknown): string[] {
+  return isRecord(creatureSystem)
+    ? parseStringList(creatureSystem.languages)
+    : [];
+}
+
+/**
  * Разбирает владения актёра.
  *
  * @param value - сырое значение поля `proficiencies`
@@ -1573,10 +1599,7 @@ function parseLegacyProficiencies(value: unknown): DnDProficiencies {
     weaponMasteries: parseStringList(source.weaponMasteries),
     masteryProperties: parseStringList(source.masteryProperties),
     tools: parseStringList(source.tools),
-    // Общий язык — стартовый по правилам: у актёра без списка языков он есть,
-    // а вот пустой список в записи — уже осознанный выбор, и его не трогаем
-    languages:
-      'languages' in source ? parseStringList(source.languages) : ['Общий'],
+    languages: parseActorLanguages(source),
     savingThrows: Array.isArray(source.savingThrows)
       ? source.savingThrows.filter(isAbilityType)
       : [],
