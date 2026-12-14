@@ -32,7 +32,7 @@ interface AreaEffectTemplateSource {
 const AREA_EFFECT_TEMPLATE_SOURCES: readonly AreaEffectTemplateSource[] = [
   {
     id: 'difficult-terrain',
-    label: 'Трудная местность',
+    label: 'Труднопроходимая местность',
     icon: 'tabler:mountain',
     hint: 'Каждая клетка области стоит вдвое больше движения',
     changes: [
