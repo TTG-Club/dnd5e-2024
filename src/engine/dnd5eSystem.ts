@@ -135,10 +135,10 @@ import {
 import { DEATH_CONDITION_KEY } from './conditionKeys.js';
 import {
   buildConditionActiveEffect,
+  dropConditionEffects,
   getConditionEntry,
   isOwnConditionEffect,
   listConditions,
-  resolveEffectConditionKey,
 } from './conditionTemplates.js';
 import {
   BASE_UNARMORED_AC,
@@ -1948,7 +1948,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.1.4';
+  readonly version = '1.1.5';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3406,9 +3406,9 @@ export class Dnd5eVttSystem implements VttSystem {
     const effects = activeEffects.filter(isActiveEffect);
 
     if (this.isConditionActive(effects, conditionKey)) {
-      return effects.filter(
-        (effect) => resolveEffectConditionKey(effect) !== conditionKey,
-      );
+      // Шаблоны «Гнева природы» и ауры с тем же состоянием не снимаются:
+      // иначе снятие «Опутанного» с паладина уносит кнопку его умения
+      return dropConditionEffects(effects, condition.key);
     } else {
       // Единый источник правды: builder проставляет conditionKey,
       // conditionImmunities и динамические changes Истощения.
