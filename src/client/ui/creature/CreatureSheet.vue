@@ -676,7 +676,15 @@
 
   function handleSystemUpdate(updates: Partial<DnDCreature['system']>) {
     if (localCreature.value) {
+      const previousSize = localCreature.value.system.size;
+
       Object.assign(localCreature.value.system, updates);
+
+      // Размер сменили руками — выбор из размеров статблока этим сделан, и
+      // существо о нём больше не спрашивает
+      if (updates.size && updates.size !== previousSize) {
+        delete localCreature.value.system.sizeOptions;
+      }
 
       // Размер существа и масштаб его токена — одна величина. Без этой
       // синхронизации выбранный «Огромный» остаётся токеном 1×1 на сцене, а

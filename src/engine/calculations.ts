@@ -70,6 +70,7 @@ import {
 import { stampCounterIds } from './counterIds.js';
 import { stampCreatureActionIds } from './creatureActionIds.js';
 import { normalizeCreatureInitiative } from './creatureInitiative.js';
+import { normalizeCreatureSizeOptions } from './creatureSizeChoice.js';
 import {
   ensureCreatureSpellsInBlocks,
   normalizeCreatureSpellcastingBlocks,
@@ -2011,6 +2012,16 @@ export function normalizeCreature(creature: BaseCreature): void {
   // (`'Medium'`, пусто, не строка) — приводим к канону здесь, чтобы дальше
   // по системе он был валиден: на нём завязан масштаб токена на сцене.
   system.size = normalizeCreatureSize(system.size);
+
+  // Размеры на выбор («Средний или Маленький»): негодный список снимается,
+  // иначе существо спрашивало бы о размере, из которого выбрать нельзя
+  const sizeOptions = normalizeCreatureSizeOptions(system.sizeOptions);
+
+  if (sizeOptions) {
+    system.sizeOptions = sizeOptions;
+  } else {
+    delete system.sizeOptions;
+  }
 
   // Заполняем отсутствующие поля
   if (!isRecord(system.defenses)) {

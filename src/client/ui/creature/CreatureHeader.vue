@@ -13,11 +13,14 @@
     handleImageError,
   } from '@/shared_ui/utils/domUtils';
   import { getAssetUrl } from '@vtt/shared';
-  import { CR_OPTIONS, getAlignmentLabel } from '@vtt/shared/system/dnd.js';
+  import {
+    CR_OPTIONS,
+    formatCreatureSizeLabel,
+    getAlignmentLabel,
+  } from '@vtt/shared/system/dnd.js';
 
   import { resolveSheetPopOutButton } from '../../composables/useSheetMinimize';
   import {
-    CREATURE_SIZE_LABELS,
     CREATURE_TYPE_LABELS,
     EDIT_MODE_TOGGLE_TITLE,
     HEADER_EDIT_MODE_ICON_CLASSES,
@@ -199,7 +202,8 @@
   }
 
   const sizeLabel = computed(() => {
-    return CREATURE_SIZE_LABELS[props.creature.system.size];
+    // Пока размер не выбран — оба: «Маленький или Средний»
+    return formatCreatureSizeLabel(props.creature);
   });
 
   const typeLabel = computed(() => {

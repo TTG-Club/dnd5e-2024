@@ -13,6 +13,7 @@ import type { CreatureEntry } from '../../composables/useEntityDetailModals';
 import { useWorldStore } from '@/stores/worldStore';
 import { getCompendiumMediaUrl, isRecord } from '@vtt/shared';
 
+import { registerCreatureSizeChoice } from '../../composables/creatureSizeChoice';
 import { useEntityDetailModals } from '../../composables/useEntityDetailModals';
 import CreatureListItem from '../../ui/creature/CreatureListItem.vue';
 
@@ -46,6 +47,9 @@ function resolveListImageUrl(imageUrl: string | undefined): string | undefined {
 
 /** Регистрирует существ D&D 5e: карточка сущности (через SDK). */
 export function register(api: ClientSystemAPI): void {
+  // Существо «Средний или Маленький» спрашивает размер, встав на сцену
+  registerCreatureSizeChoice();
+
   api.entityCard({
     type: 'creature',
     listItemComponent: CreatureListItem,

@@ -922,6 +922,11 @@ export const CREATURE_DAMAGE_CHOICE_LABELS = {
  */
 export const CREATURE_NO_ALIGNMENT = 'Без мировоззрения';
 
+/** Подписи вопроса о размере существа со статблоком «Средний или Маленький» */
+export const CREATURE_SIZE_CHOICE_LABELS = {
+  question: 'Какого размера это существо?',
+} as const;
+
 /**
  * Подписи окна настроек, свои у листа существа. Всё остальное окно общее с
  * листом персонажа и берётся из `TOKEN_SETTINGS_LABELS`.

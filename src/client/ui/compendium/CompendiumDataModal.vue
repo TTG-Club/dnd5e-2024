@@ -49,12 +49,14 @@
     systemRegistry,
   } from '@vtt/shared';
   import {
+    applyCreatureSizeChoice,
     COMPENDIUM_CREATURE_KIND,
     groupSubspeciesByParent,
     rememberCompendiumClassLabels,
     subspeciesGroupKey,
   } from '@vtt/shared/system/dnd.js';
 
+  import { askCreatureSize } from '../../composables/creatureSizeChoice';
   import { flattenPreferringBy } from '../../composables/useCompendiumCatalog';
   import { useCompendiumEntryAuthoring } from '../../composables/useCompendiumEntryAuthoring';
   import { useEntityDetailModals } from '../../composables/useEntityDetailModals';
@@ -1895,7 +1897,29 @@
 
     await warmEquipmentIndex();
 
-    props.socket.emit('creature:created', buildWorldCreature(creatureEntry));
+    sendCreatureToWorld(buildWorldCreature(creatureEntry));
+  }
+
+  /**
+   * Кладёт собранное существо в список существ мира. Существо со статблоком
+   * «Средний или Маленький» сначала спрашивает размер; закрытый без ответа
+   * вопрос копирование отменяет.
+   *
+   * @param creature - собранное существо мира
+   */
+  function sendCreatureToWorld(
+    creature: import('@vtt/shared/system/dnd.js').DnDCreature,
+  ): void {
+    const isAsked = askCreatureSize(creature, (size) => {
+      props.socket?.emit(
+        'creature:created',
+        applyCreatureSizeChoice(creature, size),
+      );
+    });
+
+    if (!isAsked) {
+      props.socket?.emit('creature:created', creature);
+    }
   }
 
   /**
@@ -1937,7 +1961,7 @@
         kind: entryKind(creatureEntry),
         title: creature.name,
         image: creature.token?.imageUrl ?? null,
-        copyToWorld: () => props.socket?.emit('creature:created', creature),
+        copyToWorld: () => sendCreatureToWorld(creature),
       },
       event.dataTransfer,
     );
