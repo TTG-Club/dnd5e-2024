@@ -23,6 +23,32 @@ export function pickerRowId(packId: string, entryKey: string): string {
 }
 
 /**
+ * Делает ключи строк одного компендиума уникальными: повтор ключа получает
+ * номер вхождения (`pack::key#2`).
+ *
+ * Ключ записи бывает общим у нескольких записей: варианты одного предмета
+ * («Адамантитовое оружие (Цеп)», «… (Меч)») приезжают с одной страницы сайта.
+ * Список рисуется с `:key` по ключу строки, и одинаковые ключи сбивают Vue при
+ * перерисовке — под поиском на экране оставались строки, которых в выдаче нет.
+ *
+ * @param rows - строки одного компендиума
+ * @returns новый список с уникальными `rowId`; строки без повторов не меняются
+ */
+export function withUniqueRowIds<TRow extends { rowId: string }>(
+  rows: TRow[],
+): TRow[] {
+  const seenCount = new Map<string, number>();
+
+  return rows.map((row) => {
+    const count = (seenCount.get(row.rowId) ?? 0) + 1;
+
+    seenCount.set(row.rowId, count);
+
+    return count === 1 ? row : { ...row, rowId: `${row.rowId}#${count}` };
+  });
+}
+
+/**
  * Строки по названию — порядок режима «все компендиумы».
  *
  * Без него список идёт паками, и копии одной записи расходятся на экран друг от

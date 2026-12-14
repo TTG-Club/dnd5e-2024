@@ -46,7 +46,11 @@
     orderedValueFormatter,
     PICKER_MAIN_FILTER_ID,
   } from './utils/pickerFilters';
-  import { pickerRowId, sortPickerRowsByName } from './utils/pickerRows';
+  import {
+    pickerRowId,
+    sortPickerRowsByName,
+    withUniqueRowIds,
+  } from './utils/pickerRows';
 
   /** Выбранная ссылка: чем запись адресуется и откуда она взята. */
   export interface PickedCompendiumRef {
@@ -288,7 +292,9 @@
 
     return {
       ...fields,
-      rowId: pickerRowId(packId, fields.key),
+      // Строку адресует собственный ключ записи (`id`), а не ключ ссылки:
+      // варианты предмета делят одну ссылку, но `id` у каждого свой
+      rowId: pickerRowId(packId, compendiumEntryKey(entry) ?? fields.key),
       packId,
       packName,
       sourceKey,
@@ -306,16 +312,18 @@
    * нельзя было бы выбрать.
    */
   const worldEntries = computed<PickerEntry[]>(() =>
-    kinds.value
-      .flatMap((kind) => itemsStore.itemsByType(kind))
-      .map((worldItem) =>
-        toPickerEntry(
-          worldItem,
-          WORLD_PACK_ID,
-          COMPENDIUM_PICKER_LABELS.worldPack,
-        ),
-      )
-      .filter((entry): entry is PickerEntry => entry !== null),
+    withUniqueRowIds(
+      kinds.value
+        .flatMap((kind) => itemsStore.itemsByType(kind))
+        .map((worldItem) =>
+          toPickerEntry(
+            worldItem,
+            WORLD_PACK_ID,
+            COMPENDIUM_PICKER_LABELS.worldPack,
+          ),
+        )
+        .filter((entry): entry is PickerEntry => entry !== null),
+    ),
   );
 
   /** Компендиумы левой колонки: паки сервера плюс записи мира */
@@ -325,9 +333,11 @@
     const result = compendiumPacks.value.map((pack) => ({
       packId: pack.packId,
       packName: pack.packName,
-      entries: pack.entries
-        .map((entry) => toPickerEntry(entry, pack.packId, pack.packName))
-        .filter((entry): entry is PickerEntry => entry !== null),
+      entries: withUniqueRowIds(
+        pack.entries
+          .map((entry) => toPickerEntry(entry, pack.packId, pack.packName))
+          .filter((entry): entry is PickerEntry => entry !== null),
+      ),
     }));
 
     if (worldEntries.value.length > 0) {
