@@ -251,7 +251,8 @@ calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
 
 Мастер класса разворачивает ключи правилом `expandWeaponProficiencyKeys`
 (`weaponProficiency.ts`) по полю `properties` видов из
-`weapon-base-types.json` (таблица оружия PHB 2024), так что **на актёре
+`weapon-base-types.json` (все виды оружия с сайта: PHB, DMG и сторонние
+книги — кастеты «Кулачника», пистоль на чёрном порохе), так что **на актёре
 владение по свойству хранится уже развёрнутым** — конкретными видами (рапира,
 скимитар, короткий меч, кнут, ручной арбалет), как и `simple` у мастера.
 Поэтому `resolveWeaponProficiency` свойств не знает. Ключ с разделителем, у
