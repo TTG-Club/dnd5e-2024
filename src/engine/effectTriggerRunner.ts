@@ -2280,7 +2280,8 @@ export function applyTriggerEffectActions(
     }
 
     // Правило PHB 2024 «Combining Game Effects»: одноимённый статус не
-    // стакается — повторное наложение обновляет его, а не плодит копии
+    // стакается — повторное наложение обновляет его (или уступает более
+    // сильному), а не плодит копии
     entity.activeEffects = mergeAppliedEffects(entity.activeEffects ?? [], [
       stampAppliedEffect(status, {
         carrierId: entity.id,
