@@ -50,6 +50,7 @@ import { isCreatureEntity, isRecord } from '@vtt/shared';
 
 import {
   ABILITY_CHECK_KEY,
+  ALL_SAVES_KEY,
   ATTACK_ABILITY_CONDITION_PREFIX,
   ATTACKS_AGAINST_KEY,
   buildAbilityDamageSourceKey,
@@ -921,6 +922,31 @@ function applyChangesPass(
 /** Ключ «весь наносимый урон»: подходит любому виду урона */
 export const ALL_DAMAGE_KEY = 'damage.all';
 
+/** Ключи спасбросков шести характеристик — то, на что расходится {@link ALL_SAVES_KEY} */
+const ABILITY_SAVE_KEYS: readonly EffectTargetKey[] = ABILITY_KEYS.map(
+  (ability): EffectTargetKey => `save.${ability}`,
+);
+
+/**
+ * Относится ли строка эффекта к броску с этим ключом: тот же ключ либо «Все
+ * спасброски» у спасброска характеристики. Спасбросок концентрации своим
+ * ключом общую строку не берёт: она уже пришла через спасбросок Телосложения,
+ * с которым концентрация катится.
+ *
+ * @param changeKey - ключ строки изменения
+ * @param targetKey - ключ броска
+ * @returns `true`, если строка относится к броску
+ */
+function matchesRollKey(
+  changeKey: string,
+  targetKey: EffectTargetKey,
+): boolean {
+  return (
+    changeKey === targetKey
+    || (changeKey === ALL_SAVES_KEY && ABILITY_SAVE_KEYS.includes(targetKey))
+  );
+}
+
 /** Ключи плоских бонусов оружия, которые разбор показывает по источникам */
 type WeaponBonusKey =
   'attack.melee' | 'attack.ranged' | 'damage.melee' | 'damage.ranged';
@@ -1243,12 +1269,19 @@ export function collectDerivedChanges(
         continue;
       }
 
-      const keyChanges = grouped.get(change.key);
+      // «Все спасброски» расходятся по шести: лист считает каждый отдельно,
+      // и общая строка должна встать в очередь приоритетов каждого
+      const targetKeys =
+        change.key === ALL_SAVES_KEY ? ABILITY_SAVE_KEYS : [change.key];
 
-      if (keyChanges) {
-        keyChanges.push(change);
-      } else {
-        grouped.set(change.key, [change]);
+      for (const targetKey of targetKeys) {
+        const keyChanges = grouped.get(targetKey);
+
+        if (keyChanges) {
+          keyChanges.push(change);
+        } else {
+          grouped.set(targetKey, [change]);
+        }
       }
     }
   }
@@ -2493,7 +2526,8 @@ export function changeReachesItem(
  * Подходит ли строка изменения ключу урона.
  *
  * `damage.all` («Метка охотника» на все атаки) работает с любым видом урона:
- * рукопашным, дальнобойным и заклинанием — одна строка вместо трёх.
+ * рукопашным, дальнобойным и заклинанием — одна строка вместо трёх. Так же
+ * `save.all` подходит спасброску любой характеристики.
  *
  * @param changeKey - ключ строки изменения
  * @param targetKey - ключ, для которого ищут бонусы
@@ -2503,7 +2537,7 @@ export function matchesDamageKey(
   changeKey: string,
   targetKey: EffectTargetKey,
 ): boolean {
-  if (changeKey === targetKey) {
+  if (matchesRollKey(changeKey, targetKey)) {
     return true;
   }
 
@@ -2853,7 +2887,7 @@ export function collectBonusRollFormulas(
 
     for (const change of effect.changes) {
       if (
-        change.key !== targetKey
+        !matchesRollKey(change.key, targetKey)
         || change.mode !== 'add'
         || (!flatAllowed && !isDiceFormulaValue(change.value))
         || (change.condition
