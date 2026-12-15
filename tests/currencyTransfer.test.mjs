@@ -83,6 +83,13 @@ describe('монеты для хранилищ', () => {
     });
   });
 
+  it('испорченное поле кошелька считается нулём, а не роняет перенос', () => {
+    const actor = actorWithCoins({ gp: 'много', sp: 4 });
+
+    assert.deepEqual(system.getEntityCurrency(actor), { sp: 4 });
+    assert.equal(system.takeCurrencyFromEntity(actor, { gp: 1 }), null);
+  });
+
   it('кошелёк лежит в system — как у листа персонажа', () => {
     const actor = createActor();
     const given = system.giveCurrencyToEntity(actor, { gp: 3 });

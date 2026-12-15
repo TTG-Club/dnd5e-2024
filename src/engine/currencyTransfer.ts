@@ -18,8 +18,11 @@ import type { SceneEntity } from '@vtt/shared';
 import type { CurrencyType } from './consts.js';
 import type { DnDCurrency } from './types.js';
 
+import { z } from 'zod';
+
 import {
   CURRENCY_AMOUNT_MAX,
+  CURRENCY_AMOUNT_MIN,
   CURRENCY_OPTIONS,
   isCurrencyType,
 } from './consts.js';
@@ -49,28 +52,36 @@ export function listCoinDenominations(): CoinDenomination[] {
 }
 
 /**
- * Количество монет номинала в записи: только целое неотрицательное, иначе 0
- * (запись старого мира или правленная руками).
- *
- * @param currency - поле `system.currency` сущности в неизвестной форме
- * @param denomination - номинал
- * @returns количество
+ * Количество одной монеты в кошельке сущности. Запись старого мира или
+ * правленная руками может нести что угодно: не целое неотрицательное число —
+ * ноль, а не отказ всего переноса.
  */
-function readCoin(currency: unknown, denomination: CurrencyType): number {
-  if (
-    currency === null
-    || typeof currency !== 'object'
-    || !(denomination in currency)
-  ) {
-    return 0;
-  }
+const walletCoinSchema = z
+  .number()
+  .int()
+  .min(CURRENCY_AMOUNT_MIN)
+  .max(CURRENCY_AMOUNT_MAX)
+  .catch(CURRENCY_AMOUNT_MIN);
 
-  const amount: unknown = Reflect.get(currency, denomination);
+/** Кошелёк сущности (`system.currency`); нет поля или не объект — пустой */
+const walletSchema = z
+  .object({
+    cp: walletCoinSchema,
+    sp: walletCoinSchema,
+    ep: walletCoinSchema,
+    gp: walletCoinSchema,
+    pp: walletCoinSchema,
+  })
+  .catch({ cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 });
 
-  return typeof amount === 'number' && Number.isInteger(amount) && amount > 0
-    ? amount
-    : 0;
-}
+/**
+ * Монеты в запросе хоста: только известные номиналы и целые положительные
+ * числа. Ответ хоста — внешние данные, как и всё, что приходит по сети
+ */
+const coinRequestSchema = z.record(
+  z.string().refine(isCurrencyType),
+  z.number().int().positive().max(CURRENCY_AMOUNT_MAX),
+);
 
 /**
  * Кошелёк сущности с инвентарём; нет поля — пустой.
@@ -80,15 +91,7 @@ function readCoin(currency: unknown, denomination: CurrencyType): number {
  */
 function readCurrency(entity: SceneEntity): DnDCurrency {
   // У персонажа и у существа кошелёк — в `system.currency`
-  const currency: unknown = Reflect.get(entity.system, 'currency');
-
-  return {
-    cp: readCoin(currency, 'cp'),
-    sp: readCoin(currency, 'sp'),
-    ep: readCoin(currency, 'ep'),
-    gp: readCoin(currency, 'gp'),
-    pp: readCoin(currency, 'pp'),
-  };
+  return walletSchema.parse(Reflect.get(entity.system, 'currency'));
 }
 
 /**
@@ -104,8 +107,8 @@ function withCurrency(entity: SceneEntity, currency: DnDCurrency): SceneEntity {
 }
 
 /**
- * Применяет изменение к кошельку: каждый номинал запроса должен быть
- * известен, целым положительным и уложиться в пределы листа.
+ * Применяет изменение к кошельку: запрос проходит схему (известные
+ * номиналы, целые положительные числа), итог укладывается в пределы листа.
  *
  * @param current - текущий кошелёк
  * @param amounts - монеты запроса
@@ -117,20 +120,23 @@ function applyCoins(
   amounts: CoinAmounts,
   sign: 1 | -1,
 ): DnDCurrency | null {
+  const request = coinRequestSchema.safeParse(amounts);
+
+  if (!request.success) {
+    return null;
+  }
+
   const next: DnDCurrency = { ...current };
 
-  for (const [denomination, amount] of Object.entries(amounts)) {
-    if (
-      !isCurrencyType(denomination)
-      || !Number.isInteger(amount)
-      || amount <= 0
-    ) {
+  for (const [denomination, amount] of Object.entries(request.data)) {
+    // Ключ уже проверен схемой; сужение типа нужно компилятору
+    if (!isCurrencyType(denomination)) {
       return null;
     }
 
     const total = next[denomination] + sign * amount;
 
-    if (total < 0 || total > CURRENCY_AMOUNT_MAX) {
+    if (total < CURRENCY_AMOUNT_MIN || total > CURRENCY_AMOUNT_MAX) {
       return null;
     }
 
