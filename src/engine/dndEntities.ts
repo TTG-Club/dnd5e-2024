@@ -45,6 +45,7 @@ import type {
   SpellSchool,
   SpellTargetType,
 } from './spellTypes.js';
+import type { StartingEquipmentItem } from './startingEquipment.js';
 import type {
   AbilityType,
   DamagePart,
@@ -465,6 +466,12 @@ export interface DnDGameItem extends BaseGameItem {
    * складывать другие предметы. Нет поля — обычный предмет. См. {@link ItemContainer}.
    */
   container?: ItemContainer;
+  /**
+   * Состав набора («Набор путешественника»): что в нём лежит. Есть поле —
+   * предмет открывается как мешок, и при первом открытии состав ложится
+   * внутрь, а поле снимается. Читать через `readKitContents`.
+   */
+  contents?: StartingEquipmentItem[];
   // --- Feature-specific (только для type === 'feat') ---
   /** Можно ли выбрать черту повторно */
   repeatable?: boolean;

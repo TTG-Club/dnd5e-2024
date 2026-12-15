@@ -40,6 +40,28 @@ export const ItemContainerSchema = z.object({
 });
 
 /**
+ * Мешок набора снаряжения: без вместимости. Набор — это рюкзак вместе с тем,
+ * что к нему приторочено, и всё его содержимое обязано в него лечь.
+ */
+const KIT_CONTAINER: ItemContainer = {};
+
+/**
+ * Есть ли у предмета состав набора («Набор путешественника»). Такой предмет —
+ * мешок и без поля `container`: открывается окном, а внутри лежит его состав.
+ * Проверяется только наличие списка — сами позиции разбирает `readKitContents`.
+ *
+ * @param item - предмет в сырой форме
+ * @returns `true`, если у предмета непустой состав
+ */
+function hasKitContents(item: object): boolean {
+  return (
+    'contents' in item
+    && Array.isArray(item.contents)
+    && item.contents.length > 0
+  );
+}
+
+/**
  * Читает поле контейнера у предмета в нейтральной форме.
  *
  * @param item - предмет
@@ -49,13 +71,15 @@ export const ItemContainerSchema = z.object({
 export function readItemContainer(
   item: BaseGameItem,
 ): ItemContainer | undefined {
-  if (!('container' in item)) {
-    return undefined;
+  if ('container' in item) {
+    const parsed = ItemContainerSchema.safeParse(item.container);
+
+    if (parsed.success) {
+      return parsed.data;
+    }
   }
 
-  const parsed = ItemContainerSchema.safeParse(item.container);
-
-  return parsed.success ? parsed.data : undefined;
+  return hasKitContents(item) ? KIT_CONTAINER : undefined;
 }
 
 /**
@@ -96,7 +120,10 @@ export function assignContainerStorageIds(equipment: unknown): void {
     if (
       !isRecord(entry)
       || typeof entry.storageId === 'string'
-      || !ItemContainerSchema.safeParse(entry.container).success
+      || !(
+        ItemContainerSchema.safeParse(entry.container).success
+        || hasKitContents(entry)
+      )
     ) {
       continue;
     }
@@ -127,9 +154,10 @@ export type ItemStorageLookup = (storageId: string) => ItemStorage | undefined;
 
 /**
  * Вес предметов, лежащих прямо в хранилище (без содержимого вложенных
- * мешков): столько занято его вместимости.
+ * мешков): столько занято его вместимости. Тем же счётом берётся вес мешков
+ * из состава набора (`planKitFill`) — правило «испорченный вес — ноль» одно.
  *
- * @param items - предметы хранилища
+ * @param items - предметы хранилища либо любой другой список предметов
  * @returns сумма «вес × количество»
  */
 export function getStorageItemsWeight(items: readonly BaseGameItem[]): number {

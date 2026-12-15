@@ -46,6 +46,7 @@
     hasItemUseEffects,
     isDnDGameItem,
     isItemDepleted,
+    isKitItem,
     isThrowableMeleeWeapon,
     isVersatileWeapon,
     itemCostInCopper,
@@ -54,6 +55,8 @@
     listSourceDamageTypeChoices,
     loadWeaponAmmunition,
     normalizeItemQuantity,
+    planKitFill,
+    readKitContents,
     receiveIntoWallet,
     resolveWeaponIcon,
     setItemUsesCurrent,
@@ -80,6 +83,7 @@
     useContainerItems,
   } from '../../../composables/useContainerItems';
   import { useResolvedStats } from '../../../composables/useResolvedStats';
+  import { resolveStartingEquipment } from '../../../composables/useStartingEquipment';
   import {
     createWeaponAttackPort,
     startWeaponAttack,
@@ -895,7 +899,8 @@
 
   // --- Мешки ---
 
-  const { getContainerFillLabel, openContainer } = useContainerItems();
+  const { getContainerFillLabel, openContainer, stowIntoContainer } =
+    useContainerItems();
 
   /**
    * Можно ли открыть мешок с этого листа. В режиме правки и у листа только
@@ -915,7 +920,63 @@
    * @param item - предмет-мешок
    */
   function openContainerRow(item: DnDGameItem): void {
+    if (isKitItem(item)) {
+      void openKitRow(item);
+
+      return;
+    }
+
     void openContainer(props.entity.id, item.id);
+  }
+
+  /**
+   * Наборы, которые прямо сейчас наполняются. Повторный щелчок «Открыть», пока
+   * грузится компендиум, иначе положил бы состав дважды.
+   */
+  const fillingKitIds = new Set<string>();
+
+  /**
+   * Открывает набор снаряжения как мешок: при первом открытии его состав
+   * собирается из компендиума и ложится внутрь, дальше набор — обычный мешок.
+   *
+   * Предметы сначала встают в инвентарь и оттуда переносятся в набор: завести
+   * хранилище сразу с содержимым ядро не даёт, а перенос из инвентаря доступен
+   * и игроку. Инвентарь читается заново после ожидания компендиума — пока
+   * записи грузились, лист мог измениться.
+   *
+   * @param item - набор
+   */
+  async function openKitRow(item: DnDGameItem): Promise<void> {
+    if (fillingKitIds.has(item.id)) {
+      return;
+    }
+
+    fillingKitIds.add(item.id);
+
+    try {
+      const unpacked = await resolveStartingEquipment(
+        chatStore.getSocket(),
+        readKitContents(item),
+      );
+
+      const plan = planKitFill(inventory.value, item.id, unpacked);
+
+      if (!plan) {
+        await openContainer(props.entity.id, item.id);
+
+        return;
+      }
+
+      commitEquipment(plan.equipment);
+
+      await stowIntoContainer(
+        props.entity.id,
+        plan.kitItemId,
+        plan.contentItems,
+      );
+    } finally {
+      fillingKitIds.delete(item.id);
+    }
   }
 
   /**

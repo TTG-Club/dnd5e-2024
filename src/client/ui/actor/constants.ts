@@ -6805,3 +6805,15 @@ export const EQUIPMENT_CONTAINER_LABELS = {
 
 /** Значок кнопки «Открыть» у мешка */
 export const EQUIPMENT_CONTAINER_OPEN_ICON = 'tabler:backpack';
+
+/**
+ * Наборы снаряжения в «Снаряжении»: набор открывается как мешок, и при первом
+ * открытии в него ложится его состав. Здесь — сообщение о том, что не легло.
+ */
+export const EQUIPMENT_KIT_LABELS = {
+  leftOutsideTitle: 'Не всё легло в набор',
+  leftOutsidePrefix: 'Остались в инвентаре: ',
+} as const;
+
+/** Значок уведомления о предметах набора, не лёгших внутрь */
+export const EQUIPMENT_KIT_LEFT_OUTSIDE_ICON = 'tabler:alert-triangle';
