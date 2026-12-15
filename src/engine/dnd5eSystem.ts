@@ -43,6 +43,7 @@ import type {
 
 import type { ActiveEffect, EffectSaveTiming } from './activeEffectTypes.js';
 import type { BackgroundDefinition } from './backgroundTypes.js';
+import type { CoinAmounts, CoinDenomination } from './currencyTransfer.js';
 import type { DndCombatState } from './damageApplication.js';
 import type { DamageHit } from './damageHits.js';
 import type { DamageApplyResult } from './damageUtils.js';
@@ -148,6 +149,12 @@ import {
   DND_SECONDS_PER_ROUND,
   RARITY_LABELS,
 } from './consts.js';
+import {
+  getEntityCoins,
+  giveCoinsToEntity,
+  listCoinDenominations,
+  takeCoinsFromEntity,
+} from './currencyTransfer.js';
 import {
   applyCombatState as applyCombatStateImpl,
   applyEffectsToEntity as applyEffectsToEntityImpl,
@@ -1948,7 +1955,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.1.8';
+  readonly version = '1.1.9';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3241,6 +3248,57 @@ export class Dnd5eVttSystem implements VttSystem {
     item: BaseGameItem,
   ): InventoryItemChange | null {
     return giveItemToEntityImpl(entity, item);
+  }
+
+  /**
+   * Номиналы монет для сундуков и мешков хоста: мм, см, эм, зм, пм.
+   *
+   * @returns номиналы от мелкой монеты к крупной
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getCurrencyDenominations(): CoinDenomination[] {
+    return listCoinDenominations();
+  }
+
+  /**
+   * Сколько монет у сущности — подсказка окна хранилища.
+   *
+   * @param entity - сущность
+   * @returns монеты по номиналам
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getEntityCurrency(entity: SceneEntity): Record<string, number> {
+    return getEntityCoins(entity);
+  }
+
+  /**
+   * Забирает монеты у сущности — половина переноса монет в хранилище.
+   *
+   * @param entity - сущность
+   * @param amounts - сколько каких монет
+   * @returns копия сущности либо `null`, если монет не хватает
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  takeCurrencyFromEntity(
+    entity: SceneEntity,
+    amounts: CoinAmounts,
+  ): SceneEntity | null {
+    return takeCoinsFromEntity(entity, amounts);
+  }
+
+  /**
+   * Отдаёт монеты сущности — половина переноса монет из хранилища.
+   *
+   * @param entity - сущность
+   * @param amounts - сколько каких монет
+   * @returns копия сущности либо `null`, если кошелька нет
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  giveCurrencyToEntity(
+    entity: SceneEntity,
+    amounts: CoinAmounts,
+  ): SceneEntity | null {
+    return giveCoinsToEntity(entity, amounts);
   }
 
   /**
