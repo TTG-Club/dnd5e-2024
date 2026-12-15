@@ -3,7 +3,7 @@
  * отдать монеты.
  *
  * Хост кладёт монеты в сундуки и мешки, но сами монеты знает система: какие
- * бывают (мм, см, эм, зм, пм) и где лежат у сущности (поле `currency`).
+ * бывают (мм, см, эм, зм, пм) и где лежат у сущности (поле `system.currency`).
  * Кошелёк есть у всякой сущности с инвентарём ({@link hasInventory}) — у
  * персонажа и у существа одинаково; у существа без поля оно заводится при
  * первой выдаче. Размена нет: не хватает номинала — отказ.
@@ -35,9 +35,6 @@ export interface CoinDenomination {
   abbreviation: string;
 }
 
-/** Пустой кошелёк */
-const EMPTY_CURRENCY: DnDCurrency = { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
-
 /**
  * Номиналы монет от мелкой к крупной — порядок строк в окне хранилища.
  *
@@ -55,7 +52,7 @@ export function listCoinDenominations(): CoinDenomination[] {
  * Количество монет номинала в записи: только целое неотрицательное, иначе 0
  * (запись старого мира или правленная руками).
  *
- * @param currency - поле `currency` сущности в неизвестной форме
+ * @param currency - поле `system.currency` сущности в неизвестной форме
  * @param denomination - номинал
  * @returns количество
  */
@@ -82,8 +79,8 @@ function readCoin(currency: unknown, denomination: CurrencyType): number {
  * @returns монеты по всем номиналам
  */
 function readCurrency(entity: SceneEntity): DnDCurrency {
-  const currency: unknown =
-    'currency' in entity ? entity.currency : EMPTY_CURRENCY;
+  // У персонажа и у существа кошелёк — в `system.currency`
+  const currency: unknown = Reflect.get(entity.system, 'currency');
 
   return {
     cp: readCoin(currency, 'cp'),
@@ -92,6 +89,18 @@ function readCurrency(entity: SceneEntity): DnDCurrency {
     gp: readCoin(currency, 'gp'),
     pp: readCoin(currency, 'pp'),
   };
+}
+
+/**
+ * Копия сущности с новым кошельком в `system.currency`; остальное поле
+ * `system` не трогается.
+ *
+ * @param entity - сущность
+ * @param currency - новый кошелёк
+ * @returns копия сущности
+ */
+function withCurrency(entity: SceneEntity, currency: DnDCurrency): SceneEntity {
+  return { ...entity, system: { ...entity.system, currency } };
 }
 
 /**
@@ -165,15 +174,7 @@ export function takeCoinsFromEntity(
 
   const currency = applyCoins(readCurrency(entity), amounts, -1);
 
-  if (!currency) {
-    return null;
-  }
-
-  // Через переменную: у нейтрального `SceneEntity` хоста поля `currency` нет,
-  // а у сущности системы — есть
-  const updated = { ...entity, currency };
-
-  return updated;
+  return currency ? withCurrency(entity, currency) : null;
 }
 
 /**
@@ -194,13 +195,5 @@ export function giveCoinsToEntity(
 
   const currency = applyCoins(readCurrency(entity), amounts, 1);
 
-  if (!currency) {
-    return null;
-  }
-
-  // Через переменную: у нейтрального `SceneEntity` хоста поля `currency` нет,
-  // а у сущности системы — есть
-  const updated = { ...entity, currency };
-
-  return updated;
+  return currency ? withCurrency(entity, currency) : null;
 }

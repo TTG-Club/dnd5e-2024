@@ -22,7 +22,10 @@ function actorWithCoins(coins) {
 
   return {
     ...actor,
-    currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0, ...coins },
+    system: {
+      ...actor.system,
+      currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0, ...coins },
+    },
   };
 }
 
@@ -44,9 +47,9 @@ describe('монеты для хранилищ', () => {
     const actor = actorWithCoins({ gp: 10, sp: 3 });
     const taken = system.takeCurrencyFromEntity(actor, { gp: 4 });
 
-    assert.equal(taken.currency.gp, 6);
-    assert.equal(taken.currency.sp, 3);
-    assert.equal(actor.currency.gp, 10);
+    assert.equal(taken.system.currency.gp, 6);
+    assert.equal(taken.system.currency.sp, 3);
+    assert.equal(actor.system.currency.gp, 10);
   });
 
   it('не хватает номинала — отказ, без размена', () => {
@@ -63,9 +66,29 @@ describe('монеты для хранилищ', () => {
   });
 
   it('отдаёт монеты, заводя кошелёк, если его не было', () => {
-    const { currency: _currency, ...withoutWallet } = actorWithCoins({});
-    const given = system.giveCurrencyToEntity(withoutWallet, { pp: 2 });
+    const actor = actorWithCoins({});
+    const { currency: _currency, ...systemWithoutWallet } = actor.system;
 
-    assert.deepEqual(given.currency, { cp: 0, sp: 0, ep: 0, gp: 0, pp: 2 });
+    const given = system.giveCurrencyToEntity(
+      { ...actor, system: systemWithoutWallet },
+      { pp: 2 },
+    );
+
+    assert.deepEqual(given.system.currency, {
+      cp: 0,
+      sp: 0,
+      ep: 0,
+      gp: 0,
+      pp: 2,
+    });
+  });
+
+  it('кошелёк лежит в system — как у листа персонажа', () => {
+    const actor = createActor();
+    const given = system.giveCurrencyToEntity(actor, { gp: 3 });
+
+    assert.equal(given.system.currency.gp, actor.system.currency.gp + 3);
+    assert.equal('currency' in given, false);
+    assert.equal(given.system.abilities, actor.system.abilities);
   });
 });
