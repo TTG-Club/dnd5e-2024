@@ -86,6 +86,12 @@ export const DRAG_OVER_RESET_DELAY_MS = 100;
 export const GAME_ITEM_MIME = 'application/game-item';
 /** MIME-тип для черт и особенностей (drag-and-drop) */
 export const GAME_FEATURE_MIME = 'application/game-feature';
+/**
+ * MIME-тип перестановки предмета внутри инвентаря. Нужен самому жесту: без
+ * данных часть браузеров перетаскивание не начинает, а в режиме правки листа
+ * нагрузки передачи предмета нет
+ */
+export const INVENTORY_REORDER_MIME = 'application/game-item-reorder';
 /** Re-export: определение перенесено в core/mimeTypes.ts */
 export { GAME_ITEM_TRANSFER_MIME } from '@/core/mimeTypes';
 

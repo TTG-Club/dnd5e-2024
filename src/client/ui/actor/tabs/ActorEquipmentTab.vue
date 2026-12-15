@@ -9,6 +9,7 @@
     DnDGameItem,
     DnDSceneEntity,
     DnDUnarmedStrikeSettings,
+    InventoryDropPosition,
     Spell,
   } from '@vtt/shared/system/dnd.js';
 
@@ -54,6 +55,7 @@
     listLoadableAmmunition,
     listSourceDamageTypeChoices,
     loadWeaponAmmunition,
+    moveInventoryItem,
     normalizeItemQuantity,
     planKitFill,
     readKitContents,
@@ -120,6 +122,7 @@
     EQUIPMENT_STAT_LABELS,
     FILTER_ROW_CONTROL_SIZE,
     GAME_ITEM_TRANSFER_MIME,
+    INVENTORY_REORDER_MIME,
     SHEET_ROW_DAMAGE_STAT_KEY,
     SHEET_ROW_MENU_LABELS,
     SHEET_ROW_TOOLTIP_LINE_BREAK,
@@ -132,6 +135,10 @@
   import SheetStatTile from '../SheetStatTile.vue';
   import UnarmedStrikeModal from '../UnarmedStrikeModal.vue';
   import UnarmedStrikeRow from '../UnarmedStrikeRow.vue';
+  import {
+    EQUIPMENT_GROUPS,
+    getEquipmentGroupType,
+  } from '../utils/equipmentGroups';
   import { extractSpellFromGameItem } from '../utils/extractSpellFromGameItem';
   import {
     formatMeleeOrRangedDistances,
@@ -343,46 +350,19 @@
     return found ? (WEAPON_CATEGORY_LABELS[found.category] ?? '') : '';
   }
 
-  /** Конфигурация групп предметов для разделителей */
-  const EQUIPMENT_GROUP_ORDER = [
-    { type: 'weapon', label: ACTOR_EQUIPMENT_TAB_LABELS.sectionWeapons },
-    { type: 'equipment', label: ACTOR_EQUIPMENT_TAB_LABELS.sectionEquipment },
-    { type: 'tool', label: ACTOR_EQUIPMENT_TAB_LABELS.sectionTools },
-  ];
-
   /**
-   * Группировка предметов по типу:
-   * Оружие, Доспехи, Прочее
+   * Группировка предметов по типу: оружие, снаряжение, инструменты, прочее.
+   * Внутри группы предметы идут в порядке инвентаря — его и меняет
+   * перетаскивание.
    */
-  const equipmentGroups = computed(() => {
-    const groups: Array<{ label: string; items: DnDGameItem[] }> = [];
-
-    for (const group of EQUIPMENT_GROUP_ORDER) {
-      const items = inventory.value.filter((item) => item.type === group.type);
-
-      if (items.length > 0) {
-        groups.push({ label: group.label, items });
-      }
-    }
-
-    // Прочее — всё, что не weapon и не armor
-    const knownTypes = new Set(
-      EQUIPMENT_GROUP_ORDER.map((group) => group.type),
-    );
-
-    const otherItems = inventory.value.filter(
-      (item) => !knownTypes.has(item.type),
-    );
-
-    if (otherItems.length > 0) {
-      groups.push({
-        label: ACTOR_EQUIPMENT_TAB_LABELS.sectionOther,
-        items: otherItems,
-      });
-    }
-
-    return groups;
-  });
+  const equipmentGroups = computed(() =>
+    EQUIPMENT_GROUPS.map((group) => ({
+      label: group.label,
+      items: inventory.value.filter(
+        (item) => getEquipmentGroupType(item) === group.type,
+      ),
+    })).filter((group) => group.items.length > 0),
+  );
 
   /** Категории, являющиеся настоящей бронёй (нельзя носить 2 одновременно) */
   const ARMOR_CATEGORIES = new Set(['light', 'medium', 'heavy']);
@@ -457,6 +437,20 @@
   }
 
   /**
+   * Предмет этого списка, который сейчас тащат. Живёт в самой вкладке, а не в
+   * нагрузке события: во время `dragover` браузер нагрузку не показывает. Тем
+   * же отличается свой предмет от пришедшего с другого листа — тот приезжает
+   * из другого экземпляра вкладки, и здесь поле пусто.
+   */
+  const draggedItemId = ref<string | null>(null);
+
+  /** Строка, у которой показана черта вставки, и сторона этой строки */
+  const reorderTarget = ref<{
+    itemId: string;
+    position: InventoryDropPosition;
+  } | null>(null);
+
+  /**
    * Обработчик dragstart для перетаскивания оружия на hotbar.
    * @param event - событие dragstart
    * @param weapon - оружие
@@ -507,10 +501,19 @@
    * @param item - передаваемый предмет
    */
   function handleItemDragStart(event: DragEvent, item: DnDGameItem): void {
-    // Из листа в режиме чтения и из листа в режиме правки предмет не вынимается:
-    // у получателя он появится сразу, а здесь правка либо запрещена, либо ещё
-    // не сохранена, и предмет бы размножился
-    if (!event.dataTransfer || props.isReadOnly || props.isEditMode) {
+    if (!event.dataTransfer || props.isReadOnly) {
+      return;
+    }
+
+    // Перестановка внутри списка доступна и в режиме правки: она меняет только
+    // черновик листа, как любая другая правка инвентаря
+    draggedItemId.value = item.id;
+    reorderTarget.value = null;
+    event.dataTransfer.setData(INVENTORY_REORDER_MIME, item.id);
+
+    // Из листа в режиме правки предмет наружу не вынимается: у получателя он
+    // появится сразу, а здесь правка ещё не сохранена, и предмет бы размножился
+    if (props.isEditMode) {
       return;
     }
 
@@ -534,6 +537,152 @@
       handleWeaponDragStart(event, item);
     } else if (hasItemUseEffects(item)) {
       handleItemUseDragStart(event, item);
+    }
+  }
+
+  // --- Порядок предметов ---
+
+  /**
+   * Можно ли поставить перетаскиваемый предмет к этой строке: свой предмет,
+   * другая строка, та же группа списка.
+   *
+   * @param target - предмет строки под курсором
+   * @returns `true`, если строка принимает перестановку
+   */
+  function canReorderOnto(target: DnDGameItem): boolean {
+    const dragged = inventory.value.find(
+      (item) => item.id === draggedItemId.value,
+    );
+
+    return (
+      dragged !== undefined
+      && !props.isReadOnly
+      && dragged.id !== target.id
+      && getEquipmentGroupType(dragged) === getEquipmentGroupType(target)
+    );
+  }
+
+  /**
+   * Показывает, куда встанет перетаскиваемый предмет. Чужую нагрузку и строку
+   * другой группы не трогает — событие идёт дальше, к листу.
+   *
+   * @param event - событие dragover строки
+   * @param target - предмет строки под курсором
+   * @param position - сторона строки, над которой курсор
+   */
+  function handleRowDragOver(
+    event: DragEvent,
+    target: DnDGameItem,
+    position: InventoryDropPosition,
+  ): void {
+    if (!canReorderOnto(target)) {
+      reorderTarget.value = null;
+
+      return;
+    }
+
+    // Событие гасим: лист не должен подсвечивать приём предмета, пока его
+    // двигают внутри собственного списка
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'move';
+    }
+
+    // `dragover` идёт десятки раз в секунду — пишем только смену места
+    if (
+      reorderTarget.value?.itemId !== target.id
+      || reorderTarget.value.position !== position
+    ) {
+      reorderTarget.value = { itemId: target.id, position };
+    }
+  }
+
+  /**
+   * Сторона строки, с которой показать черту вставки.
+   *
+   * @param itemId - предмет строки
+   * @returns сторона либо `undefined`, если черты у строки нет
+   */
+  function getRowDropPosition(
+    itemId: string,
+  ): InventoryDropPosition | undefined {
+    return reorderTarget.value?.itemId === itemId
+      ? reorderTarget.value.position
+      : undefined;
+  }
+
+  /**
+   * Тащат ли сейчас эту строку.
+   *
+   * @param itemId - предмет строки
+   * @returns `true` у строки в пути
+   */
+  function isRowDragged(itemId: string): boolean {
+    return draggedItemId.value === itemId;
+  }
+
+  /** Убирает следы жеста: строка отпущена, где бы это ни случилось */
+  function resetItemReorder(): void {
+    draggedItemId.value = null;
+    reorderTarget.value = null;
+  }
+
+  /**
+   * Курсор ушёл со списка — черта вставки гаснет. Переход между элементами
+   * внутри списка тоже шлёт `dragleave`, поэтому смотрим, куда курсор пришёл.
+   *
+   * @param event - событие dragleave списка
+   */
+  function handleListDragLeave(event: DragEvent): void {
+    const list = event.currentTarget;
+    const next = event.relatedTarget;
+
+    if (
+      list instanceof HTMLElement
+      && next instanceof Node
+      && list.contains(next)
+    ) {
+      return;
+    }
+
+    reorderTarget.value = null;
+  }
+
+  /**
+   * Предмет отпустили над списком. Свой предмет дальше не идёт в любом случае:
+   * лист принял бы его как передачу самому себе. Если есть черта вставки —
+   * предмет встаёт туда; отпущен мимо строк — остаётся на месте.
+   *
+   * @param event - событие drop списка
+   */
+  function handleListDrop(event: DragEvent): void {
+    const itemId = draggedItemId.value;
+    const target = reorderTarget.value;
+
+    if (!itemId) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    resetItemReorder();
+
+    if (!target) {
+      return;
+    }
+
+    const reordered = moveInventoryItem(
+      inventory.value,
+      itemId,
+      target.itemId,
+      target.position,
+    );
+
+    if (reordered) {
+      commitEquipment(reordered);
     }
   }
 
@@ -1722,7 +1871,11 @@
 </script>
 
 <template>
-  <div class="flex min-h-50 flex-1 flex-col space-y-1">
+  <div
+    class="flex min-h-50 flex-1 flex-col space-y-1"
+    @dragleave="handleListDragLeave"
+    @drop="handleListDrop"
+  >
     <!-- Переносимый вес + деньги / валюта (Вплотную к табам) -->
     <div
       v-if="showCarryingCapacity || showCurrency || canAddItems"
@@ -1848,12 +2001,16 @@
             :ammunition="row.ammunition"
             :can-open-container="row.canOpenContainer"
             :is-edit-mode="isEditMode"
+            :resolve-is-dragged="isRowDragged"
+            :resolve-drop-position="getRowDropPosition"
             @open="openDetailModal(row.item)"
             @toggle-equip="toggleEquipped(row.item.id)"
             @roll="openRollModal(row.item)"
             @roll-damage="rollWeaponDamage(row.item)"
             @update:quantity="updateItemQuantity(row.item.id, $event)"
             @dragstart="handleItemDragStart($event, row.item)"
+            @dragover="handleRowDragOver"
+            @dragend="resetItemReorder"
             @open-container="openContainerRow(row.item)"
           />
         </div>

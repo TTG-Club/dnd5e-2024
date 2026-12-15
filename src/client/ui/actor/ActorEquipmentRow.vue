@@ -2,7 +2,10 @@
   // Корневой вход `@nuxt/ui` — это Nuxt-модуль, типы компонентов он не отдаёт
   import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue';
 
-  import type { DnDGameItem } from '@vtt/shared/system/dnd.js';
+  import type {
+    DnDGameItem,
+    InventoryDropPosition,
+  } from '@vtt/shared/system/dnd.js';
 
   import type { EquipmentAmmunitionBadge, SheetRowStat } from './sheetRowTypes';
 
@@ -44,7 +47,32 @@
     ammunition?: EquipmentAmmunitionBadge;
     /** Предмет — мешок, и его можно открыть: показать кнопку «Открыть» */
     canOpenContainer?: boolean;
+    /**
+     * Тащат ли сейчас эту строку на новое место. Функцией — по той же причине,
+     * что и `resolveDropPosition`
+     */
+    resolveIsDragged?: (itemId: string) => boolean;
+    /**
+     * С какой стороны строки показать черту вставки. Функцией, а не готовым
+     * значением: значение читал бы список, и каждая смена места под курсором
+     * перерисовывала бы все строки разом — жест шёл рывками. Так место читает
+     * сама строка, и перерисовываются только две: откуда черта ушла и куда
+     * пришла
+     */
+    resolveDropPosition?: (itemId: string) => InventoryDropPosition | undefined;
   }
+
+  /**
+   * Черта места вставки. Рисуется псевдоэлементом в промежутке между строками:
+   * отдельный элемент сдвигал бы список под курсором, и цель убегала бы
+   */
+  const DROP_MARK_BASE_CLASS =
+    'before:pointer-events-none before:absolute before:inset-x-0 before:h-0.5 before:rounded-full before:bg-primary';
+
+  const DROP_MARK_POSITION_CLASSES: Record<InventoryDropPosition, string> = {
+    before: 'before:-top-1.25',
+    after: 'before:-bottom-1.25',
+  };
 
   const props = withDefaults(defineProps<Props>(), {
     subtitle: '',
@@ -54,7 +82,19 @@
     isEditMode: false,
     ammunition: undefined,
     canOpenContainer: false,
+    resolveIsDragged: undefined,
+    resolveDropPosition: undefined,
   });
+
+  /** Строку сейчас тащат на новое место в списке */
+  const isDragged = computed(
+    () => props.resolveIsDragged?.(props.item.id) ?? false,
+  );
+
+  /** Сторона строки, с которой встанет перетаскиваемый предмет */
+  const dropPosition = computed(() =>
+    props.resolveDropPosition?.(props.item.id),
+  );
 
   const emit = defineEmits<{
     /** Открыть описание предмета */
@@ -69,6 +109,18 @@
     'update:quantity': [quantity: number];
     /** Начало перетаскивания строки (хотбар и передача предмета) */
     'dragstart': [event: DragEvent];
+    /**
+     * Над строкой что-то держат: верхняя половина — «перед», нижняя — «после».
+     * Предмет строки едет в событии: списку хватает одного обработчика на все
+     * строки, без замыкания на каждую
+     */
+    'dragover': [
+      event: DragEvent,
+      item: DnDGameItem,
+      position: InventoryDropPosition,
+    ];
+    /** Перетаскивание строки закончилось — где бы её ни отпустили */
+    'dragend': [];
     /** Открыть окно мешка */
     'open-container': [];
   }>();
@@ -132,7 +184,25 @@
    * о нём говорят горящий значок и метка «Надет» — так же, как значок у
    * подготовленного заклинания, и списки обеих вкладок читаются одинаково.
    */
-  const rowClass = computed(() => (isDepleted.value ? 'opacity-60' : ''));
+  const rowClass = computed(() => {
+    const classes: string[] = [];
+
+    // Строка в пути тускнеет сильнее закончившегося предмета: видно, что тащат
+    if (isDragged.value) {
+      classes.push('opacity-40');
+    } else if (isDepleted.value) {
+      classes.push('opacity-60');
+    }
+
+    if (dropPosition.value) {
+      classes.push(
+        DROP_MARK_BASE_CLASS,
+        DROP_MARK_POSITION_CLASSES[dropPosition.value],
+      );
+    }
+
+    return classes;
+  });
 
   const quantity = computed(() => props.item.quantity ?? 1);
 
@@ -186,6 +256,33 @@
   }
 
   /**
+   * Сообщает, с какой стороны строки держат перетаскиваемое: граница — середина
+   * строки. Принять ли жест, решает список — строка не знает, что тащат.
+   *
+   * @param event - событие dragover
+   */
+  function handleDragOver(event: DragEvent): void {
+    const row = event.currentTarget;
+
+    if (!(row instanceof HTMLElement)) {
+      return;
+    }
+
+    const bounds = row.getBoundingClientRect();
+
+    emit(
+      'dragover',
+      event,
+      props.item,
+      event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after',
+    );
+  }
+
+  function handleDragEnd(): void {
+    emit('dragend');
+  }
+
+  /**
    * Бросок с плитки: «Атака» ведёт обычным путём удара (попадание, затем
    * урон), «Урон» катит только урон — игроки бросают его и отдельно от атаки.
    *
@@ -207,10 +304,12 @@
     <!-- Свой @container: строка перестраивается по ширине самого списка, а не
       окна — лист персонажа бывает узким и на широком экране -->
     <div
-      class="@container flex flex-col rounded-lg border border-default/50 bg-elevated/20 transition-colors hover:border-primary/60"
+      class="@container relative flex flex-col rounded-lg border border-default/50 bg-elevated/20 transition-colors hover:border-primary/60"
       :class="rowClass"
       :draggable="true"
       @dragstart="handleDragStart"
+      @dragover="handleDragOver"
+      @dragend="handleDragEnd"
     >
       <!-- Перестроение по ступени контейнера, а не по факту переполнения: до
         @xl (36rem) значок с названием занимают всю первую строку, а плитки,
