@@ -6,6 +6,7 @@ import type {
   CompendiumValueFormatter,
   ConditionDefinition,
   CustomArea,
+  DiagonalRule,
   DiceRollData,
   DistanceUnit,
   EffectAura,
@@ -16,6 +17,7 @@ import type {
   ItemStorageFitInput,
   ItemStorageVerdict,
   MeasurementTemplate,
+  MovementDiagonalRuleContext,
   MovementModes,
   SceneEntity,
   ScenePoint3d,
@@ -30,6 +32,7 @@ import type {
   SystemLanguage,
   SystemRelatedTriggerResult,
   SystemRollResult,
+  SystemSettingDefinition,
   SystemTokenMovement,
   SystemTriggerContext,
   SystemUnsupportedContext,
@@ -269,6 +272,10 @@ import { SPELL_SCHOOL_LABELS } from './spellTypes.js';
 import { damagePartIsHealing } from './spellUtils.js';
 import { parseSystemClientEvent } from './systemClientEvents.js';
 import { SYSTEM_ID } from './systemId.js';
+import {
+  pickMovementDiagonalRule,
+  SYSTEM_SETTING_DEFINITIONS,
+} from './systemSettings.js';
 import {
   isPointInTemplate as isPointInTemplateGeometry,
   isPointInTemplateVolume,
@@ -1955,7 +1962,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.1.13';
+  readonly version = '1.1.14';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2085,6 +2092,28 @@ export class Dnd5eVttSystem implements VttSystem {
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   getRulesCellSize(): number {
     return RULES_FEET_PER_CELL;
+  }
+
+  /**
+   * Варианты правил, которые мастер включает для мира: ядро рисует их в окне
+   * настроек и хранит значения. Каждый раз отдаётся новый список — объявления
+   * системы ядро вправе дополнять и править у себя.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getSystemSettings(): SystemSettingDefinition[] {
+    return SYSTEM_SETTING_DEFINITIONS.map((definition) => ({ ...definition }));
+  }
+
+  /**
+   * Правило диагоналей для хода фишки и линейки (VTTG 1.0.95+): вариант правил
+   * «5-10-5-10 футов» по настройке мира. Дальности атак, шаблоны и ауры ядро
+   * по-прежнему считает по правилу сцены.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getMovementDiagonalRule(
+    context: MovementDiagonalRuleContext,
+  ): DiagonalRule | undefined {
+    return pickMovementDiagonalRule(context);
   }
 
   /**

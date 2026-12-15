@@ -183,6 +183,7 @@ export * from './spellZones.js';
 export * from './startingEquipment.js';
 export * from './systemClientEvents.js';
 export * from './systemId.js';
+export * from './systemSettings.js';
 export * from './takenFeats.js';
 export * from './templateGeometry.js';
 export * from './terrainCost.js';
