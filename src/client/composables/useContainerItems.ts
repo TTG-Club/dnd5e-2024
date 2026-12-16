@@ -21,7 +21,6 @@ import { useSystemToastStore } from '../stores/systemToastStore';
 import {
   EQUIPMENT_CONTAINER_LABELS,
   EQUIPMENT_KIT_LABELS,
-  EQUIPMENT_KIT_LEFT_OUTSIDE_ICON,
 } from '../ui/actor/constants';
 
 /**
@@ -37,16 +36,16 @@ export function isContainerRow(item: BaseGameItem): boolean {
 /**
  * Открытие мешков и подпись их заполненности для листа.
  *
- * @returns подпись заполненности и открытие мешка
+ * @returns подпись заполненности, открытие мешка и открытие с наполнением
  */
 export function useContainerItems(): {
   getContainerFillLabel: (item: BaseGameItem) => string;
   openContainer: (entityId: string, itemId: string) => Promise<void>;
-  stowIntoContainer: (
+  openFilledContainer: (
     entityId: string,
     bagItemId: string,
     items: readonly BaseGameItem[],
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 } {
   const itemStorageStore = useItemStorageStore();
   const toastStore = useSystemToastStore();
@@ -92,66 +91,42 @@ export function useContainerItems(): {
   }
 
   /**
-   * Складывает предметы инвентаря в мешок из того же инвентаря и открывает его
-   * окно — игрок сразу видит, что внутри.
+   * Открывает мешок, который заводится уже наполненным, — набор снаряжения
+   * при первом открытии.
    *
-   * Хранилище мешка заводит сервер при открытии, другого пути у ядра нет,
-   * поэтому сначала «открыть», потом переносы. Предметы идут по одному и по
-   * порядку: что не влезло по вместимости, сервер не пускает, и оно остаётся в
-   * инвентаре — об этом одно уведомление на всё, а не по тосту на предмет.
+   * Предметы уходят в запросе открытия: ядро кладёт их в новое хранилище той
+   * же записью, что и заводит его, поэтому в инвентаре они не появляются, а
+   * окно открывается сразу с вещами. Ядро принимает состав целиком либо
+   * отказывает целиком — тогда мешок не заведён, и что делать с предметами,
+   * решает вызывающий.
    *
-   * @param entityId - сущность, в чьём инвентаре мешок и предметы
+   * @param entityId - сущность, в чьём инвентаре мешок
    * @param bagItemId - предмет-мешок
-   * @param items - что положить в мешок
+   * @param items - чем наполнить мешок
+   * @returns `true`, если мешок открыт и предметы внутри
    */
-  async function stowIntoContainer(
+  async function openFilledContainer(
     entityId: string,
     bagItemId: string,
     items: readonly BaseGameItem[],
-  ): Promise<void> {
-    const service = getItemStorageService();
-    const opened = await service.openContainerItem(entityId, bagItemId);
+  ): Promise<boolean> {
+    const outcome = await getItemStorageService().openContainerItem(
+      entityId,
+      bagItemId,
+      [...items],
+    );
 
-    if (!opened.ok) {
+    if (!outcome.ok) {
       toastStore.add(
         buildItemStorageFailureToast(
-          opened,
-          EQUIPMENT_CONTAINER_LABELS.openRefusedTitle,
+          outcome,
+          EQUIPMENT_KIT_LABELS.fillRefusedTitle,
         ),
       );
-
-      return;
     }
 
-    const storageId = opened.storageId;
-
-    if (storageId === undefined) {
-      return;
-    }
-
-    const leftOutside: string[] = [];
-
-    for (const item of items) {
-      const outcome = await service.moveItem({
-        from: { kind: 'entity', entityId },
-        to: { kind: 'storage', storageId },
-        itemId: item.id,
-      });
-
-      if (!outcome.ok) {
-        leftOutside.push(item.name);
-      }
-    }
-
-    if (leftOutside.length > 0) {
-      toastStore.add({
-        title: EQUIPMENT_KIT_LABELS.leftOutsideTitle,
-        description: `${EQUIPMENT_KIT_LABELS.leftOutsidePrefix}${leftOutside.join(', ')}`,
-        color: 'warning',
-        icon: EQUIPMENT_KIT_LEFT_OUTSIDE_ICON,
-      });
-    }
+    return outcome.ok;
   }
 
-  return { getContainerFillLabel, openContainer, stowIntoContainer };
+  return { getContainerFillLabel, openContainer, openFilledContainer };
 }
