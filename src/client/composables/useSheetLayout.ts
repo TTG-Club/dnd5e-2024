@@ -20,7 +20,7 @@ const FALLBACK_ROOT_FONT_SIZE = 16;
  *
  * @returns размер шрифта страницы в пикселях
  */
-function readRootFontSize(): number {
+export function readRootFontSize(): number {
   const fontSize = Number.parseFloat(
     window.getComputedStyle(document.documentElement).fontSize,
   );

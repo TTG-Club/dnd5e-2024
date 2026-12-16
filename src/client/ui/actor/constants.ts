@@ -32,6 +32,8 @@ import type {
   WeaponRangeType,
 } from '@vtt/shared/system/dnd.js';
 
+import type { SheetColumnsConfig } from '../../composables/useSheetColumnWidths';
+
 import {
   CASTING_TIME_LABELS,
   COMPENDIUM_CLASS_KIND,
@@ -3794,7 +3796,7 @@ export const SHEET_FRAME_CLASSES = {
 export const ACTOR_SHEET_LAYOUT_CLASSES = {
   wide: {
     content: 'custom-scrollbar flex-1 overflow-y-auto px-2 pt-4 pb-2',
-    grid: 'grid grid-cols-[250px_280px_1fr] gap-4',
+    grid: 'relative grid gap-4',
     summary: 'contents',
   },
   compact: {
@@ -3803,6 +3805,45 @@ export const ACTOR_SHEET_LAYOUT_CLASSES = {
     summary: '@container',
   },
 } as const;
+
+/**
+ * Наименьшая ширина левой колонки широкого листа (rem) — 250 px при обычном
+ * масштабе. Одна у персонажа и существа: в обеих колонках те же блоки сводки,
+ * и уже них содержимое не помещается.
+ */
+export const SHEET_SUMMARY_COLUMN_MIN_WIDTH_REM = 15.625;
+
+/**
+ * Подвижные колонки широкого листа персонажа: характеристики и навыки. Доли по
+ * умолчанию дают нынешние 250 и 280 px в окне по умолчанию (1200 px), а
+ * минимумы — те же 250 и 280 px: уже них содержимое колонок не помещается,
+ * поэтому сузить колонки нельзя, только расширить. Колонке вкладок справа
+ * оставлено не меньше 26 rem.
+ */
+export const ACTOR_SHEET_COLUMNS: SheetColumnsConfig = {
+  storageKey: 'dnd5e:actor-sheet-columns',
+  columns: [
+    { minWidthRem: SHEET_SUMMARY_COLUMN_MIN_WIDTH_REM, defaultShare: 0.217 },
+    { minWidthRem: 17.5, defaultShare: 0.243 },
+  ],
+  restMinWidthRem: 26,
+};
+
+/**
+ * Ручка между колонками листа. Широкая невидимая полоса ловит указатель, а
+ * тонкая линия внутри проступает при наведении и пока ручку тянут.
+ * `touch-none` — чтобы перетаскивание пальцем не прокручивало лист.
+ */
+export const SHEET_COLUMN_HANDLE_CLASSES = {
+  root: 'group absolute top-0 bottom-0 z-10 flex w-3 -translate-x-1/2 cursor-col-resize touch-none justify-center',
+  line: 'h-full w-0.5 rounded-full bg-primary/60 transition-opacity',
+  lineIdle: 'opacity-0 group-hover:opacity-100',
+  lineActive: 'opacity-100',
+} as const;
+
+/** Подсказка ручки между колонками листа */
+export const SHEET_COLUMN_HANDLE_HINT =
+  'Потяните, чтобы изменить ширину колонок. Двойной щелчок — ширина по умолчанию';
 
 /** Вкладка, на которой широкий лист персонажа открывается впервые */
 export const ACTOR_SHEET_DEFAULT_TAB_ID = 'equipment';
