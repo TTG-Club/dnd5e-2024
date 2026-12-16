@@ -1424,6 +1424,18 @@
   }
 
   /**
+   * Пак записи для перетаскивания: поле есть, только когда пак известен.
+   *
+   * @param entry - запись списка
+   * @returns `{ packId }` либо пустой объект
+   */
+  function draggedPackOf(entry: CompendiumDataItem): { packId?: string } {
+    const packId = packIdOf(entry);
+
+    return packId === undefined ? {} : { packId };
+  }
+
+  /**
    * Пак вида в раскладке подвидов. В окне на узле одного пака все записи —
    * один пак, и раскладка не ждёт, пока узнается его идентификатор.
    *
@@ -1537,17 +1549,33 @@
    *
    * Вместе с `id` уходит собственный тип записи: `id` уникален только внутри
    * раздела (заклинание и доспех «Щит» оба `shield-phb`), и без типа сервер
-   * при совпадении отказывает, а не угадывает.
+   * при совпадении отказывает, а не угадывает. И пак записи: одна запись
+   * бывает в нескольких паках мира с разным содержимым, и без пака сервер
+   * взял бы первую по порядку паков, а не ту, что открыта в окне.
    *
    * @param itemId - ID предмета
    * @param entryType - собственное поле `type` записи; нет — сервер ищет по одному `id`
+   * @param packId - пак записи; нет — сервер ищет по всем пакам мира
    */
-  function copyToItems(itemId: string, entryType: string | undefined): void {
+  function copyToItems(
+    itemId: string,
+    entryType: string | undefined,
+    packId: string | undefined,
+  ): void {
     if (!props.socket) {
       return;
     }
 
-    props.socket.emit('items:copy-from-compendium', itemId, entryType);
+    props.socket.emit('items:copy-from-compendium', itemId, entryType, packId);
+  }
+
+  /**
+   * Копирует запись списка в раздел «Предметы» — с её типом и паком.
+   *
+   * @param entry - запись списка, у которой есть `id`
+   */
+  function copyEntryToItems(entry: CompendiumDataItem & { id: string }): void {
+    copyToItems(entry.id, ownEntryType(entry), packIdOf(entry));
   }
 
   /**
@@ -1615,7 +1643,11 @@
     key: string;
     id?: string;
   }): void {
-    copyToItems(backgroundCopyId(backgroundDef), ownEntryType(backgroundDef));
+    copyToItems(
+      backgroundCopyId(backgroundDef),
+      ownEntryType(backgroundDef),
+      packIdOf(backgroundDef),
+    );
   }
 
   /** Проверяет, является ли запись определением класса */
@@ -1661,7 +1693,7 @@
 
     card?.openDetail?.(item, {
       showCopyButton: true,
-      onCopy: () => copyToItems(item.id, ownEntryType(item)),
+      onCopy: () => copyToItems(item.id, ownEntryType(item), packIdOf(item)),
     });
   }
 
@@ -2061,7 +2093,8 @@
         kind: entryKind(entry),
         title: entry.name,
         image: null,
-        copyToWorld: () => copyToItems(entry.id, ownEntryType(entry)),
+        copyToWorld: () =>
+          copyToItems(entry.id, ownEntryType(entry), packIdOf(entry)),
       };
     }
 
@@ -2070,9 +2103,13 @@
         kind: entryKind(entry),
         title: entry.name,
         image: null,
-        copyToWorld: () => copyToItems(entry.id, ownEntryType(entry)),
-        // Предмет ещё и кладётся копией в мешок, сундук, на землю или в лист
+        copyToWorld: () =>
+          copyToItems(entry.id, ownEntryType(entry), packIdOf(entry)),
+        // Предмет ещё и кладётся копией в мешок, сундук, на землю или в лист —
+        // из того пака, что открыт в окне: у одноимённой записи другого пака
+        // содержимое может быть другим (состав набора, эффекты)
         gameItem: entry,
+        ...draggedPackOf(entry),
       };
     }
 
@@ -2160,7 +2197,8 @@
   function openFeatDetail(feature: Feature): void {
     getEntityCard('feat')?.openDetail?.(feature, {
       showCopyButton: true,
-      onCopy: () => copyToItems(feature.id, ownEntryType(feature)),
+      onCopy: () =>
+        copyToItems(feature.id, ownEntryType(feature), packIdOf(feature)),
     });
   }
 
@@ -2458,7 +2496,7 @@
                       :show-edit="canAuthor"
                       :show-delete="canAuthor"
                       @click="openFeatDetail(entry)"
-                      @copy="copyToItems(entry.id, ownEntryType(entry))"
+                      @copy="copyEntryToItems(entry)"
                       @edit="editEntry(entry)"
                       @delete="askDeleteEntry(entry)"
                     />
@@ -2475,7 +2513,7 @@
                       :show-edit="canAuthor"
                       :show-delete="canAuthor"
                       @click="openDetail(entry)"
-                      @copy="copyToItems(entry.id, ownEntryType(entry))"
+                      @copy="copyEntryToItems(entry)"
                       @edit="editEntry(entry)"
                       @delete="askDeleteEntry(entry)"
                     />
