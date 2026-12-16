@@ -216,6 +216,8 @@ calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
    │  ├─ weapon.damageAbility === "none" → слагаемого нет
    │  ├─ weapon.damageAbility → она
    │  └─ поля нет → характеристика атаки
+   │  (оружие во второй руке, isOffHandWeapon: плюс характеристики → 0 с
+   │   пометкой, минус остаётся; флаг offHand.abilityDamage плюс возвращает)
    ├─ weapon.damageBonus
    ├─ weapon.magicBonus (при isMagical)   ← входит в прибавку урона,
    │                                        отдельно её не добавляют

@@ -12,8 +12,10 @@
   import { computed } from 'vue';
 
   import {
+    canHoldInOffHand,
     isAwaitingAttunement,
     isItemDepleted,
+    isOffHandWeapon,
     isVersatileWeapon,
   } from '@vtt/shared/system/dnd.js';
 
@@ -135,6 +137,22 @@
 
   const isTwoHanded = computed(
     () => isVersatile.value && Boolean(props.item.twoHandedGrip),
+  );
+
+  /** Оружие во второй руке: отметка ставится пунктом меню */
+  const isOffHand = computed(() => isOffHandWeapon(props.item));
+
+  /**
+   * Надетое одноручное оружие вне второй руки — в основной. Значок парный ко
+   * «Второй руке»: по двум строкам одинаковых кинжалов видно, какой где.
+   * При двуручном хвате руку называет его значок.
+   */
+  const isMainHand = computed(
+    () =>
+      Boolean(props.item.equipped)
+      && canHoldInOffHand(props.item)
+      && !isOffHand.value
+      && !isTwoHanded.value,
   );
 
   /**
@@ -392,6 +410,31 @@
                   class="relative z-10 shrink-0"
                 >
                   {{ EQUIPMENT_BADGE_LABELS.twoHanded }}
+                </UBadge>
+              </UTooltip>
+
+              <UBadge
+                v-if="isMainHand"
+                color="primary"
+                variant="subtle"
+                size="sm"
+                class="shrink-0"
+              >
+                {{ EQUIPMENT_BADGE_LABELS.mainHand }}
+              </UBadge>
+
+              <!-- Без значка урон без плюса характеристики выглядел бы ошибкой -->
+              <UTooltip
+                v-if="isOffHand"
+                :text="EQUIPMENT_BADGE_HINTS.offHand"
+              >
+                <UBadge
+                  color="primary"
+                  variant="subtle"
+                  size="sm"
+                  class="relative z-10 shrink-0"
+                >
+                  {{ EQUIPMENT_BADGE_LABELS.offHand }}
                 </UBadge>
               </UTooltip>
 

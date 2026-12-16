@@ -2209,6 +2209,7 @@ export type EffectFlagKey =
   | 'actions.noOpportunityAttack'
   | 'hide.bonusAction'
   | 'unarmed.bonusAction'
+  | 'offHand.abilityDamage'
   | 'spellcasting.blocked'
   | 'spellcasting.noVerbal'
   | 'spellcasting.noMagicAction'
@@ -2357,6 +2358,8 @@ const BASE_EFFECT_FLAG_LABELS: Record<
     'Засада бонусным действием (Хитрое действие, Проворный побег)',
   'unarmed.bonusAction':
     'Безоружный удар бонусным действием в свой ход (Боевые искусства)',
+  'offHand.abilityDamage':
+    'Модификатор характеристики идёт в урон оружия во второй руке (Сражение двумя оружиями)',
   'spellcasting.blocked': 'Не может накладывать заклинания',
   'spellcasting.noVerbal':
     'Не может накладывать заклинания с вербальным компонентом',

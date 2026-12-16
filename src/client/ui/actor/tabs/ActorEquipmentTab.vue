@@ -32,6 +32,7 @@
     buildEntityUnarmedStrike,
     calculateWeaponAttackModifier,
     calculateWeaponDamageModifier,
+    canHoldInOffHand,
     canSpendItemUses,
     canUseItem,
     collectDamagePartKinds,
@@ -48,6 +49,7 @@
     isDnDGameItem,
     isItemDepleted,
     isKitItem,
+    isOffHandWeapon,
     isThrowableMeleeWeapon,
     isVersatileWeapon,
     itemCostInCopper,
@@ -60,13 +62,16 @@
     planKitFill,
     readKitContents,
     receiveIntoWallet,
+    releaseOffHandWeapon,
     resolveWeaponIcon,
     setItemUsesCurrent,
     spendItemUses,
     STARTING_EQUIPMENT_ITEM_KINDS,
+    takeWeaponInOffHand,
     TOOL_CATEGORIES,
     weaponUsesAmmunition,
     withLoadedAmmunition,
+    withWeaponGrip,
   } from '@vtt/shared/system/dnd.js';
 
   import { refuseWeaponAttack } from '../../../composables/actionRefusal';
@@ -119,6 +124,7 @@
     EQUIPMENT_AMMUNITION_BADGE,
     EQUIPMENT_CONTAINER_LABELS,
     EQUIPMENT_CONTAINER_OPEN_ICON,
+    EQUIPMENT_EQUIP_ACTION_ICONS,
     EQUIPMENT_EQUIP_ACTION_LABELS,
     EQUIPMENT_MENU_LABELS,
     EQUIPMENT_PURCHASE_ICON,
@@ -130,6 +136,7 @@
     SHEET_ROW_DAMAGE_STAT_KEY,
     SHEET_ROW_MENU_LABELS,
     SHEET_ROW_TOOLTIP_LINE_BREAK,
+    WEAPON_HAND_ICONS,
     WEAPON_RANGE_TYPE_LABELS,
     WEAPON_THROWN_RANGE_LABEL,
     WEIGHT_UNIT_LABEL,
@@ -841,9 +848,21 @@
    * хват при каждом снятии — и после надевания урон молча падал бы до меньшей
    * кости.
    *
+   * Отметка второй руки, наоборот, уходит вместе со снятием: это и есть
+   * состояние рук, и у снятого оружия она бы молча резала урон. Снятое из
+   * второй руки оружие возвращается в стопку такого же — `releaseOffHandWeapon`.
+   *
    * @param itemId - ID предмета
    */
   function toggleEquipped(itemId: string): void {
+    const toggled = inventory.value.find((item) => item.id === itemId);
+
+    if (toggled?.equipped && toggled.offHand) {
+      commitEquipment(releaseOffHandWeapon(inventory.value, itemId, true));
+
+      return;
+    }
+
     const equipment = inventory.value.map((item) =>
       item.id === itemId ? { ...item, equipped: !item.equipped } : item,
     );
@@ -861,13 +880,73 @@
    * @param itemId - ID предмета
    */
   function toggleTwoHandedGrip(itemId: string): void {
+    // Через `withWeaponGrip`: двуручный хват снимает отметку второй руки
     const equipment = inventory.value.map((item) =>
       item.id === itemId
-        ? { ...item, twoHandedGrip: !item.twoHandedGrip }
+        ? withWeaponGrip(item, item.twoHandedGrip ? 'oneHanded' : 'twoHanded')
         : item,
     );
 
     commitEquipment(equipment);
+  }
+
+  /**
+   * Берёт оружие во вторую руку. Вторая рука одна, взятое оружие сразу надето,
+   * из стопки берётся один предмет отдельной строкой — правила в
+   * `takeWeaponInOffHand`.
+   *
+   * @param itemId - ID оружия
+   */
+  function takeInOffHand(itemId: string): void {
+    commitEquipment(takeWeaponInOffHand(inventory.value, itemId));
+  }
+
+  /**
+   * Перекладывает оружие из второй руки в основную; с таким же оружием в
+   * основной руке оно снова становится одной стопкой.
+   *
+   * @param itemId - ID оружия
+   */
+  function moveToMainHand(itemId: string): void {
+    commitEquipment(releaseOffHandWeapon(inventory.value, itemId, false));
+  }
+
+  /**
+   * Пункты меню о руках оружия: надеть сразу в нужную руку, снять, переложить.
+   * Одной кнопки «Надеть» оружию мало — ей не сказать, в какую руку.
+   *
+   * @param item - оружие, которое можно держать во второй руке
+   * @returns пункты меню
+   */
+  function buildWeaponHandMenu(item: DnDGameItem): DropdownMenuItem[] {
+    const mainHand: DropdownMenuItem = {
+      label: item.equipped
+        ? EQUIPMENT_MENU_LABELS.moveToMainHand
+        : EQUIPMENT_MENU_LABELS.equipMainHand,
+      icon: WEAPON_HAND_ICONS.mainHand,
+      onSelect: () =>
+        item.equipped ? moveToMainHand(item.id) : toggleEquipped(item.id),
+    };
+
+    const offHand: DropdownMenuItem = {
+      label: item.equipped
+        ? EQUIPMENT_MENU_LABELS.moveToOffHand
+        : EQUIPMENT_MENU_LABELS.equipOffHand,
+      icon: WEAPON_HAND_ICONS.offHand,
+      onSelect: () => takeInOffHand(item.id),
+    };
+
+    const unequip: DropdownMenuItem = {
+      label: EQUIPMENT_EQUIP_ACTION_LABELS.unequip,
+      icon: EQUIPMENT_EQUIP_ACTION_ICONS.unequip,
+      onSelect: () => toggleEquipped(item.id),
+    };
+
+    if (!item.equipped) {
+      return [mainHand, offHand];
+    }
+
+    return isOffHandWeapon(item) ? [unequip, mainHand] : [unequip, offHand];
   }
 
   /**
@@ -1193,14 +1272,21 @@
     // значку не всякий поймёт, что предмет им и берут в руки. Значок —
     // человечек: надевают тут и оружие, и кольцо, а рубашка обещала одежду,
     // щит же — доспех.
-    gameActions.push({
-      label: item.equipped
-        ? EQUIPMENT_EQUIP_ACTION_LABELS.unequip
-        : EQUIPMENT_EQUIP_ACTION_LABELS.equip,
-      icon: item.equipped ? 'tabler:user-off' : 'tabler:user-check',
-      disabled: isEquipDisabled(item),
-      onSelect: () => toggleEquipped(item.id),
-    });
+    // Оружию, которое можно держать во второй руке, руку называют сразу
+    if (canHoldInOffHand(item)) {
+      gameActions.push(...buildWeaponHandMenu(item));
+    } else {
+      gameActions.push({
+        label: item.equipped
+          ? EQUIPMENT_EQUIP_ACTION_LABELS.unequip
+          : EQUIPMENT_EQUIP_ACTION_LABELS.equip,
+        icon: item.equipped
+          ? EQUIPMENT_EQUIP_ACTION_ICONS.unequip
+          : EQUIPMENT_EQUIP_ACTION_ICONS.equip,
+        disabled: isEquipDisabled(item),
+        onSelect: () => toggleEquipped(item.id),
+      });
+    }
 
     // Применение — пункт предмета с эффектами «при применении»: зелье,
     // свиток, масло. Режим правки пункт не гасит: погашенный пункт молчит, а

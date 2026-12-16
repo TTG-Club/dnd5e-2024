@@ -199,6 +199,7 @@ export * from './unarmedStrike.js';
 export * from './unarmedStrikeSettings.js';
 export * from './visionUtils.js';
 export * from './weaponConditions.js';
+export * from './weaponHands.js';
 export * from './weaponMasteries.js';
 export * from './weaponOverrides.js';
 export * from './weaponProficiency.js';

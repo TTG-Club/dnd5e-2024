@@ -1835,13 +1835,34 @@ export const EQUIPMENT_EQUIP_ACTION_LABELS: Record<
   blocked: 'Уже надето другое снаряжение: доспех носят только один',
 };
 
+/** Значки пунктов меню «Надеть» и «Снять» */
+export const EQUIPMENT_EQUIP_ACTION_ICONS: Record<'equip' | 'unequip', string> =
+  {
+    equip: 'tabler:user-check',
+    unequip: 'tabler:user-off',
+  };
+
+/** Значки пунктов меню о руках оружия */
+export const WEAPON_HAND_ICONS: Record<'mainHand' | 'offHand', string> = {
+  mainHand: 'tabler:hand-stop',
+  offHand: 'tabler:hand-two-fingers',
+};
+
 /** Значки состояния предмета рядом с названием */
 export const EQUIPMENT_BADGE_LABELS: Record<
-  'equipped' | 'twoHanded' | 'attuned' | 'attunementRequired' | 'depleted',
+  | 'equipped'
+  | 'twoHanded'
+  | 'mainHand'
+  | 'offHand'
+  | 'attuned'
+  | 'attunementRequired'
+  | 'depleted',
   string
 > = {
   equipped: 'Надет',
   twoHanded: 'Двуручный хват',
+  mainHand: 'Основная рука',
+  offHand: 'Вторая рука',
   attuned: 'Настроен',
   attunementRequired: 'Нужна настройка',
   depleted: 'Закончились',
@@ -1860,9 +1881,11 @@ export const EQUIPMENT_AMMUNITION_BADGE = {
 
 /** Подсказки значков состояния предмета */
 export const EQUIPMENT_BADGE_HINTS: Record<
-  'twoHanded' | 'attuned' | 'attunementRequired' | 'depleted',
+  'twoHanded' | 'offHand' | 'attuned' | 'attunementRequired' | 'depleted',
   string
 > = {
+  offHand:
+    'Оружие во второй руке — им наносят дополнительную атаку бонусным действием. Положительный модификатор характеристики к её урону не прибавляется, отрицательный остаётся. Рука меняется в меню строки',
   depleted:
     'Количество дошло до нуля: предмет не действует, не применяется и не бьёт, пока его не пополнят — кнопкой «+» или числом',
   twoHanded:
@@ -1884,6 +1907,10 @@ export const EQUIPMENT_MENU_LABELS: Record<
   | 'ammunitionBagSeparator'
   | 'ammunitionSpendRefused'
   | 'twoHandedGrip'
+  | 'equipMainHand'
+  | 'equipOffHand'
+  | 'moveToMainHand'
+  | 'moveToOffHand'
   | 'attune'
   | 'unattune'
   | 'spendCharge'
@@ -1902,6 +1929,12 @@ export const EQUIPMENT_MENU_LABELS: Record<
   ammunitionSpendRefused: 'Боеприпас не списан',
   /** Отметка, а не действие: снята — оружием пользуются одной рукой */
   twoHandedGrip: 'Двуручный хват',
+  /** Снятое оружие надевают сразу в нужную руку */
+  equipMainHand: 'Взять в основную руку',
+  /** Вторая рука: дополнительная атака, без плюса характеристики к урону */
+  equipOffHand: 'Взять во вторую руку',
+  moveToMainHand: 'Переложить в основную руку',
+  moveToOffHand: 'Переложить во вторую руку',
   attune: 'Настроить',
   unattune: 'Снять настройку',
   spendCharge: 'Потратить заряд',
