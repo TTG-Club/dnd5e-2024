@@ -1695,6 +1695,9 @@ export const THROWN_WEAPON_PROPERTY: WeaponProperty = 'thrown';
  */
 export const VERSATILE_WEAPON_PROPERTY: WeaponProperty = 'versatile';
 
+/** Свойство «Двуручное»: оружие занимает обе руки, во вторую его не взять */
+export const TWO_HANDED_WEAPON_PROPERTY: WeaponProperty = 'two-handed';
+
 /** Свойство оружия «Фехтовальное»: по нему работает условие Скрытой атаки */
 export const FINESSE_WEAPON_PROPERTY: WeaponProperty = 'finesse';
 

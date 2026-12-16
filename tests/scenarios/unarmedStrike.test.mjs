@@ -3348,6 +3348,8 @@ async function loadStrikePaths(version, prefix) {
     resolveWeaponSaveDc: engine.resolveWeaponSaveDc,
     buildWeaponRollContext: engine.buildWeaponRollContext,
     withLoadedAmmunition: engine.withLoadedAmmunition,
+    // Мешков у бьющего нет: запас боеприпасов — его инвентарь
+    buildAmmunitionPool: (_entityId, equipment) => equipment,
     resolveUnarmedManeuverDc: engine.resolveUnarmedManeuverDc,
     buildUnarmedManeuverEffect: engine.buildUnarmedManeuverEffect,
     buildPseudoSpell: engine.buildPseudoSpell,

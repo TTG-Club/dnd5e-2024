@@ -57,12 +57,12 @@ describe('разворот ключа владения оружием', () => {
     );
   });
 
-  it('martial:light — скимитар, короткий меч, ручной арбалет', () => {
+  it('martial:light — скимитар, короткий меч, ручной арбалет, пистоль на чёрном порохе', () => {
     assert.deepEqual(
       sorted(
         engine.expandWeaponProficiencyKey('martial:light', WEAPON_BASE_TYPES),
       ),
-      ['hand-crossbow', 'scimitar', 'shortsword'],
+      ['blackpowder-pistol', 'hand-crossbow', 'scimitar', 'shortsword'],
     );
   });
 
@@ -85,6 +85,7 @@ describe('разворот ключа владения оружием', () => {
         'shortsword',
         'whip',
         'hand-crossbow',
+        'blackpowder-pistol',
       ]),
     );
 
@@ -260,6 +261,7 @@ describe('ключ по свойству в дарах (черта, предыс
     );
 
     assert.deepEqual(sorted(proficiencies.weapons), [
+      'blackpowder-pistol',
       'hand-crossbow',
       'scimitar',
       'shortsword',
@@ -269,7 +271,7 @@ describe('ключ по свойству в дарах (черта, предыс
       sorted(
         engine.collectFeatChoiceProficiencies(featData, selections).weapons,
       ),
-      ['hand-crossbow', 'scimitar', 'shortsword'],
+      ['blackpowder-pistol', 'hand-crossbow', 'scimitar', 'shortsword'],
     );
 
     engine.removeFeatChoiceSelections(proficiencies, featData, selections);

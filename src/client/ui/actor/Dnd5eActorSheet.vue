@@ -103,6 +103,7 @@
     useItemTransfer,
   } from '../../composables/useItemTransfer';
   import { usePackChoiceQueue } from '../../composables/usePackChoicePrompt';
+  import { useSheetColumnWidths } from '../../composables/useSheetColumnWidths';
   import { useSheetLayout } from '../../composables/useSheetLayout';
   import { useSheetMinimize } from '../../composables/useSheetMinimize';
   import {
@@ -132,6 +133,7 @@
   import CompendiumPickerModal from './CompendiumPickerModal.vue';
   import {
     ACTOR_SHEET_BACKGROUND_URL,
+    ACTOR_SHEET_COLUMNS,
     ACTOR_SHEET_LABELS,
     ACTOR_SHEET_LAYOUT_CLASSES,
     ACTOR_SHEET_LOG_PREFIX,
@@ -176,6 +178,7 @@
     applyGrantRemovalSelection,
     collectGrantRemovalOptions,
   } from './removal/grantRemovalPlan';
+  import SheetColumnResizeHandles from './SheetColumnResizeHandles.vue';
   import ShortRestModal from './ShortRestModal.vue';
   import {
     buildSpeciesRemovalUpdates,
@@ -368,6 +371,31 @@
   const summaryLayoutClasses = computed(() =>
     isWide.value ? SHEET_SUMMARY_WIDE_CLASSES : SHEET_SUMMARY_COMPACT_CLASSES,
   );
+
+  // Ширины колонок широкого листа: растут вместе с окном, а ручками между
+  // колонками игрок выставляет свои — лист их запоминает
+  const sheetColumnsRef = useTemplateRef<HTMLElement>('sheetColumns');
+
+  const {
+    widths: columnWidths,
+    handleOffsets: columnHandleOffsets,
+    activeHandle: activeColumnHandle,
+    startResize: startColumnResize,
+    resetWidths: resetColumnWidths,
+  } = useSheetColumnWidths(sheetColumnsRef, ACTOR_SHEET_COLUMNS);
+
+  /** Колонки сетки широкого листа; узкий лист идёт столбцом и их не задаёт */
+  const sheetColumnsStyle = computed(() => {
+    if (!isWide.value) {
+      return {};
+    }
+
+    const fixedColumns = columnWidths.value
+      .map((width) => `${width}px`)
+      .join(' ');
+
+    return { gridTemplateColumns: `${fixedColumns} minmax(0, 1fr)` };
+  });
 
   // Drag and Drop refs
   const isSpellDragOver = ref(false);
@@ -3210,10 +3238,20 @@
           <div :class="sheetLayoutClasses.content">
             <div
               v-if="localActor && isMeasured"
+              ref="sheetColumns"
               :class="sheetLayoutClasses.grid"
+              :style="sheetColumnsStyle"
             >
               <!-- Широкий лист: сводка — двумя левыми колонками -->
               <ReuseSummary v-if="isWide" />
+
+              <SheetColumnResizeHandles
+                v-if="isWide"
+                :offsets="columnHandleOffsets"
+                :active-index="activeColumnHandle"
+                @resize-start="startColumnResize"
+                @reset="resetColumnWidths"
+              />
 
               <!-- Правая колонка: характеристики и вкладки -->
               <div class="flex h-full min-w-0 flex-col">

@@ -113,6 +113,51 @@
     ]
   },
   {
+    "key": "wooden-stake",
+    "name": "Деревянный кол",
+    "nameEn": "Wooden Stake",
+    "category": "simple",
+    "rangeType": "melee",
+    "mastery": "nick",
+    "properties": [
+      "light"
+    ]
+  },
+  {
+    "key": "brass-knuckles",
+    "name": "Латунные кастеты",
+    "nameEn": "Brass Knuckles",
+    "category": "simple",
+    "rangeType": "melee",
+    "mastery": "push",
+    "properties": [
+      "light"
+    ]
+  },
+  {
+    "key": "hand-claws",
+    "name": "Наручные когти",
+    "nameEn": "Hand Claws",
+    "category": "simple",
+    "rangeType": "melee",
+    "mastery": "vex",
+    "properties": [
+      "finesse",
+      "light"
+    ]
+  },
+  {
+    "key": "punch-knife-katar",
+    "name": "Тычковый нож (Катар)",
+    "nameEn": "Punch Knife (Katar)",
+    "category": "simple",
+    "rangeType": "melee",
+    "mastery": "sap",
+    "properties": [
+      "light"
+    ]
+  },
+  {
     "key": "dart",
     "name": "Дротик",
     "nameEn": "Dart",
@@ -158,6 +203,76 @@
     "mastery": "slow",
     "properties": [
       "ammunition"
+    ]
+  },
+  {
+    "key": "bomb",
+    "name": "Бомба",
+    "nameEn": "Bomb",
+    "category": "simple",
+    "rangeType": "ranged",
+    "properties": [
+      "range"
+    ]
+  },
+  {
+    "key": "dynamite-stick",
+    "name": "Динамитная шашка",
+    "nameEn": "Dynamite Stick",
+    "category": "simple",
+    "rangeType": "ranged",
+    "properties": [
+      "range"
+    ]
+  },
+  {
+    "key": "grenade-smoke",
+    "name": "Дымовая граната",
+    "nameEn": "Grenade, Smoke",
+    "category": "simple",
+    "rangeType": "ranged",
+    "properties": [
+      "range"
+    ]
+  },
+  {
+    "key": "fire-bomb",
+    "name": "Зажигательная бомба",
+    "nameEn": "Fire Bomb",
+    "category": "simple",
+    "rangeType": "ranged",
+    "properties": [
+      "range"
+    ]
+  },
+  {
+    "key": "grenade-fragmentation",
+    "name": "Осколочная граната",
+    "nameEn": "Grenade, Fragmentation",
+    "category": "simple",
+    "rangeType": "ranged",
+    "properties": [
+      "range"
+    ]
+  },
+  {
+    "key": "gunpowder-keg",
+    "name": "Порох (бочка)",
+    "nameEn": "Gunpowder (keg)",
+    "category": "simple",
+    "rangeType": "ranged",
+    "properties": [
+      "range"
+    ]
+  },
+  {
+    "key": "gunpowder-powder-horn",
+    "name": "Порох (рожок)",
+    "nameEn": "Gunpowder (powder horn)",
+    "category": "simple",
+    "rangeType": "ranged",
+    "properties": [
+      "range"
     ]
   },
   {
@@ -444,6 +559,112 @@
     "properties": [
       "ammunition",
       "loading"
+    ]
+  },
+  {
+    "key": "automatic-rifle",
+    "name": "Автоматическая винтовка",
+    "nameEn": "Automatic Rifle",
+    "category": "martial",
+    "rangeType": "ranged",
+    "mastery": "slow",
+    "properties": [
+      "ammunition",
+      "two-handed"
+    ]
+  },
+  {
+    "key": "semiautomatic-pistol",
+    "name": "Автоматический пистолет",
+    "nameEn": "Semiautomatic Pistol",
+    "category": "martial",
+    "rangeType": "ranged",
+    "mastery": "vex",
+    "properties": [
+      "ammunition"
+    ]
+  },
+  {
+    "key": "antimatter-rifle",
+    "name": "Винтовка на антиматерии",
+    "nameEn": "Antimatter Rifle",
+    "category": "martial",
+    "rangeType": "ranged",
+    "mastery": "sap",
+    "properties": [
+      "ammunition",
+      "two-handed"
+    ]
+  },
+  {
+    "key": "shotgun",
+    "name": "Дробовик",
+    "nameEn": "Shotgun",
+    "category": "martial",
+    "rangeType": "ranged",
+    "mastery": "push",
+    "properties": [
+      "ammunition",
+      "two-handed"
+    ]
+  },
+  {
+    "key": "laser-rifle",
+    "name": "Лазерная винтовка",
+    "nameEn": "Laser Rifle",
+    "category": "martial",
+    "rangeType": "ranged",
+    "mastery": "vex",
+    "properties": [
+      "ammunition",
+      "two-handed"
+    ]
+  },
+  {
+    "key": "laser-pistol",
+    "name": "Лазерный пистолет",
+    "nameEn": "Laser Pistol",
+    "category": "martial",
+    "rangeType": "ranged",
+    "mastery": "vex",
+    "properties": [
+      "ammunition"
+    ]
+  },
+  {
+    "key": "hunting-rifle",
+    "name": "Охотничья винтовка",
+    "nameEn": "Hunting Rifle",
+    "category": "martial",
+    "rangeType": "ranged",
+    "mastery": "slow",
+    "properties": [
+      "ammunition",
+      "two-handed"
+    ]
+  },
+  {
+    "key": "blackpowder-pistol",
+    "name": "Пистоль на черном порохе",
+    "nameEn": "Blackpowder Pistol",
+    "category": "martial",
+    "rangeType": "ranged",
+    "mastery": "vex",
+    "properties": [
+      "ammunition",
+      "light",
+      "loading"
+    ]
+  },
+  {
+    "key": "revolver",
+    "name": "Револьвер",
+    "nameEn": "Revolver",
+    "category": "martial",
+    "rangeType": "ranged",
+    "mastery": "sap",
+    "properties": [
+      "ammunition"
     ]
   }
 ]

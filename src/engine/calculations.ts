@@ -8,6 +8,7 @@
 import type { BaseActor, BaseCreature, DistanceUnit } from '@vtt/shared';
 
 import type {
+  EffectFlagKey,
   ResolvedActorStats,
   WeaponConditionalBonus,
 } from './activeEffectTypes.js';
@@ -65,11 +66,13 @@ import {
   normalizeCreatureSize,
   normalizeSpellUsesRecovery,
   SKILL_ABILITY_MAP,
+  TWO_HANDED_WEAPON_PROPERTY,
   VERSATILE_WEAPON_PROPERTY,
 } from './consts.js';
 import { stampCounterIds } from './counterIds.js';
 import { stampCreatureActionIds } from './creatureActionIds.js';
 import { normalizeCreatureInitiative } from './creatureInitiative.js';
+import { normalizeCreatureSizeOptions } from './creatureSizeChoice.js';
 import {
   ensureCreatureSpellsInBlocks,
   normalizeCreatureSpellcastingBlocks,
@@ -96,6 +99,7 @@ import {
   getProficiencyBonusBreakdown,
   parseProficiencySettings,
 } from './proficiencyBonus.js';
+import { UNARMED_STRIKE_BASE_TYPE } from './unarmedStrike.js';
 import { weaponMatchesConditionParts } from './weaponConditions.js';
 import {
   applyWeaponOverrideToDamageParts,
@@ -685,6 +689,16 @@ export const WEAPON_INACTIVE_CUSTOM_BONUS_NOTE = 'не действует';
 export const WEAPON_NO_PROFICIENCY_NOTE = 'нет владения';
 
 /**
+ * Флаг эффекта, возвращающий модификатор характеристики в урон оружия во
+ * второй руке: боевой стиль «Сражение двумя оружиями».
+ */
+export const OFF_HAND_ABILITY_DAMAGE_FLAG: EffectFlagKey =
+  'offHand.abilityDamage';
+
+/** Пометка строки характеристики в уроне оружия во второй руке */
+export const WEAPON_OFF_HAND_NOTE = 'вторая рука';
+
+/**
  * Числа листа, от которых считаются свои бонусы атаки и урона оружия и
  * безоружного удара. Бросок идёт после листа, поэтому здесь известно всё:
  * уровни, хиты (максимум с эффектами) и итоги навыков — из итоговых статов.
@@ -1082,7 +1096,23 @@ export function describeWeaponDamage(
   const abilityKey = resolveWeaponDamageAbility(actor, weapon, resolvedStats);
 
   if (abilityKey) {
-    parts.push(getWeaponAbilityPart(abilityKey, actor, resolvedStats, weapon));
+    const abilityPart = getWeaponAbilityPart(
+      abilityKey,
+      actor,
+      resolvedStats,
+      weapon,
+    );
+
+    // Атака второй рукой: плюс характеристики в урон не идёт, минус остаётся.
+    // Строка стоит в разборе с нулём и пометкой — иначе пропавший бонус
+    // выглядел бы ошибкой листа
+    parts.push(
+      abilityPart.value > 0
+        && isOffHandWeapon(weapon)
+        && !resolvedStats?.activeFlags.has(OFF_HAND_ABILITY_DAMAGE_FLAG)
+        ? { ...abilityPart, value: 0, note: WEAPON_OFF_HAND_NOTE }
+        : abilityPart,
+    );
   }
 
   parts.push(
@@ -1242,7 +1272,43 @@ export function withWeaponGrip(
   weapon: DnDGameItem,
   grip: WeaponGrip,
 ): DnDGameItem {
-  return { ...weapon, twoHandedGrip: grip === 'twoHanded' };
+  // Двумя руками держат одно оружие: отметка второй руки с таким хватом
+  // несовместима
+  return grip === 'twoHanded' && weapon.offHand
+    ? { ...weapon, twoHandedGrip: true, offHand: false }
+    : { ...weapon, twoHandedGrip: grip === 'twoHanded' };
+}
+
+/**
+ * Можно ли держать предмет во второй руке: это оружие без свойства
+ * «Двуручное». Свойство «Лёгкое» не требуется — черта «Мастер двух оружий»
+ * разрешает и другое оружие, а выбор остаётся за игроком.
+ *
+ * @param item - предмет инвентаря
+ * @returns `true`, если предмету можно поставить отметку второй руки
+ */
+export function canHoldInOffHand(item: DnDGameItem): boolean {
+  return (
+    item.type === 'weapon'
+    && item.baseType !== UNARMED_STRIKE_BASE_TYPE
+    && !item.weaponProperties?.includes(TWO_HANDED_WEAPON_PROPERTY)
+  );
+}
+
+/**
+ * Держат ли оружие во второй руке: отметка стоит, оружию она доступна и оно
+ * надето. Снятое оружие в руке не держат: переданное другому или убранное в
+ * мешок оружие снимается без листа, и отметка на нём не должна резать урон.
+ *
+ * @param weapon - оружие
+ * @returns `true` у оружия во второй руке
+ */
+export function isOffHandWeapon(weapon: DnDGameItem): boolean {
+  return (
+    Boolean(weapon.offHand)
+    && Boolean(weapon.equipped)
+    && canHoldInOffHand(weapon)
+  );
 }
 
 /**
@@ -1559,6 +1625,32 @@ function parseSkillProficiencies(
 }
 
 /**
+ * Языки персонажа из сырого поля `proficiencies`. Общий язык — стартовый по
+ * правилам: у персонажа без списка языков он есть, а вот пустой список в
+ * записи — уже осознанный выбор, и его не трогаем.
+ *
+ * @param proficiencies - сырое значение поля `proficiencies`
+ * @returns названия языков как в записи (нестроковые элементы отброшены)
+ */
+export function parseActorLanguages(proficiencies: unknown): string[] {
+  const source = isRecord(proficiencies) ? proficiencies : {};
+
+  return 'languages' in source ? parseStringList(source.languages) : ['Общий'];
+}
+
+/**
+ * Языки существа из сырого поля `system`: без списка — языков нет.
+ *
+ * @param creatureSystem - сырое значение поля `system` существа
+ * @returns названия языков как в записи (нестроковые элементы отброшены)
+ */
+export function parseCreatureLanguages(creatureSystem: unknown): string[] {
+  return isRecord(creatureSystem)
+    ? parseStringList(creatureSystem.languages)
+    : [];
+}
+
+/**
  * Разбирает владения актёра.
  *
  * @param value - сырое значение поля `proficiencies`
@@ -1573,10 +1665,7 @@ function parseLegacyProficiencies(value: unknown): DnDProficiencies {
     weaponMasteries: parseStringList(source.weaponMasteries),
     masteryProperties: parseStringList(source.masteryProperties),
     tools: parseStringList(source.tools),
-    // Общий язык — стартовый по правилам: у актёра без списка языков он есть,
-    // а вот пустой список в записи — уже осознанный выбор, и его не трогаем
-    languages:
-      'languages' in source ? parseStringList(source.languages) : ['Общий'],
+    languages: parseActorLanguages(source),
     savingThrows: Array.isArray(source.savingThrows)
       ? source.savingThrows.filter(isAbilityType)
       : [],
@@ -1988,6 +2077,16 @@ export function normalizeCreature(creature: BaseCreature): void {
   // (`'Medium'`, пусто, не строка) — приводим к канону здесь, чтобы дальше
   // по системе он был валиден: на нём завязан масштаб токена на сцене.
   system.size = normalizeCreatureSize(system.size);
+
+  // Размеры на выбор («Средний или Маленький»): негодный список снимается,
+  // иначе существо спрашивало бы о размере, из которого выбрать нельзя
+  const sizeOptions = normalizeCreatureSizeOptions(system.sizeOptions);
+
+  if (sizeOptions) {
+    system.sizeOptions = sizeOptions;
+  } else {
+    delete system.sizeOptions;
+  }
 
   // Заполняем отсутствующие поля
   if (!isRecord(system.defenses)) {

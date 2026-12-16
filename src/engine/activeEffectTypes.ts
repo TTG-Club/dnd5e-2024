@@ -242,6 +242,13 @@ export const ATTACKS_AGAINST_KEY = 'attacksAgainst';
  */
 export const CONCENTRATION_SAVE_KEY = 'save.concentration';
 
+/**
+ * Ключ прибавки ко всем шести спасброскам характеристик разом («Камень
+ * удачи»). Концентрация — тот же спасбросок Телосложения, она его получает;
+ * спасбросок от смерти — нет: у него своя строка.
+ */
+export const ALL_SAVES_KEY = 'save.all';
+
 /** Ключ прибавки к спасброскам от смерти */
 export const DEATH_SAVE_KEY = 'deathSave';
 
@@ -637,6 +644,7 @@ export function isOptionValueKey(key: string): boolean {
 export type EffectTargetKey =
   | `ability.${AbilityType}`
   | `save.${AbilityType}`
+  | typeof ALL_SAVES_KEY
   | typeof CONCENTRATION_SAVE_KEY
   | typeof DEATH_SAVE_KEY
   | `skill.${SkillType}`
@@ -758,6 +766,7 @@ export const EFFECT_TARGET_SUGGESTIONS: Array<{
   { value: 'ability.charisma', label: 'Харизма (Очки)' },
 
   // Спасброски
+  { value: ALL_SAVES_KEY, label: 'Все спасброски' },
   { value: 'save.strength', label: 'Спасбросок (Сила)' },
   { value: 'save.dexterity', label: 'Спасбросок (Ловкость)' },
   { value: 'save.constitution', label: 'Спасбросок (Телосложение)' },
@@ -2200,6 +2209,7 @@ export type EffectFlagKey =
   | 'actions.noOpportunityAttack'
   | 'hide.bonusAction'
   | 'unarmed.bonusAction'
+  | 'offHand.abilityDamage'
   | 'spellcasting.blocked'
   | 'spellcasting.noVerbal'
   | 'spellcasting.noMagicAction'
@@ -2348,6 +2358,8 @@ const BASE_EFFECT_FLAG_LABELS: Record<
     'Засада бонусным действием (Хитрое действие, Проворный побег)',
   'unarmed.bonusAction':
     'Безоружный удар бонусным действием в свой ход (Боевые искусства)',
+  'offHand.abilityDamage':
+    'Модификатор характеристики идёт в урон оружия во второй руке (Сражение двумя оружиями)',
   'spellcasting.blocked': 'Не может накладывать заклинания',
   'spellcasting.noVerbal':
     'Не может накладывать заклинания с вербальным компонентом',
@@ -3585,7 +3597,8 @@ export interface ActiveEffect extends BaseActiveEffect {
   /**
    * Складывается с одноимёнными: повторное наложение не заменяет прежнее, а
    * ложится рядом («урон кумулятивный», «каждое попадание — ещё −1 к КД»).
-   * Без поля действует общее правило: одноимённый эффект обновляется.
+   * Без поля действует общее правило: из одноимённых остаётся самый сильный по
+   * кругу каста, при равной силе новый обновляет прежний.
    */
   stackable?: true;
 

@@ -30,7 +30,7 @@ import { hasInventory } from './entityGuards.js';
 import { isDnDGameItem } from './itemSchemas.js';
 
 /** Префикс идентификатора предмета инвентаря */
-const INVENTORY_ITEM_ID_PREFIX = 'eq';
+export const INVENTORY_ITEM_ID_PREFIX = 'eq';
 
 /** Обе стороны переноса в обновлённом виде */
 export interface ItemTransferResult {

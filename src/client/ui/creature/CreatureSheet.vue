@@ -89,6 +89,7 @@
     useItemTransfer,
   } from '../../composables/useItemTransfer';
   import { useResolvedStats } from '../../composables/useResolvedStats';
+  import { useSheetColumnWidths } from '../../composables/useSheetColumnWidths';
   import { useSheetLayout } from '../../composables/useSheetLayout';
   import { useSheetMinimize } from '../../composables/useSheetMinimize';
   import { useWorldSheetSync } from '../../composables/useWorldSheetSync';
@@ -127,12 +128,14 @@
   import ExhaustionPanel from '../actor/ExhaustionPanel.vue';
   import LanguageProficiencyModal from '../actor/LanguageProficiencyModal.vue';
   import SavingThrowSettingsModal from '../actor/SavingThrowSettingsModal.vue';
+  import SheetColumnResizeHandles from '../actor/SheetColumnResizeHandles.vue';
   import SheetSettingsGear from '../actor/SheetSettingsGear.vue';
   import SheetTabs from '../actor/SheetTabs.vue';
   import SkillSettingsModal from '../actor/SkillSettingsModal.vue';
   import { formatSignedNumber } from '../actor/utils/formatSignedNumber';
   import { getSheetBlockClass } from '../actor/utils/sheetBlockClass';
   import {
+    CREATURE_SHEET_COLUMNS,
     CREATURE_SHEET_DEFAULT_TAB_ID,
     CREATURE_SHEET_LABELS,
     CREATURE_SHEET_LAYOUT_CLASSES,
@@ -334,6 +337,27 @@
   const sheetFrameClass = computed(() =>
     isWide.value ? SHEET_FRAME_CLASSES.wide : SHEET_FRAME_CLASSES.compact,
   );
+
+  // Ширина сводки широкого листа: растёт вместе с окном, а ручкой справа от
+  // неё игрок выставляет свою — лист её запоминает
+  const sheetColumnsRef = useTemplateRef<HTMLElement>('sheetColumns');
+
+  const {
+    widths: columnWidths,
+    handleOffsets: columnHandleOffsets,
+    activeHandle: activeColumnHandle,
+    startResize: startColumnResize,
+    resetWidths: resetColumnWidths,
+  } = useSheetColumnWidths(sheetColumnsRef, CREATURE_SHEET_COLUMNS);
+
+  /** Ширина сводки; на узком листе сводка во вкладке и тянется во всю ширину */
+  const summaryColumnStyle = computed(() => {
+    const [summaryWidth] = columnWidths.value;
+
+    return isWide.value && summaryWidth !== undefined
+      ? { width: `${summaryWidth}px` }
+      : {};
+  });
 
   // Вкладки: «Основное» есть только у узкого листа — в ней живёт сводка
   const tabs = computed<SheetTabEntry[]>(() => {
@@ -676,7 +700,15 @@
 
   function handleSystemUpdate(updates: Partial<DnDCreature['system']>) {
     if (localCreature.value) {
+      const previousSize = localCreature.value.system.size;
+
       Object.assign(localCreature.value.system, updates);
+
+      // Размер сменили руками — выбор из размеров статблока этим сделан, и
+      // существо о нём больше не спрашивает
+      if (updates.size && updates.size !== previousSize) {
+        delete localCreature.value.system.sizeOptions;
+      }
 
       // Размер существа и масштаб его токена — одна величина. Без этой
       // синхронизации выбранный «Огромный» остаётся токеном 1×1 на сцене, а
@@ -1849,6 +1881,7 @@
     <div
       v-if="localCreature"
       :class="sheetLayoutClasses.summary"
+      :style="summaryColumnStyle"
     >
       <div :class="sheetLayoutClasses.summaryBlocks">
         <!-- Боевой блок: КД, ХП, Скорость -->
@@ -2379,10 +2412,19 @@
           <div :class="sheetLayoutClasses.content">
             <div
               v-if="isMeasured"
+              ref="sheetColumns"
               :class="sheetLayoutClasses.columns"
             >
               <!-- Широкий лист: сводка — левой колонкой -->
               <ReuseSummary v-if="isWide" />
+
+              <SheetColumnResizeHandles
+                v-if="isWide"
+                :offsets="columnHandleOffsets"
+                :active-index="activeColumnHandle"
+                @resize-start="startColumnResize"
+                @reset="resetColumnWidths"
+              />
 
               <!-- Правая колонка -->
               <div class="flex min-w-0 flex-1 flex-col gap-4">

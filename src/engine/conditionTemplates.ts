@@ -27,7 +27,10 @@ import type { SkillType } from './types.js';
 
 import { generateId } from '@vtt/shared';
 
-import { DEFAULT_EFFECT_CHANGE_PRIORITY } from './activeEffectTypes.js';
+import {
+  DEFAULT_EFFECT_CHANGE_PRIORITY,
+  isEffectDormant,
+} from './activeEffectTypes.js';
 import { DEATH_CONDITION_KEY, isCanonConditionKey } from './conditionKeys.js';
 import { readWorldConditions } from './conditionRegistry.js';
 import {
@@ -823,8 +826,37 @@ export function resolveEffectConditionKey(
 }
 
 /**
- * Несёт ли эффект состояние самой сущности. Аура, которая раздаёт состояние
- * другим, не в счёт: носителя она не метит.
+ * Настроенный ли это эффект, а не наложенное состояние: у применения и
+ * включения есть кнопка или переключатель, у ауры — радиус и круг
+ * получателей. Готовое состояние внутри не делает их наложенным состоянием:
+ * «Гнев природы» хранит «Опутанного» для целей, и снятие состояния с самого
+ * паладина не должно уносить его кнопку.
+ *
+ * @param effect - эффект сущности
+ * @returns `true` для применения, включения и ауры
+ */
+export function isConfiguredEffect(effect: ActiveEffect): boolean {
+  return effect.activation !== undefined || effect.aura !== undefined;
+}
+
+/**
+ * Метит ли эффект состоянием самого носителя. Не метят аура, которая раздаёт
+ * состояние другим, и спящий шаблон применения или включения: в нём
+ * состояние ждёт кнопки, а не действует.
+ *
+ * @param effect - эффект сущности
+ * @returns `true`, если состояние эффекта (если оно есть) лежит на носителе
+ */
+export function isConditionOnHolder(effect: ActiveEffect): boolean {
+  if (effect.aura && !effect.aura.applyToSelf) {
+    return false;
+  }
+
+  return !(effect.activation !== undefined && isEffectDormant(effect));
+}
+
+/**
+ * Несёт ли эффект состояние самой сущности (см. {@link isConditionOnHolder}).
  *
  * @param effect - активный эффект сущности
  * @param conditionKey - ключ состояния
@@ -835,8 +867,27 @@ export function isOwnConditionEffect(
   conditionKey: ConditionRef,
 ): boolean {
   return (
-    !(effect.aura && !effect.aura.applyToSelf)
+    isConditionOnHolder(effect)
     && resolveEffectConditionKey(effect) === conditionKey
+  );
+}
+
+/**
+ * Список эффектов без наложенного состояния. Шаблоны применения, включения и
+ * ауры с этим состоянием — не наложенное состояние, снятие их не трогает: у
+ * них своя строка с удалением.
+ *
+ * @param effects - эффекты сущности
+ * @param key - ключ снимаемого состояния
+ * @returns эффекты, которые остаются
+ */
+export function dropConditionEffects(
+  effects: readonly ActiveEffect[],
+  key: ConditionRef,
+): ActiveEffect[] {
+  return effects.filter(
+    (effect) =>
+      isConfiguredEffect(effect) || resolveEffectConditionKey(effect) !== key,
   );
 }
 

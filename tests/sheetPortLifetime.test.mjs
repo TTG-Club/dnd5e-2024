@@ -84,7 +84,18 @@ describe('удар с листа после ухода вкладки', () => {
     const spendShotAmmunition = await loadHandler(
       USE_PATH,
       'spendShotAmmunition',
-      { changeEntityEquipment, spendAmmunition: engine.spendAmmunition },
+      {
+        changeEntityEquipment,
+        spendAmmunition: engine.spendAmmunition,
+        useWorldEntities: () => ({
+          findCurrentDndEntity: (entityId) => world.get(entityId),
+        }),
+        // Мешков у лучника нет — стрела в инвентаре листа
+        findAmmunitionBag: () => undefined,
+        consumeBagAmmunition: () => {
+          throw new Error('стрела из листа не идёт в ядро');
+        },
+      },
     );
 
     const createWeaponAttackPort = await loadHandler(

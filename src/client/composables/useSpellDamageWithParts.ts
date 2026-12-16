@@ -48,6 +48,7 @@ import {
   joinChatDetail,
   limitEntityHealing,
   mergeAppliedEffects,
+  pickLandedEffects,
   pickRowTarget,
   recordDamageHit,
   resolveEntityCurrentHp,
@@ -200,8 +201,8 @@ export function useSpellDamageWithParts() {
       const appliedEffects: string[] = [];
 
       if (effectsToApply && effectsToApply.length > 0) {
-        // Один и тот же статус не стакается: повтор ЗАМЕНЯЕТ прежний (5e 2024,
-        // «самый недавний/сильный»); разные эффекты складываются.
+        // Один и тот же статус не стакается (5e 2024): действует самый сильный
+        // по кругу каста, при равной силе — самый недавний; разные складываются.
         const instantiated = effectsToApply.map((effect): ActiveEffect =>
           withInitializedDuration({
             ...effect,
@@ -215,7 +216,11 @@ export function useSpellDamageWithParts() {
           instantiated,
         );
 
-        for (const effect of instantiated) {
+        // Отброшенный более сильным одноимённым в карточку не попадает
+        for (const effect of pickLandedEffects(
+          updatedEntity.activeEffects,
+          instantiated,
+        )) {
           appliedEffects.push(effect.name);
         }
       }

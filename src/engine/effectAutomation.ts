@@ -80,12 +80,46 @@ export function effectIdentityKey(effect: ActiveEffect): string {
 }
 
 /**
+ * Сильнее ли лежащий на цели одноимённый эффект нового — тогда новое наложение
+ * не ложится. Правило 2024 «Combining Game Effects»: из одноимённых действует
+ * самый сильный, при равной силе — самый недавний.
+ *
+ * Сила меряется кругом каста: другой меры, общей для всех эффектов, нет.
+ * Эффект своего же наложившего всегда обновляется — повтор своего каста
+ * меньшим кругом заменяет прежний, а не теряется (прежний каст и так кончается).
+ *
+ * @param existing - эффект, уже лежащий на цели
+ * @param incoming - накладываемый эффект с той же идентичностью
+ * @returns `true`, если лежащий сильнее и новый надо отбросить
+ */
+function outranksIncoming(
+  existing: ActiveEffect,
+  incoming: ActiveEffect,
+): boolean {
+  if (
+    existing.sourceActorId === undefined
+    || incoming.sourceActorId === undefined
+    || existing.sourceActorId === incoming.sourceActorId
+  ) {
+    return false;
+  }
+
+  if (existing.castLevel === undefined || incoming.castLevel === undefined) {
+    return false;
+  }
+
+  return existing.castLevel > incoming.castLevel;
+}
+
+/**
  * Сливает накладываемые эффекты в список цели по правилу D&D 5e 2024
  * «Combining Game Effects»: РАЗНЫЕ эффекты складываются (стакаются), а эффекты
- * с тем же именем/`conditionKey` НЕ дублируются — новое наложение ЗАМЕНЯЕТ
- * прежнее (обновляет длительность и берёт более новую/сильную версию,
- * «применяется самый недавний»). Дубли внутри самой пачки тоже схлопываются
- * (побеждает последний). Отключённые эффекты на цели не трогаются.
+ * с тем же именем/`conditionKey` НЕ дублируются. Действует самый сильный:
+ * одноимённый эффект другого наложившего, сотворённый БОЛЕЕ ВЫСОКИМ кругом,
+ * остаётся, а новое наложение не ложится. При равной силе (или когда силу не
+ * сравнить) новое ЗАМЕНЯЕТ прежнее — «применяется самый недавний». Дубли
+ * внутри самой пачки тоже схлопываются (побеждает последний). Отключённые
+ * эффекты на цели не трогаются.
  *
  * @param current - активные эффекты цели (не мутируется)
  * @param incoming - накладываемые эффекты (уже инстанцированные, со своими id)
@@ -111,16 +145,49 @@ export function mergeAppliedEffects(
     dedupedIncoming.unshift(effect);
   }
 
+  // Новый не ложится, если на цели уже лежит одноимённый сильнее него
+  const activeByKey = new Map<string, ActiveEffect>();
+
+  for (const effect of current) {
+    if (!effect.disabled) {
+      activeByKey.set(effectIdentityKey(effect), effect);
+    }
+  }
+
+  const landing = dedupedIncoming.filter((effect) => {
+    const existing = activeByKey.get(effectIdentityKey(effect));
+
+    return existing === undefined || !outranksIncoming(existing, effect);
+  });
+
   // Из текущих убираем активные, которые заменяются новыми; отключённые не трогаем
   const replacedKeys = new Set(
-    dedupedIncoming.map((effect) => effectIdentityKey(effect)),
+    landing.map((effect) => effectIdentityKey(effect)),
   );
 
   const kept = current.filter(
     (effect) => effect.disabled || !replacedKeys.has(effectIdentityKey(effect)),
   );
 
-  return [...kept, ...dedupedIncoming];
+  return [...kept, ...landing];
+}
+
+/**
+ * Какие из накладываемых эффектов действительно легли после
+ * {@link mergeAppliedEffects}: одноимённый слабее лежащего отбрасывается, и
+ * карточка в чате не должна называть его наложенным.
+ *
+ * @param merged - список эффектов цели после слияния
+ * @param incoming - эффекты, которые пытались наложить
+ * @returns легшие эффекты в порядке `incoming`
+ */
+export function pickLandedEffects(
+  merged: readonly ActiveEffect[],
+  incoming: readonly ActiveEffect[],
+): ActiveEffect[] {
+  const mergedIds = new Set(merged.map((effect) => effect.id));
+
+  return incoming.filter((effect) => mergedIds.has(effect.id));
 }
 
 /**

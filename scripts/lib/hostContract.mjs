@@ -33,10 +33,12 @@ import { HOST_SHARED_PACKAGE } from './serverBuildOptions.mjs';
  * `@vtt/shared`. 2.1.0 — контракт VTTG 0.9.971: свои системы мер мира
  * (пересчёт через клетку, `convertDistanceByCells`, подписи единиц меры) и
  * стандартная клетка своей единицы в сетке сцены (`standardCell`). 2.2.0 —
- * контракт VTTG 0.9.1060: свои значки системы (`api.registerIcons`). Поднимать
+ * контракт VTTG 0.9.1060: свои значки системы (`api.registerIcons`). 2.9.0 —
+ * трата предмета из хранилища игроком (`itemStorageService.consumeItem`):
+ * выстрел стрелой из колчана, контракт VTTG 1.0.134. Поднимать
  * вместе с `minimum`, когда новая версия ядра меняет контракт.
  */
-export const HOST_CONTRACT_VERSION = '2.2.0';
+export const HOST_CONTRACT_VERSION = '2.9.0';
 
 /** Манифест контракта в соседнем чекауте приложения (относительно корня). */
 const HOST_CONTRACT_MANIFEST = '../vttg/packages/shared/host-contract.json';

@@ -45,6 +45,7 @@ import type {
   SpellSchool,
   SpellTargetType,
 } from './spellTypes.js';
+import type { StartingEquipmentItem } from './startingEquipment.js';
 import type {
   AbilityType,
   DamagePart,
@@ -165,8 +166,9 @@ export interface WeaponBaseTypeDefinition {
   /** Ключ оружейного приёма этого вида оружия */
   mastery?: string;
   /**
-   * Свойства вида по таблице оружия PHB 2024 (ключи `weapon-properties`). По
-   * ним разворачивается владение «по свойству» (`martial:finesse` у плута).
+   * Свойства вида так, как их записала книга вида на сайте (ключи
+   * `weapon-properties`). По ним разворачивается владение «по свойству»
+   * (`martial:finesse` у плута).
    * Необязательно: вид из модуля без свойств такому владению просто не
    * подходит.
    */
@@ -333,6 +335,11 @@ export interface DnDGameItem extends BaseGameItem {
   /** Универсальное оружие держится двумя руками (только для versatile) */
   twoHandedGrip?: boolean;
   /**
+   * Оружие держат во второй руке: им наносят дополнительную атаку свойства
+   * «Лёгкое», и положительный модификатор характеристики в её урон не идёт
+   */
+  offHand?: boolean;
+  /**
    * Кем предмет выдан стартовым снаряжением. По этой пометке окно удаления
    * класса или предыстории предлагает забрать выданное. Поля нет у предметов,
    * добытых иначе, и у выданных до его появления.
@@ -464,6 +471,12 @@ export interface DnDGameItem extends BaseGameItem {
    * складывать другие предметы. Нет поля — обычный предмет. См. {@link ItemContainer}.
    */
   container?: ItemContainer;
+  /**
+   * Состав набора («Набор путешественника»): что в нём лежит. Есть поле —
+   * предмет открывается как мешок, и при первом открытии состав ложится
+   * внутрь, а поле снимается. Читать через `readKitContents`.
+   */
+  contents?: StartingEquipmentItem[];
   // --- Feature-specific (только для type === 'feat') ---
   /** Можно ли выбрать черту повторно */
   repeatable?: boolean;

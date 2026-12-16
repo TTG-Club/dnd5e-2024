@@ -6,6 +6,7 @@ import type {
   CompendiumValueFormatter,
   ConditionDefinition,
   CustomArea,
+  DiagonalRule,
   DiceRollData,
   DistanceUnit,
   EffectAura,
@@ -16,6 +17,7 @@ import type {
   ItemStorageFitInput,
   ItemStorageVerdict,
   MeasurementTemplate,
+  MovementDiagonalRuleContext,
   MovementModes,
   SceneEntity,
   ScenePoint3d,
@@ -27,8 +29,10 @@ import type {
   SystemDistanceSubject,
   SystemEntityHeight,
   SystemGridDefaults,
+  SystemLanguage,
   SystemRelatedTriggerResult,
   SystemRollResult,
+  SystemSettingDefinition,
   SystemTokenMovement,
   SystemTriggerContext,
   SystemUnsupportedContext,
@@ -42,6 +46,7 @@ import type {
 
 import type { ActiveEffect, EffectSaveTiming } from './activeEffectTypes.js';
 import type { BackgroundDefinition } from './backgroundTypes.js';
+import type { CoinAmounts, CoinDenomination } from './currencyTransfer.js';
 import type { DndCombatState } from './damageApplication.js';
 import type { DamageHit } from './damageHits.js';
 import type { DamageApplyResult } from './damageUtils.js';
@@ -134,10 +139,10 @@ import {
 import { DEATH_CONDITION_KEY } from './conditionKeys.js';
 import {
   buildConditionActiveEffect,
+  dropConditionEffects,
   getConditionEntry,
   isOwnConditionEffect,
   listConditions,
-  resolveEffectConditionKey,
 } from './conditionTemplates.js';
 import {
   BASE_UNARMORED_AC,
@@ -147,6 +152,12 @@ import {
   DND_SECONDS_PER_ROUND,
   RARITY_LABELS,
 } from './consts.js';
+import {
+  getEntityCoins,
+  giveCoinsToEntity,
+  listCoinDenominations,
+  takeCoinsFromEntity,
+} from './currencyTransfer.js';
 import {
   applyCombatState as applyCombatStateImpl,
   applyEffectsToEntity as applyEffectsToEntityImpl,
@@ -237,6 +248,7 @@ import {
   takeItemFromEntity as takeItemFromEntityImpl,
   transferItem,
 } from './itemTransfer.js';
+import { listEntityLanguages, listReferenceLanguages } from './languages.js';
 import {
   buildMovementModes,
   resolveJumpDistances,
@@ -260,6 +272,10 @@ import { SPELL_SCHOOL_LABELS } from './spellTypes.js';
 import { damagePartIsHealing } from './spellUtils.js';
 import { parseSystemClientEvent } from './systemClientEvents.js';
 import { SYSTEM_ID } from './systemId.js';
+import {
+  pickMovementDiagonalRule,
+  SYSTEM_SETTING_DEFINITIONS,
+} from './systemSettings.js';
 import {
   isPointInTemplate as isPointInTemplateGeometry,
   isPointInTemplateVolume,
@@ -1946,7 +1962,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.1.0';
+  readonly version = '1.1.18';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2076,6 +2092,28 @@ export class Dnd5eVttSystem implements VttSystem {
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   getRulesCellSize(): number {
     return RULES_FEET_PER_CELL;
+  }
+
+  /**
+   * Варианты правил, которые мастер включает для мира: ядро рисует их в окне
+   * настроек и хранит значения. Каждый раз отдаётся новый список — объявления
+   * системы ядро вправе дополнять и править у себя.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getSystemSettings(): SystemSettingDefinition[] {
+    return SYSTEM_SETTING_DEFINITIONS.map((definition) => ({ ...definition }));
+  }
+
+  /**
+   * Правило диагоналей для хода фишки и линейки (VTTG 1.0.95+): вариант правил
+   * «5-10-5-10 футов» по настройке мира. Дальности атак, шаблоны и ауры ядро
+   * по-прежнему считает по правилу сцены.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getMovementDiagonalRule(
+    context: MovementDiagonalRuleContext,
+  ): DiagonalRule | undefined {
+    return pickMovementDiagonalRule(context);
   }
 
   /**
@@ -3242,6 +3280,57 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
+   * Номиналы монет для сундуков и мешков хоста: мм, см, эм, зм, пм.
+   *
+   * @returns номиналы от мелкой монеты к крупной
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getCurrencyDenominations(): CoinDenomination[] {
+    return listCoinDenominations();
+  }
+
+  /**
+   * Сколько монет у сущности — подсказка окна хранилища.
+   *
+   * @param entity - сущность
+   * @returns монеты по номиналам
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getEntityCurrency(entity: SceneEntity): Record<string, number> {
+    return getEntityCoins(entity);
+  }
+
+  /**
+   * Забирает монеты у сущности — половина переноса монет в хранилище.
+   *
+   * @param entity - сущность
+   * @param amounts - сколько каких монет
+   * @returns копия сущности либо `null`, если монет не хватает
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  takeCurrencyFromEntity(
+    entity: SceneEntity,
+    amounts: CoinAmounts,
+  ): SceneEntity | null {
+    return takeCoinsFromEntity(entity, amounts);
+  }
+
+  /**
+   * Отдаёт монеты сущности — половина переноса монет из хранилища.
+   *
+   * @param entity - сущность
+   * @param amounts - сколько каких монет
+   * @returns копия сущности либо `null`, если кошелька нет
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  giveCurrencyToEntity(
+    entity: SceneEntity,
+    amounts: CoinAmounts,
+  ): SceneEntity | null {
+    return giveCoinsToEntity(entity, amounts);
+  }
+
+  /**
    * Может ли предмет стать мешком: у него есть поле контейнера.
    *
    * @param item - предмет
@@ -3404,9 +3493,9 @@ export class Dnd5eVttSystem implements VttSystem {
     const effects = activeEffects.filter(isActiveEffect);
 
     if (this.isConditionActive(effects, conditionKey)) {
-      return effects.filter(
-        (effect) => resolveEffectConditionKey(effect) !== conditionKey,
-      );
+      // Шаблоны «Гнева природы» и ауры с тем же состоянием не снимаются:
+      // иначе снятие «Опутанного» с паладина уносит кнопку его умения
+      return dropConditionEffects(effects, condition.key);
     } else {
       // Единый источник правды: builder проставляет conditionKey,
       // conditionImmunities и динамические changes Истощения.
@@ -3647,6 +3736,28 @@ export class Dnd5eVttSystem implements VttSystem {
       customImage: condition.customImage,
       overlay: condition.overlay,
     }));
+  }
+
+  /**
+   * Все языки справочника системы: стандартные, затем редкие.
+   *
+   * @returns языки справочника (`id` и `label` — название языка)
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getLanguages(): SystemLanguage[] {
+    return listReferenceLanguages();
+  }
+
+  /**
+   * Языки, которые знает персонаж или существо. На любой непонятный вход —
+   * пустой список, без исключений.
+   *
+   * @param entity - сущность (персонаж или существо)
+   * @returns языки сущности без повторов
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getEntityLanguages(entity: SceneEntity): SystemLanguage[] {
+    return listEntityLanguages(entity);
   }
 }
 

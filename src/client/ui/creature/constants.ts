@@ -19,13 +19,18 @@ import type {
   SpellUsesRecovery,
 } from '@vtt/shared/system/dnd.js';
 
+import type { SheetColumnsConfig } from '../../composables/useSheetColumnWidths';
+
 import {
   isCreatureSpellPoolMode,
   isCreatureSpellRestMode,
   pluralizePrice,
 } from '@vtt/shared/system/dnd.js';
 
-import { SHEET_ROW_TOOLTIP_LINE_BREAK } from '../actor/constants';
+import {
+  SHEET_ROW_TOOLTIP_LINE_BREAK,
+  SHEET_SUMMARY_COLUMN_MIN_WIDTH_REM,
+} from '../actor/constants';
 
 /**
  * Подпись основы бонуса мастерства существа: у него нет уровней, и по правилам
@@ -922,6 +927,11 @@ export const CREATURE_DAMAGE_CHOICE_LABELS = {
  */
 export const CREATURE_NO_ALIGNMENT = 'Без мировоззрения';
 
+/** Подписи вопроса о размере существа со статблоком «Средний или Маленький» */
+export const CREATURE_SIZE_CHOICE_LABELS = {
+  question: 'Какого размера это существо?',
+} as const;
+
 /**
  * Подписи окна настроек, свои у листа существа. Всё остальное окно общее с
  * листом персонажа и берётся из `TOKEN_SETTINGS_LABELS`.
@@ -938,7 +948,8 @@ export const CREATURE_SETTINGS_LABELS = {
  * Раскладка листа существа. `content` — поле содержимого: на широком листе оно
  * же и прокручивается, на узком поля меньше — ширина там на счету. `columns` —
  * колонки листа: сводка слева на широком, один столбец на узком. `summary` —
- * обёртка сводки: левая колонка широкого листа или опора для её колонок.
+ * обёртка сводки: левая колонка широкого листа (ширину ей задаёт
+ * `CREATURE_SHEET_COLUMNS`) или опора для её колонок.
  *
  * `summaryBlocks` — сами блоки сводки. На узком листе они идут столбцом, а с
  * `@xl` — двумя колонками «кладкой»: блоки разной высоты, и сетка оставляла бы
@@ -949,8 +960,8 @@ export const CREATURE_SETTINGS_LABELS = {
 export const CREATURE_SHEET_LAYOUT_CLASSES = {
   wide: {
     content: 'custom-scrollbar flex-1 overflow-y-auto p-4',
-    columns: 'flex gap-6',
-    summary: 'w-62.5 shrink-0',
+    columns: 'relative flex gap-6',
+    summary: 'shrink-0',
     summaryBlocks: 'flex flex-col gap-3',
   },
   compact: {
@@ -961,6 +972,19 @@ export const CREATURE_SHEET_LAYOUT_CLASSES = {
       'flex flex-col gap-3 @xl:block @xl:columns-2 @xl:gap-3 @xl:*:mb-3 @xl:*:break-inside-avoid',
   },
 } as const;
+
+/**
+ * Подвижная колонка широкого листа существа — сводка слева. Доля по умолчанию
+ * даёт нынешние 250 px в окне по умолчанию (940 px), а минимум — те же 250 px:
+ * сузить сводку нельзя, только расширить.
+ */
+export const CREATURE_SHEET_COLUMNS: SheetColumnsConfig = {
+  storageKey: 'dnd5e:creature-sheet-columns',
+  columns: [
+    { minWidthRem: SHEET_SUMMARY_COLUMN_MIN_WIDTH_REM, defaultShare: 0.283 },
+  ],
+  restMinWidthRem: 24,
+};
 
 /** Вкладка, на которой широкий лист существа открывается впервые */
 export const CREATURE_SHEET_DEFAULT_TAB_ID = 'actions';

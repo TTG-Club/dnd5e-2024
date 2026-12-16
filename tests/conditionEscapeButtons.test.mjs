@@ -56,7 +56,9 @@ async function loadHelpers(entity) {
   const ports = {
     resolveEffectConditionKey: engine.resolveEffectConditionKey,
     canEscapeEffect: engine.canEscapeEffect,
-    isEffectDormant: engine.isEffectDormant,
+    isConditionOnHolder: engine.isConditionOnHolder,
+    isConfiguredEffect: engine.isConfiguredEffect,
+    dropConditionEffects: engine.dropConditionEffects,
     changeEntityCombatState: await loadChangeEntityCombatState({
       findEntity: () => entity,
       emitted,
@@ -64,19 +66,7 @@ async function loadHelpers(entity) {
     }),
   };
 
-  ports.isConfiguredEffect = await loadHandler(
-    helperPath,
-    'isConfiguredEffect',
-    ports,
-  );
-
   ports.isCustomEffect = await loadHandler(helperPath, 'isCustomEffect', ports);
-
-  ports.dropConditionEffects = await loadHandler(
-    helperPath,
-    'dropConditionEffects',
-    ports,
-  );
 
   return {
     emitted,

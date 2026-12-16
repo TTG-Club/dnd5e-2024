@@ -225,11 +225,20 @@
       // Синхронизация размера существа с масштабом токена. Произвольный
       // масштаб (токен растянут на сцене вручную) в таблицу не попадает —
       // тогда оставляем размер существа как есть, а не понижаем до среднего.
+      const updatedSize =
+        TOKEN_SCALE_TO_CREATURE_SIZE[tokenSettings.value.scale]
+        ?? creature.value.system.size;
+
+      // Размер сменили руками — выбор из размеров статблока этим сделан, и
+      // существо о нём больше не спрашивает
+      const { sizeOptions: _resolvedOptions, ...systemWithoutSizeOptions } =
+        creature.value.system;
+
       const updatedSystem = {
-        ...creature.value.system,
-        size:
-          TOKEN_SCALE_TO_CREATURE_SIZE[tokenSettings.value.scale]
-          ?? creature.value.system.size,
+        ...(updatedSize === creature.value.system.size
+          ? creature.value.system
+          : systemWithoutSizeOptions),
+        size: updatedSize,
         // «Добавлять сама» — по умолчанию: поле хранится только у отказа
         sneakAttackAutoAdd: sneakAttackAutoAdd.value ? undefined : false,
         // «Не автоматически» — по умолчанию: поле хранится только у согласия

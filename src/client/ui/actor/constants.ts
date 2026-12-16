@@ -32,6 +32,8 @@ import type {
   WeaponRangeType,
 } from '@vtt/shared/system/dnd.js';
 
+import type { SheetColumnsConfig } from '../../composables/useSheetColumnWidths';
+
 import {
   CASTING_TIME_LABELS,
   COMPENDIUM_CLASS_KIND,
@@ -86,6 +88,12 @@ export const DRAG_OVER_RESET_DELAY_MS = 100;
 export const GAME_ITEM_MIME = 'application/game-item';
 /** MIME-тип для черт и особенностей (drag-and-drop) */
 export const GAME_FEATURE_MIME = 'application/game-feature';
+/**
+ * MIME-тип перестановки предмета внутри инвентаря. Нужен самому жесту: без
+ * данных часть браузеров перетаскивание не начинает, а в режиме правки листа
+ * нагрузки передачи предмета нет
+ */
+export const INVENTORY_REORDER_MIME = 'application/game-item-reorder';
 /** Re-export: определение перенесено в core/mimeTypes.ts */
 export { GAME_ITEM_TRANSFER_MIME } from '@/core/mimeTypes';
 
@@ -1829,13 +1837,34 @@ export const EQUIPMENT_EQUIP_ACTION_LABELS: Record<
   blocked: 'Уже надето другое снаряжение: доспех носят только один',
 };
 
+/** Значки пунктов меню «Надеть» и «Снять» */
+export const EQUIPMENT_EQUIP_ACTION_ICONS: Record<'equip' | 'unequip', string> =
+  {
+    equip: 'tabler:user-check',
+    unequip: 'tabler:user-off',
+  };
+
+/** Значки пунктов меню о руках оружия */
+export const WEAPON_HAND_ICONS: Record<'mainHand' | 'offHand', string> = {
+  mainHand: 'tabler:hand-stop',
+  offHand: 'tabler:hand-two-fingers',
+};
+
 /** Значки состояния предмета рядом с названием */
 export const EQUIPMENT_BADGE_LABELS: Record<
-  'equipped' | 'twoHanded' | 'attuned' | 'attunementRequired' | 'depleted',
+  | 'equipped'
+  | 'twoHanded'
+  | 'mainHand'
+  | 'offHand'
+  | 'attuned'
+  | 'attunementRequired'
+  | 'depleted',
   string
 > = {
   equipped: 'Надет',
   twoHanded: 'Двуручный хват',
+  mainHand: 'Основная рука',
+  offHand: 'Вторая рука',
   attuned: 'Настроен',
   attunementRequired: 'Нужна настройка',
   depleted: 'Закончились',
@@ -1854,9 +1883,11 @@ export const EQUIPMENT_AMMUNITION_BADGE = {
 
 /** Подсказки значков состояния предмета */
 export const EQUIPMENT_BADGE_HINTS: Record<
-  'twoHanded' | 'attuned' | 'attunementRequired' | 'depleted',
+  'twoHanded' | 'offHand' | 'attuned' | 'attunementRequired' | 'depleted',
   string
 > = {
+  offHand:
+    'Оружие во второй руке — им наносят дополнительную атаку бонусным действием. Положительный модификатор характеристики к её урону не прибавляется, отрицательный остаётся. Рука меняется в меню строки',
   depleted:
     'Количество дошло до нуля: предмет не действует, не применяется и не бьёт, пока его не пополнят — кнопкой «+» или числом',
   twoHanded:
@@ -1875,7 +1906,13 @@ export const EQUIPMENT_MENU_LABELS: Record<
   | 'ammunition'
   | 'ammunitionQuantity'
   | 'ammunitionEmpty'
+  | 'ammunitionBagSeparator'
+  | 'ammunitionSpendRefused'
   | 'twoHandedGrip'
+  | 'equipMainHand'
+  | 'equipOffHand'
+  | 'moveToMainHand'
+  | 'moveToOffHand'
   | 'attune'
   | 'unattune'
   | 'spendCharge'
@@ -1888,8 +1925,18 @@ export const EQUIPMENT_MENU_LABELS: Record<
   ammunition: 'Боеприпасы',
   ammunitionQuantity: 'Осталось: ',
   ammunitionEmpty: 'Нет расходуемых предметов',
+  /** Между остатком и мешком, где лежит боеприпас: «Осталось: 19 · Колчан» */
+  ammunitionBagSeparator: ' · ',
+  /** Заголовок уведомления: выстрел сделан, а стрела в мешке не списалась */
+  ammunitionSpendRefused: 'Боеприпас не списан',
   /** Отметка, а не действие: снята — оружием пользуются одной рукой */
   twoHandedGrip: 'Двуручный хват',
+  /** Снятое оружие надевают сразу в нужную руку */
+  equipMainHand: 'Взять в основную руку',
+  /** Вторая рука: дополнительная атака, без плюса характеристики к урону */
+  equipOffHand: 'Взять во вторую руку',
+  moveToMainHand: 'Переложить в основную руку',
+  moveToOffHand: 'Переложить во вторую руку',
   attune: 'Настроить',
   unattune: 'Снять настройку',
   spendCharge: 'Потратить заряд',
@@ -3749,7 +3796,7 @@ export const SHEET_FRAME_CLASSES = {
 export const ACTOR_SHEET_LAYOUT_CLASSES = {
   wide: {
     content: 'custom-scrollbar flex-1 overflow-y-auto px-2 pt-4 pb-2',
-    grid: 'grid grid-cols-[250px_280px_1fr] gap-4',
+    grid: 'relative grid gap-4',
     summary: 'contents',
   },
   compact: {
@@ -3758,6 +3805,45 @@ export const ACTOR_SHEET_LAYOUT_CLASSES = {
     summary: '@container',
   },
 } as const;
+
+/**
+ * Наименьшая ширина левой колонки широкого листа (rem) — 250 px при обычном
+ * масштабе. Одна у персонажа и существа: в обеих колонках те же блоки сводки,
+ * и уже них содержимое не помещается.
+ */
+export const SHEET_SUMMARY_COLUMN_MIN_WIDTH_REM = 15.625;
+
+/**
+ * Подвижные колонки широкого листа персонажа: характеристики и навыки. Доли по
+ * умолчанию дают нынешние 250 и 280 px в окне по умолчанию (1200 px), а
+ * минимумы — те же 250 и 280 px: уже них содержимое колонок не помещается,
+ * поэтому сузить колонки нельзя, только расширить. Колонке вкладок справа
+ * оставлено не меньше 26 rem.
+ */
+export const ACTOR_SHEET_COLUMNS: SheetColumnsConfig = {
+  storageKey: 'dnd5e:actor-sheet-columns',
+  columns: [
+    { minWidthRem: SHEET_SUMMARY_COLUMN_MIN_WIDTH_REM, defaultShare: 0.217 },
+    { minWidthRem: 17.5, defaultShare: 0.243 },
+  ],
+  restMinWidthRem: 26,
+};
+
+/**
+ * Ручка между колонками листа. Широкая невидимая полоса ловит указатель, а
+ * тонкая линия внутри проступает при наведении и пока ручку тянут.
+ * `touch-none` — чтобы перетаскивание пальцем не прокручивало лист.
+ */
+export const SHEET_COLUMN_HANDLE_CLASSES = {
+  root: 'group absolute top-0 bottom-0 z-10 flex w-3 -translate-x-1/2 cursor-col-resize touch-none justify-center',
+  line: 'h-full w-0.5 rounded-full bg-primary/60 transition-opacity',
+  lineIdle: 'opacity-0 group-hover:opacity-100',
+  lineActive: 'opacity-100',
+} as const;
+
+/** Подсказка ручки между колонками листа */
+export const SHEET_COLUMN_HANDLE_HINT =
+  'Потяните, чтобы изменить ширину колонок. Двойной щелчок — ширина по умолчанию';
 
 /** Вкладка, на которой широкий лист персонажа открывается впервые */
 export const ACTOR_SHEET_DEFAULT_TAB_ID = 'equipment';
@@ -6803,5 +6889,30 @@ export const EQUIPMENT_CONTAINER_LABELS = {
   fillHint: 'Вес вещей в мешке и его вместимость, фунты',
 } as const;
 
+/**
+ * Оформление пунктов меню строки снаряжения: курсор-рука, как у кнопки, —
+ * тема меню его не ставит. Одно на правую кнопку мыши и на «⋮»
+ */
+export const EQUIPMENT_ROW_MENU_UI = { item: SHEET_BLOCK_CLICKABLE_CLASS };
+
 /** Значок кнопки «Открыть» у мешка */
 export const EQUIPMENT_CONTAINER_OPEN_ICON = 'tabler:backpack';
+
+/**
+ * Кнопка «Открыть» у мешка — плитка того же кроя, что плитки параметров
+ * строки (рамка, подложка, высота), и теплеет под курсором, как нажимаемая
+ * плитка: иначе голый значок терялся между числами и кнопками количества.
+ */
+export const EQUIPMENT_CONTAINER_OPEN_BUTTON_CLASS = `${SHEET_ROW_TILE_HEIGHT_CLASS} min-w-9 justify-center rounded border ${SHEET_ROW_PLAIN_TILE_CLASSES.container} text-highlighted ${SHEET_ROW_ROLL_TILE_CLASS} hover:text-primary`;
+
+/**
+ * Наборы снаряжения в «Снаряжении»: набор открывается как мешок, и при первом
+ * открытии в него ложится его состав. Здесь — сообщение о том, что не легло.
+ */
+export const EQUIPMENT_KIT_LABELS = {
+  leftOutsideTitle: 'Не всё легло в набор',
+  leftOutsidePrefix: 'Остались в инвентаре: ',
+} as const;
+
+/** Значок уведомления о предметах набора, не лёгших внутрь */
+export const EQUIPMENT_KIT_LEFT_OUTSIDE_ICON = 'tabler:alert-triangle';

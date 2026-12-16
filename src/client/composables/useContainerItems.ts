@@ -18,7 +18,11 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { useSystemToastStore } from '../stores/systemToastStore';
-import { EQUIPMENT_CONTAINER_LABELS } from '../ui/actor/constants';
+import {
+  EQUIPMENT_CONTAINER_LABELS,
+  EQUIPMENT_KIT_LABELS,
+  EQUIPMENT_KIT_LEFT_OUTSIDE_ICON,
+} from '../ui/actor/constants';
 
 /**
  * Мешок ли предмет: уже есть хранилище или предмет — контейнер по правилам.
@@ -38,6 +42,11 @@ export function isContainerRow(item: BaseGameItem): boolean {
 export function useContainerItems(): {
   getContainerFillLabel: (item: BaseGameItem) => string;
   openContainer: (entityId: string, itemId: string) => Promise<void>;
+  stowIntoContainer: (
+    entityId: string,
+    bagItemId: string,
+    items: readonly BaseGameItem[],
+  ) => Promise<void>;
 } {
   const itemStorageStore = useItemStorageStore();
   const toastStore = useSystemToastStore();
@@ -82,5 +91,67 @@ export function useContainerItems(): {
     }
   }
 
-  return { getContainerFillLabel, openContainer };
+  /**
+   * Складывает предметы инвентаря в мешок из того же инвентаря и открывает его
+   * окно — игрок сразу видит, что внутри.
+   *
+   * Хранилище мешка заводит сервер при открытии, другого пути у ядра нет,
+   * поэтому сначала «открыть», потом переносы. Предметы идут по одному и по
+   * порядку: что не влезло по вместимости, сервер не пускает, и оно остаётся в
+   * инвентаре — об этом одно уведомление на всё, а не по тосту на предмет.
+   *
+   * @param entityId - сущность, в чьём инвентаре мешок и предметы
+   * @param bagItemId - предмет-мешок
+   * @param items - что положить в мешок
+   */
+  async function stowIntoContainer(
+    entityId: string,
+    bagItemId: string,
+    items: readonly BaseGameItem[],
+  ): Promise<void> {
+    const service = getItemStorageService();
+    const opened = await service.openContainerItem(entityId, bagItemId);
+
+    if (!opened.ok) {
+      toastStore.add(
+        buildItemStorageFailureToast(
+          opened,
+          EQUIPMENT_CONTAINER_LABELS.openRefusedTitle,
+        ),
+      );
+
+      return;
+    }
+
+    const storageId = opened.storageId;
+
+    if (storageId === undefined) {
+      return;
+    }
+
+    const leftOutside: string[] = [];
+
+    for (const item of items) {
+      const outcome = await service.moveItem({
+        from: { kind: 'entity', entityId },
+        to: { kind: 'storage', storageId },
+        itemId: item.id,
+      });
+
+      if (!outcome.ok) {
+        leftOutside.push(item.name);
+      }
+    }
+
+    if (leftOutside.length > 0) {
+      toastStore.add({
+        title: EQUIPMENT_KIT_LABELS.leftOutsideTitle,
+        description: `${EQUIPMENT_KIT_LABELS.leftOutsidePrefix}${leftOutside.join(', ')}`,
+        color: 'warning',
+        icon: EQUIPMENT_KIT_LEFT_OUTSIDE_ICON,
+      });
+    }
+  }
+
+  return { getContainerFillLabel, openContainer, stowIntoContainer };
 }

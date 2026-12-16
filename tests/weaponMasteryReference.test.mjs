@@ -23,8 +23,16 @@ const MASTERY_KEYS = new Set(
 );
 
 describe('приём оружия в справочнике видов', () => {
-  it('у каждого вида оружия PHB 2024 записан известный движку приём', () => {
+  it('у каждого вида оружия записан известный движку приём', () => {
     for (const baseType of WEAPON_BASE_TYPES) {
+      // Взрывчатка DMG (бомба, граната, порох) бросается, а не держится в
+      // руке: приёма у неё нет и по книге
+      if (baseType.properties.includes('range')) {
+        assert.equal(baseType.mastery, undefined, baseType.key);
+
+        continue;
+      }
+
       assert.ok(
         MASTERY_KEYS.has(baseType.mastery),
         `${baseType.key}: приём «${baseType.mastery}» движку незнаком`,

@@ -388,6 +388,52 @@ describe('вес содержимого мешков', () => {
     );
   });
 
+  it('предметы мешков вглубь — и из мешка «не весит», чужой мешок — нет', () => {
+    const storages = new Map([
+      [
+        'st_pack',
+        storageOf('st_pack', carried, [
+          makeItem({ id: 'eq_rope' }),
+          makeItem({
+            id: 'eq_holding',
+            storageId: 'st_holding',
+            container: { weightless: true },
+          }),
+        ]),
+      ],
+      [
+        'st_holding',
+        storageOf('st_holding', { kind: 'storage', storageId: 'st_pack' }, [
+          makeItem({ id: 'eq_arrows' }),
+        ]),
+      ],
+      [
+        'st_foreign',
+        storageOf('st_foreign', { kind: 'entity', entityId: 'original' }, [
+          makeItem({ id: 'eq_foreign' }),
+        ]),
+      ],
+    ]);
+
+    const carriedItems = engine.listCarriedStorageItems(
+      [
+        makeItem({ id: 'eq_pack', storageId: 'st_pack', container: {} }),
+        makeItem({ id: 'eq_copy', storageId: 'st_foreign', container: {} }),
+      ],
+      'hero',
+      (id) => storages.get(id),
+    );
+
+    assert.deepEqual(
+      carriedItems.map(({ item, storage }) => [item.id, storage.id]),
+      [
+        ['eq_rope', 'st_pack'],
+        ['eq_holding', 'st_pack'],
+        ['eq_arrows', 'st_holding'],
+      ],
+    );
+  });
+
   it('мешок чужого хранилища (копия персонажа) не добавляет веса', () => {
     const storages = new Map([
       [
