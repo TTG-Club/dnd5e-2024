@@ -21,8 +21,10 @@
     EQUIPMENT_BADGE_HINTS,
     EQUIPMENT_BADGE_LABELS,
     EQUIPMENT_CONTAINER_LABELS,
+    EQUIPMENT_CONTAINER_OPEN_BUTTON_CLASS,
     EQUIPMENT_CONTAINER_OPEN_ICON,
     EQUIPMENT_EQUIP_ACTION_LABELS,
+    EQUIPMENT_ROW_MENU_UI,
     SHEET_ROW_ARIA_LABELS,
     SHEET_ROW_DAMAGE_STAT_KEY,
   } from './constants';
@@ -300,7 +302,10 @@
 </script>
 
 <template>
-  <UContextMenu :items="menuItems">
+  <UContextMenu
+    :items="menuItems"
+    :ui="EQUIPMENT_ROW_MENU_UI"
+  >
     <!-- Свой @container: строка перестраивается по ширине самого списка, а не
       окна — лист персонажа бывает узким и на широком экране -->
     <div
@@ -483,8 +488,9 @@
               :icon="EQUIPMENT_CONTAINER_OPEN_ICON"
               color="neutral"
               variant="ghost"
-              size="xs"
+              size="sm"
               square
+              :class="EQUIPMENT_CONTAINER_OPEN_BUTTON_CLASS"
               :aria-label="`${EQUIPMENT_CONTAINER_LABELS.open}: ${item.name}`"
               @click.left.exact.prevent.stop="handleOpenContainer"
             />
@@ -528,6 +534,7 @@
           <UDropdownMenu
             :items="menuItems"
             :content="{ align: 'end' }"
+            :ui="EQUIPMENT_ROW_MENU_UI"
           >
             <UButton
               icon="tabler:dots-vertical"

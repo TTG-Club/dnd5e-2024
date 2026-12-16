@@ -50,6 +50,11 @@ import { EFFECT_USE_LABELS } from '../ui/effect/constants';
 import { refuseAction } from './actionRefusal';
 import { recordEntityActionSpend, warnActionCostBlocked } from './actionSpend';
 import { placeAreaTemplate } from './areaTemplateTargets';
+import {
+  buildAmmunitionPool,
+  consumeBagAmmunition,
+  findAmmunitionBag,
+} from './carriedAmmunition';
 import { runWithDamageTypeChoices } from './damageTypeChoice';
 import { runWithSourcePay } from './effectPayChoice';
 import {
@@ -469,7 +474,8 @@ export function prepareAmmunitionShot(
     return null;
   }
 
-  const equipment = entity.equipment ?? [];
+  // Стрелы в колчане — тоже боеприпасы: запас вместе с мешками
+  const equipment = buildAmmunitionPool(entity.id, entity.equipment ?? []);
 
   if (!tracksWeaponAmmunition(equipment, weapon)) {
     return { weapon };
@@ -488,7 +494,8 @@ export function prepareAmmunitionShot(
 
 /**
  * Тратит боеприпас выстрела у актуальной сущности мира — у вкладки снаряжения
- * и горячей панели одинаково (`createWeaponAttackPort`).
+ * и горячей панели одинаково (`createWeaponAttackPort`). Боеприпас из мешка
+ * (стрела в колчане) списывает ядро: в листе его нет.
  *
  * @param entityId - стрелок
  * @param ammunitionId - боеприпас
@@ -497,6 +504,18 @@ export function spendShotAmmunition(
   entityId: string,
   ammunitionId: string,
 ): void {
+  const shooter = useWorldEntities().findCurrentDndEntity(entityId);
+
+  const bag = shooter
+    ? findAmmunitionBag(shooter.id, shooter.equipment ?? [], ammunitionId)
+    : undefined;
+
+  if (bag) {
+    void consumeBagAmmunition(bag.id, ammunitionId);
+
+    return;
+  }
+
   changeEntityEquipment(entityId, (equipment) =>
     spendAmmunition(equipment, ammunitionId),
   );

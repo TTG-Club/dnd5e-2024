@@ -71,6 +71,10 @@
 
   import { refuseWeaponAttack } from '../../../composables/actionRefusal';
   import {
+    buildAmmunitionPool,
+    findAmmunitionBag,
+  } from '../../../composables/carriedAmmunition';
+  import {
     formatDamageBonusLines,
     formatDamageKindLabels,
     formatDamageTileFormula,
@@ -222,6 +226,35 @@
    * в быстром окне лист приезжает из стора хоста без нормализации
    */
   const inventory = computed<DnDGameItem[]>(() => props.entity.equipment ?? []);
+
+  /**
+   * Чем можно стрелять: инвентарь и всё из мешков персонажа (стрелы в
+   * колчане). Только для поиска боеприпаса — в лист пишется `inventory`
+   */
+  const ammunitionPool = computed<DnDGameItem[]>(() =>
+    buildAmmunitionPool(props.entity.id, inventory.value),
+  );
+
+  /**
+   * Подпись боеприпаса в меню: остаток, а у лежащего в мешке — и мешок, чтобы
+   * стрелы из колчана и из инвентаря не путались.
+   *
+   * @param ammunition - боеприпас
+   * @returns подпись под названием
+   */
+  function describeAmmunitionOption(ammunition: DnDGameItem): string {
+    const quantity = `${EQUIPMENT_MENU_LABELS.ammunitionQuantity}${ammunition.quantity}`;
+
+    const bag = findAmmunitionBag(
+      props.entity.id,
+      inventory.value,
+      ammunition.id,
+    );
+
+    return bag
+      ? `${quantity}${EQUIPMENT_MENU_LABELS.ammunitionBagSeparator}${bag.name}`
+      : quantity;
+  }
 
   /**
    * Текущий кошелёк актёра. Нули подставляются намеренно: во вкладку попадает и
@@ -874,29 +907,36 @@
   }
 
   /**
-   * Подменю «Боеприпасы» стрелкового оружия: расходуемые предметы инвентаря,
-   * отмечен тот, которым оружие выстрелит.
+   * Подменю «Боеприпасы» стрелкового оружия: расходуемые предметы инвентаря
+   * и мешков персонажа, отмечен тот, которым оружие выстрелит.
    *
    * @param weapon - оружие со свойством «Боеприпасы»
    * @returns пункт меню с подменю
    */
   function buildAmmunitionMenu(weapon: DnDGameItem): DropdownMenuItem {
-    const loadable = listLoadableAmmunition(inventory.value, weapon);
-    const current = findLoadedAmmunition(inventory.value, weapon);
+    const loadable = listLoadableAmmunition(ammunitionPool.value, weapon);
+    const current = findLoadedAmmunition(ammunitionPool.value, weapon);
 
     return {
       label: EQUIPMENT_MENU_LABELS.ammunition,
       icon: 'tabler:archery-arrow',
       children:
         loadable.length > 0
-          ? loadable.map((ammunition): DropdownMenuItem => ({
-              label: ammunition.name,
-              description: `${EQUIPMENT_MENU_LABELS.ammunitionQuantity}${ammunition.quantity}`,
-              type: 'checkbox',
-              checked: ammunition.id === current?.id,
-              onUpdateChecked: () =>
-                toggleLoadedAmmunition(weapon, ammunition.id),
-            }))
+          ? loadable.map((ammunition): DropdownMenuItem => {
+              const isLoaded = ammunition.id === current?.id;
+
+              // Заряженный боеприпас — основным цветом: одна галочка в
+              // длинном списке стрел и болтов теряется
+              return {
+                label: ammunition.name,
+                description: describeAmmunitionOption(ammunition),
+                type: 'checkbox',
+                checked: isLoaded,
+                ...(isLoaded ? { color: 'primary' } : {}),
+                onUpdateChecked: () =>
+                  toggleLoadedAmmunition(weapon, ammunition.id),
+              };
+            })
           : [{ label: EQUIPMENT_MENU_LABELS.ammunitionEmpty, disabled: true }],
     };
   }
@@ -915,7 +955,7 @@
       return undefined;
     }
 
-    const current = findLoadedAmmunition(inventory.value, item);
+    const current = findLoadedAmmunition(ammunitionPool.value, item);
 
     if (current) {
       return {
@@ -925,7 +965,7 @@
       };
     }
 
-    if (listLoadableAmmunition(inventory.value, item).length === 0) {
+    if (listLoadableAmmunition(ammunitionPool.value, item).length === 0) {
       return undefined;
     }
 
@@ -1555,7 +1595,9 @@
     if (item.type === 'weapon' && item.damageParts?.length) {
       // Числа — как у выстрела: бонус заряженного боеприпаса в счёте
       stats.push(
-        ...getWeaponCombatStats(withLoadedAmmunition(inventory.value, item)),
+        ...getWeaponCombatStats(
+          withLoadedAmmunition(ammunitionPool.value, item),
+        ),
       );
     } else if (item.type === 'equipment' && item.baseArmorAC) {
       // Щит прибавляет к классу доспеха, а не задаёт его — и показан прибавкой

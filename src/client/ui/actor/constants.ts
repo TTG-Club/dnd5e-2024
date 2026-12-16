@@ -1881,6 +1881,8 @@ export const EQUIPMENT_MENU_LABELS: Record<
   | 'ammunition'
   | 'ammunitionQuantity'
   | 'ammunitionEmpty'
+  | 'ammunitionBagSeparator'
+  | 'ammunitionSpendRefused'
   | 'twoHandedGrip'
   | 'attune'
   | 'unattune'
@@ -1894,6 +1896,10 @@ export const EQUIPMENT_MENU_LABELS: Record<
   ammunition: 'Боеприпасы',
   ammunitionQuantity: 'Осталось: ',
   ammunitionEmpty: 'Нет расходуемых предметов',
+  /** Между остатком и мешком, где лежит боеприпас: «Осталось: 19 · Колчан» */
+  ammunitionBagSeparator: ' · ',
+  /** Заголовок уведомления: выстрел сделан, а стрела в мешке не списалась */
+  ammunitionSpendRefused: 'Боеприпас не списан',
   /** Отметка, а не действие: снята — оружием пользуются одной рукой */
   twoHandedGrip: 'Двуручный хват',
   attune: 'Настроить',
@@ -6809,8 +6815,21 @@ export const EQUIPMENT_CONTAINER_LABELS = {
   fillHint: 'Вес вещей в мешке и его вместимость, фунты',
 } as const;
 
+/**
+ * Оформление пунктов меню строки снаряжения: курсор-рука, как у кнопки, —
+ * тема меню его не ставит. Одно на правую кнопку мыши и на «⋮»
+ */
+export const EQUIPMENT_ROW_MENU_UI = { item: SHEET_BLOCK_CLICKABLE_CLASS };
+
 /** Значок кнопки «Открыть» у мешка */
 export const EQUIPMENT_CONTAINER_OPEN_ICON = 'tabler:backpack';
+
+/**
+ * Кнопка «Открыть» у мешка — плитка того же кроя, что плитки параметров
+ * строки (рамка, подложка, высота), и теплеет под курсором, как нажимаемая
+ * плитка: иначе голый значок терялся между числами и кнопками количества.
+ */
+export const EQUIPMENT_CONTAINER_OPEN_BUTTON_CLASS = `${SHEET_ROW_TILE_HEIGHT_CLASS} min-w-9 justify-center rounded border ${SHEET_ROW_PLAIN_TILE_CLASSES.container} text-highlighted ${SHEET_ROW_ROLL_TILE_CLASS} hover:text-primary`;
 
 /**
  * Наборы снаряжения в «Снаряжении»: набор открывается как мешок, и при первом

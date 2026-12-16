@@ -37,6 +37,7 @@ import {
   refuseSpellCast,
   refuseWeaponAttack,
 } from '../composables/actionRefusal';
+import { buildAmmunitionPool } from '../composables/carriedAmmunition';
 import { startCreatureAction } from '../composables/creatureActionRoll';
 import {
   createCreatureSpellCasterPort,
@@ -176,7 +177,9 @@ function resolveWeaponAttackSlot(
 
   return toHotbarSlotState(
     describeWeaponAttackAvailability(
-      result?.actor.equipment ?? [],
+      result
+        ? buildAmmunitionPool(result.actor.id, result.actor.equipment ?? [])
+        : [],
       result?.weapon,
     ),
   );

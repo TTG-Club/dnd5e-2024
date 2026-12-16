@@ -64,6 +64,7 @@ import {
   resolveTargetedCritThreshold,
 } from './attackRollMode';
 import { listAttackResolutionEntities } from './attackRollSnapshot';
+import { buildAmmunitionPool } from './carriedAmmunition';
 import { requestDamageTypeChoiceFor } from './damageTypeChoice';
 import { buildRollSourceKey, openDiceRollWindow } from './diceRollWindow';
 import {
@@ -361,7 +362,10 @@ export function startWeaponDamageRoll(
   }
 
   runWeaponAttackChoices(
-    withLoadedAmmunition(attacker.equipment ?? [], sourceWeapon),
+    withLoadedAmmunition(
+      buildAmmunitionPool(attacker.id, attacker.equipment ?? []),
+      sourceWeapon,
+    ),
     attacker.id,
     (weapon, attackChoice) => {
       if (!weapon.damageParts?.length) {

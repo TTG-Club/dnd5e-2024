@@ -16,6 +16,7 @@
     withLoadedAmmunition,
   } from '@vtt/shared/system/dnd.js';
 
+  import { buildAmmunitionPool } from '../../composables/carriedAmmunition';
   import { useResolvedStats } from '../../composables/useResolvedStats';
   import { useWorldDistance } from '../../composables/worldDistance';
   import { useSystemDataStore } from '../../stores/systemDataStore';
@@ -120,7 +121,10 @@
       return null;
     }
 
-    const weapon = withLoadedAmmunition(actor.equipment ?? [], props.item);
+    const weapon = withLoadedAmmunition(
+      buildAmmunitionPool(actor.id, actor.equipment ?? []),
+      props.item,
+    );
 
     const attackParts = describeWeaponAttack(
       actor,
