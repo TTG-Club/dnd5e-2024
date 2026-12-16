@@ -10,6 +10,7 @@
     DnDSceneEntity,
     DnDUnarmedStrikeSettings,
     InventoryDropPosition,
+    KitWeights,
     Spell,
   } from '@vtt/shared/system/dnd.js';
 
@@ -21,7 +22,7 @@
     SheetRowStat,
   } from '../sheetRowTypes';
 
-  import { computed, ref, toRef } from 'vue';
+  import { computed, ref, shallowRef, toRef, watch } from 'vue';
 
   import { loadCompendiumManifests } from '@/core/compendiumDataClient';
   import { startHotbarDrag } from '@/core/utils/hotbarDrag';
@@ -44,6 +45,7 @@
     describeWeaponDamageDisplay,
     findLoadedAmmunition,
     formatItemCost,
+    formatWeight,
     getWeaponDamageParts,
     hasItemUseEffects,
     isDnDGameItem,
@@ -57,6 +59,7 @@
     listLoadableAmmunition,
     listSourceDamageTypeChoices,
     loadWeaponAmmunition,
+    measureKitContents,
     moveInventoryItem,
     normalizeItemQuantity,
     planKitFill,
@@ -64,6 +67,7 @@
     receiveIntoWallet,
     releaseOffHandWeapon,
     resolveWeaponIcon,
+    returnKitContentsToInventory,
     setItemUsesCurrent,
     spendItemUses,
     STARTING_EQUIPMENT_ITEM_KINDS,
@@ -1167,7 +1171,7 @@
 
   // --- Мешки ---
 
-  const { getContainerFillLabel, openContainer, stowIntoContainer } =
+  const { getContainerFillLabel, openContainer, openFilledContainer } =
     useContainerItems();
 
   /**
@@ -1198,6 +1202,18 @@
   }
 
   /**
+   * Снимок строк снаряжения и плитки веса, пока набор наполняется при первом
+   * открытии.
+   *
+   * Открытие идёт в два шага: набор на листе становится мешком (вес падает до
+   * веса рюкзака), потом ядро заводит его хранилище с вещами. Между шагами вес
+   * и счётчик «внутри» показали бы промежуточные числа. Вкладка поэтому
+   * показывает то, что было до щелчка, и обновляется один раз — когда набор
+   * уже наполнен.
+   */
+  const heldEquipmentView = shallowRef<HeldEquipmentView | null>(null);
+
+  /**
    * Наборы, которые прямо сейчас наполняются. Повторный щелчок «Открыть», пока
    * грузится компендиум, иначе положил бы состав дважды.
    */
@@ -1207,9 +1223,12 @@
    * Открывает набор снаряжения как мешок: при первом открытии его состав
    * собирается из компендиума и ложится внутрь, дальше набор — обычный мешок.
    *
-   * Предметы сначала встают в инвентарь и оттуда переносятся в набор: завести
-   * хранилище сразу с содержимым ядро не даёт, а перенос из инвентаря доступен
-   * и игроку. Инвентарь читается заново после ожидания компендиума — пока
+   * Состав уходит ядру в запросе открытия, и мешок заводится уже наполненным:
+   * в инвентаре предметы не появляются. Шагов всё равно два — набор сначала
+   * становится мешком на листе, потом заводится хранилище, — поэтому вкладка
+   * на это время показывает снимок (`heldEquipmentView`) и обновляется один
+   * раз. Ядро состав не приняло — вещи возвращаются в инвентарь, чтобы не
+   * пропасть. Инвентарь читается заново после ожидания компендиума — пока
    * записи грузились, лист мог измениться.
    *
    * @param item - набор
@@ -1235,14 +1254,27 @@
         return;
       }
 
+      holdEquipmentView();
+
       commitEquipment(plan.equipment);
 
-      await stowIntoContainer(
+      const isFilled = await openFilledContainer(
         props.entity.id,
         plan.kitItemId,
         plan.contentItems,
       );
+
+      if (!isFilled) {
+        commitEquipment(
+          returnKitContentsToInventory(
+            plan.equipment,
+            plan.kitItemId,
+            plan.contentItems,
+          ),
+        );
+      }
     } finally {
+      heldEquipmentView.value = null;
       fillingKitIds.delete(item.id);
     }
   }
@@ -1666,6 +1698,117 @@
     triggerSaveIfNotEdit();
   }
 
+  // --- Вес набора до первого открытия ---
+
+  /**
+   * Вес неоткрытых наборов по их составу: id набора → вес мешка и вещей.
+   *
+   * У набора, пока его не открыли, записан книжный вес целиком, а внутри
+   * пусто. После открытия вес делится на рюкзак и содержимое — и числа в
+   * строке менялись бы на глазах. Поэтому состав взвешивается заранее, и
+   * строка сразу показывает то, что будет после открытия.
+   */
+  const kitWeights = ref<ReadonlyMap<string, KitWeights>>(new Map());
+
+  /**
+   * Наборы, чей состав прямо сейчас взвешивается. Каждый взвешенный набор
+   * меняет `kitWeights` и заново будит наблюдатель — без этой отметки он
+   * запросил бы компендиум по второму разу для тех, что ещё в пути.
+   */
+  const measuringKitIds = new Set<string>();
+
+  /** Неоткрытые наборы инвентаря, которые ещё не взвешены */
+  const unmeasuredKits = computed(() =>
+    inventory.value.filter(
+      (item) => isKitItem(item) && !kitWeights.value.has(item.id),
+    ),
+  );
+
+  /**
+   * Взвешивает состав набора по записям компендиума и запоминает итог.
+   *
+   * @param kit - неоткрытый набор
+   */
+  async function measureKit(kit: DnDGameItem): Promise<void> {
+    if (measuringKitIds.has(kit.id)) {
+      return;
+    }
+
+    measuringKitIds.add(kit.id);
+
+    try {
+      const unpacked = await resolveStartingEquipment(
+        chatStore.getSocket(),
+        readKitContents(kit),
+      );
+
+      // Состав не собрался (нет связи с миром) — взвешивать нечего: нули
+      // вместо книжного веса обманули бы игрока
+      if (unpacked.length === 0) {
+        return;
+      }
+
+      kitWeights.value = new Map(kitWeights.value).set(
+        kit.id,
+        measureKitContents(unpacked),
+      );
+    } finally {
+      measuringKitIds.delete(kit.id);
+    }
+  }
+
+  // Каждый взвешенный набор уходит из `unmeasuredKits`, поэтому наблюдатель,
+  // сам же меняющий `kitWeights`, останавливается: взвешивать больше некого.
+  // Сбой загрузки компендиума набор не помечает — строка покажет книжный вес
+  watch(
+    unmeasuredKits,
+    (kits) => {
+      for (const kit of kits) {
+        measureKit(kit).catch(() => {
+          // Компендиум не ответил: строка остаётся с книжным весом
+        });
+      }
+    },
+    { immediate: true },
+  );
+
+  /**
+   * Взвешенный состав предмета — только пока он неоткрытый набор: у открытого
+   * вес уже записан в самом предмете и в хранилище, и старый замер ему не указ.
+   *
+   * @param item - предмет снаряжения
+   * @returns вес мешка и вещей либо `undefined`
+   */
+  function findKitWeights(item: DnDGameItem): KitWeights | undefined {
+    return isKitItem(item) ? kitWeights.value.get(item.id) : undefined;
+  }
+
+  /**
+   * Вес в строке предмета: у неоткрытого набора — вес его рюкзака, как будет
+   * после открытия; у остальных — записанный.
+   *
+   * @param item - предмет снаряжения
+   * @returns вес для плитки
+   */
+  function getShownWeight(item: DnDGameItem): number {
+    return findKitWeights(item)?.bagWeight ?? item.weight;
+  }
+
+  /**
+   * Подпись «внутри» в строке мешка: у неоткрытого набора — вес его состава,
+   * у остальных — вес того, что лежит в хранилище.
+   *
+   * @param item - предмет-мешок
+   * @returns подпись заполненности
+   */
+  function getShownContainerFill(item: DnDGameItem): string {
+    const measured = findKitWeights(item);
+
+    return measured
+      ? formatWeight(measured.contentsWeight)
+      : getContainerFillLabel(item);
+  }
+
   /**
    * Плитки параметров строки: боевой параметр предмета (атака и урон оружия,
    * КД доспеха, бонус инструмента), затем цена и вес.
@@ -1732,11 +1875,13 @@
       });
     }
 
-    if (item.weight > 0) {
+    const shownWeight = getShownWeight(item);
+
+    if (shownWeight > 0) {
       stats.push({
         key: 'weight',
         label: WEIGHT_UNIT_LABEL,
-        value: String(item.weight),
+        value: String(shownWeight),
         tooltip: EQUIPMENT_STAT_HINTS.weight,
       });
     }
@@ -1745,7 +1890,7 @@
       stats.push({
         key: 'containerFill',
         label: EQUIPMENT_CONTAINER_LABELS.fill,
-        value: getContainerFillLabel(item),
+        value: getShownContainerFill(item),
         tooltip: EQUIPMENT_CONTAINER_LABELS.fillHint,
       });
     }
@@ -1787,6 +1932,34 @@
       value: weightLabel.value,
     },
   ]);
+
+  // --- Вид вкладки на время наполнения набора ---
+
+  /** Снимок того, что вкладка показывает: строки снаряжения и плитка веса */
+  interface HeldEquipmentView {
+    rowGroups: typeof equipmentRowGroups.value;
+    capacityCells: typeof carryingCapacityCells.value;
+  }
+
+  /**
+   * Запоминает нынешний вид вкладки — до того, как набор начнёт наполняться.
+   */
+  function holdEquipmentView(): void {
+    heldEquipmentView.value = {
+      rowGroups: equipmentRowGroups.value,
+      capacityCells: carryingCapacityCells.value,
+    };
+  }
+
+  /** Строки снаряжения для показа: живые либо снимок на время наполнения */
+  const shownEquipmentRowGroups = computed(
+    () => heldEquipmentView.value?.rowGroups ?? equipmentRowGroups.value,
+  );
+
+  /** Плитка веса для показа: живая либо снимок на время наполнения */
+  const shownCarryingCapacityCells = computed(
+    () => heldEquipmentView.value?.capacityCells ?? carryingCapacityCells.value,
+  );
 
   /** Размер листа для расчёта грузоподъёмности */
   const actorSize = computed(
@@ -2018,7 +2191,7 @@
       >
         <SheetStatTile
           v-if="showCarryingCapacity"
-          :cells="carryingCapacityCells"
+          :cells="shownCarryingCapacityCells"
           :tooltip="ACTOR_EQUIPMENT_TAB_LABELS.carriedWeightHint"
           :aria-label="ACTOR_EQUIPMENT_TAB_LABELS.carryingCapacitySettings"
           clickable
@@ -2105,7 +2278,7 @@
     <!-- Список предметов с разделителями -->
     <template v-if="inventory.length > 0">
       <div
-        v-for="(group, index) in equipmentRowGroups"
+        v-for="(group, index) in shownEquipmentRowGroups"
         :key="group.label"
         class="flex flex-col"
       >

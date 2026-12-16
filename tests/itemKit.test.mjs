@@ -96,7 +96,7 @@ describe('первое открытие набора', () => {
   const oil = makeItem({ id: 'eq_oil', name: 'Масло', quantity: 2 });
   const torch = makeItem({ id: 'eq_torch', name: 'Факел', quantity: 10 });
 
-  it('набор становится мешком, состав встаёт следом, рюкзак не дублируется', () => {
+  it('набор становится мешком, состав идёт в него мимо инвентаря, рюкзак не дублируется', () => {
     const sword = makeItem({ id: 'eq_sword', name: 'Меч' });
 
     const kit = makeItem({
@@ -116,7 +116,7 @@ describe('первое открытие набора', () => {
 
     assert.deepEqual(
       plan.equipment.map((item) => item.id),
-      ['eq_sword', 'eq_kit', 'eq_oil', 'eq_torch', 'eq_shield'],
+      ['eq_sword', 'eq_kit', 'eq_shield'],
     );
 
     assert.equal(plan.kitItemId, 'eq_kit');
@@ -160,6 +160,43 @@ describe('первое открытие набора', () => {
     assert.equal(opened.id, plan.kitItemId);
     assert.equal(opened.quantity, 1);
     assert.equal(opened.storageId, undefined);
+  });
+
+  it('вес набора до открытия — как после него: мешок отдельно, вещи отдельно', () => {
+    assert.deepEqual(engine.measureKitContents([backpack, oil, torch]), {
+      bagWeight: 5,
+      // Масло 2 × 5 и факелы 10 × 5
+      contentsWeight: 60,
+    });
+
+    assert.deepEqual(engine.measureKitContents([]), {
+      bagWeight: 0,
+      contentsWeight: 0,
+    });
+  });
+
+  it('состав, который ядро не приняло, возвращается в инвентарь сразу за набором', () => {
+    const sword = makeItem({ id: 'eq_sword', name: 'Меч' });
+    const kit = makeItem({ id: 'eq_kit', container: {} });
+    const shield = makeItem({ id: 'eq_shield', name: 'Щит' });
+    const equipment = [sword, kit, shield];
+
+    assert.deepEqual(
+      engine
+        .returnKitContentsToInventory(equipment, 'eq_kit', [oil, torch])
+        .map((item) => item.id),
+      ['eq_sword', 'eq_kit', 'eq_oil', 'eq_torch', 'eq_shield'],
+    );
+
+    // Набор успели убрать — вещи всё равно не пропадают
+    assert.deepEqual(
+      engine
+        .returnKitContentsToInventory([sword], 'eq_kit', [oil])
+        .map((item) => item.id),
+      ['eq_sword', 'eq_oil'],
+    );
+
+    assert.equal(equipment.length, 3);
   });
 
   it('набора нет или он уже наполнен — плана нет', () => {

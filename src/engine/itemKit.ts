@@ -8,7 +8,8 @@
  *
  * Здесь только правила: что считать набором и каким станет инвентарь. Сами
  * предметы по позициям собирает клиент из компендиума, а в мешок их кладёт
- * ядро (хранилища — его сущность).
+ * ядро (хранилища — его сущность): запрос открытия несёт состав, и мешок
+ * заводится уже наполненным, мимо инвентаря.
  *
  * @module system/dnd/itemKit
  */
@@ -75,13 +76,45 @@ export function isKitItem(item: BaseGameItem): boolean {
   return readKitContents(item).length > 0;
 }
 
+/** Вес набора по его составу: сам мешок и то, что в нём лежит */
+export interface KitWeights {
+  /** Вес самого набора после открытия — вес рюкзака из состава */
+  bagWeight: number;
+  /** Вес вещей, которые лягут внутрь */
+  contentsWeight: number;
+}
+
+/**
+ * Считает вес набора по предметам его состава — тем же делением, что и
+ * `planKitFill`: мешок из состава становится самим набором, остальное ложится
+ * внутрь.
+ *
+ * Нужен листу до первого открытия: строка набора сразу показывает те же числа,
+ * что будут после него, а не книжный вес с пустым «внутри».
+ *
+ * @param unpacked - предметы набора, собранные по его составу
+ * @returns вес мешка и вес содержимого
+ */
+export function measureKitContents(
+  unpacked: readonly DnDGameItem[],
+): KitWeights {
+  return {
+    bagWeight: getStorageItemsWeight(
+      unpacked.filter((entry) => isContainerItem(entry)),
+    ),
+    contentsWeight: getStorageItemsWeight(
+      unpacked.filter((entry) => !isContainerItem(entry)),
+    ),
+  };
+}
+
 /** Каким станет инвентарь, когда набор откроют в первый раз */
 export interface KitFillPlan {
-  /** Новый инвентарь: набор стал мешком, его предметы стоят следом */
+  /** Новый инвентарь: набор стал мешком; его предметов в инвентаре нет */
   equipment: DnDGameItem[];
   /** Набор-мешок, который надо открыть (у набора из стопки id новый) */
   kitItemId: string;
-  /** Предметы, которые надо переложить из инвентаря в набор */
+  /** Предметы, которыми надо наполнить набор при открытии */
   contentItems: DnDGameItem[];
 }
 
@@ -95,8 +128,9 @@ export interface KitFillPlan {
  *   набора — книжный вес набора считает и содержимое, а оно теперь весит само.
  * - Из стопки наборов открывается один: у каждого мешка своё хранилище.
  *
- * Предметы состава встают в инвентарь сразу за набором; в хранилище их
- * переносит клиент.
+ * Предметы состава в инвентарь не встают: их кладёт в набор ядро запросом
+ * открытия. Если ядро их не приняло, вернуть их игроку —
+ * `returnKitContentsToInventory`.
  *
  * @param equipment - инвентарь сущности
  * @param kitId - id набора в инвентаре
@@ -115,7 +149,6 @@ export function planKitFill(
     return undefined;
   }
 
-  const bags = unpacked.filter((entry) => isContainerItem(entry));
   const contentItems = unpacked.filter((entry) => !isContainerItem(entry));
   const isStack = kit.quantity > 1;
 
@@ -123,7 +156,7 @@ export function planKitFill(
     ...kit,
     id: isStack ? generateId('eq') : kit.id,
     quantity: 1,
-    weight: getStorageItemsWeight(bags),
+    weight: measureKitContents(unpacked).bagWeight,
     container: {},
   };
 
@@ -144,10 +177,36 @@ export function planKitFill(
       ...equipment.slice(0, kitIndex),
       ...remainingStack,
       opened,
-      ...contentItems,
       ...equipment.slice(kitIndex + 1),
     ],
     kitItemId: opened.id,
     contentItems,
   };
+}
+
+/**
+ * Возвращает предметы состава в инвентарь — сразу за набором.
+ *
+ * Запасной путь первого открытия: ядро отказалось наполнить набор (состав не
+ * прошёл его правила), а набор уже стал мешком и состав с него снят. Вещи не
+ * должны пропасть — они ложатся в инвентарь, и игрок переложит их сам.
+ *
+ * @param equipment - инвентарь сущности после `planKitFill`
+ * @param kitItemId - набор-мешок
+ * @param contentItems - предметы состава, не попавшие в набор
+ * @returns инвентарь с предметами состава; нет набора — они встают в конец
+ */
+export function returnKitContentsToInventory(
+  equipment: readonly DnDGameItem[],
+  kitItemId: string,
+  contentItems: readonly DnDGameItem[],
+): DnDGameItem[] {
+  const kitIndex = equipment.findIndex((owned) => owned.id === kitItemId);
+  const insertIndex = kitIndex === -1 ? equipment.length : kitIndex + 1;
+
+  return [
+    ...equipment.slice(0, insertIndex),
+    ...contentItems,
+    ...equipment.slice(insertIndex),
+  ];
 }
