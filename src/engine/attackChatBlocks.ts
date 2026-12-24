@@ -33,6 +33,7 @@ import type {
 
 import { buildChatTargetFields } from './chatTargets.js';
 import { resolveDamageTypeLabel } from './damageConstants.js';
+import { SPELL_ICON } from './spellIcon.js';
 
 /** Каким видом идёт атака — от него значок в шапке карточки */
 export type AttackChatKind = 'melee' | 'ranged' | 'spell';
@@ -50,7 +51,7 @@ export interface AttackChatOutcome {
 }
 
 /** Значок заклинания в шапке карточки: атака заклинанием и сводка его урона */
-export const SPELL_CHAT_ICON = 'tabler:wand';
+export const SPELL_CHAT_ICON = SPELL_ICON;
 
 /** Значки атаки по её виду: оружие и естественные атаки, выстрел, заклинание */
 const ATTACK_CHAT_ICONS: Readonly<Record<AttackChatKind, string>> = {

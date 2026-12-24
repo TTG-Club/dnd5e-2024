@@ -136,6 +136,11 @@
 
   /** Полный адрес своей картинки; нет её — в строке значок */
   const imageUrl = computed(() => getItemImageUrl(props.item));
+
+  /** Значок строки списка; список может его выключить */
+  const rowIcon = computed(() =>
+    (props.showIcon ?? true) ? equipmentIcon.value : undefined,
+  );
 </script>
 
 <template>
@@ -150,7 +155,7 @@
     <!-- Строка списка: значок, название с английским и источник справа -->
     <template v-if="flat">
       <EntityRowBody
-        :icon="(showIcon ?? true) ? equipmentIcon : undefined"
+        :icon="rowIcon"
         :image-url="imageUrl"
         :name="item.name"
         :name-en="item.nameEn"

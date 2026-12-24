@@ -178,6 +178,7 @@ export * from './spellcastingSettings.js';
 export * from './spellCastPlan.js';
 export * from './spellDamageRetype.js';
 export * from './spellFreeCast.js';
+export * from './spellIcon.js';
 export * from './spellLiveUses.js';
 export * from './spellSlotTable.js';
 export * from './spellTypes.js';

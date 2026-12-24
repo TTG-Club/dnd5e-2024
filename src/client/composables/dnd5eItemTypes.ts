@@ -30,6 +30,7 @@ import {
   getEquipmentCategoryIcon,
   isDnDGameItem,
   POTION_EQUIPMENT_CATEGORY,
+  SPELL_ICON,
 } from '@vtt/shared/system/dnd.js';
 
 import { useFeatModal } from './useFeatModal';
@@ -62,7 +63,7 @@ const ITEM_TYPE_CONFIG: Record<string, ItemTypeConfig> = {
     modalPrefix: 'Class',
     label: 'Классы',
   },
-  spell: { icon: 'tabler:wand', modalPrefix: 'Spell', label: 'Заклинания' },
+  spell: { icon: SPELL_ICON, modalPrefix: 'Spell', label: 'Заклинания' },
   [CONDITION_ITEM_TYPE]: {
     icon: 'tabler:activity-heartbeat',
     modalPrefix: 'Condition',

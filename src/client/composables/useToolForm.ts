@@ -218,7 +218,7 @@ export function useToolForm(
       id: tool?.id ?? '',
       name: name.value,
       nameEn: nameEn.value || undefined,
-      image: image.value || undefined,
+      image: image.value.trim() || undefined,
       description: description.value,
       type: 'tool',
       quantity: 1,

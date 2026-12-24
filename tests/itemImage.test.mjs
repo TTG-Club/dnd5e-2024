@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { beforeAll, describe, it } from 'vitest';
 
 import { loadEngineBundle } from './helpers/engineBundle.mjs';
+import { loadHandler } from './helpers/sourceHandler.mjs';
+
+/** Файл с макросами панели быстрого доступа */
+const MACROS_FILE = 'src/client/macros/dnd5eMacros.ts';
 
 /** Картинка файла мира */
 const IMAGE = '/world/assets/items/sword.webp';
@@ -38,6 +42,7 @@ let modules;
 beforeAll(async () => {
   modules = await loadEngineBundle(`
     export * from './src/engine/itemIcon.ts';
+    export * from './src/engine/spellIcon.ts';
     export * from './src/engine/compendiumEntry.ts';
     export { extractSpellFromGameItem }
       from './src/client/ui/actor/utils/extractSpellFromGameItem.ts';
@@ -56,6 +61,62 @@ describe('своя картинка на кнопке панели', () => {
     );
 
     assert.equal(resolveHotbarIcon({}, 'tabler:sword'), 'tabler:sword');
+  });
+
+  it('слот заклинания персонажа берёт картинку заклинания на сейчас', async () => {
+    const { resolveHotbarIcon, SPELL_ICON } = modules;
+
+    let spell = { id: 'spell-1', image: IMAGE };
+
+    const resolveSpellCastSlot = await loadHandler(
+      MACROS_FILE,
+      'resolveSpellCastSlot',
+      {
+        findSpell: () => (spell ? { spell, actor: { id: 'hero' } } : null),
+        isDnDActorEntity: () => true,
+        resolveHotbarIcon,
+        SPELL_ICON,
+      },
+    );
+
+    const readSlot = () => ({
+      ...resolveSpellCastSlot({ ref: 'spell-1' }, { actor: null, actors: [] }),
+    });
+
+    assert.deepEqual(readSlot(), { icon: IMAGE });
+
+    spell = { id: 'spell-1' };
+    assert.deepEqual(readSlot(), { icon: SPELL_ICON });
+
+    // Заклинания больше нет — слот остаётся каким сохранён
+    spell = null;
+    assert.deepEqual(readSlot(), {});
+  });
+
+  it('слот заклинания существа ищет его у владельца из макроса', async () => {
+    const { resolveHotbarIcon, SPELL_ICON } = modules;
+
+    const resolveCreatureSpellSlot = await loadHandler(
+      MACROS_FILE,
+      'resolveCreatureSpellSlot',
+      { isDnDCreatureEntity: Boolean, resolveHotbarIcon, SPELL_ICON },
+    );
+
+    const context = {
+      actor: null,
+      creatures: [
+        { id: 'goblin', spells: [{ id: 'spell-1' }] },
+        { id: 'mage', spells: [{ id: 'spell-1', image: IMAGE }] },
+      ],
+    };
+
+    const readSlot = (actorId, ref) => ({
+      ...resolveCreatureSpellSlot({ actorId, ref }, context),
+    });
+
+    assert.deepEqual(readSlot('mage', 'spell-1'), { icon: IMAGE });
+    assert.deepEqual(readSlot('goblin', 'spell-1'), { icon: SPELL_ICON });
+    assert.deepEqual(readSlot('mage', 'gone'), {});
   });
 });
 

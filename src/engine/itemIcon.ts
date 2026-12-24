@@ -47,9 +47,6 @@ export const ITEM_TYPE_ICONS: Record<string, string> = {
  */
 export const DEFAULT_ITEM_TYPE_ICON = 'tabler:box';
 
-/** Значок заклинания: строка листа, форма и кнопка панели быстрого доступа */
-export const SPELL_ICON = 'tabler:wand';
-
 /** Значок оружия ближнего боя: мечи, кинжалы, топоры, алебарды и прочее */
 export const MELEE_WEAPON_ICON = 'tabler:sword';
 

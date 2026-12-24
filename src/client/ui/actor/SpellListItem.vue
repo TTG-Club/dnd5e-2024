@@ -233,6 +233,9 @@
   const imageUrl = computed(() =>
     getItemImageUrl({ image: spellObject.value?.image }),
   );
+
+  /** Значок строки списка нужен только как запасной к своей картинке */
+  const rowIcon = computed(() => (imageUrl.value ? SPELL_ICON : undefined));
 </script>
 
 <template>
@@ -247,10 +250,11 @@
     @contextmenu="openContextMenu"
     @dragstart="handleDragStart($event)"
   >
-    <!-- Значка в списке нет, пока у заклинания нет своей картинки: он одинаков у всех строк и только съедает место.
-      На листе персонажа палочка остаётся — там строка стоит среди других -->
+    <!-- Значка в списке нет, пока у заклинания нет своей картинки: он одинаков
+      у всех строк и только съедает место. На листе персонажа палочка остаётся:
+      там строка стоит среди других -->
     <EntityRowBody
-      :icon="imageUrl ? SPELL_ICON : undefined"
+      :icon="rowIcon"
       :image-url="imageUrl"
       :name="spellObject?.name ?? ''"
       :name-en="spellObject?.nameEn"

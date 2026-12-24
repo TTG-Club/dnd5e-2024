@@ -25,6 +25,7 @@ import {
   isCreatureSpellPoolMode,
   isCreatureSpellRestMode,
   pluralizePrice,
+  SPELL_ICON,
 } from '@vtt/shared/system/dnd.js';
 
 import {
@@ -272,7 +273,7 @@ export const CREATURE_ROW_ICONS: Record<
   save: 'tabler:shield-half',
   area: 'tabler:flame',
   plain: 'tabler:bolt',
-  spell: 'tabler:wand',
+  spell: SPELL_ICON,
 };
 
 /** Короткие подписи плиток параметров в строке действия */

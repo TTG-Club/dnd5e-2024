@@ -3,6 +3,7 @@
 
   import { computed } from 'vue';
 
+  import { ItemImage } from '@/shared_ui/components';
   import { useItemImageUrl } from '@/shared_ui/composables';
   import { formatItemCost, ITEM_TYPE_ICONS } from '@vtt/shared/system/dnd.js';
 
@@ -82,6 +83,11 @@
 
   /** Полный адрес своей картинки; нет её — в строке значок */
   const imageUrl = computed(() => getItemImageUrl(props.item));
+
+  /** Значок строки списка нужен только как запасной к своей картинке */
+  const rowIcon = computed(() =>
+    imageUrl.value ? ITEM_TYPE_ICONS.tool : undefined,
+  );
 </script>
 
 <template>
@@ -96,7 +102,7 @@
     <!-- Строка списка: название с английским и источник справа -->
     <EntityRowBody
       v-if="flat"
-      :icon="imageUrl ? ITEM_TYPE_ICONS.tool : undefined"
+      :icon="rowIcon"
       :image-url="imageUrl"
       :name="item.name"
       :name-en="item.nameEn"
@@ -106,6 +112,14 @@
 
     <!-- Строка листа персонажа: показатели важнее книги, из которой запись -->
     <template v-else>
+      <!-- Значка у инструмента в строке нет — только своя картинка -->
+      <ItemImage
+        v-if="imageUrl"
+        :image="item.image"
+        :icon="ITEM_TYPE_ICONS.tool"
+        class="size-4 shrink-0 text-muted"
+      />
+
       <!-- Название -->
       <span class="flex-1 truncate text-sm font-medium text-highlighted">
         {{ item.name }}

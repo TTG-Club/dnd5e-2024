@@ -613,7 +613,7 @@ export function useSpellForm(
       type: 'spell',
       name: name.value,
       nameEn: nameEn.value || undefined,
-      image: image.value || undefined,
+      image: image.value.trim() || undefined,
       level: level.value,
       school: school.value,
 

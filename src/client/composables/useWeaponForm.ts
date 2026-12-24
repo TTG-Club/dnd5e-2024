@@ -489,7 +489,7 @@ export function useWeaponForm(
       id: weapon?.id ?? '',
       name: name.value,
       nameEn: nameEn.value.trim() || undefined,
-      image: image.value || undefined,
+      image: image.value.trim() || undefined,
       description: description.value,
       type: 'weapon',
       // Стопка стрел и метательного оружия не сбрасывается правкой записи

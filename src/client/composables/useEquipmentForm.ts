@@ -393,7 +393,7 @@ export function useEquipmentForm(
       id: armor?.id ?? '',
       name: name.value,
       nameEn: nameEn.value.trim() || undefined,
-      image: image.value || undefined,
+      image: image.value.trim() || undefined,
       description: description.value,
       type: 'equipment',
       // Стопка зелий и стрел не должна сбрасываться правкой записи
