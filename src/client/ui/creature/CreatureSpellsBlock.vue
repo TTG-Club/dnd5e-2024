@@ -88,6 +88,7 @@
   } from '../actor/constants';
   import FilterChip from '../actor/FilterChip.vue';
   import FilterResetButton from '../actor/FilterResetButton.vue';
+  import SheetSearchInput from '../actor/SheetSearchInput.vue';
   import { describeSpellDamageDisplay } from '../actor/utils/formatSpellDamageDisplay';
   import {
     CREATURE_EMPTY_LABELS,
@@ -344,10 +345,6 @@
     }
 
     pickedRecoveries.value = next;
-  }
-
-  function clearSearch(): void {
-    searchQuery.value = '';
   }
 
   /** Нажатие на «Сбросить»: список возвращается целиком */
@@ -1434,28 +1431,10 @@
             @toggle="toggleRecoveryFilter(chip.key)"
           />
 
-          <UInput
+          <SheetSearchInput
             v-model="searchQuery"
-            icon="tabler:search"
-            :placeholder="SHEET_FILTER_LABELS.search"
-            :size="FILTER_ROW_CONTROL_SIZE"
-            class="ml-auto w-40 shrink-0"
-            :ui="{ trailing: 'pe-0.5' }"
-          >
-            <template
-              v-if="searchQuery"
-              #trailing
-            >
-              <UButton
-                icon="tabler:x"
-                color="neutral"
-                variant="link"
-                :size="FILTER_ROW_CONTROL_SIZE"
-                :aria-label="SHEET_FILTER_LABELS.clear"
-                @click.left.exact.prevent="clearSearch"
-              />
-            </template>
-          </UInput>
+            class="ml-auto"
+          />
 
           <FilterResetButton
             v-if="hasPickedChips"

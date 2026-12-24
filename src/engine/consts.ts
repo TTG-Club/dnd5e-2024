@@ -693,6 +693,9 @@ export const RARITY_LABELS: Record<string, string> = Object.fromEntries(
  */
 export const POTION_EQUIPMENT_CATEGORY: DnDEquipmentCategory = 'potion';
 
+/** Категория снаряжения «Еда»: в инвентаре она лежит среди расходников */
+export const FOOD_EQUIPMENT_CATEGORY: DnDEquipmentCategory = 'food';
+
 /** Иконка экипировки по умолчанию (Iconify, формат `tabler:*`) */
 export const DEFAULT_EQUIPMENT_ICON = 'tabler:shirt';
 

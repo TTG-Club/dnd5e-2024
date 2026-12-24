@@ -21,6 +21,8 @@ import type {
   DnDCustomBonusSourceKind,
   GmApprovalVerdict,
   HitDie,
+  InventoryGroup,
+  InventorySortMode,
   PersonalityTextFieldKey,
   ProficiencyLevel,
   RestType,
@@ -1428,6 +1430,9 @@ export const SHEET_FILTER_LABELS: Record<
   empty: 'Под отбор ничего не подошло',
 };
 
+/** Значок кнопки, раскрывающей меню в ряду отбора */
+export const SHEET_FILTER_MENU_ICON = 'tabler:filter';
+
 /** Подписи чипов отбора на вкладке заклинаний */
 export const SPELL_FILTER_LABELS: Record<
   | 'prepared'
@@ -1457,14 +1462,12 @@ export const SPELL_FILTER_LABELS: Record<
 };
 
 /**
- * Значки меню отбора на вкладке заклинаний: сам чип, раскрывающий меню, и его
- * категории.
+ * Значки категорий в меню отбора на вкладке заклинаний.
  */
 export const SPELL_FILTER_MENU_ICONS: Record<
-  'menu' | 'castingTime' | 'damageType' | 'components' | 'properties',
+  'castingTime' | 'damageType' | 'components' | 'properties',
   string
 > = {
-  menu: 'tabler:filter',
   castingTime: 'tabler:clock',
   damageType: 'tabler:flame',
   components: 'tabler:components',
@@ -5334,10 +5337,6 @@ export const ACTOR_EQUIPMENT_TAB_LABELS = {
   attackBlockedTitle: 'Сейчас не ударить',
   weaponsSimple: 'Простое оружие',
   weaponsMartial: 'Воинское оружие',
-  sectionWeapons: 'Оружие',
-  sectionEquipment: 'Экипировка',
-  sectionTools: 'Инструменты',
-  sectionOther: 'Прочее',
   /** Заголовок броска атаки — дальше идёт название оружия */
   attackRollPrefix: 'Атака — ',
   healing: 'Лечение',
@@ -5358,6 +5357,39 @@ export const ACTOR_EQUIPMENT_TAB_LABELS = {
   buy: 'Купить',
   /** Цена в строке окна у записи без цены */
   noCost: '—',
+} as const;
+
+/** Заголовки групп инвентаря (`getInventoryGroup` движка) */
+export const INVENTORY_GROUP_LABELS: Record<InventoryGroup, string> = {
+  meleeWeapon: 'Рукопашное оружие',
+  rangedWeapon: 'Дальнобойное оружие',
+  armor: 'Броня и щиты',
+  ammunition: 'Боеприпасы',
+  consumable: 'Расходники',
+  gear: 'Снаряжение',
+  tool: 'Инструменты',
+};
+
+/** Порядок показа инвентаря: подписи пунктов меню вида */
+export const INVENTORY_SORT_LABELS: Record<InventorySortMode, string> = {
+  manual: 'Вручную',
+  name: 'По имени',
+  weight: 'По весу',
+  cost: 'По цене',
+};
+
+/** Подписи меню вида инвентаря: сортировка и деление на группы */
+export const INVENTORY_VIEW_LABELS = {
+  menu: 'Вид списка снаряжения',
+  menuHint: 'Сортировка и группировка снаряжения',
+  sorting: 'Сортировка',
+  grouping: 'Группировать',
+} as const;
+
+/** Значки пунктов меню вида инвентаря */
+export const INVENTORY_VIEW_ICONS = {
+  sorting: 'tabler:arrows-sort',
+  grouping: 'tabler:layout-list',
 } as const;
 
 /**

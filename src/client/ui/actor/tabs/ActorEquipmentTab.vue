@@ -10,6 +10,7 @@
     DnDSceneEntity,
     DnDUnarmedStrikeSettings,
     InventoryDropPosition,
+    InventorySortMode,
     KitWeights,
     Spell,
   } from '@vtt/shared/system/dnd.js';
@@ -22,6 +23,7 @@
     SheetRowStat,
   } from '../sheetRowTypes';
 
+  import { useLocalStorage } from '@vueuse/core';
   import { computed, ref, shallowRef, toRef, watch } from 'vue';
 
   import { loadCompendiumManifests } from '@/core/compendiumDataClient';
@@ -46,8 +48,11 @@
     findLoadedAmmunition,
     formatItemCost,
     formatWeight,
+    getInventoryGroup,
     getWeaponDamageParts,
     hasItemUseEffects,
+    INVENTORY_GROUPS,
+    INVENTORY_SORT_MODES,
     isDnDGameItem,
     isItemDepleted,
     isKitItem,
@@ -69,6 +74,7 @@
     resolveWeaponIcon,
     returnKitContentsToInventory,
     setItemUsesCurrent,
+    sortInventoryItems,
     spendItemUses,
     STARTING_EQUIPMENT_ITEM_KINDS,
     takeWeaponInOffHand,
@@ -136,7 +142,12 @@
     EQUIPMENT_STAT_LABELS,
     FILTER_ROW_CONTROL_SIZE,
     GAME_ITEM_TRANSFER_MIME,
+    INVENTORY_GROUP_LABELS,
     INVENTORY_REORDER_MIME,
+    INVENTORY_SORT_LABELS,
+    INVENTORY_VIEW_ICONS,
+    INVENTORY_VIEW_LABELS,
+    SHEET_FILTER_LABELS,
     SHEET_ROW_DAMAGE_STAT_KEY,
     SHEET_ROW_MENU_LABELS,
     SHEET_ROW_TOOLTIP_LINE_BREAK,
@@ -147,13 +158,11 @@
   } from '../constants';
   import CurrencyModal from '../CurrencyModal.vue';
   import EquipmentPurchaseModal from '../EquipmentPurchaseModal.vue';
+  import SheetFilterMenu from '../SheetFilterMenu.vue';
+  import SheetSearchInput from '../SheetSearchInput.vue';
   import SheetStatTile from '../SheetStatTile.vue';
   import UnarmedStrikeModal from '../UnarmedStrikeModal.vue';
   import UnarmedStrikeRow from '../UnarmedStrikeRow.vue';
-  import {
-    EQUIPMENT_GROUPS,
-    getEquipmentGroupType,
-  } from '../utils/equipmentGroups';
   import { extractSpellFromGameItem } from '../utils/extractSpellFromGameItem';
   import {
     formatMeleeOrRangedDistances,
@@ -161,13 +170,29 @@
   } from '../utils/formatAttackDistances';
   import { formatSignedNumber } from '../utils/formatSignedNumber';
   import { formatWeaponModifierParts } from '../utils/formatWeaponModifierParts';
+  import {
+    DEFAULT_INVENTORY_SORT_MODE,
+    INVENTORY_GROUPING_STORAGE_KEY,
+    INVENTORY_SORT_STORAGE_KEY,
+    parseInventorySortMode,
+  } from '../utils/inventorySortStorage';
   import { getItemIcon } from '../utils/itemIcon';
+  import { keepMenuOpen } from '../utils/keepMenuOpen';
 
   /** Заголовок группы предметов, над которым ничего нет */
   const GROUP_HEADING_FLUSH_CLASS = 'mt-0';
 
   /** Заголовок группы под другой группой или под строкой безоружного удара */
   const GROUP_HEADING_SPACED_CLASS = 'mt-5';
+
+  /** Ключ единственной группы, когда список не поделён */
+  const UNGROUPED_LIST_KEY = 'all';
+
+  /**
+   * Список без групп: до строки безоружного удара над ним — тот же промежуток,
+   * что между строками предметов
+   */
+  const UNGROUPED_LIST_CLASS = 'mt-1';
 
   const props = defineProps<Props>();
 
@@ -395,18 +420,110 @@
   }
 
   /**
-   * Группировка предметов по типу: оружие, снаряжение, инструменты, прочее.
-   * Внутри группы предметы идут в порядке инвентаря — его и меняет
-   * перетаскивание.
+   * Порядок показа предметов. Это вид списка у игрока, а не данные персонажа,
+   * поэтому он живёт в браузере и общий для всех листов
    */
-  const equipmentGroups = computed(() =>
-    EQUIPMENT_GROUPS.map((group) => ({
-      label: group.label,
-      items: inventory.value.filter(
-        (item) => getEquipmentGroupType(item) === group.type,
-      ),
-    })).filter((group) => group.items.length > 0),
+  const sortMode = useLocalStorage<InventorySortMode>(
+    INVENTORY_SORT_STORAGE_KEY,
+    DEFAULT_INVENTORY_SORT_MODE,
+    {
+      serializer: {
+        read: parseInventorySortMode,
+        write: (mode) => mode,
+      },
+    },
   );
+
+  /** Делить ли список на группы. Живёт там же, где порядок показа */
+  const isGroupingEnabled = useLocalStorage<boolean>(
+    INVENTORY_GROUPING_STORAGE_KEY,
+    true,
+  );
+
+  /** Строка поиска по названию предмета */
+  const searchQuery = ref('');
+
+  /**
+   * Показывать ли поиск и меню вида: искать и упорядочивать нечего, пока
+   * предметов меньше двух. Начатый поиск поле держит — иначе последний предмет
+   * остался бы скрыт без возможности снять отбор
+   */
+  const hasListControls = computed(
+    () => inventory.value.length > 1 || searchQuery.value.length > 0,
+  );
+
+  /** Список показан не как по умолчанию: отсортирован либо без групп */
+  const isViewCustomized = computed(
+    () =>
+      sortMode.value !== DEFAULT_INVENTORY_SORT_MODE
+      || !isGroupingEnabled.value,
+  );
+
+  /** Меню вида: раздел сортировки и переключатель групп */
+  const viewMenuItems = computed<DropdownMenuItem[]>(() => [
+    {
+      label: INVENTORY_VIEW_LABELS.sorting,
+      icon: INVENTORY_VIEW_ICONS.sorting,
+      children: INVENTORY_SORT_MODES.map((mode): DropdownMenuItem => ({
+        label: INVENTORY_SORT_LABELS[mode],
+        type: 'checkbox',
+        checked: sortMode.value === mode,
+        onSelect: keepMenuOpen,
+        onUpdateChecked: () => {
+          sortMode.value = mode;
+        },
+      })),
+    },
+    {
+      label: INVENTORY_VIEW_LABELS.grouping,
+      icon: INVENTORY_VIEW_ICONS.grouping,
+      type: 'checkbox',
+      checked: isGroupingEnabled.value,
+      onSelect: keepMenuOpen,
+      onUpdateChecked: (isChecked: boolean) => {
+        isGroupingEnabled.value = isChecked;
+      },
+    },
+  ]);
+
+  /** Предметы, прошедшие поиск, в выбранном порядке */
+  const shownItems = computed(() => {
+    const query = searchQuery.value.toLowerCase().trim();
+
+    return sortInventoryItems(
+      inventory.value.filter((item) => item.name.toLowerCase().includes(query)),
+      sortMode.value,
+      getShownWeight,
+    );
+  });
+
+  /** Группа списка: без заголовка — список, показанный одним куском */
+  interface EquipmentGroup {
+    /** Ключ группы в списке */
+    key: string;
+    /** Заголовок над строками */
+    label?: string;
+    /** Предметы группы в порядке показа */
+    items: DnDGameItem[];
+  }
+
+  /**
+   * Предметы по группам либо одним списком, если деление выключено. При
+   * ручной сортировке порядок — как в инвентаре, его и меняет перетаскивание.
+   */
+  const equipmentGroups = computed<EquipmentGroup[]>(() => {
+    const groups: EquipmentGroup[] = isGroupingEnabled.value
+      ? INVENTORY_GROUPS.map((group) => ({
+          key: group,
+          label: INVENTORY_GROUP_LABELS[group],
+          items: shownItems.value.filter(
+            (item) => getInventoryGroup(item) === group,
+          ),
+        }))
+      : [{ key: UNGROUPED_LIST_KEY, items: shownItems.value }];
+
+    return groups.filter((group) => group.items.length > 0);
+  });
 
   /** Категории, являющиеся настоящей бронёй (нельзя носить 2 одновременно) */
   const ARMOR_CATEGORIES = new Set(['light', 'medium', 'heavy']);
@@ -588,7 +705,8 @@
 
   /**
    * Можно ли поставить перетаскиваемый предмет к этой строке: свой предмет,
-   * другая строка, та же группа списка.
+   * другая строка, та же группа списка (если он поделён на группы). Только при ручном порядке: в
+   * отсортированном списке предмет встал бы не туда, куда показала черта.
    *
    * @param target - предмет строки под курсором
    * @returns `true`, если строка принимает перестановку
@@ -600,9 +718,11 @@
 
     return (
       dragged !== undefined
+      && sortMode.value === 'manual'
       && !props.isReadOnly
       && dragged.id !== target.id
-      && getEquipmentGroupType(dragged) === getEquipmentGroupType(target)
+      && (!isGroupingEnabled.value
+        || getInventoryGroup(dragged) === getInventoryGroup(target))
     );
   }
 
@@ -1907,7 +2027,9 @@
    */
   const equipmentRowGroups = computed(() =>
     equipmentGroups.value.map((group) => ({
+      key: group.key,
       label: group.label,
+      listClass: group.label ? undefined : UNGROUPED_LIST_CLASS,
       rows: group.items.map((item) => ({
         item,
         subtitle: getItemSubtitle(item),
@@ -2179,15 +2301,17 @@
   >
     <!-- Переносимый вес + деньги / валюта (Вплотную к табам) -->
     <div
-      v-if="showCarryingCapacity || showCurrency || canAddItems"
+      v-if="
+        showCarryingCapacity || showCurrency || canAddItems || hasListControls
+      "
       class="mb-5 flex flex-col gap-2"
     >
       <!-- Обёртка-flex: плитка занимает ширину по содержимому, а не всю
-        строку. «Добавить» стоит в правом краю того же ряда — как на вкладке
-        заклинаний -->
+        строку. Поиск, меню вида и «Добавить» стоят в правом краю того же
+        ряда; поле и значок — те же, что в отборе заклинаний -->
       <div
-        v-if="showCarryingCapacity || canAddItems"
-        class="flex items-center gap-2"
+        v-if="showCarryingCapacity || canAddItems || hasListControls"
+        class="flex flex-wrap items-center gap-2"
       >
         <SheetStatTile
           v-if="showCarryingCapacity"
@@ -2199,17 +2323,29 @@
           @click="isCapacityModalOpen = true"
         />
 
-        <UButton
-          v-if="canAddItems"
-          icon="tabler:plus"
-          color="primary"
-          variant="soft"
-          :size="FILTER_ROW_CONTROL_SIZE"
-          class="ml-auto shrink-0"
-          @click.left.exact.prevent="openItemPicker"
-        >
-          {{ ACTOR_EQUIPMENT_TAB_LABELS.add }}
-        </UButton>
+        <div class="ml-auto flex shrink-0 items-center gap-1.5">
+          <template v-if="hasListControls">
+            <SheetSearchInput v-model="searchQuery" />
+
+            <SheetFilterMenu
+              :items="viewMenuItems"
+              :label="INVENTORY_VIEW_LABELS.menu"
+              :tooltip="INVENTORY_VIEW_LABELS.menuHint"
+              :active="isViewCustomized"
+            />
+          </template>
+
+          <UButton
+            v-if="canAddItems"
+            icon="tabler:plus"
+            color="primary"
+            variant="soft"
+            :size="FILTER_ROW_CONTROL_SIZE"
+            @click.left.exact.prevent="openItemPicker"
+          >
+            {{ ACTOR_EQUIPMENT_TAB_LABELS.add }}
+          </UButton>
+        </div>
       </div>
 
       <!-- Высота строки та же, что у ряда отбора на других вкладках (28px,
@@ -2275,15 +2411,25 @@
       {{ ACTOR_EQUIPMENT_TAB_LABELS.dropHere }}
     </div>
 
+    <!-- Поиск ничего не нашёл: пустое место объясняет, почему список пуст -->
+    <div
+      v-else-if="shownEquipmentRowGroups.length === 0"
+      class="flex items-center justify-center rounded-lg border border-dashed border-default p-8 text-center text-sm text-dimmed"
+    >
+      {{ SHEET_FILTER_LABELS.empty }}
+    </div>
+
     <!-- Список предметов с разделителями -->
     <template v-if="inventory.length > 0">
       <div
         v-for="(group, index) in shownEquipmentRowGroups"
-        :key="group.label"
+        :key="group.key"
         class="flex flex-col"
+        :class="group.listClass"
       >
-        <!-- Разделитель -->
+        <!-- Разделитель; у списка без групп его нет -->
         <h4
+          v-if="group.label"
           class="mb-1 text-xs font-semibold tracking-wider text-muted uppercase"
           :class="getGroupHeadingClass(index)"
         >

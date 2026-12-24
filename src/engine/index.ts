@@ -129,6 +129,7 @@ export * from './healingLimits.js';
 export * from './hiding.js';
 export * from './hitDiceUtils.js';
 export * from './hitPoints.js';
+export * from './inventoryGroups.js';
 export * from './inventoryOrder.js';
 export * from './itemContainer.js';
 export * from './itemIcon.js';

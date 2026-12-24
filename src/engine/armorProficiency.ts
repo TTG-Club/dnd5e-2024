@@ -38,7 +38,9 @@ const CATEGORY_BY_BASE_TYPE: ReadonlyMap<string, string> = new Map(
  * @param armorItem - надетый предмет
  * @returns категория доспеха или `undefined`, если определить её нечем
  */
-function resolveArmorCategory(armorItem: WornArmorItem): string | undefined {
+export function resolveArmorCategory(
+  armorItem: WornArmorItem,
+): string | undefined {
   const { baseType, equipmentCategory } = armorItem;
 
   if (equipmentCategory && ARMOR_CATEGORY_KEYS.has(equipmentCategory)) {

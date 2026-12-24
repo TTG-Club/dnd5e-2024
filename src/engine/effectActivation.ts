@@ -865,8 +865,18 @@ export function listLoadableAmmunition(
 }
 
 /**
- * Предмет — боеприпас этого оружия по типу: тип боеприпаса тот же, и сам
- * предмет боеприпасами не стреляет. Так подбираются стрелы из компендиума,
+ * Предмет — боеприпас: у него записан тип, и сам он боеприпасами не стреляет
+ * (у лука тип означает, чем стреляют из него).
+ *
+ * @param item - предмет инвентаря
+ * @returns `true` у стрел, болтов, пуль
+ */
+export function isAmmunitionItem(item: DnDGameItem): boolean {
+  return item.ammunitionType !== undefined && !weaponUsesAmmunition(item);
+}
+
+/**
+ * Предмет — боеприпас этого оружия по типу. Так подбираются стрелы из компендиума,
  * пока оружие не заряжено: магические стрелы приходят записью-оружием, поэтому
  * тип записи не решает.
  *
@@ -880,8 +890,7 @@ function matchesAmmunitionType(
 ): boolean {
   return (
     item.id !== weapon.id
-    && !weaponUsesAmmunition(item)
-    && item.ammunitionType !== undefined
+    && isAmmunitionItem(item)
     && item.ammunitionType === weapon.ammunitionType
   );
 }
