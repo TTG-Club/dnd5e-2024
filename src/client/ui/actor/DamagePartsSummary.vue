@@ -1,6 +1,8 @@
 <script setup lang="ts">
   import type { DamagePart } from '@vtt/shared/system/dnd.js';
 
+  import type { DetailStatTone } from '../detail';
+
   import { computed } from 'vue';
 
   import { describeDamagePart } from '@vtt/shared/system/dnd.js';
@@ -28,6 +30,11 @@
     return map;
   });
 
+  /** Цвет формулы: лечение зелёное, урон красный */
+  function getTone(isHealing: boolean): DetailStatTone {
+    return isHealing ? 'healing' : 'danger';
+  }
+
   /** Название типа урона по ключу; незнакомый ключ — как есть */
   function getTypeLabel(type: string): string {
     return damageTypeMap.value.get(type) ?? type;
@@ -54,7 +61,7 @@
 
       return {
         formula: info.formula,
-        isHealing: info.isHealing,
+        tone: getTone(info.isHealing),
         kind: info.isHealing
           ? DAMAGE_PART_LABELS.healing
           : DAMAGE_PART_LABELS.damage,
@@ -69,7 +76,7 @@
     v-for="(item, index) in items"
     :key="index"
     :label="item.kind"
-    :tone="item.isHealing ? 'healing' : 'danger'"
+    :tone="item.tone"
   >
     <span class="font-mono text-base font-semibold">{{ item.formula }}</span>
 

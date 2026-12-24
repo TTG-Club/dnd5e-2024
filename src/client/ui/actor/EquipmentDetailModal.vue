@@ -171,6 +171,11 @@
       property.check(props.item!),
     );
   });
+
+  /** Значок на месте картинки — по категории предмета, как в листе */
+  const fallbackIcon = computed(() =>
+    props.item ? getItemIcon(props.item) : undefined,
+  );
 </script>
 
 <template>
@@ -179,7 +184,7 @@
     :kind="DETAIL_KINDS.equipment"
     persist-key="EquipmentDetailModal"
     :image="item?.image"
-    :icon="item ? getItemIcon(item) : undefined"
+    :icon="fallbackIcon"
     :title="item?.name ?? EQUIPMENT_DETAIL_LABELS.fallbackTitle"
     :subtitle="item?.nameEn || undefined"
     :source-key="item?.sourceKey"

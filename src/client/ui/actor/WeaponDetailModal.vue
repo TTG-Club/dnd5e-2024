@@ -232,6 +232,11 @@
 
     return WEAPON_MASTERY_MAP.get(key);
   });
+
+  /** Значок на месте картинки: меч для ближнего боя, лук для дальнего */
+  const fallbackIcon = computed(() =>
+    props.item ? resolveWeaponIcon(props.item) : undefined,
+  );
 </script>
 
 <template>
@@ -240,7 +245,7 @@
     :kind="DETAIL_KINDS.weapon"
     persist-key="WeaponDetailModal"
     :image="item?.image"
-    :icon="item ? resolveWeaponIcon(item) : undefined"
+    :icon="fallbackIcon"
     :title="item?.name ?? WEAPON_DETAIL_LABELS.fallbackTitle"
     :subtitle="item?.nameEn || undefined"
     :source-key="item?.sourceKey"

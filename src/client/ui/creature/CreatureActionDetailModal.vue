@@ -247,6 +247,13 @@
       : DETAIL_KINDS.creatureAction,
   );
 
+  /** Подпись плитки ограничения: бросок перезарядки или «раз в N ходов» */
+  const limitLabel = computed(() =>
+    props.action?.recharge
+      ? CREATURE_ACTION_DETAIL_LABELS.recharge
+      : CREATURE_ACTION_DETAIL_LABELS.limit,
+  );
+
   /** Область действия словами: «Конус 30 фт» */
   const areaLabel = computed(() => {
     const area = props.action?.areaOfEffect;
@@ -349,11 +356,7 @@
 
               <DetailStat
                 v-if="limitBadge"
-                :label="
-                  action.recharge
-                    ? CREATURE_ACTION_DETAIL_LABELS.recharge
-                    : CREATURE_ACTION_DETAIL_LABELS.limit
-                "
+                :label="limitLabel"
                 :value="limitBadge.hint"
               />
             </DetailStats>

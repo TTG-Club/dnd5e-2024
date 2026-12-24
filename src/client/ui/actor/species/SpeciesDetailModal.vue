@@ -333,6 +333,17 @@
 
     return items;
   });
+
+  /**
+   * Значок уровня особенности. У доступной с первого уровня его нет: такие
+   * особенности есть у вида сразу, и значок ничего не сообщал бы.
+   *
+   * @param level - уровень получения особенности
+   * @returns подпись значка либо `undefined`
+   */
+  function getFeatureLevelBadge(level: number | undefined): string | undefined {
+    return level && level > 1 ? formatLevelBadge(level) : undefined;
+  }
 </script>
 
 <template>
@@ -425,11 +436,7 @@
               v-for="feature in speciesDefinition.features"
               :key="feature.key"
               :title="feature.name"
-              :level="
-                feature.level && feature.level > 1
-                  ? formatLevelBadge(feature.level)
-                  : undefined
-              "
+              :level="getFeatureLevelBadge(feature.level)"
             >
               <ItemDescriptionRenderer :content="feature.description" />
 

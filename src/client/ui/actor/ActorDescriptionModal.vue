@@ -151,6 +151,17 @@
 
   /** Тело делится вкладками: кроме описания есть что показать */
   const hasTabs = computed(() => descriptionTabs.value.length > 1);
+
+  /**
+   * Книга для бейджа источника. Явная подпись перекрывает резолв по ключу:
+   * часть вызывающих (умения класса, особенности вида) передаёт не книгу, а
+   * происхождение записи — расшифровывать такую строку нечем и незачем.
+   */
+  const bookSource = computed(() =>
+    props.sourceLabel
+      ? {}
+      : { sourceKey: props.sourceKey, source: props.source },
+  );
 </script>
 
 <template>
@@ -163,17 +174,12 @@
     :subtitle="subtitle"
     :kind="kind"
     persist-key="ActorDescriptionModal"
-    :source-key="sourceLabel ? undefined : sourceKey"
-    :source="sourceLabel ? undefined : source"
+    :source-key="bookSource.sourceKey"
+    :source="bookSource.source"
     :is-srd="isSRD"
     :z-index="zIndex"
     @bring-to-front="emit('bring-to-front')"
   >
-    <!--
-      Явная подпись перекрывает резолв по ключу: часть вызывающих (умения
-      класса, особенности вида) передаёт не книгу, а происхождение записи —
-      расшифровывать такую строку нечем и незачем.
-    -->
     <template
       v-if="sourceLabel"
       #badges

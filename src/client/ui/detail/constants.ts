@@ -14,7 +14,7 @@ export interface DetailKind {
 export const DETAIL_KINDS = {
   weapon: { icon: 'tabler:sword', label: 'Оружие' },
   equipment: { icon: 'tabler:shield', label: 'Снаряжение' },
-  tool: { icon: ITEM_TYPE_ICONS.tool ?? 'tabler:tools', label: 'Инструмент' },
+  tool: { icon: ITEM_TYPE_ICONS.tool, label: 'Инструмент' },
   spell: { icon: SPELL_ICON, label: 'Заклинание' },
   species: { icon: 'tabler:user', label: 'Вид' },
   subspecies: { icon: 'tabler:user', label: 'Подвид' },
