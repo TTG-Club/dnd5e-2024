@@ -670,7 +670,7 @@ export function describeActiveEffect(
         : 'при успехе эффект отменяется';
 
     clauses.push(
-      `спасбросок (${ability}, ${formatEffectSaveDc(effect.applySave)}), ${onSuccess}`,
+      `спасбросок (${ability}, ${formatEffectSaveDc(effect.applySave)}${describeSharedSave(effect.applySave)}), ${describeSaveFailThreshold(effect.applySave)}${onSuccess}`,
     );
   }
 
@@ -1015,6 +1015,28 @@ function durationLines(
   return lines;
 }
 
+/**
+ * Приписка об общем спасброске.
+ *
+ * @param save - спасбросок эффекта
+ * @returns приписка либо пустая строка
+ */
+export function describeSharedSave(save: Pick<EffectSave, 'shared'>): string {
+  return save.shared ? ', общий с другими эффектами' : '';
+}
+
+/**
+ * Оговорка о пороге провала.
+ *
+ * @param save - спасбросок эффекта
+ * @returns оговорка с запятой либо пустая строка
+ */
+function describeSaveFailThreshold(save: Pick<EffectSave, 'failBy'>): string {
+  return save.failBy === undefined
+    ? ''
+    : `только при провале на ${save.failBy} или больше, `;
+}
+
 /** Строки раздела «Спасбросок при наложении» вместе с оговорками об исходе. */
 function applySaveLines(effect: ActiveEffect): string[] {
   const lines: string[] = [];
@@ -1028,7 +1050,7 @@ function applySaveLines(effect: ActiveEffect): string[] {
         : 'при успехе эффект отменяется';
 
     lines.push(
-      `${ability}, ${formatEffectSaveDc(effect.applySave)} — ${onSuccess}`,
+      `${ability}, ${formatEffectSaveDc(effect.applySave)}${describeSharedSave(effect.applySave)} — ${describeSaveFailThreshold(effect.applySave)}${onSuccess}`,
     );
   }
 

@@ -98,6 +98,7 @@ export * from './effectSaveAcquisition.js';
 export * from './effectSaveDc.js';
 export * from './effectSaveDcOwner.js';
 export * from './effectSaveDcProblem.js';
+export * from './effectSaveSharing.js';
 export * from './effectStages.js';
 export * from './effectTimeLeft.js';
 export * from './effectTokenBinding.js';

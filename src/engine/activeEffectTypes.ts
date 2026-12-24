@@ -3082,7 +3082,27 @@ export interface EffectSave {
    * тот, кто накладывает.
    */
   allowWilling?: true;
+  /**
+   * Бросок общий с другими эффектами той же атаки или действия: цель бросает
+   * один раз. У действия со своим спасброском — его бросок, иначе — бросок
+   * эффектов с той же характеристикой и Сл (`effectSaveSharing.ts`).
+   */
+  shared?: true;
+  /**
+   * Порог провала: «если цель проваливает спасбросок на 5 или больше». Провал
+   * слабее — эффект не срабатывает; нет поля — хватает любого провала.
+   */
+  failBy?: number;
 }
+
+/** Наименьший порог провала: «на 1 или больше» — уже не любой провал */
+export const MIN_SAVE_FAIL_BY = 1;
+
+/** Больший порог на к20 не встречается */
+export const MAX_SAVE_FAIL_BY = 20;
+
+/** Порог, с которого начинается новая настройка: «на 5 или больше» */
+export const DEFAULT_SAVE_FAIL_BY = 5;
 
 /** Моменты периодического спасброска: начало или конец хода носителя */
 export const EFFECT_SAVE_TIMINGS = ['startOfTurn', 'endOfTurn'] as const;
@@ -4282,6 +4302,13 @@ const EffectSaveSchema = z.object({
   dcFormula: SaveDcFormulaSchema,
   dcSkill: z.string().refine(isSkillType).optional().catch(undefined),
   onSuccess: z.enum(['negate', 'half']),
+  shared: z.literal(true).optional().catch(undefined),
+  failBy: z
+    .preprocess(
+      coerceOptionalNumber,
+      z.number().int().min(MIN_SAVE_FAIL_BY).max(MAX_SAVE_FAIL_BY).optional(),
+    )
+    .catch(undefined),
 });
 
 /** Zod-схема периодического спасброска для снятия эффекта */

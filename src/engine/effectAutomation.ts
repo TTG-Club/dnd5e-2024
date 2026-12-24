@@ -505,6 +505,8 @@ export interface EffectApplication {
  * @param context.applySaveSucceeded - прошла ли цель `applySave` (если кидался)
  * @param context.targetFlags - флаги цели: «Увёртливость» на спасброске эффекта
  * @param context.againstMagic - спасбросок эффекта навязан магией
+ * @param context.failThresholdMissed - провал не дотянул до порога эффекта
+ *   («на 5 или больше»): эффект не срабатывает вовсе
  * @returns применимость эффекта и множитель его урона
  */
 export function resolveEffectApplication(
@@ -514,8 +516,13 @@ export function resolveEffectApplication(
     applySaveSucceeded?: boolean;
     targetFlags?: ReadonlySet<string>;
     againstMagic?: boolean;
+    failThresholdMissed?: boolean;
   },
 ): EffectApplication {
+  if (context.failThresholdMissed) {
+    return { applyEffect: false, damageMultiplier: 0 };
+  }
+
   // Прошла ли цель релевантный спасбросок?
   const saved = effect.applySave
     ? context.applySaveSucceeded === true

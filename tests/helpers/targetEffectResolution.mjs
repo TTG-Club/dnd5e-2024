@@ -39,6 +39,13 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
     resolveActorStats: engine.resolveActorStats,
     passesLandingCondition: engine.passesLandingCondition,
     resolveEffectApplication: engine.resolveEffectApplication,
+    resolveEffectSaveDc: engine.resolveEffectSaveDc,
+    missesSaveFailThreshold: engine.missesSaveFailThreshold,
+    groupEffectsBySharedSave: engine.groupEffectsBySharedSave,
+    isSpellRoll: engine.isSpellRoll,
+    describeSpellSaveSource: engine.describeSpellSaveSource,
+    pickTargetSaveAbility: (entity, save) =>
+      engine.pickSaveAbility(entity, save),
     isMagicRoll: engine.isMagicRoll,
     isMagicalEffect: engine.isMagicalEffect,
     hasLastingEffectPayload: engine.hasLastingEffectPayload,
@@ -67,14 +74,30 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
   const shared = {
     listEffectsWithOwnSave,
     listLandingTargetEffects,
+    usesActionSave: await load('usesActionSave'),
     resolveTargetConditionImmunities,
   };
 
+  const listLandingEffectsWithOwnSave = await load(
+    'listLandingEffectsWithOwnSave',
+    shared,
+  );
+
+  const listEffectSaveGroups = await load('listEffectSaveGroups', {
+    ...shared,
+    listLandingEffectsWithOwnSave,
+  });
+
   return {
-    listLandingEffectsWithOwnSave: await load(
-      'listLandingEffectsWithOwnSave',
-      shared,
-    ),
+    listLandingEffectsWithOwnSave,
+    resolveEffectSaves: await load('resolveEffectSaves', {
+      ...shared,
+      listEffectSaveGroups,
+    }),
+    rollEffectSaves: await load('rollEffectSaves', {
+      ...shared,
+      listEffectSaveGroups,
+    }),
     targetEffectsCanLand: await load('targetEffectsCanLand', shared),
     collectTargetEffects: await load('collectTargetEffects', shared),
   };

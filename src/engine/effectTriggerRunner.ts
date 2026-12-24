@@ -115,6 +115,7 @@ import {
   findUnresolvedSaveDc,
   formatUnresolvedSaveDcNote,
 } from './effectSaveDcProblem.js';
+import { missesSaveFailThreshold } from './effectSaveSharing.js';
 import { SOURCE_SAVE_DC } from './effectSchemaParts.js';
 import { advanceEffectStage, formatEffectStageLabel } from './effectStages.js';
 import {
@@ -3072,6 +3073,12 @@ export function applyEntryEffect(
   saveOutcome: TurnSaveOutcome | null,
   options: EntryEffectOptions = {},
 ): EntryEffectResult {
+  if (
+    missesSaveFailThreshold(effect.applySave, saveOutcome, saveOutcome?.dc ?? 0)
+  ) {
+    return { damageOutcome: null, saveOutcome, statusApplied: false };
+  }
+
   const ambientEffects = options.ambientEffects ?? [];
   const stats = resolveActorStats(entity, [...ambientEffects]);
 

@@ -15,12 +15,14 @@ import {
   describeSpellSaveSource,
   findUnresolvedApplySaveDc,
   getEntityConditionImmunities,
+  groupEffectsBySharedSave,
   hasLastingEffectPayload,
   isDndSceneEntity,
   isImmuneToCondition,
   isMagicalEffect,
   isMagicRoll,
   isSpellRoll,
+  missesSaveFailThreshold,
   passesLandingCondition,
   pickSaveAbility,
   resolveActorStats,
@@ -169,6 +171,33 @@ function listLandingEffectsWithOwnSave(
 
   return effects.filter((effect) =>
     passesLandingCondition(effect, entity, landing),
+  );
+}
+
+/**
+ * Решает ли эффект спасбросок самого заклинания или действия: эффект помечен
+ * общим броском, а у действия спасбросок есть. Свой бросок ему не нужен.
+ *
+ * @param effect - эффект
+ * @param spell - заклинание (или псевдо-заклинание оружия/действия)
+ * @returns `true`, если исход берётся у спасброска действия
+ */
+function usesActionSave(effect: ActiveEffect, spell: Spell): boolean {
+  return effect.applySave?.shared === true && spell.saveType !== 'none';
+}
+
+/**
+ * Спасброски, которые цель бросает за эффекты: одна группа — один бросок.
+ *
+ * @param input - заклинание, цель, кастер
+ * @returns группы эффектов, первый в группе — основной
+ */
+function listEffectSaveGroups(input: TargetEffectsInput): ActiveEffect[][] {
+  return groupEffectsBySharedSave(
+    listLandingEffectsWithOwnSave(input).filter(
+      (effect) => !usesActionSave(effect, input.spell),
+    ),
+    input.spellSaveDC,
   );
 }
 
@@ -354,8 +383,10 @@ export function useTargetEffectResolution() {
   ): Promise<EffectSaveResults | null> {
     const results = new Map<string, SavingThrowResult>();
 
-    for (const effect of listLandingEffectsWithOwnSave(input)) {
-      if (!effect.applySave) {
+    for (const group of listEffectSaveGroups(input)) {
+      const [effect] = group;
+
+      if (!effect?.applySave) {
         continue;
       }
 
@@ -376,7 +407,9 @@ export function useTargetEffectResolution() {
         return null;
       }
 
-      results.set(effect.id, saveResult);
+      for (const member of group) {
+        results.set(member.id, saveResult);
+      }
     }
 
     return results;
@@ -393,24 +426,27 @@ export function useTargetEffectResolution() {
   function rollEffectSaves(input: TargetEffectsInput): EffectSaveResults {
     const results = new Map<string, SavingThrowResult>();
 
-    for (const effect of listLandingEffectsWithOwnSave(input)) {
-      if (!effect.applySave) {
+    for (const group of listEffectSaveGroups(input)) {
+      const [effect] = group;
+
+      if (!effect?.applySave) {
         continue;
       }
 
-      results.set(
-        effect.id,
-        rollSavingThrow({
-          entity: input.entity,
-          ability: pickTargetSaveAbility(input.entity, effect.applySave),
-          dc: resolveEffectSaveDc(effect.applySave.dc, input.spellSaveDC),
-          againstCondition: effect.conditionKey,
-          againstSpell: isSpellRoll(input.spell),
-          sourceEntityId: input.casterId,
-          sourceName: effect.name,
-          ...describeSpellSaveSource(input.spell),
-        }),
-      );
+      const saveResult = rollSavingThrow({
+        entity: input.entity,
+        ability: pickTargetSaveAbility(input.entity, effect.applySave),
+        dc: resolveEffectSaveDc(effect.applySave.dc, input.spellSaveDC),
+        againstCondition: effect.conditionKey,
+        againstSpell: isSpellRoll(input.spell),
+        sourceEntityId: input.casterId,
+        sourceName: effect.name,
+        ...describeSpellSaveSource(input.spell),
+      });
+
+      for (const member of group) {
+        results.set(member.id, saveResult);
+      }
     }
 
     return results;
@@ -469,9 +505,25 @@ export function useTargetEffectResolution() {
         continue;
       }
 
+      const joinsActionSave = usesActionSave(effect, spell);
+
+      const effectSave = joinsActionSave
+        ? landingSave
+        : effectSaves.get(effect.id);
+
+      const effectSaveDc =
+        joinsActionSave || !effect.applySave
+          ? spellSaveDC
+          : resolveEffectSaveDc(effect.applySave.dc, spellSaveDC);
+
       const application = resolveEffectApplication(effect, {
         landed,
-        applySaveSucceeded: effectSaves.get(effect.id)?.passed,
+        applySaveSucceeded: effectSave?.passed,
+        failThresholdMissed: missesSaveFailThreshold(
+          effect.applySave,
+          effectSave,
+          effectSaveDc,
+        ),
         targetFlags,
         againstMagic: isMagicRoll(spell) || isMagicalEffect(effect),
       });
