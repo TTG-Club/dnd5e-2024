@@ -77,6 +77,12 @@ import { calculateWeaponAttackModifier, dnd5eSystemInstance } from '@vtt/shared/
 перетаскиванием считает `moveInventoryItem` (`inventoryOrder.ts`); лист
 двигает предмет только внутри своей группы списка.
 
+Свою картинку предмету и заклинанию может поставить модуль мира. Где они лежат
+в листе (`equipment`, `spells`), приложение не знает и зовёт методы контракта
+`setEntityItemImage` и `setItemImage`; расчёт — в `itemImage.ts`. У предмета с
+заклинанием внутри картинка меняется в обоих местах, иначе после сброса строка
+показала бы прежнюю.
+
 ### `dndEntities.ts` — D&D-сущности верхнего уровня
 
 Определения `DnDActor`/`DnDCreature`/`DnDGameItem`/`Spell` **переехали сюда из
