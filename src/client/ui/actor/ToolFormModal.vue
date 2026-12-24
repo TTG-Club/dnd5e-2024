@@ -232,13 +232,11 @@
             </div>
 
             <!-- Своя картинка вместо значка -->
-            <UFormField :label="FORM_FIELD_LABELS.image">
-              <ItemImageField
-                v-model="image"
-                :icon="ITEM_TYPE_ICONS.tool"
-                :name="name"
-              />
-            </UFormField>
+            <ItemImageField
+              v-model="image"
+              :icon="ITEM_TYPE_ICONS.tool"
+              :name="name"
+            />
 
             <!-- Описание -->
             <UFormField :label="FORM_FIELD_LABELS.description">

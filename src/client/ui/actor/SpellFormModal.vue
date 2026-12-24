@@ -455,13 +455,11 @@
             </div>
 
             <!-- Своя картинка вместо значка -->
-            <UFormField :label="FORM_FIELD_LABELS.image">
-              <ItemImageField
-                v-model="image"
-                :icon="SPELL_ICON"
-                :name="name"
-              />
-            </UFormField>
+            <ItemImageField
+              v-model="image"
+              :icon="SPELL_ICON"
+              :name="name"
+            />
 
             <!-- Круг и Школа -->
             <div class="grid grid-cols-2 gap-3">

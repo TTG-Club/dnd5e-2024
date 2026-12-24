@@ -447,13 +447,11 @@
             </div>
 
             <!-- Своя картинка вместо значка -->
-            <UFormField :label="FORM_FIELD_LABELS.image">
-              <ItemImageField
-                v-model="image"
-                :icon="weaponIcon"
-                :name="name"
-              />
-            </UFormField>
+            <ItemImageField
+              v-model="image"
+              :icon="weaponIcon"
+              :name="name"
+            />
 
             <!-- Описание -->
             <UFormField :label="FORM_FIELD_LABELS.description">
