@@ -16,8 +16,10 @@ import type { SkillType } from './types.js';
 
 import { isPerSourceCondition } from './conditionTemplates.js';
 import {
+  listEffectEventTriggers,
   resolveEffectLandingGates,
   resolveGateScale,
+  resolveTriggerActionGate,
 } from './effectTriggers.js';
 import {
   listTriggerBranches,
@@ -25,17 +27,73 @@ import {
 } from './effectTriggerTypes.js';
 
 /**
- * Проверяет, иммунна ли цель к состоянию.
+ * Состоится ли срабатывание наверняка, когда придёт его событие: ни условия,
+ * ни спасброска, ни шанса, ни цены, ни вопроса владельцу.
  *
- * @param conditionImmunities - ключи состояний, к которым цель иммунна
- * @param conditionKey - проверяемое состояние
- * @returns `true`, если состояние накладывать нельзя
+ * @param trigger - срабатывание
+ * @returns `true`, если помешать ему нечему
  */
-export function isImmuneToCondition(
+function isUnconditionalTrigger(trigger: EffectTrigger): boolean {
+  return (
+    !trigger.condition?.trim()
+    && trigger.save === undefined
+    && trigger.chancePercent === undefined
+    && trigger.cost === undefined
+    && trigger.pay === undefined
+    && trigger.ask === undefined
+  );
+}
+
+/**
+ * Состояния, без которых эффект не держится: «без сознания, пока отравлена».
+ * В данных это срабатывание «состояние снялось» с названным состоянием, которое
+ * наверняка снимает сам эффект. Может не состояться — эффект бывает и без
+ * состояния.
+ *
+ * @param effect - эффект
+ * @returns ключи состояний
+ */
+function listSustainingConditions(effect: ActiveEffect): ConditionRef[] {
+  return listEffectEventTriggers(effect, 'conditionLost').flatMap((trigger) => {
+    const removesEffect = trigger.actions.some(
+      (action) =>
+        action.type === 'removeSelf'
+        && resolveTriggerActionGate(trigger, action) === 'always',
+    );
+
+    return trigger.conditionKey !== undefined
+      && removesEffect
+      && isUnconditionalTrigger(trigger)
+      ? [trigger.conditionKey]
+      : [];
+  });
+}
+
+/**
+ * Не пускает ли эффект иммунитет цели: к состоянию самого эффекта или к
+ * состоянию, на котором он держится. Невосприимчивый к отравлению от яда дроу
+ * не засыпает: сон длится, «пока цель отравлена», а отравить её нельзя.
+ *
+ * @param effect - эффект
+ * @param conditionImmunities - ключи состояний, к которым цель иммунна
+ * @returns `true`, если эффект на цель не ложится
+ */
+export function isEffectBlockedByImmunity(
+  effect: ActiveEffect,
   conditionImmunities: readonly string[],
-  conditionKey: ConditionRef,
 ): boolean {
-  return conditionImmunities.includes(conditionKey);
+  if (conditionImmunities.length === 0) {
+    return false;
+  }
+
+  const conditionKeys = [
+    ...(effect.conditionKey === undefined ? [] : [effect.conditionKey]),
+    ...listSustainingConditions(effect),
+  ];
+
+  return conditionKeys.some((conditionKey) =>
+    conditionImmunities.includes(conditionKey),
+  );
 }
 
 /**

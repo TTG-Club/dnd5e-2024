@@ -88,7 +88,7 @@ import {
 } from './diceFormula.js';
 import {
   hasLastingEffectPayload,
-  isImmuneToCondition,
+  isEffectBlockedByImmunity,
   mergeAppliedEffects,
 } from './effectAutomation.js';
 import { advanceEffectChangeSteps } from './effectChangeSteps.js';
@@ -2265,15 +2265,15 @@ export function applyTriggerEffectActions(
     // Иммунитет к состоянию — как при наложении атакой: срабатывание — такой
     // же путь наложения, и обходить статблок оно не должно
     const blocked =
-      status?.conditionKey !== undefined
-      && isImmuneToCondition(
+      status
+      && isEffectBlockedByImmunity(
+        status,
         getEntityConditionImmunities(
           entity,
           options.ambientEffects ?? [],
           // Кто наложил эффект со срабатыванием — тот и накладывает состояние
           source.effect.sourceCreatureType,
         ),
-        status.conditionKey,
       );
 
     if (!status || blocked) {

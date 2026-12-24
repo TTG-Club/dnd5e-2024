@@ -148,7 +148,7 @@ import {
 import { DEFENSIBLE_DAMAGE_TYPES } from './damageConstants.js';
 import { collectStaticDamageDefenses } from './damageUtils.js';
 import { resolveDiceCountExpressions } from './diceCountExpressions.js';
-import { isImmuneToCondition } from './effectAutomation.js';
+import { isEffectBlockedByImmunity } from './effectAutomation.js';
 import { bindLivePaid } from './effectPaidTokens.js';
 import {
   buildFormulaContext,
@@ -3854,7 +3854,8 @@ function listConditionImmunities(
 }
 
 /**
- * Убирает состояния, к которым у носителя иммунитет. Проверка при наложении
+ * Убирает состояния, к которым у носителя иммунитет, и эффекты, которые на них
+ * держатся. Проверка при наложении
  * (`applyEffectsToEntity`) ловит не всё: состояние зоны или ауры кладёт на
  * накрытого ядро, мимо системы, — и «Ослеплён» из зоны гасил зрение даже тем,
  * кто к нему иммунен. Иммунитет «только от существ этих типов» считается по
@@ -3862,7 +3863,7 @@ function listConditionImmunities(
  *
  * @param effects - действующие эффекты носителя
  * @param entity - носитель
- * @returns эффекты без иммунных состояний
+ * @returns эффекты, которым иммунитет не мешает
  */
 function dropImmuneConditions(
   effects: readonly ActiveEffect[],
@@ -3871,17 +3872,13 @@ function dropImmuneConditions(
   const commonImmunities = listConditionImmunities(entity, effects, undefined);
 
   return effects.filter((effect) => {
-    const { conditionKey, sourceCreatureType } = effect;
-
-    if (conditionKey === undefined) {
-      return true;
-    }
+    const { sourceCreatureType } = effect;
 
     const immunities = sourceCreatureType
       ? listConditionImmunities(entity, effects, sourceCreatureType)
       : commonImmunities;
 
-    return !isImmuneToCondition(immunities, conditionKey);
+    return !isEffectBlockedByImmunity(effect, immunities);
   });
 }
 

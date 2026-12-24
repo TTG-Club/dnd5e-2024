@@ -49,7 +49,7 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
     isMagicRoll: engine.isMagicRoll,
     isMagicalEffect: engine.isMagicalEffect,
     hasLastingEffectPayload: engine.hasLastingEffectPayload,
-    isImmuneToCondition: engine.isImmuneToCondition,
+    isEffectBlockedByImmunity: engine.isEffectBlockedByImmunity,
     stampSourceTurnSaveDc: engine.stampSourceTurnSaveDc,
     ...ports,
   };

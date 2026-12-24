@@ -58,7 +58,7 @@ import {
 import { cloneEntityData } from './dataClone.js';
 import { rollDamageFormula } from './diceFormula.js';
 import {
-  isImmuneToCondition,
+  isEffectBlockedByImmunity,
   mergeAppliedEffects,
 } from './effectAutomation.js';
 import {
@@ -299,7 +299,8 @@ export function applyTargetDamage(
 
 /**
  * Накладывает эффекты на сущность (мутирует список эффектов копии): отсеивает
- * состояния, к которым цель иммунна, собирает полноценные condition-эффекты и
+ * состояния, к которым цель иммунна, и эффекты, которые на таких состояниях
+ * держатся, собирает полноценные condition-эффекты и
  * сливает с текущими (один и тот же статус не стакается: действует самый
  * сильный, при равной силе — новый, 5e 2024). Вызывающий
  * заранее отфильтровал отключённые эффекты.
@@ -321,20 +322,18 @@ export function applyEffectsToEntity(
   // состояниям эффект не накладывается.
   const conditionImmunities = getEntityConditionImmunities(entity);
 
-  // Иммунные состояния отсеиваем. Иммунитет «только от существ этих типов»
+  // Отсеиваем то, чего не пускает иммунитет. Иммунитет «только от существ этих типов»
   // считается по тому, кто накладывает, — у каждого эффекта он свой
   const applicableEffects = effects.filter((effect) => {
-    const conditionKey = resolveEffectConditionKey(effect);
-
-    if (!conditionKey) {
-      return true;
-    }
-
     const immunities = effect.sourceCreatureType
       ? getEntityConditionImmunities(entity, [], effect.sourceCreatureType)
       : conditionImmunities;
 
-    return !isImmuneToCondition(immunities, conditionKey);
+    // Состояние старой записи опознаётся по имени: своего ключа у неё нет
+    return !isEffectBlockedByImmunity(
+      { ...effect, conditionKey: resolveEffectConditionKey(effect) },
+      immunities,
+    );
   });
 
   // Один и тот же статус не стакается (5e 2024): действует самый сильный,

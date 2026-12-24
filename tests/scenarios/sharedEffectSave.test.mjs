@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 
 import { describe, it } from 'vitest';
 
-import { loadTargetEffectResolution } from './helpers/targetEffectResolution.mjs';
+import { loadTargetEffectResolution } from '../helpers/targetEffectResolution.mjs';
 import {
   createCreature,
   createEffect,
   engine,
   saveOutcome,
   withHp,
-} from './scenarios/_fixtures.mjs';
+} from './_fixtures.mjs';
 
 /**
  * Один спасбросок на несколько эффектов и порог провала — «Ручной арбалет
@@ -36,6 +36,29 @@ const UNCONSCIOUS = createEffect('Бессознательный', {
   applySave: { ...SAVE, shared: true, failBy: 5 },
 });
 
+const POISON_END = {
+  id: 'trigger_poison_end',
+  event: 'conditionLost',
+  conditionKey: 'poisoned',
+  actions: [{ type: 'removeSelf' }],
+};
+
+/** Сон, который держится, «пока цель отравлена» */
+const SLEEP = { ...UNCONSCIOUS, triggers: [POISON_END] };
+
+/**
+ * Существо с иммунитетом к отравлению.
+ *
+ * @returns {object} существо
+ */
+function createPoisonImmune() {
+  const creature = createCreature();
+
+  creature.system.defenses.conditionImmunities = ['poisoned'];
+
+  return creature;
+}
+
 /**
  * Удар с эффектами целиком: спасброски и наложение.
  *
@@ -44,9 +67,14 @@ const UNCONSCIOUS = createEffect('Бессознательный', {
  * @param {object} action - поля действия и его спасбросок
  * @param {object} action.spell - поля псевдо-заклинания
  * @param {object} action.landingSave - спасбросок самого действия
+ * @param {object} action.entity - цель
  * @returns {Promise<object>} сколько бросали и что легло
  */
-async function strike(effects, save, { spell = {}, landingSave } = {}) {
+async function strike(
+  effects,
+  save,
+  { spell = {}, landingSave, entity = createCreature() } = {},
+) {
   const rolls = [];
 
   const resolution = await loadTargetEffectResolution(engine, {
@@ -65,7 +93,7 @@ async function strike(effects, save, { spell = {}, landingSave } = {}) {
       activeEffects: effects,
       ...spell,
     },
-    entity: createCreature(),
+    entity,
     spellSaveDC: SAVE_DC,
     casterId: 'creature_drow',
   };
@@ -101,15 +129,18 @@ describe('общий спасбросок эффектов', () => {
     [11, false, ['poisoned']],
     [8, false, ['poisoned']],
     [7, false, ['poisoned', 'unconscious']],
-  ])('итог %i: один бросок решает оба эффекта', async (total, passed, ids) => {
-    const { rolls, landed } = await strike([POISONED, UNCONSCIOUS], {
-      ...failed(total),
-      passed,
-    });
+  ])(
+    '[Q17] итог %i: один бросок решает оба эффекта',
+    async (total, passed, ids) => {
+      const { rolls, landed } = await strike([POISONED, UNCONSCIOUS], {
+        ...failed(total),
+        passed,
+      });
 
-    assert.equal(rolls.length, 1);
-    assert.deepEqual(landed, ids);
-  });
+      assert.equal(rolls.length, 1);
+      assert.deepEqual(landed, ids);
+    },
+  );
 
   it('порядок эффектов не важен: бросок идёт от основного', async () => {
     const { rolls } = await strike([UNCONSCIOUS, POISONED], failed(7));
@@ -221,18 +252,6 @@ describe('порог провала', () => {
   it('сон ложится на уже отравленную цель и уходит вместе с ядом', () => {
     const system = new engine.Dnd5eVttSystem();
 
-    const sleep = {
-      ...UNCONSCIOUS,
-      triggers: [
-        {
-          id: 'trigger_poison_end',
-          event: 'conditionLost',
-          conditionKey: 'poisoned',
-          actions: [{ type: 'removeSelf' }],
-        },
-      ],
-    };
-
     const target = withHp(createCreature, TARGET_HP, {
       activeEffects: [{ ...POISONED, id: 'first_poison' }],
     });
@@ -254,14 +273,72 @@ describe('порог провала', () => {
       settle(
         engine.mergeAppliedEffects(target.activeEffects, [
           { ...POISONED, id: 'second_poison' },
-          sleep,
+          SLEEP,
         ]),
       ),
-      ['second_poison', sleep.id],
+      ['second_poison', SLEEP.id],
     );
 
     // Яд вылечили — сон кончается с ним
-    assert.deepEqual(settle([sleep]), []);
+    assert.deepEqual(settle([SLEEP]), []);
+  });
+
+  it('невосприимчивый к отравлению не засыпает', async () => {
+    const { landed } = await strike([POISONED, SLEEP], failed(1), {
+      entity: createPoisonImmune(),
+    });
+
+    assert.deepEqual(landed, []);
+  });
+
+  it('иммунитет отсеивает сон и мимо атаки, и уже лежащий', () => {
+    assert.deepEqual(
+      Array.from(
+        engine.applyEffectsToEntity(createPoisonImmune(), [SLEEP], 'spell'),
+      ),
+      [],
+    );
+
+    const sleeper = { ...createPoisonImmune(), activeEffects: [SLEEP] };
+
+    assert.equal(
+      engine
+        .collectActiveEffects(sleeper)
+        .some((effect) => effect.id === SLEEP.id),
+      false,
+    );
+  });
+
+  it('иммунитет не мешает эффекту, который на состоянии не держится', async () => {
+    const looseTriggers = [
+      // «Любое снятое состояние» отравления не требует
+      { conditionKey: undefined },
+      // Снятие может не состояться: без яда эффект тоже бывает
+      { condition: 'self.hp > 0' },
+      { save: SAVE },
+      { chancePercent: 50 },
+      { cost: 'action' },
+      { pay: [{ kind: 'spellSlot' }] },
+      { ask: true },
+    ];
+
+    const independent = [
+      UNCONSCIOUS,
+      ...looseTriggers.map((fields, index) => ({
+        ...SLEEP,
+        id: `loose_${index}`,
+        triggers: [{ ...POISON_END, ...fields }],
+      })),
+    ];
+
+    const { landed } = await strike(independent, failed(1), {
+      entity: createPoisonImmune(),
+    });
+
+    assert.deepEqual(
+      landed,
+      independent.map((effect) => effect.id),
+    );
   });
 
   it('поля переживают разбор, а негодный порог выбрасывается один', () => {

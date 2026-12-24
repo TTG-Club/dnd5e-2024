@@ -20,7 +20,7 @@ import {
   groupEffectsBySharedSave,
   hasLastingEffectPayload,
   isDndSceneEntity,
-  isImmuneToCondition,
+  isEffectBlockedByImmunity,
   isMagicalEffect,
   isMagicRoll,
   isSpellRoll,
@@ -291,7 +291,7 @@ function resolveTargetConditionImmunities(
  * Достанется ли цели хоть что-то от эффектов «на цель»: урон эффекта либо сам
  * эффект. Эффект не ляжет, если цель не проходит его условие наложения
  * («невосприимчив к этому источнику» у «Ужасающего облика») или невосприимчива
- * к его состоянию.
+ * к его состоянию либо к тому, на котором он держится.
  *
  * Нет — спасбросок самого действия у такой цели ничего не решает, и
  * спрашивать его незачем: лишнее окно, а у чужой цели ещё и запрос владельцу.
@@ -306,10 +306,7 @@ export function targetEffectsCanLand(input: TargetEffectsInput): boolean {
     (effect) =>
       (effect.damageParts?.length ?? 0) > 0
       || (hasLastingEffectPayload(effect)
-        && !(
-          effect.conditionKey !== undefined
-          && isImmuneToCondition(immunities, effect.conditionKey)
-        )),
+        && !isEffectBlockedByImmunity(effect, immunities)),
   );
 }
 
@@ -562,11 +559,7 @@ export function useTargetEffectResolution() {
         continue;
       }
 
-      const immune =
-        effect.conditionKey !== undefined
-        && isImmuneToCondition(immunities, effect.conditionKey);
-
-      if (!immune) {
+      if (!isEffectBlockedByImmunity(effect, immunities)) {
         // Наложивший и точная turn-длительность — в момент наложения: нужен
         // текущий ход энкаунтера
         effects.push(
