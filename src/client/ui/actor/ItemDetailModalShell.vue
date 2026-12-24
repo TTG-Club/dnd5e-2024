@@ -1,17 +1,23 @@
 <script setup lang="ts">
   import type { ChatCardType, SourceDefinition } from '@vtt/shared';
 
-  import { computed } from 'vue';
+  import type { DetailKind } from '../detail';
 
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
+  import { ItemImage } from '@/shared_ui/components';
 
+  import { DetailWindow } from '../detail';
   import { ShareToChatHeaderButton, WindowHeaderButton } from '../window';
   import { ITEM_DETAIL_SHELL_LABELS } from './constants';
-  import SourceBadge from './SourceBadge.vue';
 
-  const props = defineProps<{
+  defineProps<{
     /** Открыто ли модальное окно */
     open: boolean;
+    /** Вид записи: значок и подпись над названием */
+    kind: DetailKind;
+    /** Своё имя окна — под ним хост помнит место и размер */
+    persistKey: string;
+    /** Своя картинка записи; нет — слева от названия ничего не стоит */
+    image?: string;
     /** Заголовок — название сущности */
     title: string;
     /** Подзаголовок — английское название */
@@ -48,46 +54,27 @@
     'cast': [];
     'bring-to-front': [];
   }>();
-
-  /**
-   * Мемоизированная начальная позиция для каскадного расположения.
-   * Computed не пересоздаёт объект при каждом re-render, предотвращая ложное
-   * срабатывание savedPosition watch в UDraggableModal.
-   */
-  const initialPosition = computed(() =>
-    props.positionOffset
-      ? { x: props.positionOffset, y: props.positionOffset }
-      : undefined,
-  );
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
     :title="title"
-    :subtitle="subtitle || undefined"
-    :initial-width="480"
-    :min-width="300"
+    :subtitle="subtitle"
+    :kind="kind"
+    :source-key="sourceKey"
+    :source="source"
+    :is-srd="isSrd"
+    :persist-key="persistKey"
+    :position-offset="positionOffset"
+    :initial-width="520"
+    :min-width="320"
     :min-height="200"
     :z-index="zIndex"
-    :saved-position="initialPosition"
     @update:open="emit('update:open', $event)"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #header-actions>
-      <SourceBadge
-        :source-key="sourceKey"
-        :source="source"
-      />
-
-      <UBadge
-        v-if="isSrd"
-        label="SRD"
-        color="primary"
-        variant="subtle"
-        size="sm"
-      />
-
+    <template #actions>
       <!-- Доп. действия конкретной модалки (напр. «Атаковать» у действий существ) -->
       <slot name="header-extra" />
 
@@ -113,8 +100,17 @@
       />
     </template>
 
-    <template #body>
-      <slot name="body" />
+    <template
+      v-if="image"
+      #image
+    >
+      <ItemImage
+        :image="image"
+        :icon="kind.icon"
+        class="size-12 shrink-0 text-primary"
+      />
     </template>
-  </UDraggableModal>
+
+    <slot name="body" />
+  </DetailWindow>
 </template>

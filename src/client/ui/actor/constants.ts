@@ -3558,10 +3558,10 @@ export const BACKGROUND_DETAIL_LABELS = {
   /** Хвост строки выбора инструментов — перед ним идёт их число */
   toolChoiceSuffix: ' на выбор из списка',
   abilities: 'Характеристики',
-  featTitle: 'ЧЕРТА',
+  featTitle: 'Черта',
   featChoicePrefix: 'На выбор одна из черт:',
-  extraGrantsTitle: 'ДОПОЛНИТЕЛЬНЫЕ ДАРЫ',
-  equipmentTitle: 'СНАРЯЖЕНИЕ',
+  extraGrantsTitle: 'Дополнительные дары',
+  equipmentTitle: 'Снаряжение',
   /** Буквы вариантов стартового снаряжения */
   equipmentOptionA: 'А',
   equipmentOptionB: 'Б',
@@ -5775,6 +5775,10 @@ export const CLASS_DETAIL_LABELS = {
   /** Между названием подкласса и его книгой в списке выбора: «Чемпион · PHB» */
   subclassSourceSeparator: ' · ',
   featuresTitle: 'Умения класса',
+  /** Вкладка с таблицей уровней и умениями класса */
+  tabProgression: 'Таблица и умения',
+  tabSubclasses: 'Подклассы',
+  levelTableTitle: 'Таблица уровней',
   /** Заголовок списка вариантов умения, когда своей подписи у выбора нет */
   choicesTitle: 'Варианты',
   /** Сколько вариантов берут из списка — дальше идёт число или диапазон */
@@ -6008,7 +6012,9 @@ export const SPELL_DETAIL_LABELS = {
   scalingDamagePrefix: 'Урон:',
   scalingTargetsPrefix: 'Цели:',
   scalingAreaSizePrefix: 'Область за круг:',
-  classesPrefix: 'Классы:',
+  classesTitle: 'Классы',
+  /** Между английским названием и кругом в строке под названием */
+  subtitleSeparator: ' · ',
   /** Приставка добавки снарядов за круг ячейки */
   projectilesPerSlotPrefix: ' (+',
   projectilesPerSlotSuffix: ' за круг)',

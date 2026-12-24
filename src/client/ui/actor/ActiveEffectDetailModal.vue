@@ -13,7 +13,6 @@
   import { computed } from 'vue';
 
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useWorldTimeStore } from '@/stores/worldTimeStore';
   import {
     buildActiveEffectDetails,
@@ -22,6 +21,12 @@
   } from '@vtt/shared/system/dnd.js';
 
   import { useWorldDistance } from '../../composables/worldDistance';
+  import {
+    DETAIL_KINDS,
+    DETAIL_SCROLL_CLASS,
+    DetailSection,
+    DetailWindow,
+  } from '../detail';
   import { formatTagStacksName } from '../effect/utils/tagStacksLabel';
   import {
     ACTIVE_EFFECT_DEFAULTS,
@@ -107,27 +112,20 @@
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
     :title="title"
     :subtitle="ownerName || undefined"
+    :kind="DETAIL_KINDS.effect"
+    persist-key="ActiveEffectDetailModal"
     :initial-width="480"
     :min-width="320"
     :min-height="200"
-    :resizable="true"
     :z-index="zIndex"
     @update:open="emit('update:open', $event)"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #header-actions>
-      <UBadge
-        v-if="effect?.disabled"
-        :label="ACTIVE_EFFECT_DETAIL_LABELS.disabledBadge"
-        color="neutral"
-        variant="subtle"
-        size="sm"
-      />
-
+    <template #badges>
       <UBadge
         v-if="originLabel"
         :label="originLabel"
@@ -135,34 +133,44 @@
         variant="subtle"
         size="sm"
       />
+
+      <UBadge
+        v-if="effect?.disabled"
+        :label="ACTIVE_EFFECT_DETAIL_LABELS.disabledBadge"
+        color="neutral"
+        variant="subtle"
+        size="sm"
+      />
     </template>
 
-    <template #body>
+    <template
+      v-if="effect"
+      #image
+    >
+      <div
+        class="flex size-12 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-elevated/30"
+      >
+        <UIcon
+          :name="effect.icon || ACTIVE_EFFECT_DEFAULTS.fallbackIcon"
+          class="size-7"
+          :class="iconClass"
+        />
+      </div>
+    </template>
+
+    <template #default>
       <div
         v-if="effect"
         class="flex flex-col gap-4"
+        :class="DETAIL_SCROLL_CLASS"
       >
-        <!-- Шапка: значок эффекта рядом с авторским описанием -->
-        <div class="flex items-start gap-3">
-          <UIcon
-            :name="effect.icon || ACTIVE_EFFECT_DEFAULTS.fallbackIcon"
-            class="mt-0.5 size-7 shrink-0"
-            :class="iconClass"
-          />
-
-          <ItemDescriptionRenderer
-            v-if="authoredDescription"
-            :content="authoredDescription"
-            class="min-w-0 flex-1"
-          />
-        </div>
+        <ItemDescriptionRenderer
+          v-if="authoredDescription"
+          :content="authoredDescription"
+        />
 
         <!-- Разбор настроек: то, что эффект делает на самом деле -->
-        <div class="flex flex-col gap-2">
-          <h3 class="text-xs font-semibold tracking-wider text-muted uppercase">
-            {{ ACTIVE_EFFECT_DETAIL_LABELS.mechanicsTitle }}
-          </h3>
-
+        <DetailSection :title="ACTIVE_EFFECT_DETAIL_LABELS.mechanicsTitle">
           <div
             v-for="section in detailSections"
             :key="section.key"
@@ -196,8 +204,8 @@
           >
             {{ ACTIVE_EFFECT_DETAIL_LABELS.mechanicsEmpty }}
           </p>
-        </div>
+        </DetailSection>
       </div>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 </template>

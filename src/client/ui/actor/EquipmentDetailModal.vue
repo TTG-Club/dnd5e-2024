@@ -7,6 +7,12 @@
 
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
+    DETAIL_KINDS,
+    DetailSection,
+    DetailStat,
+    DetailStats,
+  } from '../detail';
+  import {
     COPY_TO_ITEMS_LABEL,
     EQUIPMENT_DETAIL_LABELS,
     EQUIPMENT_FORM_LABELS,
@@ -169,6 +175,9 @@
 <template>
   <ItemDetailModalShell
     :open="open"
+    :kind="DETAIL_KINDS.equipment"
+    persist-key="EquipmentDetailModal"
+    :image="item?.image"
     :title="item?.name ?? EQUIPMENT_DETAIL_LABELS.fallbackTitle"
     :subtitle="item?.nameEn || undefined"
     :source-key="item?.sourceKey"
@@ -190,90 +199,56 @@
         <template #general>
           <div class="flex flex-col gap-4">
             <!-- Основные характеристики -->
-            <div class="rounded-lg border border-default/50 bg-elevated/30 p-3">
-              <div class="grid grid-cols-2 gap-3 text-sm">
-                <!-- КД -->
-                <div v-if="displayAC">
-                  <span class="text-xs text-dimmed">
-                    {{ EQUIPMENT_DETAIL_LABELS.armorClass }}
-                  </span>
+            <DetailStats>
+              <DetailStat
+                v-if="displayAC"
+                :label="EQUIPMENT_DETAIL_LABELS.armorClass"
+                :hint="dexBonusLabel"
+                tone="info"
+              >
+                <span class="font-mono text-base font-semibold">{{
+                  displayAC
+                }}</span>
+              </DetailStat>
 
-                  <p class="text-highlighted">
-                    <span class="font-mono text-lg font-bold text-info-muted">
-                      {{ displayAC }}
-                    </span>
-                  </p>
+              <DetailStat
+                v-if="item.equipmentCategory"
+                :label="EQUIPMENT_FORM_LABELS.category"
+                :value="
+                  armorCategoryMap.get(item.equipmentCategory)
+                  ?? item.equipmentCategory
+                "
+              />
 
-                  <span
-                    v-if="dexBonusLabel"
-                    class="text-xs text-muted"
-                  >
-                    {{ dexBonusLabel }}
-                  </span>
-                </div>
+              <DetailStat
+                v-if="item.baseType"
+                :label="ITEM_FORM_LABELS.baseType"
+                :value="armorBaseTypeMap.get(item.baseType) ?? item.baseType"
+              />
 
-                <!-- Тип экипировки -->
-                <div v-if="item.equipmentCategory">
-                  <span class="text-xs text-dimmed">
-                    {{ EQUIPMENT_FORM_LABELS.category }}
-                  </span>
+              <DetailStat
+                v-if="item.strengthRequirement && item.strengthRequirement > 0"
+                :label="EQUIPMENT_FORM_LABELS.strengthRequirement"
+                :value="`${item.strengthRequirement}+`"
+              />
 
-                  <p class="text-highlighted">
-                    {{
-                      armorCategoryMap.get(item.equipmentCategory)
-                      ?? item.equipmentCategory
-                    }}
-                  </p>
-                </div>
-
-                <!-- Базовый тип -->
-                <div v-if="item.baseType">
-                  <span class="text-xs text-dimmed">
-                    {{ ITEM_FORM_LABELS.baseType }}
-                  </span>
-
-                  <p class="text-highlighted">
-                    {{ armorBaseTypeMap.get(item.baseType) ?? item.baseType }}
-                  </p>
-                </div>
-
-                <!-- Требование Силы -->
-                <div
-                  v-if="
-                    item.strengthRequirement && item.strengthRequirement > 0
-                  "
-                >
-                  <span class="text-xs text-dimmed">
-                    {{ EQUIPMENT_FORM_LABELS.strengthRequirement }}
-                  </span>
-
-                  <p class="text-highlighted">
-                    {{ item.strengthRequirement }}+
-                  </p>
-                </div>
-              </div>
-            </div>
+              <ItemCostWeightRarity
+                :cost="item.cost"
+                :weight="item.weight"
+                :rarity="item.rarity"
+              />
+            </DetailStats>
 
             <!-- Свойства доспеха -->
             <ItemPropertyBadges :properties="activeArmorProperties" />
 
             <!-- Описание -->
-            <div v-if="item.description">
-              <span
-                class="mb-1.5 block text-xs font-semibold tracking-wider text-dimmed uppercase"
-              >
-                {{ FORM_FIELD_LABELS.description }}
-              </span>
-
+            <DetailSection
+              v-if="item.description"
+              :title="FORM_FIELD_LABELS.description"
+            >
               <ItemDescriptionRenderer :content="item.description" />
-            </div>
-
-            <!-- Стоимость, Вес и Редкость -->
-            <ItemCostWeightRarity
-              :cost="item.cost"
-              :weight="item.weight"
-              :rarity="item.rarity"
-            />
+            </DetailSection>
           </div>
         </template>
 

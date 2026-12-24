@@ -1,5 +1,5 @@
 <!--
-  Карточка состояния: значок, названия, описание и вкладка «Эффекты» с разбором
+  Карточка состояния: значок и названия в шапке, описание и вкладка «Эффекты» с разбором
   того, что состояние накладывает, пока висит на сущности.
 
   Вкладки те же, что у карточек предметов (`ItemDetailTabs`): состояние читают
@@ -11,7 +11,6 @@
   import { computed } from 'vue';
 
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import {
     DEFAULT_CONDITION_ICON,
     readConditionSystemData,
@@ -19,8 +18,9 @@
 
   import ItemDetailTabs from '../actor/ItemDetailTabs.vue';
   import ItemEffectsView from '../actor/ItemEffectsView.vue';
+  import { DETAIL_KINDS, DetailWindow } from '../detail';
   import ConditionBadge from './ConditionBadge.vue';
-  import { CONDITION_DETAIL_LABELS, CONDITION_LABELS } from './conditionConsts';
+  import { CONDITION_DETAIL_LABELS } from './conditionConsts';
 
   const props = defineProps<{
     /** Открыто ли окно */
@@ -48,10 +48,15 @@
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
-    :title="item?.name ?? CONDITION_LABELS.kind"
+    :title="item?.name ?? DETAIL_KINDS.condition.label"
     :subtitle="item?.nameEn || undefined"
+    :kind="DETAIL_KINDS.condition"
+    persist-key="ConditionDetailModal"
+    :source-key="item?.sourceKey"
+    :source="item?.source"
+    :is-srd="item?.isSRD"
     :initial-width="480"
     :min-width="320"
     :min-height="240"
@@ -59,46 +64,28 @@
     @update:open="emit('update:open', $event)"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #body>
+    <template
+      v-if="item"
+      #image
+    >
+      <div
+        class="flex size-12 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-elevated/30 text-primary"
+      >
+        <ConditionBadge
+          :icon="icon"
+          :image="item.image"
+          :size="28"
+        />
+      </div>
+    </template>
+
+    <template #default>
       <ItemDetailTabs v-if="item">
-        <!-- Вкладка «Основное»: значок и описание -->
         <template #general>
-          <div class="flex flex-col gap-4">
-            <div class="flex items-center gap-3">
-              <div
-                class="flex size-12 shrink-0 items-center justify-center rounded-lg border border-default/50 bg-elevated/30 text-primary"
-              >
-                <ConditionBadge
-                  :icon="icon"
-                  :image="item.image"
-                  :size="28"
-                />
-              </div>
-
-              <div class="min-w-0">
-                <p class="truncate text-sm font-medium text-highlighted">
-                  {{ item.name }}
-                </p>
-
-                <p
-                  v-if="item.nameEn"
-                  class="truncate text-xs text-dimmed"
-                >
-                  {{ item.nameEn }}
-                </p>
-              </div>
-            </div>
-
-            <div v-if="item.description">
-              <span
-                class="mb-1.5 block text-xs font-semibold tracking-wider text-dimmed uppercase"
-              >
-                {{ CONDITION_DETAIL_LABELS.description }}
-              </span>
-
-              <ItemDescriptionRenderer :content="item.description" />
-            </div>
-          </div>
+          <ItemDescriptionRenderer
+            v-if="item.description"
+            :content="item.description"
+          />
         </template>
 
         <!-- Вкладка «Эффекты»: разбор эффекта состояния -->
@@ -118,5 +105,5 @@
         </template>
       </ItemDetailTabs>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 </template>

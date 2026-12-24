@@ -11,6 +11,12 @@
   } from '@vtt/shared/system/dnd.js';
 
   import {
+    DETAIL_KINDS,
+    DetailSection,
+    DetailStat,
+    DetailStats,
+  } from '../detail';
+  import {
     COPY_TO_ITEMS_LABEL,
     EQUIPMENT_DETAIL_LABELS,
     FORM_FIELD_LABELS,
@@ -108,6 +114,9 @@
 <template>
   <ItemDetailModalShell
     :open="open"
+    :kind="DETAIL_KINDS.tool"
+    persist-key="ToolDetailModal"
+    :image="item?.image"
     :title="item?.name ?? TOOL_DETAIL_LABELS.fallbackTitle"
     :subtitle="item?.nameEn || undefined"
     :source-key="item?.sourceKey"
@@ -129,87 +138,55 @@
         <template #general>
           <div class="flex flex-col gap-4">
             <!-- Основные характеристики -->
-            <div class="rounded-lg border border-default/50 bg-elevated/30 p-3">
-              <div class="grid grid-cols-2 gap-3 text-sm">
-                <!-- Категория инструмента -->
-                <div v-if="item.toolCategory">
-                  <span class="text-xs text-dimmed">
-                    {{ TOOL_FORM_LABELS.category }}
-                  </span>
+            <DetailStats>
+              <DetailStat
+                v-if="item.toolCategory"
+                :label="TOOL_FORM_LABELS.category"
+                :value="TOOL_CATEGORIES[item.toolCategory] ?? item.toolCategory"
+              />
 
-                  <p class="text-highlighted">
-                    {{
-                      TOOL_CATEGORIES[item.toolCategory] ?? item.toolCategory
-                    }}
-                  </p>
-                </div>
+              <DetailStat
+                v-if="item.baseToolType"
+                :label="TOOL_FORM_LABELS.typeTitle"
+                :value="TOOLS_LABELS[item.baseToolType] ?? item.baseToolType"
+              />
 
-                <!-- Базовый инструмент -->
-                <div v-if="item.baseToolType">
-                  <span class="text-xs text-dimmed">
-                    {{ TOOL_FORM_LABELS.typeTitle }}
-                  </span>
+              <DetailStat
+                v-if="proficiencyModeLabel"
+                :label="TOOL_FORM_LABELS.proficiencyMode"
+                :value="proficiencyModeLabel"
+              />
 
-                  <p class="text-highlighted">
-                    {{ TOOLS_LABELS[item.baseToolType] ?? item.baseToolType }}
-                  </p>
-                </div>
+              <DetailStat
+                v-if="abilityLabel"
+                :label="FORM_FIELD_LABELS.ability"
+                :value="abilityLabel"
+              />
 
-                <!-- Умение -->
-                <div v-if="proficiencyModeLabel">
-                  <span class="text-xs text-dimmed">
-                    {{ TOOL_FORM_LABELS.proficiencyMode }}
-                  </span>
+              <DetailStat
+                v-if="item.toolBonus"
+                :label="TOOL_FORM_LABELS.bonus"
+                :value="`+${item.toolBonus}`"
+                tone="info"
+              />
 
-                  <p class="text-highlighted">
-                    {{ proficiencyModeLabel }}
-                  </p>
-                </div>
-
-                <!-- Характеристика -->
-                <div v-if="abilityLabel">
-                  <span class="text-xs text-dimmed">
-                    {{ FORM_FIELD_LABELS.ability }}
-                  </span>
-
-                  <p class="text-highlighted">
-                    {{ abilityLabel }}
-                  </p>
-                </div>
-
-                <!-- Бонус -->
-                <div v-if="item.toolBonus">
-                  <span class="text-xs text-dimmed">
-                    {{ TOOL_FORM_LABELS.bonus }}
-                  </span>
-
-                  <p class="font-mono font-bold text-info-muted">
-                    +{{ item.toolBonus }}
-                  </p>
-                </div>
-              </div>
-            </div>
+              <ItemCostWeightRarity
+                :cost="item.cost"
+                :weight="item.weight"
+                :rarity="item.rarity"
+              />
+            </DetailStats>
 
             <!-- Свойства инструмента -->
             <ItemPropertyBadges :properties="activeToolProperties" />
 
             <!-- Описание -->
-            <div v-if="item.description">
-              <span
-                class="mb-1.5 block text-xs font-semibold tracking-wider text-dimmed uppercase"
-              >
-                {{ FORM_FIELD_LABELS.description }}
-              </span>
-
+            <DetailSection
+              v-if="item.description"
+              :title="FORM_FIELD_LABELS.description"
+            >
               <ItemDescriptionRenderer :content="item.description" />
-            </div>
-
-            <!-- Стоимость, Вес и Редкость -->
-            <ItemCostWeightRarity
-              :cost="item.cost"
-              :weight="item.weight"
-              :rarity="item.rarity"
-            />
+            </DetailSection>
           </div>
         </template>
 

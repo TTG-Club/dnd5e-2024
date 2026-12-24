@@ -8,7 +8,6 @@
 
   import { loadCompendiumKind } from '@/core/compendiumDataClient';
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useChatStore } from '@/stores/chatStore';
   import {
     ABILITY_LABELS,
@@ -19,16 +18,23 @@
 
   import { useFeatModal } from '../../../composables/useFeatModal';
   import { useWorldDistance } from '../../../composables/worldDistance';
+  import {
+    DETAIL_KINDS,
+    DetailSection,
+    DetailStat,
+    DetailStats,
+    DetailWindow,
+  } from '../../detail';
   import { ShareToChatHeaderButton, WindowHeaderButton } from '../../window';
   import {
     BACKGROUND_DETAIL_LABELS,
     COPY_TO_ITEMS_LABEL,
+    FORM_FIELD_LABELS,
     GRANT_SECTION_LABELS,
     SELECT_FOR_ACTOR_LABEL,
   } from '../constants';
   import ItemDetailTabs from '../ItemDetailTabs.vue';
   import ItemEffectsView from '../ItemEffectsView.vue';
-  import SourceBadge from '../SourceBadge.vue';
 
   const props = defineProps<{
     open: boolean;
@@ -55,12 +61,6 @@
     /** Запись выбрана для листа персонажа */
     'select': [];
   }>();
-
-  const initialPosition = computed(() =>
-    props.positionOffset
-      ? { x: props.positionOffset, y: props.positionOffset }
-      : undefined,
-  );
 
   /** Список характеристик с русскими названиями */
   const abilitiesDisplay = computed(() => {
@@ -163,34 +163,25 @@
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
     :title="data ? data.name : BACKGROUND_DETAIL_LABELS.fallbackTitle"
     :subtitle="data?.nameEn || undefined"
-    :initial-width="800"
+    :kind="DETAIL_KINDS.background"
+    persist-key="BackgroundDetailModal"
+    :source-key="data?.sourceKey"
+    :source="data?.source"
+    :is-srd="data?.isSRD !== false"
+    :position-offset="positionOffset"
+    :initial-width="720"
     :initial-height="600"
-    :min-width="400"
+    :min-width="340"
     :min-height="400"
-    :resizable="true"
     :z-index="zIndex"
-    :saved-position="initialPosition"
     @update:open="emit('update:open', $event)"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #header-actions>
-      <SourceBadge
-        :source-key="data?.sourceKey"
-        :source="data?.source"
-      />
-
-      <UBadge
-        v-if="data?.isSRD !== false"
-        label="SRD"
-        color="primary"
-        variant="subtle"
-        size="sm"
-      />
-
+    <template #actions>
       <WindowHeaderButton
         v-if="showCopyButton"
         icon="tabler:copy"
@@ -213,81 +204,47 @@
       />
     </template>
 
-    <template #body>
+    <template #default>
       <ItemDetailTabs v-if="data">
         <!-- Вкладка «Основное» — описание, дары и стартовое снаряжение -->
         <template #general>
           <div class="flex flex-col gap-4">
-            <!-- Описание -->
-            <ItemDescriptionRenderer :content="data.description" />
+            <DetailStats>
+              <DetailStat
+                v-if="abilitiesDisplay"
+                :label="BACKGROUND_DETAIL_LABELS.abilities"
+                :value="abilitiesDisplay"
+              />
 
-            <!-- Основные характеристики в виде сетки -->
-            <div class="grid grid-cols-3 gap-2">
-              <!-- Характеристики -->
-              <div
-                class="rounded-lg border border-default/50 bg-elevated/30 px-3 py-2.5 text-center"
-              >
-                <span
-                  class="block text-[10px] font-medium tracking-wider text-dimmed uppercase"
-                >
-                  {{ BACKGROUND_DETAIL_LABELS.abilities }}
-                </span>
+              <DetailStat
+                v-if="skillsDisplay"
+                :label="GRANT_SECTION_LABELS.skills"
+                :value="skillsDisplay"
+              />
 
-                <p class="mt-0.5 text-sm font-semibold text-highlighted">
-                  {{ abilitiesDisplay }}
-                </p>
-              </div>
+              <DetailStat
+                v-if="toolsDisplay"
+                :label="GRANT_SECTION_LABELS.tools"
+                :value="toolsDisplay"
+              />
+            </DetailStats>
 
-              <!-- Навыки -->
-              <div
-                class="rounded-lg border border-default/50 bg-elevated/30 px-3 py-2.5 text-center"
-              >
-                <span
-                  class="block text-[10px] font-medium tracking-wider text-dimmed uppercase"
-                >
-                  {{ GRANT_SECTION_LABELS.skills }}
-                </span>
-
-                <p class="mt-0.5 text-sm font-semibold text-highlighted">
-                  {{ skillsDisplay }}
-                </p>
-              </div>
-
-              <!-- Инструменты -->
-              <div
-                v-if="
-                  data.toolGrant?.items?.length
-                  || data.toolGrant?.choices?.count
-                "
-                class="rounded-lg border border-default/50 bg-elevated/30 px-3 py-2.5 text-center"
-              >
-                <span
-                  class="block text-[10px] font-medium tracking-wider text-dimmed uppercase"
-                >
-                  {{ GRANT_SECTION_LABELS.tools }}
-                </span>
-
-                <p class="mt-0.5 text-sm font-semibold text-highlighted">
-                  {{ toolsDisplay }}
-                </p>
-              </div>
-            </div>
+            <DetailSection
+              v-if="data.description"
+              :title="FORM_FIELD_LABELS.description"
+            >
+              <ItemDescriptionRenderer :content="data.description" />
+            </DetailSection>
 
             <!-- Черта от предыстории -->
-            <div
+            <DetailSection
               v-if="data.featGrant"
-              class="rounded-lg border border-default/50 p-4"
+              :title="BACKGROUND_DETAIL_LABELS.featTitle"
             >
-              <h3
-                class="mb-3 text-sm font-semibold tracking-wider text-primary"
-              >
-                {{ BACKGROUND_DETAIL_LABELS.featTitle }}
-              </h3>
-
               <!-- Конкретная черта -->
               <div
                 v-if="data.featGrant.featId"
-                class="flex items-center justify-between rounded bg-elevated/50 px-3 py-2 transition-colors hover:bg-elevated"
+                class="flex items-center justify-between rounded-lg border border-default/50 bg-elevated/30 px-3 py-2"
               >
                 <span class="text-sm font-medium text-highlighted">
                   {{ data.featGrant.featName }}
@@ -327,38 +284,26 @@
                   </UBadge>
                 </div>
               </div>
-            </div>
+            </DetailSection>
 
             <!-- Дополнительные дары (featData) -->
-            <div
+            <DetailSection
               v-if="grantsSummary"
-              class="rounded-lg border border-default/50 p-4"
+              :title="BACKGROUND_DETAIL_LABELS.extraGrantsTitle"
             >
-              <h3
-                class="mb-3 text-sm font-semibold tracking-wider text-primary"
-              >
-                {{ BACKGROUND_DETAIL_LABELS.extraGrantsTitle }}
-              </h3>
-
               <ItemDescriptionRenderer :content="grantsSummary" />
-            </div>
+            </DetailSection>
 
             <!-- Стартовое снаряжение -->
-            <div
+            <DetailSection
               v-if="data.equipmentOptions?.length"
-              class="rounded-lg border border-default/50 p-4"
+              :title="BACKGROUND_DETAIL_LABELS.equipmentTitle"
             >
-              <h3
-                class="mb-3 text-sm font-semibold tracking-wider text-primary"
-              >
-                {{ BACKGROUND_DETAIL_LABELS.equipmentTitle }}
-              </h3>
-
-              <ul class="space-y-3">
+              <ul class="flex flex-col gap-2">
                 <li
                   v-for="(option, idx) in data.equipmentOptions"
                   :key="idx"
-                  class="flex items-start gap-2"
+                  class="flex items-start gap-2 rounded-lg border border-default/50 bg-elevated/30 px-3 py-2"
                 >
                   <div
                     class="mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-elevated text-[10px] text-muted"
@@ -370,12 +315,13 @@
                     }}
                   </div>
 
-                  <p class="text-sm text-toned">
-                    <ItemDescriptionRenderer :content="option.description" />
-                  </p>
+                  <ItemDescriptionRenderer
+                    :content="option.description"
+                    class="min-w-0 flex-1"
+                  />
                 </li>
               </ul>
-            </div>
+            </DetailSection>
           </div>
         </template>
 
@@ -390,5 +336,5 @@
         </template>
       </ItemDetailTabs>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 </template>

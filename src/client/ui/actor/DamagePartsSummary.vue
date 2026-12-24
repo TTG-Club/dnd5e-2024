@@ -7,6 +7,7 @@
 
   import { formatDamageTypeChoiceLabel } from '../../composables/damageTypeChoice';
   import { useSystemDataStore } from '../../stores/systemDataStore';
+  import { DetailStat } from '../detail';
   import { DAMAGE_PART_LABELS } from './constants';
 
   const props = defineProps<{
@@ -64,24 +65,18 @@
 </script>
 
 <template>
-  <div
+  <DetailStat
     v-for="(item, index) in items"
     :key="index"
+    :label="item.kind"
+    :tone="item.isHealing ? 'healing' : 'danger'"
   >
-    <span class="block text-xs text-dimmed">{{ item.kind }}</span>
+    <span class="font-mono text-base font-semibold">{{ item.formula }}</span>
 
-    <p class="flex items-center gap-1.5 text-highlighted">
-      <span
-        class="font-mono font-semibold"
-        :class="item.isHealing ? 'text-healing' : 'text-danger-muted'"
-        >{{ item.formula }}</span
-      >
-
-      <span
-        v-if="item.typeLabel"
-        class="text-xs text-muted"
-        >{{ item.typeLabel }}</span
-      >
-    </p>
-  </div>
+    <span
+      v-if="item.typeLabel"
+      class="ml-1.5 text-xs font-normal text-muted"
+      >{{ item.typeLabel }}</span
+    >
+  </DetailStat>
 </template>

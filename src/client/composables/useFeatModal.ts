@@ -3,6 +3,8 @@ import type { DnDGameItem, Feature } from '@vtt/shared/system/dnd.js';
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
 import { systemRegistry } from '@vtt/shared';
 
+import { DETAIL_KINDS } from '../ui/detail/constants';
+
 /**
  * Композабл для открытия модального окна просмотра черты (D&D 5e).
  * Живёт в системе — «черта» — понятие D&D. Ядро (панель предметов, компендиум)
@@ -57,6 +59,7 @@ export function useFeatModal() {
 
     openModal('ActorDescriptionModal', {
       _modalKey: feat.id,
+      kind: DETAIL_KINDS.feat,
       title: feat.name,
       subtitle: nameEn || undefined,
       description: feat.description,

@@ -9,6 +9,7 @@
     RARITY_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
+  import { DetailStat } from '../detail';
   import { ITEM_FORM_LABELS, WEIGHT_UNIT_LABEL } from './constants';
 
   const props = defineProps<{
@@ -19,14 +20,6 @@
     /** Редкость предмета */
     rarity: DnDGameItem['rarity'];
   }>();
-
-  /** Показывать ли блок — есть хотя бы одно значимое поле */
-  const isVisible = computed(
-    () =>
-      Boolean(props.cost)
-      || Boolean(props.weight)
-      || (props.rarity && props.rarity !== 'none'),
-  );
 
   /** CSS-класс цвета для текущей редкости */
   const rarityColorClass = computed(
@@ -40,28 +33,24 @@
 </script>
 
 <template>
-  <div
-    v-if="isVisible"
-    class="flex gap-6 border-t border-default/50 pt-3 text-sm"
+  <!-- Плитки общего ряда показателей (`DetailStats`) -->
+  <DetailStat
+    v-if="rarity && rarity !== 'none'"
+    :label="ITEM_FORM_LABELS.rarity"
   >
-    <div v-if="cost">
-      <span class="text-xs text-dimmed">{{ ITEM_FORM_LABELS.cost }}</span>
+    <span :class="rarityColorClass">{{ rarityLabel }}</span>
+  </DetailStat>
 
-      <p class="text-primary">{{ formatItemCost(cost) }}</p>
-    </div>
+  <DetailStat
+    v-if="cost"
+    :label="ITEM_FORM_LABELS.cost"
+    :value="formatItemCost(cost)"
+    tone="primary"
+  />
 
-    <div v-if="weight">
-      <span class="text-xs text-dimmed">{{
-        ITEM_FORM_LABELS.weightShort
-      }}</span>
-
-      <p class="text-highlighted">{{ weight }} {{ WEIGHT_UNIT_LABEL }}</p>
-    </div>
-
-    <div v-if="rarity && rarity !== 'none'">
-      <span class="text-xs text-dimmed">{{ ITEM_FORM_LABELS.rarity }}</span>
-
-      <p :class="rarityColorClass">{{ rarityLabel }}</p>
-    </div>
-  </div>
+  <DetailStat
+    v-if="weight"
+    :label="ITEM_FORM_LABELS.weightShort"
+    :value="`${weight} ${WEIGHT_UNIT_LABEL}`"
+  />
 </template>

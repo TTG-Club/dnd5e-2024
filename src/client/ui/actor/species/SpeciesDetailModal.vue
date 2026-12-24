@@ -9,7 +9,6 @@
   import { computed } from 'vue';
 
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useChatStore } from '@/stores/chatStore';
   import {
     DAMAGE_DEFENSE_KIND_LABELS,
@@ -22,20 +21,32 @@
   import { useSpeciesCatalog } from '../../../composables/useSpeciesCatalog';
   import { copySpeciesToWorkshop } from '../../../composables/workshopCopy';
   import { useWorldDistance } from '../../../composables/worldDistance';
+  import {
+    DETAIL_COLUMN_CLASS,
+    DETAIL_KINDS,
+    DETAIL_TABS_UI,
+    DetailCard,
+    DetailSection,
+    DetailStat,
+    DetailStats,
+    DetailWindow,
+  } from '../../detail';
+  import SystemTabs from '../../tabs/SystemTabs.vue';
   import { WindowHeaderButton } from '../../window';
   import {
     COPY_TO_ITEMS_LABEL,
     CREATURE_SIZE_LABELS,
     CREATURE_TYPE_LABELS,
+    FORM_FIELD_LABELS,
     GRANT_FIELD_LABELS,
     GRANT_SECTION_LABELS,
-    LEVEL_BADGE_SUFFIX,
     SELECT_FOR_ACTOR_LABEL,
     SPECIES_DETAIL_LABELS,
     SPECIES_FORM_LABELS,
   } from '../constants';
   import ItemEffectsView from '../ItemEffectsView.vue';
   import SourceBadge from '../SourceBadge.vue';
+  import { formatLevelBadge } from '../utils/formatLevelBadge';
   import { formatSpeciesSpeeds } from '../utils/formatSpeciesSpeeds';
 
   const props = defineProps<{
@@ -65,10 +76,11 @@
     'select': [];
   }>();
 
-  const initialPosition = computed(() =>
-    props.positionOffset
-      ? { x: props.positionOffset, y: props.positionOffset }
-      : undefined,
+  /** Подвид открывается этим же окном, но в шапке назван подвидом */
+  const kind = computed(() =>
+    props.speciesDefinition?.parentKey
+      ? DETAIL_KINDS.subspecies
+      : DETAIL_KINDS.species,
   );
 
   const displayType = computed(() => {
@@ -324,35 +336,25 @@
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
     :title="speciesDefinition?.name ?? SPECIES_DETAIL_LABELS.fallbackTitle"
     :subtitle="speciesDefinition?.nameEn || undefined"
-    :initial-width="800"
+    :kind="kind"
+    persist-key="SpeciesDetailModal"
+    :source-key="speciesDefinition?.sourceKey"
+    :source="speciesDefinition?.source"
+    :is-srd="speciesDefinition?.isSRD !== false"
+    :position-offset="positionOffset"
+    :initial-width="720"
     :initial-height="600"
-    :min-width="400"
+    :min-width="340"
     :min-height="400"
-    :resizable="true"
     :z-index="zIndex"
-    :saved-position="initialPosition"
-    :ui="{ body: 'flex flex-col overflow-hidden' }"
     @update:open="emit('update:open', $event)"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #header-actions>
-      <SourceBadge
-        :source-key="speciesDefinition?.sourceKey"
-        :source="speciesDefinition?.source"
-      />
-
-      <UBadge
-        v-if="speciesDefinition?.isSRD !== false"
-        label="SRD"
-        color="primary"
-        variant="subtle"
-        size="sm"
-      />
-
+    <template #actions>
       <WindowHeaderButton
         v-if="showCopyButton"
         icon="tabler:copy"
@@ -368,87 +370,48 @@
       />
     </template>
 
-    <template #body>
-      <UTabs
+    <template #default>
+      <SystemTabs
         v-if="speciesDefinition"
         :items="tabItems"
-        variant="pill"
-        class="flex min-h-0 flex-1 flex-col"
-        :ui="{
-          list: 'mb-3 shrink-0',
-          trigger: 'flex-1 justify-center',
-          content: 'min-h-0 flex-1 overflow-y-auto',
-        }"
+        :class="DETAIL_COLUMN_CLASS"
+        :ui="DETAIL_TABS_UI"
       >
         <!-- Основная часть -->
         <template #general>
           <div class="flex flex-col gap-4">
-            <!-- Основные характеристики в виде сетки -->
-            <div class="grid grid-cols-3 gap-2">
-              <!-- Тип -->
-              <div
-                class="rounded-lg border border-default/50 bg-elevated/30 px-3 py-2.5 text-center"
-              >
-                <span
-                  class="block text-[10px] font-medium tracking-wider text-dimmed uppercase"
-                >
-                  {{ SPECIES_DETAIL_LABELS.type }}
-                </span>
+            <DetailStats>
+              <DetailStat
+                :label="SPECIES_DETAIL_LABELS.type"
+                :value="displayType"
+              />
 
-                <p class="mt-0.5 text-sm font-semibold text-highlighted">
-                  {{ displayType }}
-                </p>
-              </div>
+              <DetailStat
+                :label="SPECIES_DETAIL_LABELS.size"
+                :value="displaySize"
+              />
 
-              <!-- Размер -->
-              <div
-                class="rounded-lg border border-default/50 bg-elevated/30 px-3 py-2.5 text-center"
-              >
-                <span
-                  class="block text-[10px] font-medium tracking-wider text-dimmed uppercase"
-                >
-                  {{ SPECIES_DETAIL_LABELS.size }}
-                </span>
+              <DetailStat
+                :label="SPECIES_DETAIL_LABELS.speed"
+                :value="speedDisplay"
+              />
 
-                <p class="mt-0.5 text-sm font-semibold text-highlighted">
-                  {{ displaySize }}
-                </p>
-              </div>
-
-              <!-- Скорость -->
-              <div
-                class="rounded-lg border border-default/50 bg-elevated/30 px-3 py-2.5 text-center"
-              >
-                <span
-                  class="block text-[10px] font-medium tracking-wider text-dimmed uppercase"
-                >
-                  {{ SPECIES_DETAIL_LABELS.speed }}
-                </span>
-
-                <p class="mt-0.5 text-sm font-semibold text-highlighted">
-                  {{ speedDisplay }}
-                </p>
-              </div>
-
-              <!-- Гранты -->
-              <div
+              <DetailStat
                 v-for="(grant, index) in infoGrants"
                 :key="index"
-                class="rounded-lg border border-default/50 bg-elevated/30 px-3 py-2.5 text-center"
-              >
-                <span
-                  class="block text-[10px] font-medium tracking-wider text-dimmed uppercase"
-                  >{{ grant.title }}</span
-                >
+                :label="grant.title"
+                :value="grant.desc"
+              />
+            </DetailStats>
 
-                <p class="mt-0.5 text-sm font-semibold text-highlighted">
-                  {{ grant.desc }}
-                </p>
-              </div>
-            </div>
-
-            <!-- Описание -->
-            <ItemDescriptionRenderer :content="speciesDefinition.description" />
+            <DetailSection
+              v-if="speciesDefinition.description"
+              :title="FORM_FIELD_LABELS.description"
+            >
+              <ItemDescriptionRenderer
+                :content="speciesDefinition.description"
+              />
+            </DetailSection>
           </div>
         </template>
 
@@ -458,26 +421,16 @@
           #features
         >
           <div class="flex flex-col gap-2">
-            <div
+            <DetailCard
               v-for="feature in speciesDefinition.features"
               :key="feature.key"
-              class="rounded-lg border border-default/50 bg-elevated/30 p-3"
+              :title="feature.name"
+              :level="
+                feature.level && feature.level > 1
+                  ? formatLevelBadge(feature.level)
+                  : undefined
+              "
             >
-              <div class="mb-1.5 flex items-center justify-between gap-2">
-                <span class="text-sm font-medium text-healing">{{
-                  feature.name
-                }}</span>
-
-                <UBadge
-                  v-if="feature.level && feature.level > 1"
-                  color="neutral"
-                  variant="subtle"
-                  size="sm"
-                >
-                  {{ feature.level }}{{ LEVEL_BADGE_SUFFIX }}
-                </UBadge>
-              </div>
-
               <ItemDescriptionRenderer :content="feature.description" />
 
               <div
@@ -489,7 +442,7 @@
                 </span>
                 {{ feature.choices.map((option) => option.name).join(', ') }}
               </div>
-            </div>
+            </DetailCard>
           </div>
         </template>
 
@@ -502,74 +455,58 @@
             <!-- Подвиды отдельными записями -->
             <div
               v-if="subspeciesRecords.length > 0"
-              class="flex flex-col gap-3"
+              class="flex flex-col gap-2"
             >
-              <div
+              <DetailCard
                 v-for="record in subspeciesRecords"
                 :key="record.key"
-                class="rounded-lg border border-default/50 bg-elevated/30 p-3"
+                :title="record.name"
+                :subtitle="record.nameEn"
               >
-                <div class="flex items-center gap-2">
-                  <span
-                    class="min-w-0 truncate text-sm font-medium text-primary"
-                  >
-                    {{ record.name }}
-                  </span>
-
-                  <span class="text-xs text-dimmed">{{ record.nameEn }}</span>
-
+                <template #badges>
                   <SourceBadge
                     :source-key="record.sourceKey"
                     :source="record.source"
                   />
+                </template>
 
-                  <UTooltip
-                    v-if="showCopyButton"
-                    :text="SPECIES_DETAIL_LABELS.copySubspecies"
-                  >
+                <template
+                  v-if="showCopyButton"
+                  #actions
+                >
+                  <UTooltip :text="SPECIES_DETAIL_LABELS.copySubspecies">
                     <UButton
                       icon="tabler:copy"
                       size="xs"
                       color="primary"
                       variant="ghost"
-                      class="ml-auto shrink-0"
+                      class="shrink-0"
+                      :aria-label="SPECIES_DETAIL_LABELS.copySubspecies"
                       @click.left.exact.prevent="copySubspecies(record)"
                     />
                   </UTooltip>
-                </div>
+                </template>
 
                 <ItemDescriptionRenderer
                   v-if="record.description"
                   :content="record.description"
-                  class="mt-1"
                 />
-              </div>
+              </DetailCard>
             </div>
 
-            <div
+            <DetailSection
               v-for="group in subspeciesGroups"
               :key="group.featureName"
-              class="flex flex-col gap-3"
+              :title="group.featureName"
             >
-              <span
-                class="block text-xs font-semibold tracking-wider text-dimmed uppercase"
-              >
-                {{ group.featureName }}
-              </span>
-
-              <div
+              <DetailCard
                 v-for="choice in group.choices"
                 :key="choice.key"
-                class="rounded-lg border border-default/50 bg-elevated/30 p-3"
+                :title="choice.name"
               >
-                <span class="text-sm font-medium text-primary">
-                  {{ choice.name }}
-                </span>
-
                 <ItemDescriptionRenderer
                   v-if="choice.description"
                   :content="choice.description"
-                  class="mt-1"
                 />
 
                 <!-- Защиты подвида (сопротивления/иммунитеты/уязвимости) -->
@@ -593,28 +530,14 @@
                   v-if="choice.features && choice.features.length > 0"
                   class="mt-3 flex flex-col gap-2 border-t border-default/50 pt-3"
                 >
-                  <div
+                  <DetailCard
                     v-for="subFeature in choice.features"
                     :key="subFeature.key"
-                    class="rounded-md border border-default/40 bg-default/40 p-2"
+                    :title="subFeature.name"
+                    :level="formatLevelBadge(subFeature.level ?? 1)"
                   >
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-sm font-medium text-healing">
-                        {{ subFeature.name }}
-                      </span>
-
-                      <UBadge
-                        color="neutral"
-                        variant="subtle"
-                        size="sm"
-                      >
-                        {{ subFeature.level ?? 1 }}{{ LEVEL_BADGE_SUFFIX }}
-                      </UBadge>
-                    </div>
-
                     <ItemDescriptionRenderer
                       :content="subFeature.description"
-                      class="mt-1"
                     />
 
                     <!-- Заклинания, выдаваемые подвидом -->
@@ -634,16 +557,16 @@
                         class="gap-1"
                       >
                         <UIcon
-                          name="tabler:sparkles"
+                          :name="DETAIL_KINDS.spell.icon"
                           class="size-3 opacity-60"
                         />
                         {{ grantedSpell.name }}
                       </UBadge>
                     </div>
-                  </div>
+                  </DetailCard>
                 </div>
-              </div>
-            </div>
+              </DetailCard>
+            </DetailSection>
           </div>
         </template>
 
@@ -654,7 +577,7 @@
             :owner-name="speciesDefinition?.name"
           />
         </template>
-      </UTabs>
+      </SystemTabs>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 </template>

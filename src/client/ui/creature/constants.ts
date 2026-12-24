@@ -654,10 +654,12 @@ export const CREATURE_CHALLENGE_LABELS = {
 export const CREATURE_ACTION_DETAIL_LABELS = {
   /** Заголовок окна, когда записи в окне ещё нет */
   fallbackTitle: 'Действие',
-  areaPrefix: 'Область:',
-  rangePrefix: 'Дальность:',
-  reachPrefix: 'Досягаемость:',
-  rechargePrefix: 'Перезарядка:',
+  area: 'Область',
+  range: 'Дальность',
+  reach: 'Досягаемость',
+  recharge: 'Перезарядка',
+  /** Плитка «раз в N ходов» — у записи без броска перезарядки */
+  limit: 'Ограничение',
   /** Вид броска записи «рукопашная или дальнобойная» */
   attackMeleeOrRanged: 'Рукопашная или дальнобойная атака',
 } as const;
