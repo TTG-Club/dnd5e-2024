@@ -242,6 +242,7 @@ import {
   isContainerItem as isContainerItemImpl,
 } from './itemContainer.js';
 import { getSceneItemIcon } from './itemIcon.js';
+import { withEntityItemImage, withItemImage } from './itemImage.js';
 import { validateGameItem } from './itemSchemas.js';
 import {
   giveItemToEntity as giveItemToEntityImpl,
@@ -1974,7 +1975,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.2.9';
+  readonly version = '1.2.10';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3289,6 +3290,37 @@ export class Dnd5eVttSystem implements VttSystem {
     item: BaseGameItem,
   ): InventoryItemChange | null {
     return giveItemToEntityImpl(entity, item);
+  }
+
+  /**
+   * Ставит картинку предмету или заклинанию в листе — модуль мира просит об
+   * этом через `api.items.setImage`.
+   *
+   * @param entity - персонаж или существо
+   * @param itemId - id предмета или заклинания
+   * @param image - адрес; `undefined` — убрать картинку
+   * @returns копия сущности либо `null`, если такой записи в листе нет
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  setEntityItemImage(
+    entity: SceneEntity,
+    itemId: string,
+    image: string | undefined,
+  ): SceneEntity | null {
+    return withEntityItemImage(entity, itemId, image);
+  }
+
+  /**
+   * Ставит картинку записи «Мастерской»: у заклинания она хранится и в самой
+   * записи, и в заклинании внутри неё.
+   *
+   * @param item - запись
+   * @param image - адрес; `undefined` — убрать картинку
+   * @returns копия записи
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  setItemImage(item: BaseGameItem, image: string | undefined): BaseGameItem {
+    return withItemImage(item, image);
   }
 
   /**

@@ -44,6 +44,7 @@ beforeAll(async () => {
     export * from './src/engine/itemIcon.ts';
     export * from './src/engine/spellIcon.ts';
     export * from './src/engine/compendiumEntry.ts';
+    export { Dnd5eVttSystem } from './src/engine/dnd5eSystem.ts';
     export { extractSpellFromGameItem }
       from './src/client/ui/actor/utils/extractSpellFromGameItem.ts';
   `);
@@ -153,5 +154,65 @@ describe('картинка не теряется при переносе зак�
 
     assert.equal(item.image, IMAGE);
     assert.equal(item.spellData.image, IMAGE);
+  });
+});
+
+describe('картинку меняет модуль мира', () => {
+  const HERO = {
+    id: 'hero',
+    name: 'Герой',
+    entityType: 'actor',
+    system: {
+      abilities: {
+        strength: 10,
+        dexterity: 10,
+        constitution: 10,
+        intelligence: 10,
+        wisdom: 10,
+        charisma: 10,
+      },
+    },
+    equipment: [
+      { ...WRAPPER, id: 'scroll', image: IMAGE, spellData: SPELL },
+      { ...WRAPPER, id: 'other' },
+    ],
+    spells: [SPELL, { ...SPELL, id: 'spell-2' }],
+  };
+
+  it('предмет в листе: меняется только он, вход цел', () => {
+    const system = new modules.Dnd5eVttSystem();
+    const before = structuredClone(HERO);
+    const changed = system.setEntityItemImage(HERO, 'other', IMAGE);
+
+    assert.equal(changed.equipment[1].image, IMAGE);
+    assert.equal(changed.equipment[0], HERO.equipment[0]);
+    assert.equal(changed.spells, HERO.spells);
+    assert.deepEqual(HERO, before);
+  });
+
+  it('заклинание в листе', () => {
+    const system = new modules.Dnd5eVttSystem();
+    const changed = system.setEntityItemImage(HERO, 'spell-2', IMAGE);
+
+    assert.equal(changed.spells[1].image, IMAGE);
+    assert.equal(changed.spells[0].image, undefined);
+  });
+
+  it('нет такой записи — null', () => {
+    const system = new modules.Dnd5eVttSystem();
+
+    assert.equal(system.setEntityItemImage(HERO, 'gone', IMAGE), null);
+  });
+
+  it('сброс у обёртки убирает картинку и у заклинания внутри', () => {
+    const system = new modules.Dnd5eVttSystem();
+
+    const cleared = system.setItemImage(
+      { ...WRAPPER, image: IMAGE, spellData: { ...SPELL, image: IMAGE } },
+      undefined,
+    );
+
+    assert.equal(cleared.image, undefined);
+    assert.equal(modules.extractSpellFromGameItem(cleared).image, undefined);
   });
 });

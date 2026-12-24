@@ -133,6 +133,7 @@ export * from './inventoryGroups.js';
 export * from './inventoryOrder.js';
 export * from './itemContainer.js';
 export * from './itemIcon.js';
+export * from './itemImage.js';
 export * from './itemKit.js';
 export * from './itemNormalize.js';
 export * from './itemSchemas.js';
