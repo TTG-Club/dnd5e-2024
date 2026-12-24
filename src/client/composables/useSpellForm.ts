@@ -59,6 +59,8 @@ export function useSpellForm(
   // --- Reactive-поля формы ---
   const name = ref('');
   const nameEn = ref('');
+  /** Своя картинка записи; пусто — рисуется значок */
+  const image = ref('');
   const level = ref(0);
   const school = ref<SpellSchool>('evocation');
 
@@ -266,6 +268,7 @@ export function useSpellForm(
       if (spell) {
         name.value = spell.name;
         nameEn.value = spell.nameEn ?? '';
+        image.value = spell.image ?? '';
         level.value = spell.level;
         school.value = spell.school;
 
@@ -392,6 +395,7 @@ export function useSpellForm(
         // Дефолты для создания
         name.value = '';
         nameEn.value = '';
+        image.value = '';
         level.value = 0;
         school.value = 'evocation';
 
@@ -609,6 +613,7 @@ export function useSpellForm(
       type: 'spell',
       name: name.value,
       nameEn: nameEn.value || undefined,
+      image: image.value || undefined,
       level: level.value,
       school: school.value,
 
@@ -707,6 +712,7 @@ export function useSpellForm(
   return {
     name,
     nameEn,
+    image,
     level,
     school,
     castingTimeValue,

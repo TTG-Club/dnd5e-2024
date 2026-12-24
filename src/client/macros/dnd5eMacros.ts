@@ -10,6 +10,7 @@ import type {
   DnDCreature,
   DnDGameItem,
   DnDSceneEntity,
+  Spell,
 } from '@vtt/shared/system/dnd.js';
 
 import type { SpellCasterPort } from '../composables/spellCastFlow';
@@ -30,6 +31,9 @@ import {
   findCreatureActionSection,
   findCreatureSpellPlacement,
   isUseActivatedEffect,
+  resolveHotbarIcon,
+  resolveWeaponIcon,
+  SPELL_ICON,
 } from '@vtt/shared/system/dnd.js';
 
 import {
@@ -131,7 +135,7 @@ function findSpell(
   actor: DnDActor | null,
   actors: DnDActor[],
 ): {
-  spell: import('@vtt/shared/system/dnd.js').Spell;
+  spell: Spell;
   actor: DnDActor;
 } | null {
   if (actor) {
@@ -175,14 +179,67 @@ function resolveWeaponAttackSlot(
     context.actors.filter(isDnDActorEntity),
   );
 
-  return toHotbarSlotState(
-    describeWeaponAttackAvailability(
-      result
-        ? buildAmmunitionPool(result.actor.id, result.actor.equipment ?? [])
-        : [],
-      result?.weapon,
+  return {
+    ...toHotbarSlotState(
+      describeWeaponAttackAvailability(
+        result
+          ? buildAmmunitionPool(result.actor.id, result.actor.equipment ?? [])
+          : [],
+        result?.weapon,
+      ),
     ),
+    ...(result
+      ? {
+          icon: resolveHotbarIcon(
+            result.weapon,
+            resolveWeaponIcon(result.weapon),
+          ),
+        }
+      : {}),
+  };
+}
+
+/**
+ * Кнопка заклинания персонажа: картинка заклинания на сейчас — сохранённая в
+ * слоте застыла бы после правки.
+ *
+ * @param macro - макрос слота
+ * @param context - владелец и сущности мира
+ * @returns состояние слота; заклинания нет — слот остаётся как сохранён
+ */
+function resolveSpellCastSlot(
+  macro: HotbarMacro,
+  context: MacroExecutionContext,
+): MacroSlotState {
+  const result = findSpell(
+    macro.ref,
+    isDnDActorEntity(context.actor) ? context.actor : null,
+    context.actors.filter(isDnDActorEntity),
   );
+
+  return result ? { icon: resolveHotbarIcon(result.spell, SPELL_ICON) } : {};
+}
+
+/**
+ * Кнопка заклинания существа: картинка заклинания на сейчас.
+ *
+ * @param macro - макрос слота
+ * @param context - владелец и сущности мира
+ * @returns состояние слота; заклинания нет — слот остаётся как сохранён
+ */
+function resolveCreatureSpellSlot(
+  macro: HotbarMacro,
+  context: MacroExecutionContext,
+): MacroSlotState {
+  const creature =
+    context.creatures.find((candidate) => candidate.id === macro.actorId)
+    ?? context.actor;
+
+  const spell = isDnDCreatureEntity(creature)
+    ? creature.spells?.find((entry) => entry.id === macro.ref)
+    : undefined;
+
+  return spell ? { icon: resolveHotbarIcon(spell, SPELL_ICON) } : {};
 }
 
 /**
@@ -200,7 +257,7 @@ function resolveItemUseSlot(macro: HotbarMacro): MacroSlotState {
 
   return {
     ...toHotbarSlotState(describeItemUseAvailability(item)),
-    ...(item ? { icon: getItemIcon(item) } : {}),
+    ...(item ? { icon: resolveHotbarIcon(item, getItemIcon(item)) } : {}),
   };
 }
 
@@ -390,30 +447,34 @@ export function registerDnd5eMacros(): void {
     { resolveState: resolveWeaponAttackSlot },
   );
 
-  registerMacro('spell-cast', (macro, context) => {
-    try {
-      const actorEntity = isDnDActorEntity(context.actor)
-        ? context.actor
-        : null;
+  registerMacro(
+    'spell-cast',
+    (macro, context) => {
+      try {
+        const actorEntity = isDnDActorEntity(context.actor)
+          ? context.actor
+          : null;
 
-      const result = findSpell(
-        macro.ref,
-        actorEntity,
-        context.actors.filter(isDnDActorEntity),
-      );
+        const result = findSpell(
+          macro.ref,
+          actorEntity,
+          context.actors.filter(isDnDActorEntity),
+        );
 
-      if (!result) {
-        console.warn('[Hotbar] Заклинание не найдено:', macro.ref);
+        if (!result) {
+          console.warn('[Hotbar] Заклинание не найдено:', macro.ref);
 
-        return;
+          return;
+        }
+
+        // Каст — общим разбором, тем же, что у листа персонажа
+        startSpellCast(result.spell, createHotbarCasterPort(result.actor.id));
+      } catch (err) {
+        console.error('[Hotbar] Ошибка выполнения spell-cast:', err);
       }
-
-      // Каст — общим разбором, тем же, что у листа персонажа
-      startSpellCast(result.spell, createHotbarCasterPort(result.actor.id));
-    } catch (err) {
-      console.error('[Hotbar] Ошибка выполнения spell-cast:', err);
-    }
-  });
+    },
+    { resolveState: resolveSpellCastSlot },
+  );
 
   registerCreatureActionMacro();
   registerCreatureSpellMacro();
@@ -521,48 +582,55 @@ function registerCreatureActionMacro(): void {
  * бросок тем же многочастным путём, что и лист существа.
  */
 function registerCreatureSpellMacro(): void {
-  registerMacro('creature-spell', (macro, context) => {
-    try {
-      const rawCreature =
-        context.creatures.find(
-          (existingCreature) => existingCreature.id === macro.actorId,
-        ) ?? context.actor;
+  registerMacro(
+    'creature-spell',
+    (macro, context) => {
+      try {
+        const rawCreature =
+          context.creatures.find(
+            (existingCreature) => existingCreature.id === macro.actorId,
+          ) ?? context.actor;
 
-      const foundCreature = isDnDCreatureEntity(rawCreature)
-        ? rawCreature
-        : null;
+        const foundCreature = isDnDCreatureEntity(rawCreature)
+          ? rawCreature
+          : null;
 
-      if (!foundCreature || !macro.ref) {
-        console.warn('[Hotbar] Существо или заклинание не найдено:', macro.ref);
+        if (!foundCreature || !macro.ref) {
+          console.warn(
+            '[Hotbar] Существо или заклинание не найдено:',
+            macro.ref,
+          );
 
-        return;
+          return;
+        }
+
+        const foundSpell = foundCreature.spells?.find(
+          (entry) => entry.id === macro.ref,
+        );
+
+        if (!foundSpell) {
+          console.warn('[Hotbar] Заклинание не найдено в существе:', macro.ref);
+
+          return;
+        }
+
+        // Группа, из которой идёт каст: её числа, круг наложения и общий
+        // счётчик применений главнее чисел самого существа
+        const placement = findCreatureSpellPlacement(
+          foundCreature.system.spellcastingBlocks,
+          foundSpell.id,
+        );
+
+        // Каст — общим разбором существа, тем же, что у листа существа
+        startCreatureSpellCast(
+          foundSpell,
+          placement,
+          createCreatureSpellCasterPort(foundCreature.id, refuseSpellCast),
+        );
+      } catch (err) {
+        console.error('[Hotbar] Ошибка выполнения creature-spell:', err);
       }
-
-      const foundSpell = foundCreature.spells?.find(
-        (entry) => entry.id === macro.ref,
-      );
-
-      if (!foundSpell) {
-        console.warn('[Hotbar] Заклинание не найдено в существе:', macro.ref);
-
-        return;
-      }
-
-      // Группа, из которой идёт каст: её числа, круг наложения и общий
-      // счётчик применений главнее чисел самого существа
-      const placement = findCreatureSpellPlacement(
-        foundCreature.system.spellcastingBlocks,
-        foundSpell.id,
-      );
-
-      // Каст — общим разбором существа, тем же, что у листа существа
-      startCreatureSpellCast(
-        foundSpell,
-        placement,
-        createCreatureSpellCasterPort(foundCreature.id, refuseSpellCast),
-      );
-    } catch (err) {
-      console.error('[Hotbar] Ошибка выполнения creature-spell:', err);
-    }
-  });
+    },
+    { resolveState: resolveCreatureSpellSlot },
+  );
 }

@@ -3,9 +3,12 @@
 
   import { computed } from 'vue';
 
+  import { ItemImage } from '@/shared_ui/components';
+  import { useItemImageUrl } from '@/shared_ui/composables';
   import {
     describeWeaponDamageDisplay,
     formatItemCost,
+    resolveWeaponIcon,
   } from '@vtt/shared/system/dnd.js';
 
   import {
@@ -22,7 +25,6 @@
   } from './constants';
   import ContextMenuOverlay from './ContextMenuOverlay.vue';
   import EntityRowBody from './EntityRowBody.vue';
-  import WeaponIcon from './WeaponIcon.vue';
 
   const props = defineProps<{
     /** Данные предмета */
@@ -115,6 +117,14 @@
     event.dataTransfer.effectAllowed = 'copy';
     event.dataTransfer.setData(GAME_ITEM_MIME, JSON.stringify(item));
   }
+
+  /** Значок по дальности боя — виден, когда своей картинки нет */
+  const weaponIcon = computed(() => resolveWeaponIcon(props.item));
+
+  const { getItemImageUrl } = useItemImageUrl();
+
+  /** Полный адрес своей картинки; нет её — в строке значок */
+  const imageUrl = computed(() => getItemImageUrl(props.item));
 </script>
 
 <template>
@@ -128,13 +138,9 @@
   >
     <!-- Строка списка: значок, название с английским и источник справа -->
     <template v-if="flat">
-      <WeaponIcon
-        :base-type="item.baseType"
-        :range-type="item.rangeType"
-        class="h-4 w-4 shrink-0 text-muted"
-      />
-
       <EntityRowBody
+        :icon="weaponIcon"
+        :image-url="imageUrl"
         :name="item.name"
         :name-en="item.nameEn"
         :source-key="item.sourceKey"
@@ -144,10 +150,10 @@
 
     <!-- Строка листа персонажа: показатели важнее книги, из которой запись -->
     <template v-else>
-      <!-- Значок оружия по дальности боя -->
-      <WeaponIcon
-        :base-type="item.baseType"
-        :range-type="item.rangeType"
+      <!-- Своя картинка либо значок оружия по дальности боя -->
+      <ItemImage
+        :image="item.image"
+        :icon="weaponIcon"
         class="h-4 w-4 shrink-0 text-muted"
       />
 

@@ -8,11 +8,13 @@
 
   import { computed } from 'vue';
 
+  import { ItemImage } from '@/shared_ui/components';
   import {
     canTogglePrepared,
     CANTRIP_SPELL_LEVEL,
     isGrantedSpell,
     isSpellReady,
+    SPELL_ICON,
   } from '@vtt/shared/system/dnd.js';
 
   import {
@@ -174,10 +176,18 @@
               "
               @click.left.exact.prevent.stop="handlePreparedToggle"
             >
-              <UIcon
-                name="tabler:wand"
-                class="size-5"
-              />
+              <!-- Картинка меньше кнопки: по её рамке и фону видно, подготовлено
+                ли заклинание -->
+              <ItemImage
+                :image="spell.image"
+                :icon="SPELL_ICON"
+                class="size-8"
+              >
+                <UIcon
+                  :name="SPELL_ICON"
+                  class="size-5"
+                />
+              </ItemImage>
             </component>
           </UTooltip>
 

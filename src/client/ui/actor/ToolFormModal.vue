@@ -3,10 +3,11 @@
 
   import { computed, ref } from 'vue';
 
+  import { ItemImageField } from '@/shared_ui/components';
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
-  import { ABILITY_OPTIONS } from '@vtt/shared/system/dnd.js';
+  import { ABILITY_OPTIONS, ITEM_TYPE_ICONS } from '@vtt/shared/system/dnd.js';
 
   import { useToolForm } from '../../composables/useToolForm';
   import ActiveEffectFormModal from '../effect/ActiveEffectFormModal.vue';
@@ -60,6 +61,7 @@
   const {
     name,
     nameEn,
+    image,
     description,
     toolCategory,
     baseToolType,
@@ -228,6 +230,15 @@
                 />
               </UFormField>
             </div>
+
+            <!-- Своя картинка вместо значка -->
+            <UFormField :label="FORM_FIELD_LABELS.image">
+              <ItemImageField
+                v-model="image"
+                :icon="ITEM_TYPE_ICONS.tool"
+                :name="name"
+              />
+            </UFormField>
 
             <!-- Описание -->
             <UFormField :label="FORM_FIELD_LABELS.description">

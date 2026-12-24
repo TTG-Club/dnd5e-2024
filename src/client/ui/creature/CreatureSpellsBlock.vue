@@ -45,7 +45,9 @@
     hasCreatureSpellGroupUsesLeft,
     isCreatureSpellPoolMode,
     isSpell,
+    resolveHotbarIcon,
     resolveSpellGroupLimit,
+    SPELL_ICON,
     SPELL_SCHOOL_LABELS,
     SPELL_USES_RECOVERY_LABELS,
     syncCreatureSpellcastingUses,
@@ -726,7 +728,7 @@
       id: `${props.creatureId}-spell-${spell.id}`,
       type: 'creature-spell',
       label: spell.name,
-      icon: 'tabler:wand',
+      icon: resolveHotbarIcon(spell, SPELL_ICON),
       ref: spell.id,
       actorId: props.creatureId,
     });

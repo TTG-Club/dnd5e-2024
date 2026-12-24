@@ -79,6 +79,8 @@ export function useEquipmentForm(
   // --- Reactive-поля формы ---
   const name = ref('');
   const nameEn = ref('');
+  /** Своя картинка записи; пусто — рисуется значок */
+  const image = ref('');
   const description = ref('');
   const baseType = ref('');
   const equipmentCategory = ref<DnDEquipmentCategory>('light');
@@ -277,6 +279,7 @@ export function useEquipmentForm(
       if (armor) {
         name.value = armor.name;
         nameEn.value = armor.nameEn ?? '';
+        image.value = armor.image ?? '';
         description.value = armor.description;
         baseType.value = armor.baseType ?? '';
 
@@ -336,6 +339,7 @@ export function useEquipmentForm(
         // Дефолты для создания
         name.value = '';
         nameEn.value = '';
+        image.value = '';
         description.value = '';
         baseType.value = '';
 
@@ -389,6 +393,7 @@ export function useEquipmentForm(
       id: armor?.id ?? '',
       name: name.value,
       nameEn: nameEn.value.trim() || undefined,
+      image: image.value || undefined,
       description: description.value,
       type: 'equipment',
       // Стопка зелий и стрел не должна сбрасываться правкой записи
@@ -440,6 +445,7 @@ export function useEquipmentForm(
     // Поля формы
     name,
     nameEn,
+    image,
     description,
     baseType,
     equipmentCategory,

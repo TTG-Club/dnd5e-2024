@@ -8,6 +8,7 @@
 
   import { computed, ref, watch } from 'vue';
 
+  import { ItemImageField } from '@/shared_ui/components';
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
@@ -17,6 +18,7 @@
     areaShapeUsesWidth,
     getAreaSizeLabel,
     readSpellOwnSaveDC,
+    SPELL_ICON,
     SPELL_USES_RECOVERY_OPTIONS,
   } from '@vtt/shared/system/dnd.js';
 
@@ -104,6 +106,7 @@
   const {
     name,
     nameEn,
+    image,
     level,
     school,
     castingTimeValue,
@@ -450,6 +453,15 @@
                 />
               </UFormField>
             </div>
+
+            <!-- Своя картинка вместо значка -->
+            <UFormField :label="FORM_FIELD_LABELS.image">
+              <ItemImageField
+                v-model="image"
+                :icon="SPELL_ICON"
+                :name="name"
+              />
+            </UFormField>
 
             <!-- Круг и Школа -->
             <div class="grid grid-cols-2 gap-3">

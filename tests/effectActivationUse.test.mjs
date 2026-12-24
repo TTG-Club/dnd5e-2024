@@ -502,6 +502,7 @@ it('кнопка панели гаснет с причиной и показыв
       describeItemUseAvailability: engine.describeItemUseAvailability,
       toHotbarSlotState,
       getItemIcon: () => 'tabler:flask',
+      resolveHotbarIcon: (_item, icon) => icon,
     },
   );
 

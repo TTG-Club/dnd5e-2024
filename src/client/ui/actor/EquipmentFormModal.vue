@@ -7,9 +7,11 @@
 
   import { computed, ref } from 'vue';
 
+  import { ItemImageField } from '@/shared_ui/components';
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
+  import { getEquipmentCategoryIcon } from '@vtt/shared/system/dnd.js';
 
   import { useEquipmentForm } from '../../composables/useEquipmentForm';
   import ActiveEffectFormModal from '../effect/ActiveEffectFormModal.vue';
@@ -78,6 +80,7 @@
   const {
     name,
     nameEn,
+    image,
     description,
     baseType,
     equipmentCategory,
@@ -115,6 +118,11 @@
     () => props.open,
     () => props.createCategory,
     () => props.createMagical,
+  );
+
+  /** Значок предмета без своей картинки — по типу экипировки */
+  const equipmentIcon = computed(() =>
+    getEquipmentCategoryIcon(equipmentCategory.value),
   );
 
   /** Вкладки формы */
@@ -244,6 +252,15 @@
                 />
               </UFormField>
             </div>
+
+            <!-- Своя картинка вместо значка -->
+            <UFormField :label="FORM_FIELD_LABELS.image">
+              <ItemImageField
+                v-model="image"
+                :icon="equipmentIcon"
+                :name="name"
+              />
+            </UFormField>
 
             <!-- Описание -->
             <UFormField :label="FORM_FIELD_LABELS.description">

@@ -8,6 +8,7 @@
 
   import { computed, ref, toRef } from 'vue';
 
+  import { ItemImageField } from '@/shared_ui/components';
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
@@ -19,6 +20,7 @@
     describeWeaponDamageDisplay,
     getActorAbilityModifiers,
     isThrowableMeleeWeapon,
+    resolveWeaponIcon,
     sumWeaponModifierParts,
     withWeaponAttackKind,
   } from '@vtt/shared/system/dnd.js';
@@ -108,6 +110,7 @@
   const {
     name,
     nameEn,
+    image,
     description,
     baseType,
     weaponCategory,
@@ -372,6 +375,14 @@
       !name.value.trim() || damageFormulaInvalid.value || isSaveBlocked.value,
   );
 
+  /** Значок оружия без своей картинки — по дальности боя */
+  const weaponIcon = computed(() =>
+    resolveWeaponIcon({
+      rangeType: rangeType.value,
+      baseType: baseType.value,
+    }),
+  );
+
   /** Сохраняет форму */
   function handleSave(): void {
     if (damageFormulaInvalid.value || isSaveBlocked.value) {
@@ -434,6 +445,15 @@
                 />
               </UFormField>
             </div>
+
+            <!-- Своя картинка вместо значка -->
+            <UFormField :label="FORM_FIELD_LABELS.image">
+              <ItemImageField
+                v-model="image"
+                :icon="weaponIcon"
+                :name="name"
+              />
+            </UFormField>
 
             <!-- Описание -->
             <UFormField :label="FORM_FIELD_LABELS.description">

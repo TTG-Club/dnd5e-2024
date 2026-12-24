@@ -76,6 +76,8 @@ export function useWeaponForm(
   // --- Reactive-поля формы ---
   const name = ref('');
   const nameEn = ref('');
+  /** Своя картинка записи; пусто — рисуется значок */
+  const image = ref('');
   const description = ref('');
   const baseType = ref<string>(NO_SELECTION);
   const weaponCategory = ref<WeaponCategory | typeof NO_SELECTION>('simple');
@@ -245,6 +247,7 @@ export function useWeaponForm(
       if (weapon) {
         name.value = weapon.name;
         nameEn.value = weapon.nameEn ?? '';
+        image.value = weapon.image ?? '';
         description.value = weapon.description;
         baseType.value = weapon.baseType ?? NO_SELECTION;
         weaponCategory.value = weapon.weaponCategory ?? NO_SELECTION;
@@ -325,6 +328,7 @@ export function useWeaponForm(
         // Дефолты для создания
         name.value = '';
         nameEn.value = '';
+        image.value = '';
         description.value = '';
         baseType.value = NO_SELECTION;
         weaponCategory.value = 'simple';
@@ -485,6 +489,7 @@ export function useWeaponForm(
       id: weapon?.id ?? '',
       name: name.value,
       nameEn: nameEn.value.trim() || undefined,
+      image: image.value || undefined,
       description: description.value,
       type: 'weapon',
       // Стопка стрел и метательного оружия не сбрасывается правкой записи
@@ -563,6 +568,7 @@ export function useWeaponForm(
     // Поля формы
     name,
     nameEn,
+    image,
     description,
     baseType,
     weaponCategory,

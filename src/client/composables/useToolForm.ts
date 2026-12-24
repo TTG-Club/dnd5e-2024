@@ -48,6 +48,8 @@ export function useToolForm(
   // --- Reactive-поля формы ---
   const name = ref('');
   const nameEn = ref('');
+  /** Своя картинка записи; пусто — рисуется значок */
+  const image = ref('');
   const description = ref('');
   const toolCategory = ref<ToolCategory>('other');
   const baseToolType = ref('');
@@ -136,6 +138,7 @@ export function useToolForm(
       if (tool) {
         name.value = tool.name;
         nameEn.value = tool.nameEn ?? '';
+        image.value = tool.image ?? '';
         description.value = tool.description;
         toolCategory.value = tool.toolCategory ?? 'other';
         baseToolType.value = tool.baseToolType ?? '';
@@ -179,6 +182,7 @@ export function useToolForm(
         // Дефолты для создания
         name.value = '';
         nameEn.value = '';
+        image.value = '';
         description.value = '';
         toolCategory.value = 'other';
         baseToolType.value = '';
@@ -214,6 +218,7 @@ export function useToolForm(
       id: tool?.id ?? '',
       name: name.value,
       nameEn: nameEn.value || undefined,
+      image: image.value || undefined,
       description: description.value,
       type: 'tool',
       quantity: 1,
@@ -253,6 +258,7 @@ export function useToolForm(
     // Поля формы
     name,
     nameEn,
+    image,
     description,
     toolCategory,
     baseToolType,

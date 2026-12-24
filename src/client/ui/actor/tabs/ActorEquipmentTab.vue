@@ -71,6 +71,7 @@
     readKitContents,
     receiveIntoWallet,
     releaseOffHandWeapon,
+    resolveHotbarIcon,
     resolveWeaponIcon,
     returnKitContentsToInventory,
     setItemUsesCurrent,
@@ -621,7 +622,7 @@
       return;
     }
 
-    const hotbarIcon = resolveWeaponIcon(weapon);
+    const hotbarIcon = resolveHotbarIcon(weapon, resolveWeaponIcon(weapon));
 
     startHotbarDrag(event, {
       id: weapon.id,
@@ -648,8 +649,9 @@
       id: item.id,
       type: DND_MACRO_TYPES.itemUse,
       label: `${EFFECT_USE_LABELS.hotbarPrefix}${item.name}`,
-      // Значок самого предмета, как в инвентаре, а не общий значок применения
-      icon: getItemIcon(item),
+      // Картинка или значок самого предмета, как в инвентаре, а не общий
+      // значок применения
+      icon: resolveHotbarIcon(item, getItemIcon(item)),
       ref: item.id,
       actorId: props.entity.id,
     });
@@ -945,6 +947,7 @@
       ...originalItem,
       name: updatedSpell.name,
       nameEn: updatedSpell.nameEn,
+      image: updatedSpell.image,
       description: updatedSpell.description,
       spellData: updatedSpell,
     };

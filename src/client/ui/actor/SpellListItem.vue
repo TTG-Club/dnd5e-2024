@@ -6,9 +6,13 @@
   import { computed, ref } from 'vue';
 
   import { startHotbarDrag } from '@/core/utils/hotbarDrag';
+  import { ItemImage } from '@/shared_ui/components';
   import FieldGroupReset from '@/shared_ui/components/FieldGroupReset.vue';
+  import { useItemImageUrl } from '@/shared_ui/composables';
   import {
     isSpell,
+    resolveHotbarIcon,
+    SPELL_ICON,
     SPELL_USES_RECOVERY_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
@@ -131,7 +135,7 @@
         id: `${props.creatureId}-spell-${spell.id}`,
         type: 'creature-spell',
         label: spell.name,
-        icon: 'tabler:wand',
+        icon: resolveHotbarIcon(spell, SPELL_ICON),
         ref: spell.id,
         actorId: props.creatureId,
       });
@@ -143,7 +147,7 @@
       id: spell.id,
       type: 'spell-cast',
       label: spell.name,
-      icon: 'tabler:wand',
+      icon: resolveHotbarIcon(spell, SPELL_ICON),
       ref: spell.id,
     });
   }
@@ -222,6 +226,13 @@
   function closeMenu(): void {
     isMenuOpen.value = false;
   }
+
+  const { getItemImageUrl } = useItemImageUrl();
+
+  /** Полный адрес своей картинки; нет её — в строке значок */
+  const imageUrl = computed(() =>
+    getItemImageUrl({ image: spellObject.value?.image }),
+  );
 </script>
 
 <template>
@@ -236,9 +247,11 @@
     @contextmenu="openContextMenu"
     @dragstart="handleDragStart($event)"
   >
-    <!-- Значка в списке нет: он одинаков у всех строк и только съедает место.
+    <!-- Значка в списке нет, пока у заклинания нет своей картинки: он одинаков у всех строк и только съедает место.
       На листе персонажа палочка остаётся — там строка стоит среди других -->
     <EntityRowBody
+      :icon="imageUrl ? SPELL_ICON : undefined"
+      :image-url="imageUrl"
       :name="spellObject?.name ?? ''"
       :name-en="spellObject?.nameEn"
       :source-key="sourceKey"
@@ -302,10 +315,11 @@
       >
         <!-- Сброс контекста группы, чтобы бейджи сохранили скругление -->
         <FieldGroupReset>
-          <!-- Иконка школы (когда нет кнопки применения) -->
-          <UIcon
+          <!-- Своя картинка либо значок (когда нет кнопки применения) -->
+          <ItemImage
             v-if="!showCast"
-            name="tabler:wand"
+            :image="spellObject?.image"
+            :icon="SPELL_ICON"
             class="h-4 w-4 shrink-0 text-muted"
           />
 

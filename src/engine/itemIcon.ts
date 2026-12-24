@@ -47,6 +47,9 @@ export const ITEM_TYPE_ICONS: Record<string, string> = {
  */
 export const DEFAULT_ITEM_TYPE_ICON = 'tabler:box';
 
+/** Значок заклинания: строка листа, форма и кнопка панели быстрого доступа */
+export const SPELL_ICON = 'tabler:wand';
+
 /** Значок оружия ближнего боя: мечи, кинжалы, топоры, алебарды и прочее */
 export const MELEE_WEAPON_ICON = 'tabler:sword';
 
@@ -113,6 +116,23 @@ export function isRangedWeapon(weapon: WeaponIconSource): boolean {
  */
 export function resolveWeaponIcon(weapon: WeaponIconSource): string {
   return isRangedWeapon(weapon) ? RANGED_WEAPON_ICON : MELEE_WEAPON_ICON;
+}
+
+/**
+ * Чем нарисовать запись на кнопке панели быстрого доступа: своя картинка, а
+ * без неё значок. Слот ядра принимает и адрес картинки, и имя значка, а сам
+ * адрес проверяет и приводит к полному ядро.
+ *
+ * @param record - предмет или заклинание
+ * @param record.image - своя картинка записи
+ * @param icon - значок записи без картинки
+ * @returns адрес картинки либо имя значка
+ */
+export function resolveHotbarIcon(
+  record: { image?: string },
+  icon: string,
+): string {
+  return record.image?.trim() || icon;
 }
 
 /**

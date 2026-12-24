@@ -1735,6 +1735,7 @@
     const itemData = {
       name: spell.name,
       nameEn: spell.nameEn,
+      image: spell.image,
       description: spell.description,
       type: 'spell' as const,
       quantity: 1,

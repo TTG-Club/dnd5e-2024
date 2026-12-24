@@ -1,7 +1,10 @@
 <script setup lang="ts">
   import type { DnDGameItem } from '@vtt/shared/system/dnd.js';
 
-  import { formatItemCost } from '@vtt/shared/system/dnd.js';
+  import { computed } from 'vue';
+
+  import { useItemImageUrl } from '@/shared_ui/composables';
+  import { formatItemCost, ITEM_TYPE_ICONS } from '@vtt/shared/system/dnd.js';
 
   import { useContextMenu } from '../../composables/useContextMenu';
   import { useListRowClass } from '../../composables/useListRowClass';
@@ -74,6 +77,11 @@
     event.dataTransfer.effectAllowed = 'copy';
     event.dataTransfer.setData(GAME_ITEM_MIME, JSON.stringify(item));
   }
+
+  const { getItemImageUrl } = useItemImageUrl();
+
+  /** Полный адрес своей картинки; нет её — в строке значок */
+  const imageUrl = computed(() => getItemImageUrl(props.item));
 </script>
 
 <template>
@@ -88,6 +96,8 @@
     <!-- Строка списка: название с английским и источник справа -->
     <EntityRowBody
       v-if="flat"
+      :icon="imageUrl ? ITEM_TYPE_ICONS.tool : undefined"
+      :image-url="imageUrl"
       :name="item.name"
       :name-en="item.nameEn"
       :source-key="item.sourceKey"
