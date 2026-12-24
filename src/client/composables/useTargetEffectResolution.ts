@@ -10,6 +10,8 @@ import type {
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
+import type { SavingThrowTarget } from './useSpellSavingThrows';
+
 import { useDiceRollerStore } from '@/stores/diceRollerStore';
 import {
   describeSpellSaveSource,
@@ -186,19 +188,55 @@ function usesActionSave(effect: ActiveEffect, spell: Spell): boolean {
   return effect.applySave?.shared === true && spell.saveType !== 'none';
 }
 
+/** Один бросок цели и эффекты, которые он решает */
+interface EffectSaveRoll {
+  /** Идентификаторы эффектов, чей исход даёт бросок */
+  effectIds: string[];
+  /** Кто, чем и против чего бросает */
+  target: SavingThrowTarget;
+}
+
 /**
- * Спасброски, которые цель бросает за эффекты: одна группа — один бросок.
+ * Спасброски, которые цель бросает за эффекты: один бросок на группу с общим
+ * спасброском. Состояние и подпись броска — от основного, первого в группе.
  *
  * @param input - заклинание, цель, кастер
- * @returns группы эффектов, первый в группе — основной
+ * @returns броски в порядке эффектов
  */
-function listEffectSaveGroups(input: TargetEffectsInput): ActiveEffect[][] {
-  return groupEffectsBySharedSave(
+function listEffectSaveRolls(input: TargetEffectsInput): EffectSaveRoll[] {
+  const { spell, entity, spellSaveDC, casterId } = input;
+
+  const groups = groupEffectsBySharedSave(
     listLandingEffectsWithOwnSave(input).filter(
-      (effect) => !usesActionSave(effect, input.spell),
+      (effect) => !usesActionSave(effect, spell),
     ),
-    input.spellSaveDC,
+    spellSaveDC,
   );
+
+  return groups.flatMap((group) => {
+    const [effect] = group;
+
+    if (!effect?.applySave) {
+      return [];
+    }
+
+    return [
+      {
+        effectIds: group.map((member) => member.id),
+        target: {
+          entity,
+          ability: pickTargetSaveAbility(entity, effect.applySave),
+          dc: resolveEffectSaveDc(effect.applySave.dc, spellSaveDC),
+          againstCondition: effect.conditionKey,
+          againstSpell: isSpellRoll(spell),
+          allowWilling: effect.applySave.allowWilling,
+          sourceEntityId: casterId,
+          sourceName: effect.name,
+          ...describeSpellSaveSource(spell),
+        },
+      },
+    ];
+  });
 }
 
 /**
@@ -383,33 +421,15 @@ export function useTargetEffectResolution() {
   ): Promise<EffectSaveResults | null> {
     const results = new Map<string, SavingThrowResult>();
 
-    for (const group of listEffectSaveGroups(input)) {
-      const [effect] = group;
-
-      if (!effect?.applySave) {
-        continue;
-      }
-
-      const saveResult = await resolveSavingThrowForTarget({
-        entity: input.entity,
-        ability: pickTargetSaveAbility(input.entity, effect.applySave),
-        dc: resolveEffectSaveDc(effect.applySave.dc, input.spellSaveDC),
-        againstCondition: effect.conditionKey,
-        againstSpell: isSpellRoll(input.spell),
-        allowWilling: effect.applySave.allowWilling,
-        sourceEntityId: input.casterId,
-        sourceName: effect.name,
-        ...describeSpellSaveSource(input.spell),
-      });
+    for (const { effectIds, target } of listEffectSaveRolls(input)) {
+      const saveResult = await resolveSavingThrowForTarget(target);
 
       // Окно спасброска эффекта закрыли — вызывающий сворачивает всё действие
       if (saveResult === null) {
         return null;
       }
 
-      for (const member of group) {
-        results.set(member.id, saveResult);
-      }
+      effectIds.forEach((effectId) => results.set(effectId, saveResult));
     }
 
     return results;
@@ -426,27 +446,10 @@ export function useTargetEffectResolution() {
   function rollEffectSaves(input: TargetEffectsInput): EffectSaveResults {
     const results = new Map<string, SavingThrowResult>();
 
-    for (const group of listEffectSaveGroups(input)) {
-      const [effect] = group;
+    for (const { effectIds, target } of listEffectSaveRolls(input)) {
+      const saveResult = rollSavingThrow(target);
 
-      if (!effect?.applySave) {
-        continue;
-      }
-
-      const saveResult = rollSavingThrow({
-        entity: input.entity,
-        ability: pickTargetSaveAbility(input.entity, effect.applySave),
-        dc: resolveEffectSaveDc(effect.applySave.dc, input.spellSaveDC),
-        againstCondition: effect.conditionKey,
-        againstSpell: isSpellRoll(input.spell),
-        sourceEntityId: input.casterId,
-        sourceName: effect.name,
-        ...describeSpellSaveSource(input.spell),
-      });
-
-      for (const member of group) {
-        results.set(member.id, saveResult);
-      }
+      effectIds.forEach((effectId) => results.set(effectId, saveResult));
     }
 
     return results;

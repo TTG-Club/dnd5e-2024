@@ -193,6 +193,7 @@ import {
 } from './deferredEffectSaves.js';
 import { rollDamageFormula as rollDamageFormulaImpl } from './diceFormula.js';
 import { SELF_TRIGGER_SUMMARY_LABEL } from './effectActivation.js';
+import { effectIdentityKey } from './effectAutomation.js';
 import { findEffectChangeValueError } from './effectChangeValue.js';
 import {
   settleAllyHurtEvents,
@@ -396,6 +397,11 @@ const DAMAGE_DEALT_SUMMARY_LABEL = 'когда нанёс урон';
 /**
  * Состояния, снятые снимком: те, чьих эффектов в новом списке не стало.
  *
+ * Повторное наложение снятием не считается: `mergeAppliedEffects` заменяет
+ * прежний эффект новым с другим id, но носитель состояния не терял. Иначе
+ * второй выстрел дроу по отравленной цели тут же снимал бы с неё сон,
+ * который держится, «пока цель отравлена».
+ *
  * @param before - эффекты до снимка
  * @param after - эффекты после
  * @returns ключи снятых состояний без повторов
@@ -406,10 +412,16 @@ function listLostConditions(
 ): string[] {
   const kept = new Set(after.map((effect) => effect.id));
 
+  const activeKeys = new Set(
+    after.filter((effect) => !effect.disabled).map(effectIdentityKey),
+  );
+
   return [
     ...new Set(
       before.flatMap((effect) =>
-        !kept.has(effect.id) && effect.conditionKey
+        !kept.has(effect.id)
+        && !activeKeys.has(effectIdentityKey(effect))
+        && effect.conditionKey
           ? [effect.conditionKey]
           : [],
       ),
@@ -1962,7 +1974,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.2.5';
+  readonly version = '1.2.6';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;

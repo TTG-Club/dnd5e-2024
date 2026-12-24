@@ -8,6 +8,7 @@ import {
   createEffect,
   engine,
   saveOutcome,
+  withHp,
 } from './scenarios/_fixtures.mjs';
 
 /**
@@ -16,6 +17,8 @@ import {
  */
 
 const SAVE_DC = 12;
+
+const TARGET_HP = 20;
 
 const SAVE = { ability: 'constitution', dc: SAVE_DC, onSuccess: 'negate' };
 
@@ -213,6 +216,52 @@ describe('порог провала', () => {
 
     assert.equal(enter(8), false);
     assert.equal(enter(7), true);
+  });
+
+  it('сон ложится на уже отравленную цель и уходит вместе с ядом', () => {
+    const system = new engine.Dnd5eVttSystem();
+
+    const sleep = {
+      ...UNCONSCIOUS,
+      triggers: [
+        {
+          id: 'trigger_poison_end',
+          event: 'conditionLost',
+          conditionKey: 'poisoned',
+          actions: [{ type: 'removeSelf' }],
+        },
+      ],
+    };
+
+    const target = withHp(createCreature, TARGET_HP, {
+      activeEffects: [{ ...POISONED, id: 'first_poison' }],
+    });
+
+    const settle = (activeEffects) => {
+      const { accepted } = system.settleCombatState(target, {
+        hpCurrent: TARGET_HP,
+        hpTemp: 0,
+        activeEffects,
+      });
+
+      assert.equal(accepted, true);
+
+      return Array.from(target.activeEffects, (effect) => effect.id);
+    };
+
+    // Новое отравление заменило прежнее — цель отравлена без перерыва
+    assert.deepEqual(
+      settle(
+        engine.mergeAppliedEffects(target.activeEffects, [
+          { ...POISONED, id: 'second_poison' },
+          sleep,
+        ]),
+      ),
+      ['second_poison', sleep.id],
+    );
+
+    // Яд вылечили — сон кончается с ним
+    assert.deepEqual(settle([sleep]), []);
   });
 
   it('поля переживают разбор, а негодный порог выбрасывается один', () => {

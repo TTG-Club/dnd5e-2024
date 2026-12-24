@@ -83,7 +83,7 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
     shared,
   );
 
-  const listEffectSaveGroups = await load('listEffectSaveGroups', {
+  const listEffectSaveRolls = await load('listEffectSaveRolls', {
     ...shared,
     listLandingEffectsWithOwnSave,
   });
@@ -92,11 +92,11 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
     listLandingEffectsWithOwnSave,
     resolveEffectSaves: await load('resolveEffectSaves', {
       ...shared,
-      listEffectSaveGroups,
+      listEffectSaveRolls,
     }),
     rollEffectSaves: await load('rollEffectSaves', {
       ...shared,
-      listEffectSaveGroups,
+      listEffectSaveRolls,
     }),
     targetEffectsCanLand: await load('targetEffectsCanLand', shared),
     collectTargetEffects: await load('collectTargetEffects', shared),
