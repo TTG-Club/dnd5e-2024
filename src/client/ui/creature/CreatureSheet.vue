@@ -55,6 +55,7 @@
     getCustomBonusesValue,
     getCustomSkillValue,
     getEntityExhaustionLevel,
+    getLanguageLabel,
     getProficiencyContribution,
     getSkillCheckBonusKeys,
     getSkillSetting,
@@ -2254,7 +2255,7 @@
             <UBadge
               v-for="language in localCreature.system.languages"
               :key="language"
-              :label="language"
+              :label="getLanguageLabel(language)"
               color="neutral"
               variant="subtle"
               :ui="{

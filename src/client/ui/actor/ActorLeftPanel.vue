@@ -32,6 +32,7 @@
     getCustomBonusLevels,
     getCustomBonusValue,
     getEntityExhaustionLevel,
+    getLanguageLabel,
     getTotalLevel,
     isActorDead,
     isEntityAtZeroHp,
@@ -1412,7 +1413,7 @@
           <UBadge
             v-for="language in actor.system.proficiencies.languages"
             :key="language"
-            :label="language"
+            :label="getLanguageLabel(language)"
             color="neutral"
             variant="subtle"
           />

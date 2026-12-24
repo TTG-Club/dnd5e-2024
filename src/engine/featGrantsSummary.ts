@@ -29,6 +29,7 @@ import { getConditionEntry } from './conditionTemplates.js';
 import {
   ABILITY_LABELS,
   FEET_UNIT_LABEL,
+  getLanguageLabel,
   isAbilityType,
   SKILLS_LABELS,
 } from './consts.js';
@@ -640,7 +641,9 @@ export function buildFeatGrantsSummary(
     }
 
     if (featData.languages?.length) {
-      lines.push(`- **Языки:** ${featData.languages.join(', ')}`);
+      lines.push(
+        `- **Языки:** ${featData.languages.map(getLanguageLabel).join(', ')}`,
+      );
     }
 
     const defenses = defenseLine(featData);

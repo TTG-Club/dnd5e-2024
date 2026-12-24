@@ -4,6 +4,8 @@
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { Z_INDEX } from '@/shared_ui/consts';
   import {
+    findReferenceLanguage,
+    getLanguageLabel,
     LANGUAGE_TYPES,
     RARE_LANGUAGES,
     STANDARD_LANGUAGES,
@@ -146,7 +148,7 @@
 
   /**
    * Заводит язык из поля ввода. Название, совпавшее со списочным языком (с
-   * точностью до регистра), не удваивает запись — вместо своего языка встаёт
+   * точностью до регистра; подходит и прежнее название), не удваивает запись — вместо своего языка встаёт
    * галочка в списке.
    */
   function addCustomLanguage(): void {
@@ -156,9 +158,11 @@
       return;
     }
 
-    const sameName = [...LANGUAGE_TYPES, ...localSelected.value].find(
-      (language) => language.toLowerCase() === name.toLowerCase(),
-    );
+    const sameName =
+      findReferenceLanguage(name)
+      ?? [...localSelected.value].find(
+        (language) => language.toLowerCase() === name.toLowerCase(),
+      );
 
     const set = new Set(localSelected.value);
 
@@ -252,7 +256,7 @@
               class="flex items-center gap-2 rounded px-1 py-0.5 transition-colors hover:bg-accented/30"
             >
               <span class="flex-1 truncate text-sm text-toned">
-                {{ item }}
+                {{ getLanguageLabel(item) }}
               </span>
 
               <UCheckbox

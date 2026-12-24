@@ -7,7 +7,7 @@ import { loadEngineBundle } from './helpers/engineBundle.mjs';
 /**
  * Языки для ядра (`getLanguages` / `getEntityLanguages`).
  *
- * Кодов у языков нет — `id` это название. Один язык должен давать одинаковый
+ * Кодов у языков нет — `id` это хранимое название, `label` — название с сайта. Один язык должен давать одинаковый
  * `id` у персонажа и у существа, а кривая запись — пустой список, не ошибку.
  */
 
@@ -29,6 +29,61 @@ describe('getLanguages', () => {
 
     assert.equal(languages.length, engine.LANGUAGE_TYPES.length);
     assert.deepEqual(languages[0], { id: 'Общий', label: 'Общий' });
+  });
+});
+
+describe('названия языков — как в справочнике сайта', () => {
+  it('подписи совпадают со справочником сайта', () => {
+    assert.deepEqual(
+      engine.listReferenceLanguages().map((language) => language.label),
+      [
+        'Общий',
+        'Общий язык жестов',
+        'Драконий',
+        'Дварфский',
+        'Эльфийский',
+        'Великаний',
+        'Гномий',
+        'Гоблинский',
+        'Полуросликов',
+        'Орочий',
+        'Бездны',
+        'Небесный',
+        'Глубинная речь',
+        'Друидический',
+        'Инфернальный',
+        'Первичный',
+        'Сильван',
+        'Воровской жаргон',
+        'Подземный',
+      ],
+    );
+  });
+
+  it('хранимое и показываемое название — один и тот же язык', () => {
+    assert.deepEqual(
+      engine.listEntityLanguages({
+        entityType: 'creature',
+        system: { languages: ['Гигантский', 'великаний', 'Тайный шифр'] },
+      }),
+      [
+        { id: 'Гигантский', label: 'Великаний' },
+        { id: 'Тайный шифр', label: 'Тайный шифр' },
+      ],
+    );
+  });
+
+  it('выбор языка черты подписан по-новому, даже если в записи старая подпись', () => {
+    const [option] = engine.resolveFeatChoicePool(
+      {
+        key: 'language',
+        type: 'language',
+        options: [{ value: 'Оркский', name: 'Оркский' }],
+      },
+      { system: { proficiencies: {} } },
+    );
+
+    assert.deepEqual(option, { value: 'Оркский', name: 'Орочий' });
   });
 });
 

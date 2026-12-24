@@ -16,6 +16,7 @@
     DAMAGE_TYPE_LABELS,
     formatSpeciesSizeWithHeight,
     getConditionEntry,
+    getLanguageLabel,
   } from '@vtt/shared/system/dnd.js';
 
   import { useSpeciesCatalog } from '../../../composables/useSpeciesCatalog';
@@ -150,7 +151,7 @@
         if (grant.items.length > 0) {
           grants.push({
             title: GRANT_SECTION_LABELS.languages,
-            desc: grant.items.join(', '),
+            desc: grant.items.map(getLanguageLabel).join(', '),
           });
         }
       } else if (

@@ -1,10 +1,11 @@
 /**
  * Языки для контракта `VttSystem` (`getLanguages` / `getEntityLanguages`).
  *
- * Кодов у языков в системе нет: на листе хранится название. Поэтому `id` и
- * `label` — это название, приведённое к одному виду: без крайних пробелов, а
- * язык из справочника — в написании справочника независимо от регистра. Так
- * один и тот же язык даёт одинаковый `id` у персонажа и у существа.
+ * Кодов у языков в системе нет: на листе хранится название. Поэтому `id` — это
+ * хранимое название, приведённое к одному виду: без крайних пробелов, а язык из
+ * справочника — в написании справочника независимо от регистра. Так один и тот
+ * же язык даёт одинаковый `id` у персонажа и у существа. `label` — название для
+ * показа, как на сайте; у своих языков оно совпадает с `id`.
  */
 
 import type { SystemLanguage } from '@vtt/shared';
@@ -12,11 +13,17 @@ import type { SystemLanguage } from '@vtt/shared';
 import { isRecord } from '@vtt/shared';
 
 import { parseActorLanguages, parseCreatureLanguages } from './calculations.js';
-import { LANGUAGE_TYPES } from './consts.js';
+import { getLanguageLabel, LANGUAGE_TYPES } from './consts.js';
 
-/** Названия справочника по ключу без учёта регистра */
+/**
+ * Языки справочника по ключу без учёта регистра: находятся и по хранимому
+ * значению, и по названию для показа
+ */
 const REFERENCE_LANGUAGE_BY_KEY: ReadonlyMap<string, string> = new Map(
-  LANGUAGE_TYPES.map((language) => [language.toLowerCase(), language]),
+  LANGUAGE_TYPES.flatMap((language) => [
+    [language.toLowerCase(), language],
+    [getLanguageLabel(language).toLowerCase(), language],
+  ]),
 );
 
 /**
@@ -27,6 +34,19 @@ const REFERENCE_LANGUAGE_BY_KEY: ReadonlyMap<string, string> = new Map(
  */
 function toLanguageKey(languageName: string): string {
   return languageName.toLowerCase();
+}
+
+/**
+ * Язык справочника по введённому названию — хранимому или показываемому, без
+ * учёта регистра и крайних пробелов.
+ *
+ * @param languageName - название языка
+ * @returns хранимое значение; `undefined` — такого языка в справочнике нет
+ */
+export function findReferenceLanguage(
+  languageName: string,
+): string | undefined {
+  return REFERENCE_LANGUAGE_BY_KEY.get(toLanguageKey(languageName.trim()));
 }
 
 /**
@@ -45,7 +65,8 @@ export function toSystemLanguages(
 
   for (const rawName of languageNames) {
     const trimmedName = rawName.trim();
-    const languageKey = toLanguageKey(trimmedName);
+    const languageName = findReferenceLanguage(trimmedName) ?? trimmedName;
+    const languageKey = toLanguageKey(languageName);
 
     if (!trimmedName || seenKeys.has(languageKey)) {
       continue;
@@ -53,10 +74,10 @@ export function toSystemLanguages(
 
     seenKeys.add(languageKey);
 
-    const languageName =
-      REFERENCE_LANGUAGE_BY_KEY.get(languageKey) ?? trimmedName;
-
-    languages.push({ id: languageName, label: languageName });
+    languages.push({
+      id: languageName,
+      label: getLanguageLabel(languageName),
+    });
   }
 
   return languages;
