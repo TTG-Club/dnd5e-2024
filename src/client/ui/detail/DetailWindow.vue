@@ -14,12 +14,17 @@
 
   import { computed, ref } from 'vue';
 
+  import { ItemImage } from '@/shared_ui/components';
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
 
   import { MODAL_BUTTON_LABELS } from '../actor/constants';
   import SourceBadge from '../actor/SourceBadge.vue';
   import { WindowHeaderButton } from '../window';
-  import { DETAIL_SRD_LABEL, DETAIL_WINDOW_UI } from './constants';
+  import {
+    DETAIL_IMAGE_FRAME_CLASS,
+    DETAIL_SRD_LABEL,
+    DETAIL_WINDOW_UI,
+  } from './constants';
 
   const props = defineProps<{
     /** Открыто ли окно */
@@ -28,8 +33,12 @@
     title: string;
     /** Английское название или другая строка под названием */
     subtitle?: string;
-    /** Вид записи: значок и подпись над названием */
+    /** Вид записи: подпись над названием и значок, когда картинки нет */
     kind?: DetailKind;
+    /** Своя картинка записи */
+    image?: string;
+    /** Значок без картинки, если он точнее значка вида записи */
+    icon?: string;
     /** Ключ источника для бейджа (PHB, DMG…) */
     sourceKey?: string;
     /** Определение источника, вписанное вместе с записью (авторская книга) */
@@ -58,7 +67,7 @@
     badges?: () => unknown;
     /** Круглые кнопки левее «свернуть» и «закрыть» */
     actions?: () => unknown;
-    /** Картинка или значок записи слева от названия */
+    /** Своё содержимое рамки слева от названия вместо картинки или значка */
     image?: () => unknown;
   }>();
 
@@ -73,6 +82,9 @@
       ? { x: props.positionOffset, y: props.positionOffset }
       : undefined,
   );
+
+  /** Значок в рамке, когда картинки нет или она не загрузилась */
+  const fallbackIcon = computed(() => props.icon ?? props.kind?.icon ?? '');
 
   /** Сворачивает окно в шторку: содержимое и вкладка дожидаются разворота */
   function minimize(): void {
@@ -117,12 +129,8 @@
           >
             <span
               v-if="kind"
-              class="flex items-center gap-1.5 font-serif text-sm tracking-wider text-primary"
+              class="font-serif text-sm tracking-wider text-primary"
             >
-              <UIcon
-                :name="kind.icon"
-                class="size-4 shrink-0"
-              />
               {{ kind.label }}
             </span>
 
@@ -160,7 +168,23 @@
         </div>
 
         <div class="mt-1.5 flex items-center gap-3">
-          <slot name="image" />
+          <div
+            v-if="fallbackIcon || image || $slots.image"
+            :class="DETAIL_IMAGE_FRAME_CLASS"
+          >
+            <slot name="image">
+              <ItemImage
+                :image="image"
+                :icon="fallbackIcon"
+                class="size-full"
+              >
+                <UIcon
+                  :name="fallbackIcon"
+                  class="size-7"
+                />
+              </ItemImage>
+            </slot>
+          </div>
 
           <div class="min-w-0 flex-1">
             <h2
@@ -177,11 +201,6 @@
             </p>
           </div>
         </div>
-
-        <div
-          class="mt-3 h-px bg-linear-to-r from-primary/40 to-transparent"
-          aria-hidden="true"
-        />
       </header>
 
       <div class="flex min-h-0 flex-1 flex-col px-4 pt-3 pb-4">

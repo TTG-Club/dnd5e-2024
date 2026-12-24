@@ -2,11 +2,11 @@ import { ITEM_TYPE_ICONS, SPELL_ICON } from '@vtt/shared/system/dnd.js';
 
 import { WINDOW_TAB_CONTENT_CLASS } from '../actor/constants';
 
-/** Вид записи в шапке окна просмотра: значок и подпись над названием */
+/** Вид записи в окне просмотра */
 export interface DetailKind {
-  /** Значок (`tabler:…`) */
+  /** Значок (`tabler:…`) на месте картинки, когда её нет; в шапке не стоит */
   icon: string;
-  /** Что это за запись: «Оружие», «Заклинание» */
+  /** Подпись над названием: «Оружие», «Заклинание» */
   label: string;
 }
 
@@ -37,6 +37,10 @@ export const DETAIL_SRD_LABEL = 'SRD';
 export const DETAIL_WINDOW_UI = {
   body: 'flex flex-col overflow-hidden p-0',
 };
+
+/** Рамка с подложкой слева от названия: отделяет картинку от фона окна */
+export const DETAIL_IMAGE_FRAME_CLASS =
+  'flex size-14 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-elevated p-1 text-primary';
 
 /** Колонка, занимающая остаток высоты окна */
 export const DETAIL_COLUMN_CLASS = 'flex min-h-0 flex-1 flex-col';

@@ -147,15 +147,11 @@
       v-if="effect"
       #image
     >
-      <div
-        class="flex size-12 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-elevated/30"
-      >
-        <UIcon
-          :name="effect.icon || ACTIVE_EFFECT_DEFAULTS.fallbackIcon"
-          class="size-7"
-          :class="iconClass"
-        />
-      </div>
+      <UIcon
+        :name="effect.icon || ACTIVE_EFFECT_DEFAULTS.fallbackIcon"
+        class="size-7"
+        :class="iconClass"
+      />
     </template>
 
     <template #default>

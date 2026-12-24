@@ -1,7 +1,8 @@
 <script setup lang="ts">
-  /** Раздел окна просмотра: фирменный заголовок с золотой линией и содержимое */
-  import { BrandSectionTitle } from '@/shared_ui/components';
-
+  /**
+   * Раздел окна просмотра: заголовок засечками и содержимое. Без линии после
+   * названия: в карточке разделы и так разделены отступами и плитками.
+   */
   defineProps<{
     title: string;
   }>();
@@ -9,14 +10,9 @@
 
 <template>
   <section class="flex flex-col gap-2">
-    <BrandSectionTitle :title="title">
-      <template
-        v-if="$slots.trailing"
-        #trailing
-      >
-        <slot name="trailing" />
-      </template>
-    </BrandSectionTitle>
+    <h3 class="font-serif text-sm tracking-wider text-toned">
+      {{ title }}
+    </h3>
 
     <slot />
   </section>

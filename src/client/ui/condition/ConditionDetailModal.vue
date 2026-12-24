@@ -68,15 +68,11 @@
       v-if="item"
       #image
     >
-      <div
-        class="flex size-12 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-elevated/30 text-primary"
-      >
-        <ConditionBadge
-          :icon="icon"
-          :image="item.image"
-          :size="28"
-        />
-      </div>
+      <ConditionBadge
+        :icon="icon"
+        :image="item.image"
+        :size="28"
+      />
     </template>
 
     <template #default>

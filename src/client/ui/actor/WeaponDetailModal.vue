@@ -11,6 +11,7 @@
     describeWeaponDamage,
     formatDiceLetters,
     getWeaponDamageParts,
+    resolveWeaponIcon,
     stripDamageTypeTokens,
     sumWeaponModifierParts,
     WEAPON_MASTERY_MAP,
@@ -239,6 +240,7 @@
     :kind="DETAIL_KINDS.weapon"
     persist-key="WeaponDetailModal"
     :image="item?.image"
+    :icon="item ? resolveWeaponIcon(item) : undefined"
     :title="item?.name ?? WEAPON_DETAIL_LABELS.fallbackTitle"
     :subtitle="item?.nameEn || undefined"
     :source-key="item?.sourceKey"

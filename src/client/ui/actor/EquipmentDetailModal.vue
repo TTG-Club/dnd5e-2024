@@ -24,6 +24,7 @@
   import ItemDetailTabs from './ItemDetailTabs.vue';
   import ItemEffectsView from './ItemEffectsView.vue';
   import ItemPropertyBadges from './ItemPropertyBadges.vue';
+  import { getItemIcon } from './utils/itemIcon';
 
   const props = defineProps<{
     /** Открыто ли модальное окно */
@@ -178,6 +179,7 @@
     :kind="DETAIL_KINDS.equipment"
     persist-key="EquipmentDetailModal"
     :image="item?.image"
+    :icon="item ? getItemIcon(item) : undefined"
     :title="item?.name ?? EQUIPMENT_DETAIL_LABELS.fallbackTitle"
     :subtitle="item?.nameEn || undefined"
     :source-key="item?.sourceKey"

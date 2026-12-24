@@ -3,8 +3,6 @@
 
   import type { DetailKind } from '../detail';
 
-  import { ItemImage } from '@/shared_ui/components';
-
   import { DetailWindow } from '../detail';
   import { ShareToChatHeaderButton, WindowHeaderButton } from '../window';
   import { ITEM_DETAIL_SHELL_LABELS } from './constants';
@@ -12,12 +10,14 @@
   defineProps<{
     /** Открыто ли модальное окно */
     open: boolean;
-    /** Вид записи: значок и подпись над названием */
+    /** Вид записи: подпись над названием и значок, когда картинки нет */
     kind: DetailKind;
     /** Своё имя окна — под ним хост помнит место и размер */
     persistKey: string;
-    /** Своя картинка записи; нет — слева от названия ничего не стоит */
+    /** Своя картинка записи; нет — слева от названия стоит значок */
     image?: string;
+    /** Значок без картинки, если он точнее значка вида записи */
+    icon?: string;
     /** Заголовок — название сущности */
     title: string;
     /** Подзаголовок — английское название */
@@ -62,6 +62,8 @@
     :title="title"
     :subtitle="subtitle"
     :kind="kind"
+    :image="image"
+    :icon="icon"
     :source-key="sourceKey"
     :source="source"
     :is-srd="isSrd"
@@ -97,17 +99,6 @@
         :card-type="cardType"
         :title="title"
         :payload="chatPayload"
-      />
-    </template>
-
-    <template
-      v-if="image"
-      #image
-    >
-      <ItemImage
-        :image="image"
-        :icon="kind.icon"
-        class="size-12 shrink-0 text-primary"
       />
     </template>
 
