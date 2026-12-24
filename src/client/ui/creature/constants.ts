@@ -561,6 +561,8 @@ export const CREATURE_SPELL_BLOCK_FORM_LABELS = {
 
 /** Подписи окна настройки группы */
 export const CREATURE_SPELL_GROUP_FORM_LABELS = {
+  /** Подпись над названием окна: своего имени у группы нет */
+  owner: 'Заклинания существа',
   title: 'Группа заклинаний',
   hint:
     'Ограничение задаёт и заряды заклинаний группы, и то, чем они '
@@ -812,19 +814,21 @@ export const CREATURE_SHEET_LABELS = {
 export const CREATURE_SHEET_LOG_PREFIX =
   '[CreatureSheet] Не удалось привести существо к форме D&D:';
 
+/** Подпись в шапке формы черты и действия существа */
+export const CREATURE_ACTION_FORM_TITLES = {
+  trait: { create: 'Новая черта', edit: 'Редактировать черту' },
+  action: { create: 'Новое действие', edit: 'Редактировать действие' },
+} as const;
+
 /**
  * Подписи окна правки записи существа — действия или особенности. Общие с
  * окнами листа персонажа (название, описание, спасбросок, область, дальность)
  * берутся из `../actor/constants`.
  */
 export const CREATURE_ACTION_FORM_LABELS = {
-  /** Заголовок окна правки: дальше дописывается название записи */
-  editTitlePrefix: 'Редактирование: ',
-  /** Заголовок окна создания новой особенности */
-  createTraitTitle: 'Новая черта',
-  /** Заголовок окна создания нового действия */
-  createActionTitle: 'Новое действие',
   tabCombat: 'Боевые параметры',
+  /** Блок вида атаки, её бонуса и автопопадания */
+  attackTitle: 'Атака',
   namePlaceholder: 'Название действия или черты',
   descriptionPlaceholder: 'Описание...',
   recharge: 'Перезарядка',

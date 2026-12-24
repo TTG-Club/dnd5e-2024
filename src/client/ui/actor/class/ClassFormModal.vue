@@ -43,7 +43,6 @@
 
   import { loadCompendiumKindByPack } from '@/core/compendiumDataClient';
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
   import { useItemsStore } from '@/stores/itemsStore';
   import { generateId, isRecord } from '@vtt/shared';
@@ -67,6 +66,13 @@
     loadSpellPacks,
   } from '../../../composables/spellCompendium';
   import { useWeaponProficiencyLabels } from '../../../composables/useWeaponProficiencyLabels';
+  import {
+    DETAIL_COLUMN_CLASS,
+    DETAIL_KINDS,
+    DETAIL_TABS_UI,
+    DetailWindow,
+  } from '../../detail';
+  import SystemTabs from '../../tabs/SystemTabs.vue';
   import CompendiumRefPickerModal from '../CompendiumRefPickerModal.vue';
   import {
     ABILITY_DELIMITER_OPTIONS,
@@ -78,6 +84,7 @@
     DEFINITION_FORM_LABELS,
     FEAT_GRANTS_LABELS,
     FORM_FIELD_LABELS,
+    FORM_SECTION_EDITOR_CLASS,
     FORM_SECTION_TOGGLE_UI,
     FORM_TAB_LABELS,
     GRANT_FIELD_LABELS,
@@ -158,12 +165,6 @@
     'save': [gameClass: DnDGameItem];
     'bring-to-front': [];
   }>();
-
-  const initialPosition = computed(() =>
-    props.positionOffset
-      ? { x: props.positionOffset, y: props.positionOffset }
-      : undefined,
-  );
 
   const { getNextZIndex, openModal } = useModalManager();
   const itemsStore = useItemsStore();
@@ -979,46 +980,41 @@
   const spellListGroups = useTemplateRef('spellListGroups');
   const counterRows = useTemplateRef('counterRows');
   const effectRows = useTemplateRef('effectRows');
+
+  /** Подпись над названием: правка записи или создание новой */
+  const windowLabel = computed(() =>
+    props.classDefinition
+      ? CLASS_FORM_LABELS.editTitle
+      : CLASS_FORM_LABELS.createTitle,
+  );
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
-    :title="
-      classDefinition
-        ? CLASS_FORM_LABELS.editTitle
-        : CLASS_FORM_LABELS.createTitle
-    "
-    :subtitle="nameEn || undefined"
+    :kind="DETAIL_KINDS.class"
+    :kind-label="windowLabel"
+    :title="name"
+    :subtitle="nameEn"
+    :icon="icon"
     :initial-width="1100"
     :initial-height="800"
     :min-width="640"
     :min-height="480"
-    :resizable="true"
     :z-index="zIndex"
-    :saved-position="initialPosition"
-    :ui="{ body: 'flex min-h-0 flex-col' }"
+    :position-offset="positionOffset"
+    persist-key="ClassFormModal"
     @update:open="handleOpenChange"
     @bring-to-front="emit('bring-to-front')"
   >
     <!-- Тело окна — колонка на всю высоту, а прокручивается только содержимое
       вкладки: у окна с изменяемым размером фиксированная высота вкладок
       оставляла бы под ними пустоту, сколько окно ни растягивай -->
-    <template #body>
-      <!-- Вкладки не переносятся, а прокручиваются лентой: у варианта «pill»
-        каждая вкладка растёт по ширине, и одинокая вкладка второй строки
-        занимала всю ширину окна. Индикатор активной вкладки при переносе тоже
-        ломался — Reka считает ему только горизонтальное положение и на второй
-        строке оставлял его под чужой вкладкой -->
-      <UTabs
+    <template #default>
+      <SystemTabs
         :items="visibleTabItems"
-        variant="pill"
-        class="flex min-h-0 flex-1 flex-col"
-        :ui="{
-          list: 'custom-scrollbar mb-3 shrink-0 overflow-x-auto',
-          trigger: 'shrink-0 justify-center',
-          content: 'min-h-0 flex-1 overflow-y-auto',
-        }"
+        :class="DETAIL_COLUMN_CLASS"
+        :ui="DETAIL_TABS_UI"
       >
         <!-- ОСНОВНОЕ -->
         <template #basic>
@@ -1215,8 +1211,12 @@
             <FormSection
               :title="FORM_FIELD_LABELS.descriptionMarkdown"
               icon="tabler:file-text"
+              flush
             >
-              <RichTextEditor v-model="description" />
+              <RichTextEditor
+                v-model="description"
+                :class="FORM_SECTION_EDITOR_CLASS"
+              />
             </FormSection>
           </div>
         </template>
@@ -1580,7 +1580,7 @@
             />
           </FormSection>
         </template>
-      </UTabs>
+      </SystemTabs>
     </template>
 
     <template #footer>
@@ -1613,7 +1613,7 @@
         </div>
       </div>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 
   <!-- Выбор родительского класса стоит рядом с формой, а не внутри её вкладки:
     вкладка при переключении размонтируется и унесла бы окно выбора с собой -->

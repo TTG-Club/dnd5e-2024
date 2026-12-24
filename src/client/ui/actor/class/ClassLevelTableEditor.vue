@@ -13,6 +13,7 @@
   import { calculateProficiencyBonus } from '@vtt/shared/system/dnd.js';
 
   import { CLASS_LEVEL_TABLE_LABELS } from '../constants';
+  import FormSection from '../FormSection.vue';
   import {
     buildPresetColumn,
     collectLeafColumnKeys,
@@ -148,6 +149,36 @@
       : keys.every((key) => existingKeys.value.has(key));
   }
 
+  /** Значок кнопки пресета: галочка — такая колонка уже есть. */
+  function presetIcon(preset: ColumnPreset): string {
+    return isPresetAdded(preset) ? 'tabler:check' : 'tabler:plus';
+  }
+
+  /** Цвет кнопки пресета: добавленная колонка — зелёная. */
+  function presetColor(preset: ColumnPreset): 'primary' | 'success' {
+    return isPresetAdded(preset) ? 'success' : 'primary';
+  }
+
+  /** Цвет поля ключа: занятый системой ключ подсвечен ошибкой. */
+  function columnKeyColor(key: string): 'error' | undefined {
+    return isReservedColumnKey(key) ? 'error' : undefined;
+  }
+
+  /**
+   * Оформление строки колонки при перетаскивании: место сброса обведено, сама
+   * перетаскиваемая строка приглушена.
+   *
+   * @param columnIndex - номер колонки
+   */
+  function columnDragClass(columnIndex: number): string[] {
+    return [
+      dragOverIndex.value === columnIndex
+        ? 'border-primary'
+        : 'border-default/60',
+      dragIndex.value === columnIndex ? 'opacity-50' : '',
+    ];
+  }
+
   /** Добавляет колонку-пресет, если её ещё нет. */
   function addPreset(preset: ColumnPreset): void {
     if (isPresetAdded(preset)) {
@@ -272,349 +303,344 @@
 <template>
   <div class="flex flex-col gap-4">
     <!-- Дизайнер колонок -->
-    <div
-      class="flex flex-col gap-2 rounded-lg border border-default bg-elevated/20 p-3"
+    <FormSection
+      :title="CLASS_LEVEL_TABLE_LABELS.columnsTitle"
+      icon="tabler:columns"
     >
-      <div class="flex items-center justify-between gap-2">
-        <span
-          class="text-xs font-semibold tracking-wider text-dimmed uppercase"
-        >
-          {{ CLASS_LEVEL_TABLE_LABELS.columnsTitle }}
-        </span>
-
-        <div class="flex gap-2">
-          <UButton
-            icon="tabler:plus"
-            :label="CLASS_LEVEL_TABLE_LABELS.addColumn"
-            color="neutral"
-            variant="soft"
-            size="xs"
-            @click.left.exact.prevent="addLeafColumn"
-          />
-
-          <UButton
-            icon="tabler:plus"
-            :label="CLASS_LEVEL_TABLE_LABELS.addGroup"
-            color="neutral"
-            variant="soft"
-            size="xs"
-            @click.left.exact.prevent="addGroupColumn"
-          />
-        </div>
-      </div>
-
-      <!-- Стандартные DND-колонки: добавляются залоченными (ключ/название вшиты) -->
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="text-[11px] text-dimmed">
-          {{ CLASS_LEVEL_TABLE_LABELS.presetsPrefix }}
-        </span>
-
+      <template #actions>
         <UButton
-          v-for="preset in COLUMN_PRESETS"
-          :key="preset.id"
-          :label="preset.button"
-          :icon="isPresetAdded(preset) ? 'tabler:check' : 'tabler:plus'"
-          :color="isPresetAdded(preset) ? 'success' : 'primary'"
+          icon="tabler:plus"
+          :label="CLASS_LEVEL_TABLE_LABELS.addColumn"
+          color="neutral"
           variant="soft"
           size="xs"
-          :disabled="isPresetAdded(preset)"
-          @click.left.exact.prevent="addPreset(preset)"
+          @click.left.exact.prevent="addLeafColumn"
         />
-      </div>
 
-      <div
-        v-if="columns.length === 0"
-        class="text-xs text-dimmed italic"
-      >
-        {{ CLASS_LEVEL_TABLE_LABELS.columnsEmpty }}
-      </div>
+        <UButton
+          icon="tabler:plus"
+          :label="CLASS_LEVEL_TABLE_LABELS.addGroup"
+          color="neutral"
+          variant="soft"
+          size="xs"
+          @click.left.exact.prevent="addGroupColumn"
+        />
+      </template>
 
-      <div
-        v-for="(column, columnIndex) in columns"
-        :key="column.uid"
-        class="flex items-start gap-2 rounded-md border bg-default/30 p-2 transition-colors"
-        :class="[
-          dragOverIndex === columnIndex
-            ? 'border-primary'
-            : 'border-default/60',
-          dragIndex === columnIndex ? 'opacity-50' : '',
-        ]"
-        @dragover.prevent
-        @dragenter.prevent="onColumnDragEnter(columnIndex)"
-        @drop.prevent="onColumnDrop(columnIndex)"
-      >
-        <!-- Ручка перетаскивания: задаёт порядок колонки в таблице -->
-        <button
-          type="button"
-          class="mt-1.5 shrink-0 cursor-grab text-dimmed transition-colors hover:text-highlighted active:cursor-grabbing"
-          draggable="true"
-          :aria-label="CLASS_LEVEL_TABLE_LABELS.reorderColumn"
-          @dragstart="onColumnDragStart(columnIndex, $event)"
-          @dragend="onColumnDragEnd"
-        >
-          <UIcon
-            name="tabler:grip-vertical"
-            class="h-4 w-4"
+      <div class="flex flex-col gap-2">
+        <!-- Стандартные DND-колонки: добавляются залоченными (ключ/название вшиты) -->
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] text-dimmed">
+            {{ CLASS_LEVEL_TABLE_LABELS.presetsPrefix }}
+          </span>
+
+          <UButton
+            v-for="preset in COLUMN_PRESETS"
+            :key="preset.id"
+            :label="preset.button"
+            :icon="presetIcon(preset)"
+            :color="presetColor(preset)"
+            variant="soft"
+            size="xs"
+            :disabled="isPresetAdded(preset)"
+            @click.left.exact.prevent="addPreset(preset)"
           />
-        </button>
+        </div>
 
-        <div class="flex min-w-0 flex-1 flex-col gap-2">
-          <!-- Залоченная стандартная колонка: только просмотр + удаление -->
-          <div
-            v-if="column.locked"
-            class="flex items-center gap-2"
+        <div
+          v-if="columns.length === 0"
+          class="text-xs text-dimmed italic"
+        >
+          {{ CLASS_LEVEL_TABLE_LABELS.columnsEmpty }}
+        </div>
+
+        <div
+          v-for="(column, columnIndex) in columns"
+          :key="column.uid"
+          class="flex items-start gap-2 rounded-md border bg-default/30 p-2 transition-colors"
+          :class="columnDragClass(columnIndex)"
+          @dragover.prevent
+          @dragenter.prevent="onColumnDragEnter(columnIndex)"
+          @drop.prevent="onColumnDrop(columnIndex)"
+        >
+          <!-- Ручка перетаскивания: задаёт порядок колонки в таблице -->
+          <button
+            type="button"
+            class="mt-1.5 shrink-0 cursor-grab text-dimmed transition-colors hover:text-highlighted active:cursor-grabbing"
+            draggable="true"
+            :aria-label="CLASS_LEVEL_TABLE_LABELS.reorderColumn"
+            @dragstart="onColumnDragStart(columnIndex, $event)"
+            @dragend="onColumnDragEnd"
           >
             <UIcon
-              name="tabler:lock"
-              class="h-4 w-4 shrink-0 text-dimmed"
+              name="tabler:grip-vertical"
+              class="h-4 w-4"
             />
+          </button>
 
-            <span class="truncate text-sm font-medium text-highlighted">
-              {{ column.label }}
-            </span>
-
-            <UBadge
-              color="neutral"
-              variant="subtle"
-              size="sm"
-              class="shrink-0 font-mono"
+          <div class="flex min-w-0 flex-1 flex-col gap-2">
+            <!-- Залоченная стандартная колонка: только просмотр + удаление -->
+            <div
+              v-if="column.locked"
+              class="flex items-center gap-2"
             >
-              {{ lockedKeyHint(column) }}
-            </UBadge>
-
-            <UButton
-              icon="tabler:trash"
-              color="error"
-              variant="ghost"
-              size="xs"
-              class="ml-auto shrink-0"
-              :aria-label="CLASS_LEVEL_TABLE_LABELS.removeColumn"
-              @click.left.exact.prevent="removeColumn(columnIndex)"
-            />
-          </div>
-
-          <!-- Произвольная колонка: редактируемая -->
-          <template v-else>
-            <div class="flex items-center gap-2">
-              <UInput
-                v-model="column.label"
-                :placeholder="CLASS_LEVEL_TABLE_LABELS.columnTitle"
-                class="flex-1"
+              <UIcon
+                name="tabler:lock"
+                class="h-4 w-4 shrink-0 text-dimmed"
               />
 
-              <UInput
-                v-if="column.children.length === 0"
-                v-model="column.key"
-                :placeholder="CLASS_LEVEL_TABLE_LABELS.columnKeyPlaceholder"
-                :color="isReservedColumnKey(column.key) ? 'error' : undefined"
-                class="flex-1"
-              />
-
-              <span
-                v-else
-                class="text-[11px] text-dimmed"
-              >
-                {{ CLASS_LEVEL_TABLE_LABELS.groupBadge }}
+              <span class="truncate text-sm font-medium text-highlighted">
+                {{ column.label }}
               </span>
+
+              <UBadge
+                color="neutral"
+                variant="subtle"
+                size="sm"
+                class="shrink-0 font-mono"
+              >
+                {{ lockedKeyHint(column) }}
+              </UBadge>
 
               <UButton
                 icon="tabler:trash"
                 color="error"
                 variant="ghost"
                 size="xs"
+                class="ml-auto shrink-0"
                 :aria-label="CLASS_LEVEL_TABLE_LABELS.removeColumn"
                 @click.left.exact.prevent="removeColumn(columnIndex)"
               />
             </div>
 
-            <p
-              v-if="
-                column.children.length === 0 && isReservedColumnKey(column.key)
-              "
-              class="text-[11px] text-error"
-            >
-              {{ reservedKeyMessage(column.key) }}
-            </p>
-
-            <!-- Подзаголовки группы -->
-            <div
-              v-if="column.children.length > 0"
-              class="flex flex-col gap-1.5 pl-3"
-            >
-              <div
-                v-for="(child, childIndex) in column.children"
-                :key="child.uid"
-                class="flex items-center gap-2"
-              >
+            <!-- Произвольная колонка: редактируемая -->
+            <template v-else>
+              <div class="flex items-center gap-2">
                 <UInput
-                  v-model="child.label"
-                  :placeholder="CLASS_LEVEL_TABLE_LABELS.childTitlePlaceholder"
-                  class="w-35"
-                />
-
-                <UInput
-                  v-model="child.key"
-                  :placeholder="CLASS_LEVEL_TABLE_LABELS.childKeyPlaceholder"
-                  :color="isReservedColumnKey(child.key) ? 'error' : undefined"
+                  v-model="column.label"
+                  :placeholder="CLASS_LEVEL_TABLE_LABELS.columnTitle"
                   class="flex-1"
                 />
+
+                <UInput
+                  v-if="column.children.length === 0"
+                  v-model="column.key"
+                  :placeholder="CLASS_LEVEL_TABLE_LABELS.columnKeyPlaceholder"
+                  :color="columnKeyColor(column.key)"
+                  class="flex-1"
+                />
+
+                <span
+                  v-else
+                  class="text-[11px] text-dimmed"
+                >
+                  {{ CLASS_LEVEL_TABLE_LABELS.groupBadge }}
+                </span>
 
                 <UButton
                   icon="tabler:trash"
                   color="error"
                   variant="ghost"
                   size="xs"
-                  :aria-label="CLASS_LEVEL_TABLE_LABELS.removeChild"
-                  @click.left.exact.prevent="removeChild(column, childIndex)"
+                  :aria-label="CLASS_LEVEL_TABLE_LABELS.removeColumn"
+                  @click.left.exact.prevent="removeColumn(columnIndex)"
                 />
               </div>
 
-              <UButton
-                icon="tabler:plus"
-                :label="CLASS_LEVEL_TABLE_LABELS.addChild"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                class="self-start"
-                @click.left.exact.prevent="addChild(column)"
-              />
-            </div>
-          </template>
+              <p
+                v-if="
+                  column.children.length === 0
+                  && isReservedColumnKey(column.key)
+                "
+                class="text-[11px] text-error"
+              >
+                {{ reservedKeyMessage(column.key) }}
+              </p>
+
+              <!-- Подзаголовки группы -->
+              <div
+                v-if="column.children.length > 0"
+                class="flex flex-col gap-1.5 pl-3"
+              >
+                <div
+                  v-for="(child, childIndex) in column.children"
+                  :key="child.uid"
+                  class="flex items-center gap-2"
+                >
+                  <UInput
+                    v-model="child.label"
+                    :placeholder="
+                      CLASS_LEVEL_TABLE_LABELS.childTitlePlaceholder
+                    "
+                    class="w-35"
+                  />
+
+                  <UInput
+                    v-model="child.key"
+                    :placeholder="CLASS_LEVEL_TABLE_LABELS.childKeyPlaceholder"
+                    :color="columnKeyColor(child.key)"
+                    class="flex-1"
+                  />
+
+                  <UButton
+                    icon="tabler:trash"
+                    color="error"
+                    variant="ghost"
+                    size="xs"
+                    :aria-label="CLASS_LEVEL_TABLE_LABELS.removeChild"
+                    @click.left.exact.prevent="removeChild(column, childIndex)"
+                  />
+                </div>
+
+                <UButton
+                  icon="tabler:plus"
+                  :label="CLASS_LEVEL_TABLE_LABELS.addChild"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  class="self-start"
+                  @click.left.exact.prevent="addChild(column)"
+                />
+              </div>
+            </template>
+          </div>
         </div>
       </div>
-    </div>
+    </FormSection>
 
     <!-- Таблица 20 уровней -->
-    <div class="flex items-center justify-between gap-2">
-      <span class="text-xs font-semibold tracking-wider text-dimmed uppercase">
-        {{ CLASS_LEVEL_TABLE_LABELS.progressionTitle }}
-      </span>
-
-      <UButton
-        icon="tabler:wand"
-        :label="CLASS_LEVEL_TABLE_LABELS.autoProficiency"
-        color="neutral"
-        variant="soft"
-        size="xs"
-        @click.left.exact.prevent="autofillProficiency"
-      />
-    </div>
-
-    <div
-      class="custom-scrollbar w-full overflow-x-auto rounded-lg border border-default/50"
+    <FormSection
+      :title="CLASS_LEVEL_TABLE_LABELS.progressionTitle"
+      icon="tabler:table"
+      flush
     >
-      <table class="w-full min-w-160 text-xs">
-        <thead>
-          <tr class="bg-elevated/50 text-muted">
-            <th class="px-2 py-1.5 text-left">
-              {{ CLASS_LEVEL_TABLE_LABELS.columnLevel }}
-            </th>
+      <template #actions>
+        <UButton
+          icon="tabler:wand"
+          :label="CLASS_LEVEL_TABLE_LABELS.autoProficiency"
+          color="neutral"
+          variant="soft"
+          size="xs"
+          @click.left.exact.prevent="autofillProficiency"
+        />
+      </template>
 
-            <th class="px-2 py-1.5 text-left">
-              {{ CLASS_LEVEL_TABLE_LABELS.columnProficiency }}
-            </th>
+      <div
+        class="custom-scrollbar w-full overflow-x-auto [&_:is(td,th):first-child]:pl-4"
+      >
+        <table class="w-full min-w-160 text-xs">
+          <thead>
+            <tr class="bg-elevated/50 text-muted">
+              <th class="px-2 py-1.5 text-left">
+                {{ CLASS_LEVEL_TABLE_LABELS.columnLevel }}
+              </th>
 
-            <th class="px-2 py-1.5 text-center">ASI</th>
+              <th class="px-2 py-1.5 text-left">
+                {{ CLASS_LEVEL_TABLE_LABELS.columnProficiency }}
+              </th>
 
-            <th
-              v-if="isCaster"
-              class="px-2 py-1.5 text-center"
+              <th class="px-2 py-1.5 text-center">ASI</th>
+
+              <th
+                v-if="isCaster"
+                class="px-2 py-1.5 text-center"
+              >
+                {{ CLASS_LEVEL_TABLE_LABELS.columnCantrips }}
+              </th>
+
+              <th
+                v-if="isCaster"
+                class="px-2 py-1.5 text-center"
+              >
+                {{ CLASS_LEVEL_TABLE_LABELS.columnSpells }}
+              </th>
+
+              <th
+                v-for="col in flatLeafColumns"
+                :key="col.key"
+                class="px-1 py-1.5 text-center"
+              >
+                {{ col.label }}
+              </th>
+
+              <th class="px-2 py-1.5 text-left">
+                {{ CLASS_LEVEL_TABLE_LABELS.columnFeatures }}
+              </th>
+            </tr>
+          </thead>
+
+          <tbody>
+            <tr
+              v-for="row in rows"
+              :key="row.level"
+              class="border-t border-default/30"
             >
-              {{ CLASS_LEVEL_TABLE_LABELS.columnCantrips }}
-            </th>
+              <td class="px-2 py-1 text-toned">{{ row.level }}</td>
 
-            <th
-              v-if="isCaster"
-              class="px-2 py-1.5 text-center"
-            >
-              {{ CLASS_LEVEL_TABLE_LABELS.columnSpells }}
-            </th>
+              <td class="px-1 py-1">
+                <UInputNumber
+                  v-model="row.proficiencyBonus"
+                  :min="0"
+                  :max="9"
+                  size="xs"
+                  :ui="{ base: 'w-16' }"
+                />
+              </td>
 
-            <th
-              v-for="col in flatLeafColumns"
-              :key="col.key"
-              class="px-1 py-1.5 text-center"
-            >
-              {{ col.label }}
-            </th>
+              <td class="px-1 py-1 text-center">
+                <UCheckbox v-model="row.hasAsi" />
+              </td>
 
-            <th class="px-2 py-1.5 text-left">
-              {{ CLASS_LEVEL_TABLE_LABELS.columnFeatures }}
-            </th>
-          </tr>
-        </thead>
+              <td
+                v-if="isCaster"
+                class="px-1 py-1"
+              >
+                <UInputNumber
+                  v-model="row.newCantrips"
+                  :min="0"
+                  :max="20"
+                  size="xs"
+                  :ui="{ base: 'w-16' }"
+                />
+              </td>
 
-        <tbody>
-          <tr
-            v-for="row in rows"
-            :key="row.level"
-            class="border-t border-default/30"
-          >
-            <td class="px-2 py-1 text-toned">{{ row.level }}</td>
+              <td
+                v-if="isCaster"
+                class="px-1 py-1"
+              >
+                <UInputNumber
+                  v-model="row.newSpells"
+                  :min="0"
+                  :max="20"
+                  size="xs"
+                  :ui="{ base: 'w-16' }"
+                />
+              </td>
 
-            <td class="px-1 py-1">
-              <UInputNumber
-                v-model="row.proficiencyBonus"
-                :min="0"
-                :max="9"
-                size="xs"
-                :ui="{ base: 'w-16' }"
-              />
-            </td>
+              <td
+                v-for="col in flatLeafColumns"
+                :key="col.key"
+                class="px-1 py-1"
+              >
+                <UInput
+                  v-model="row.columns[col.key]"
+                  size="xs"
+                  placeholder="—"
+                  :ui="{ base: 'w-14' }"
+                />
+              </td>
 
-            <td class="px-1 py-1 text-center">
-              <UCheckbox v-model="row.hasAsi" />
-            </td>
+              <td class="px-2 py-1 text-dimmed">
+                {{ levelFeaturePreview(row.level, row.hasAsi) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-            <td
-              v-if="isCaster"
-              class="px-1 py-1"
-            >
-              <UInputNumber
-                v-model="row.newCantrips"
-                :min="0"
-                :max="20"
-                size="xs"
-                :ui="{ base: 'w-16' }"
-              />
-            </td>
-
-            <td
-              v-if="isCaster"
-              class="px-1 py-1"
-            >
-              <UInputNumber
-                v-model="row.newSpells"
-                :min="0"
-                :max="20"
-                size="xs"
-                :ui="{ base: 'w-16' }"
-              />
-            </td>
-
-            <td
-              v-for="col in flatLeafColumns"
-              :key="col.key"
-              class="px-1 py-1"
-            >
-              <UInput
-                v-model="row.columns[col.key]"
-                size="xs"
-                placeholder="—"
-                :ui="{ base: 'w-14' }"
-              />
-            </td>
-
-            <td class="px-2 py-1 text-dimmed">
-              {{ levelFeaturePreview(row.level, row.hasAsi) }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <p class="text-[11px] text-dimmed">
-      {{ CLASS_LEVEL_TABLE_LABELS.hint }}
-    </p>
+      <p class="text-[11px] text-dimmed">
+        {{ CLASS_LEVEL_TABLE_LABELS.hint }}
+      </p>
+    </FormSection>
   </div>
 </template>

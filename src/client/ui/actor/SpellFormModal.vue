@@ -23,17 +23,25 @@
   } from '@vtt/shared/system/dnd.js';
 
   import { useSpellForm } from '../../composables/useSpellForm';
+  import {
+    DETAIL_COLUMN_CLASS,
+    DETAIL_KINDS,
+    DETAIL_TABS_UI,
+    DetailWindow,
+  } from '../detail';
   import ActiveEffectFormModal from '../effect/ActiveEffectFormModal.vue';
   import { SaveDcField } from '../effect/form';
+  import SystemTabs from '../tabs/SystemTabs.vue';
   import {
     AREA_FIELD_LABELS,
+    DEFINITION_FORM_LABELS,
     FORM_FIELD_LABELS,
+    FORM_SECTION_EDITOR_CLASS,
     FORM_SECTION_TOGGLE_UI,
     FORM_TAB_LABELS,
     MODAL_BUTTON_LABELS,
     SPELL_FORM_LABELS,
     UNSAVED_CHANGES_LABELS,
-    WINDOW_TAB_CONTENT_CLASS,
   } from './constants';
   import DamagePartRow from './DamagePartRow.vue';
   import DamagePartsEditor from './DamagePartsEditor.vue';
@@ -88,16 +96,6 @@
 
     return null;
   });
-
-  /**
-   * Мемоизированная начальная позиция.
-   * Computed предотвращает пересоздание объекта при re-render.
-   */
-  const initialPosition = computed(() =>
-    props.positionOffset
-      ? { x: props.positionOffset, y: props.positionOffset }
-      : undefined,
-  );
 
   const isEditing = computed(() => !!targetSpell.value);
 
@@ -407,96 +405,118 @@
     isDiscardConfirmOpen.value = false;
     handleSave();
   }
+
+  /** Подпись над названием: правка записи или создание новой */
+  const windowLabel = computed(() =>
+    isEditing.value
+      ? SPELL_FORM_LABELS.editTitle
+      : SPELL_FORM_LABELS.createTitle,
+  );
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
-    :title="
-      isEditing ? SPELL_FORM_LABELS.editTitle : SPELL_FORM_LABELS.createTitle
-    "
-    :initial-width="700"
+    :kind="DETAIL_KINDS.spell"
+    :kind-label="windowLabel"
+    :title="name"
+    :subtitle="nameEn"
+    :image="image"
+    :initial-width="780"
     :z-index="zIndex"
-    :saved-position="initialPosition"
+    :position-offset="positionOffset"
+    persist-key="SpellFormModal"
     @update:open="handleOpenChange"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #body>
-      <UTabs
+    <template #default>
+      <SystemTabs
         :items="tabItems"
-        variant="pill"
-        class="flex flex-col"
-        :ui="{
-          list: 'mb-3',
-          trigger: 'flex-1 justify-center',
-          content: WINDOW_TAB_CONTENT_CLASS,
-        }"
+        :class="DETAIL_COLUMN_CLASS"
+        :ui="DETAIL_TABS_UI"
       >
         <!-- Вкладка «Основное» -->
         <template #main>
           <div class="flex flex-col gap-4">
-            <!-- Название и Английское название -->
-            <div class="grid grid-cols-2 gap-3">
-              <UFormField :label="FORM_FIELD_LABELS.name">
-                <UInput
-                  v-model="name"
-                  :placeholder="SPELL_FORM_LABELS.namePlaceholder"
-                  class="w-full"
-                />
-              </UFormField>
+            <FormSection
+              :title="DEFINITION_FORM_LABELS.generalTitle"
+              icon="tabler:id"
+            >
+              <div class="flex flex-col gap-3">
+                <!-- Название и Английское название -->
+                <div class="grid grid-cols-2 gap-3">
+                  <UFormField :label="FORM_FIELD_LABELS.name">
+                    <UInput
+                      v-model="name"
+                      :placeholder="SPELL_FORM_LABELS.namePlaceholder"
+                      class="w-full"
+                    />
+                  </UFormField>
 
-              <UFormField :label="FORM_FIELD_LABELS.nameEn">
-                <UInput
-                  v-model="nameEn"
-                  :placeholder="SPELL_FORM_LABELS.nameEnPlaceholder"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
+                  <UFormField :label="FORM_FIELD_LABELS.nameEn">
+                    <UInput
+                      v-model="nameEn"
+                      :placeholder="SPELL_FORM_LABELS.nameEnPlaceholder"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
 
-            <!-- Своя картинка вместо значка -->
-            <ItemImageField
-              v-model="image"
-              :icon="SPELL_ICON"
-              :name="name"
-            />
-
-            <!-- Круг и Школа -->
-            <div class="grid grid-cols-2 gap-3">
-              <UFormField :label="SPELL_FORM_LABELS.level">
-                <USelect
-                  v-model="level"
-                  :items="SPELL_LEVEL_OPTIONS"
-                  value-key="value"
-                  class="w-full"
+                <!-- Своя картинка вместо значка -->
+                <ItemImageField
+                  v-model="image"
+                  :icon="SPELL_ICON"
+                  :name="name"
                 />
-              </UFormField>
 
-              <UFormField :label="SPELL_FORM_LABELS.school">
-                <USelect
-                  v-model="school"
-                  :items="SPELL_SCHOOL_OPTIONS"
-                  value-key="value"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
+                <!-- Круг и Школа -->
+                <div class="grid grid-cols-2 gap-3">
+                  <UFormField :label="SPELL_FORM_LABELS.level">
+                    <USelect
+                      v-model="level"
+                      :items="SPELL_LEVEL_OPTIONS"
+                      value-key="value"
+                      class="w-full"
+                    />
+                  </UFormField>
+
+                  <UFormField :label="SPELL_FORM_LABELS.school">
+                    <USelect
+                      v-model="school"
+                      :items="SPELL_SCHOOL_OPTIONS"
+                      value-key="value"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
+              </div>
+            </FormSection>
 
             <!-- Описание -->
-            <UFormField :label="FORM_FIELD_LABELS.description">
+            <FormSection
+              :title="FORM_FIELD_LABELS.description"
+              icon="tabler:file-text"
+              flush
+            >
               <RichTextEditor
                 v-model="description"
                 :placeholder="SPELL_FORM_LABELS.descriptionPlaceholder"
+                :class="FORM_SECTION_EDITOR_CLASS"
               />
-            </UFormField>
+            </FormSection>
 
             <!-- Описание на высших кругах -->
-            <UFormField :label="SPELL_FORM_LABELS.higherLevels">
+            <FormSection
+              :title="SPELL_FORM_LABELS.higherLevels"
+              icon="tabler:trending-up"
+              flush
+            >
               <RichTextEditor
                 v-model="higherLevelDescription"
                 :placeholder="SPELL_FORM_LABELS.higherLevelsPlaceholder"
+                :class="FORM_SECTION_EDITOR_CLASS"
               />
-            </UFormField>
+            </FormSection>
 
             <!-- Доступность классов -->
             <FormSection
@@ -1345,7 +1365,7 @@
             </div>
           </FormSection>
         </template>
-      </UTabs>
+      </SystemTabs>
     </template>
 
     <template #footer>
@@ -1367,7 +1387,7 @@
         />
       </div>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 
   <!-- Подтверждение закрытия с несохранёнными изменениями -->
   <UDraggableModal

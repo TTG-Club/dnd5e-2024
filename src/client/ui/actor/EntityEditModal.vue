@@ -6,14 +6,18 @@
   import { computed, reactive, ref, useTemplateRef, watch } from 'vue';
 
   import JournalEditor from '@/shared_ui/components/JournalEditor.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
 
+  import { DETAIL_COLUMN_CLASS, DETAIL_KINDS, DetailWindow } from '../detail';
+  import SystemTabs from '../tabs/SystemTabs.vue';
   import ChoicePickerField from './ChoicePickerField.vue';
   import {
+    DEFINITION_FORM_LABELS,
     ENTITY_EDIT_LABELS,
     ENTITY_EDIT_MODAL_SIZE,
     FORM_FIELD_LABELS,
+    FORM_SECTION_EDITOR_CLASS,
+    FORM_SECTION_FRAME_CLASS,
     FORM_TAB_LABELS,
     MODAL_BUTTON_LABELS,
   } from './constants';
@@ -123,10 +127,8 @@
 
   /** Оформление вкладок: ряд виден, только если вкладок больше одной */
   const tabsUi = computed(() => ({
-    root: 'flex h-full flex-col',
     list: props.showEffects ? 'mb-3' : 'hidden',
-    trigger: 'flex-1 justify-center',
-    content: 'flex flex-1 flex-col overflow-y-auto',
+    content: 'flex min-h-0 flex-1 flex-col overflow-y-auto pr-1',
   }));
 
   /**
@@ -207,66 +209,72 @@
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     v-model:open="isOpen"
-    :draggable="true"
-    :resizable="true"
-    :blocking="false"
+    :kind="DETAIL_KINDS.feature"
+    :kind-label="title"
+    :title="form.name"
     :initial-width="ENTITY_EDIT_MODAL_SIZE.initialWidth"
     :initial-height="ENTITY_EDIT_MODAL_SIZE.initialHeight"
     :min-width="ENTITY_EDIT_MODAL_SIZE.minWidth"
     :min-height="ENTITY_EDIT_MODAL_SIZE.minHeight"
-    :title="title"
     :z-index="zIndex"
     :saved-position="savedPosition"
     :saved-size="savedSize"
+    persist-key="EntityEditModal"
     @on-drag-start="emit('bring-to-front')"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #body>
-      <UTabs
+    <template #default>
+      <SystemTabs
         :items="tabItems"
-        variant="pill"
+        :class="DETAIL_COLUMN_CLASS"
         :ui="tabsUi"
       >
         <template #main>
-          <div class="flex h-full w-full flex-col gap-4 px-1 pb-1">
-            <div class="flex w-full gap-4">
-              <UFormField
-                :label="FORM_FIELD_LABELS.name"
-                class="flex-1"
-              >
-                <UInput
-                  v-model="form.name"
-                  :placeholder="ENTITY_EDIT_LABELS.namePlaceholder"
-                  size="md"
-                  autofocus
-                  :readonly="readonlyCore"
-                  class="w-full"
-                  @keydown.enter.prevent="handleSave"
-                />
-              </UFormField>
+          <div class="flex w-full flex-col gap-4 pb-1">
+            <FormSection
+              :title="DEFINITION_FORM_LABELS.generalTitle"
+              icon="tabler:id"
+            >
+              <div class="flex w-full gap-3">
+                <UFormField
+                  :label="FORM_FIELD_LABELS.name"
+                  class="flex-1"
+                >
+                  <UInput
+                    v-model="form.name"
+                    :placeholder="ENTITY_EDIT_LABELS.namePlaceholder"
+                    size="md"
+                    autofocus
+                    :readonly="readonlyCore"
+                    class="w-full"
+                    @keydown.enter.prevent="handleSave"
+                  />
+                </UFormField>
 
-              <UFormField
-                v-if="showLevel"
-                :label="FORM_FIELD_LABELS.level"
-                class="w-32"
-              >
-                <UInput
-                  v-model.number="form.level"
-                  type="number"
-                  min="1"
-                  max="20"
-                  size="md"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
+                <UFormField
+                  v-if="showLevel"
+                  :label="FORM_FIELD_LABELS.level"
+                  class="w-32"
+                >
+                  <UInput
+                    v-model.number="form.level"
+                    type="number"
+                    min="1"
+                    max="20"
+                    size="md"
+                    class="w-full"
+                  />
+                </UFormField>
+              </div>
+            </FormSection>
 
             <!-- Секция выбора (для особенностей с choices) -->
             <div
               v-if="choices && choices.length > 0"
-              class="flex flex-col gap-2 rounded-lg bg-elevated/40 p-3"
+              class="flex flex-col gap-2 px-4 py-3"
+              :class="FORM_SECTION_FRAME_CLASS"
             >
               <ChoicePickerField
                 :label="choiceLabel"
@@ -285,16 +293,17 @@
               </div>
             </div>
 
-            <div class="flex min-h-62.5 flex-1 flex-col gap-1.5">
-              <span class="text-sm font-medium text-highlighted">
-                {{ FORM_FIELD_LABELS.description }}
-              </span>
-
+            <FormSection
+              :title="FORM_FIELD_LABELS.description"
+              icon="tabler:file-text"
+              flush
+            >
               <JournalEditor
                 v-model="form.description"
-                class="flex-1"
+                class="min-h-62.5"
+                :class="FORM_SECTION_EDITOR_CLASS"
               />
-            </div>
+            </FormSection>
           </div>
         </template>
 
@@ -316,7 +325,7 @@
             />
           </FormSection>
         </template>
-      </UTabs>
+      </SystemTabs>
     </template>
 
     <template #footer>
@@ -338,5 +347,5 @@
         </UButton>
       </div>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 </template>

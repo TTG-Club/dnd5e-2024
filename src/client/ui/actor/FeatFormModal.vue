@@ -12,7 +12,6 @@
   import { computed, ref, useTemplateRef, watch } from 'vue';
 
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
 
   import {
@@ -22,9 +21,18 @@
     loadSpellPacks,
   } from '../../composables/spellCompendium';
   import {
+    DETAIL_COLUMN_CLASS,
+    DETAIL_KINDS,
+    DETAIL_TABS_UI,
+    DetailWindow,
+  } from '../detail';
+  import SystemTabs from '../tabs/SystemTabs.vue';
+  import {
+    DEFINITION_FORM_LABELS,
     FEAT_FORM_LABELS,
     FEAT_GRANTS_LABELS,
     FORM_FIELD_LABELS,
+    FORM_SECTION_EDITOR_CLASS,
     FORM_TAB_LABELS,
     GRANT_SECTION_LABELS,
     GRANTED_SPELL_GROUPS_LABELS,
@@ -32,7 +40,6 @@
     MODAL_BUTTON_LABELS,
     SPELL_CHOICE_LABELS,
     SPELL_LIST_LABELS,
-    WINDOW_TAB_CONTENT_CLASS,
   } from './constants';
   import { buildCounterOptions } from './counterEditorTypes';
   import CounterRowsEditor from './CounterRowsEditor.vue';
@@ -78,12 +85,6 @@
     'save': [feat: DnDGameItem];
     'bring-to-front': [];
   }>();
-
-  const initialPosition = computed(() =>
-    props.positionOffset
-      ? { x: props.positionOffset, y: props.positionOffset }
-      : undefined,
-  );
 
   const { openModal } = useModalManager();
 
@@ -278,58 +279,74 @@
   const spellChoiceRows = useTemplateRef('spellChoiceRows');
   const spellListGroups = useTemplateRef('spellListGroups');
   const effectRows = useTemplateRef('effectRows');
+
+  /** Подпись над названием: правка записи или создание новой */
+  const windowLabel = computed(() =>
+    props.feat ? FEAT_FORM_LABELS.editTitle : FEAT_FORM_LABELS.createTitle,
+  );
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
-    :title="feat ? FEAT_FORM_LABELS.editTitle : FEAT_FORM_LABELS.createTitle"
-    :subtitle="nameEn || undefined"
+    :kind="DETAIL_KINDS.feat"
+    :kind-label="windowLabel"
+    :title="name"
+    :subtitle="nameEn"
     :initial-width="900"
     :min-width="640"
     :z-index="zIndex"
-    :saved-position="initialPosition"
+    :position-offset="positionOffset"
+    persist-key="FeatFormModal"
     @update:open="handleOpenChange"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #body>
-      <UTabs
+    <template #default>
+      <SystemTabs
         :items="tabItems"
-        variant="pill"
-        class="flex flex-col"
-        :ui="{
-          list: 'mb-3',
-          trigger: 'flex-1 justify-center',
-          content: WINDOW_TAB_CONTENT_CLASS,
-        }"
+        :class="DETAIL_COLUMN_CLASS"
+        :ui="DETAIL_TABS_UI"
       >
         <!-- ОСНОВНОЕ -->
         <template #basic>
           <div class="flex flex-col gap-4">
-            <div class="grid grid-cols-2 gap-3">
-              <UFormField :label="FORM_FIELD_LABELS.name">
-                <UInput
-                  v-model="name"
-                  :placeholder="FEAT_FORM_LABELS.namePlaceholder"
-                  class="w-full"
-                />
-              </UFormField>
+            <FormSection
+              :title="DEFINITION_FORM_LABELS.generalTitle"
+              icon="tabler:id"
+            >
+              <div class="flex flex-col gap-3">
+                <div class="grid grid-cols-2 gap-3">
+                  <UFormField :label="FORM_FIELD_LABELS.name">
+                    <UInput
+                      v-model="name"
+                      :placeholder="FEAT_FORM_LABELS.namePlaceholder"
+                      class="w-full"
+                    />
+                  </UFormField>
 
-              <UFormField :label="FORM_FIELD_LABELS.nameEn">
-                <UInput
-                  v-model="nameEn"
-                  placeholder="Magic Initiate"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
+                  <UFormField :label="FORM_FIELD_LABELS.nameEn">
+                    <UInput
+                      v-model="nameEn"
+                      placeholder="Magic Initiate"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
+              </div>
+            </FormSection>
 
-            <UFormField :label="FORM_FIELD_LABELS.description">
+            <!-- Описание -->
+            <FormSection
+              :title="FORM_FIELD_LABELS.description"
+              icon="tabler:file-text"
+              flush
+            >
               <RichTextEditor
                 v-model="description"
                 :placeholder="FEAT_FORM_LABELS.descriptionPlaceholder"
+                :class="FORM_SECTION_EDITOR_CLASS"
               />
-            </UFormField>
+            </FormSection>
 
             <FormSection
               :title="FEAT_FORM_LABELS.repeatableTitle"
@@ -523,7 +540,7 @@
             />
           </FormSection>
         </template>
-      </UTabs>
+      </SystemTabs>
     </template>
 
     <template #footer>
@@ -554,5 +571,5 @@
         </div>
       </div>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 </template>

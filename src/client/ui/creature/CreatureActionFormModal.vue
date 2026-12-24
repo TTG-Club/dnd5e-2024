@@ -16,7 +16,6 @@
   import { computed, reactive, toRefs, watch } from 'vue';
 
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
   import {
     AREA_SHAPE_OPTIONS,
@@ -44,15 +43,26 @@
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
     AREA_FIELD_LABELS,
+    DEFINITION_FORM_LABELS,
     FORM_FIELD_LABELS,
+    FORM_SECTION_EDITOR_CLASS,
     FORM_TAB_LABELS,
     MODAL_BUTTON_LABELS,
     RANGE_FIELD_LABELS,
   } from '../actor/constants';
   import DamagePartsEditor from '../actor/DamagePartsEditor.vue';
+  import FormSection from '../actor/FormSection.vue';
   import WorldUnitSelect from '../actor/WorldUnitSelect.vue';
   import {
+    DETAIL_COLUMN_CLASS,
+    DETAIL_KINDS,
+    DETAIL_TABS_UI,
+    DetailWindow,
+  } from '../detail';
+  import SystemTabs from '../tabs/SystemTabs.vue';
+  import {
     CREATURE_ACTION_FORM_LABELS,
+    CREATURE_ACTION_FORM_TITLES,
     CREATURE_ACTION_LIMIT_LABELS,
     CREATURE_RECHARGE_OPTIONS,
   } from './constants';
@@ -97,15 +107,18 @@
     set: (value) => emit('update:open', value),
   });
 
-  /** Заголовок модалки */
-  const modalTitle = computed(() => {
-    if (props.action?.name) {
-      return `${CREATURE_ACTION_FORM_LABELS.editTitlePrefix}${props.action.name}`;
-    }
+  /** Вид записи: у черты и у действия свои подпись и значок */
+  const windowKind = computed(() =>
+    props.mode === 'trait'
+      ? DETAIL_KINDS.creatureTrait
+      : DETAIL_KINDS.creatureAction,
+  );
 
-    return props.mode === 'trait'
-      ? CREATURE_ACTION_FORM_LABELS.createTraitTitle
-      : CREATURE_ACTION_FORM_LABELS.createActionTitle;
+  /** Подпись над названием: правка записи или создание новой */
+  const windowLabel = computed(() => {
+    const labels = CREATURE_ACTION_FORM_TITLES[props.mode];
+
+    return props.action ? labels.edit : labels.create;
   });
 
   // ── Локальная форма ────────────────────────────────────────────────────────
@@ -637,9 +650,12 @@
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     v-model:open="isOpen"
-    :title="modalTitle"
+    :kind="windowKind"
+    :kind-label="windowLabel"
+    :title="form.name"
+    :subtitle="form.nameEn"
     :initial-width="600"
     :initial-height="600"
     :min-width="420"
@@ -648,114 +664,187 @@
     :modal-id="modalId"
     :saved-position="savedPosition"
     :saved-size="savedSize"
+    persist-key="CreatureActionFormModal"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #body>
-      <div class="flex h-full min-h-0 flex-col gap-4 px-1 pb-1">
-        <UTabs
-          :items="tabItems"
-          variant="pill"
-          class="flex min-h-0 flex-1 flex-col"
-          :ui="{
-            list: 'mb-3',
-            trigger: 'flex-1 justify-center',
-            content: 'min-h-0 overflow-y-auto',
-          }"
-        >
-          <!-- Вкладка «Основное» -->
-          <template #general>
-            <div class="space-y-3">
-              <div class="grid grid-cols-2 gap-3">
-                <UFormField :label="FORM_FIELD_LABELS.name">
-                  <UInput
-                    v-model="form.name"
-                    :placeholder="CREATURE_ACTION_FORM_LABELS.namePlaceholder"
+    <template #default>
+      <SystemTabs
+        :items="tabItems"
+        :class="DETAIL_COLUMN_CLASS"
+        :ui="DETAIL_TABS_UI"
+      >
+        <!-- Вкладка «Основное» -->
+        <template #general>
+          <div class="flex flex-col gap-4">
+            <FormSection
+              :title="DEFINITION_FORM_LABELS.generalTitle"
+              icon="tabler:id"
+            >
+              <div class="flex flex-col gap-3">
+                <div class="grid grid-cols-2 gap-3">
+                  <UFormField :label="FORM_FIELD_LABELS.name">
+                    <UInput
+                      v-model="form.name"
+                      :placeholder="CREATURE_ACTION_FORM_LABELS.namePlaceholder"
+                      class="w-full"
+                    />
+                  </UFormField>
+
+                  <UFormField :label="FORM_FIELD_LABELS.nameEn">
+                    <UInput
+                      v-model="form.nameEn"
+                      placeholder="Multiattack"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
+
+                <UFormField :label="CREATURE_ACTION_FORM_LABELS.recharge">
+                  <USelect
+                    v-model="form.recharge"
+                    :items="rechargeItems"
+                    value-key="value"
+                    label-key="label"
                     class="w-full"
+                    :portal="false"
                   />
                 </UFormField>
 
-                <UFormField :label="FORM_FIELD_LABELS.nameEn">
-                  <UInput
-                    v-model="form.nameEn"
-                    placeholder="Multiattack"
-                    class="w-full"
+                <UFormField
+                  v-if="isCooldownShown"
+                  :label="CREATURE_ACTION_LIMIT_LABELS.cooldownField"
+                  :help="CREATURE_ACTION_LIMIT_LABELS.cooldownHint"
+                >
+                  <!-- Меньше двух ходов поле не опускается, и пустым его
+                  кнопками не сделать: снять ограничение можно только сбросом -->
+                  <div class="flex items-center gap-2">
+                    <UInputNumber
+                      v-model="form.cooldownTurns"
+                      :min="MIN_COOLDOWN_TURNS"
+                      :max="MAX_COOLDOWN_TURNS"
+                      :placeholder="CREATURE_ACTION_LIMIT_LABELS.cooldownEmpty"
+                      class="w-32"
+                    />
+
+                    <UButton
+                      v-if="isCooldownSet"
+                      icon="tabler:x"
+                      color="neutral"
+                      variant="ghost"
+                      :label="CREATURE_ACTION_LIMIT_LABELS.cooldownClear"
+                      @click.left.exact.prevent="clearCooldownTurns"
+                    />
+                  </div>
+                </UFormField>
+
+                <UFormField
+                  v-if="mode === 'trait'"
+                  :label="CREATURE_ACTION_FORM_LABELS.saveSuccessPerDay"
+                  :help="CREATURE_ACTION_FORM_LABELS.saveSuccessPerDayHint"
+                >
+                  <UInputNumber
+                    v-model="form.saveSuccessPerDay"
+                    :min="0"
+                    :max="MAX_SAVE_OVERRIDE_USES"
+                    :placeholder="
+                      CREATURE_ACTION_FORM_LABELS.saveSuccessPerDayPlaceholder
+                    "
+                    class="w-32"
                   />
                 </UFormField>
               </div>
+            </FormSection>
 
-              <UFormField :label="CREATURE_ACTION_FORM_LABELS.recharge">
-                <USelect
-                  v-model="form.recharge"
-                  :items="rechargeItems"
-                  value-key="value"
-                  label-key="label"
-                  class="w-full"
-                  :portal="false"
-                />
-              </UFormField>
+            <FormSection
+              :title="FORM_FIELD_LABELS.description"
+              icon="tabler:file-text"
+              flush
+            >
+              <RichTextEditor
+                v-model="form.description"
+                :placeholder="
+                  CREATURE_ACTION_FORM_LABELS.descriptionPlaceholder
+                "
+                :class="FORM_SECTION_EDITOR_CLASS"
+              />
+            </FormSection>
+          </div>
+        </template>
 
-              <UFormField
-                v-if="isCooldownShown"
-                :label="CREATURE_ACTION_LIMIT_LABELS.cooldownField"
-                :help="CREATURE_ACTION_LIMIT_LABELS.cooldownHint"
-              >
-                <!-- Меньше двух ходов поле не опускается, и пустым его
-                  кнопками не сделать: снять ограничение можно только сбросом -->
-                <div class="flex items-center gap-2">
-                  <UInputNumber
-                    v-model="form.cooldownTurns"
-                    :min="MIN_COOLDOWN_TURNS"
-                    :max="MAX_COOLDOWN_TURNS"
-                    :placeholder="CREATURE_ACTION_LIMIT_LABELS.cooldownEmpty"
-                    class="w-32"
-                  />
+        <!-- Вкладка «Боевые параметры» (только у действий) -->
+        <template #combat>
+          <div class="flex flex-col gap-4">
+            <FormSection
+              :title="CREATURE_ACTION_FORM_LABELS.attackTitle"
+              icon="tabler:crosshair"
+            >
+              <div class="flex flex-col gap-3">
+                <div class="grid grid-cols-2 gap-3">
+                  <UFormField :label="FORM_FIELD_LABELS.attackType">
+                    <USelect
+                      v-model="form.rangeType"
+                      :items="rangeTypeItems"
+                      value-key="value"
+                      class="w-full"
+                      :portal="false"
+                    />
+                  </UFormField>
 
-                  <UButton
-                    v-if="isCooldownSet"
-                    icon="tabler:x"
-                    color="neutral"
-                    variant="ghost"
-                    :label="CREATURE_ACTION_LIMIT_LABELS.cooldownClear"
-                    @click.left.exact.prevent="clearCooldownTurns"
-                  />
+                  <UFormField
+                    v-if="isAttackBonusShown"
+                    :label="CREATURE_ACTION_FORM_LABELS.attackBonus"
+                  >
+                    <UInput
+                      v-model="form.attackBonus"
+                      type="number"
+                      :placeholder="
+                        CREATURE_ACTION_FORM_LABELS.attackBonusPlaceholder
+                      "
+                      class="w-full"
+                    />
+                  </UFormField>
                 </div>
-              </UFormField>
 
-              <UFormField
-                v-if="mode === 'trait'"
-                :label="CREATURE_ACTION_FORM_LABELS.saveSuccessPerDay"
-                :help="CREATURE_ACTION_FORM_LABELS.saveSuccessPerDayHint"
-              >
-                <UInputNumber
-                  v-model="form.saveSuccessPerDay"
-                  :min="0"
-                  :max="MAX_SAVE_OVERRIDE_USES"
-                  :placeholder="
-                    CREATURE_ACTION_FORM_LABELS.saveSuccessPerDayPlaceholder
-                  "
-                  class="w-32"
+                <UCheckbox
+                  v-model="form.autoHit"
+                  :label="CREATURE_ACTION_FORM_LABELS.autoHit"
                 />
-              </UFormField>
+              </div>
+            </FormSection>
 
-              <UFormField :label="FORM_FIELD_LABELS.description">
-                <RichTextEditor
-                  v-model="form.description"
-                  :placeholder="
-                    CREATURE_ACTION_FORM_LABELS.descriptionPlaceholder
-                  "
-                />
-              </UFormField>
-            </div>
-          </template>
+            <!-- Урон (единая со заклинаниями и оружием система частей) -->
+            <FormSection
+              :title="CREATURE_ACTION_FORM_LABELS.damageTitle"
+              icon="tabler:swords"
+              :hint="CREATURE_ACTION_FORM_LABELS.damageHint"
+            >
+              <DamagePartsEditor
+                v-model="form.damageParts"
+                :damage-type-options="damageTypeOptions"
+                :include-spell-modifier="false"
+                :hide-modifiers="true"
+                :allow-empty="true"
+              />
+            </FormSection>
 
-          <!-- Вкладка «Боевые параметры» (только у действий) -->
-          <template #combat>
-            <div class="space-y-3">
-              <div class="grid grid-cols-2 gap-3">
-                <UFormField :label="FORM_FIELD_LABELS.attackType">
+            <!-- Урон «или»: сразу под основным — он его и заменяет -->
+            <CreatureDamageAlternativesEditor
+              v-model="form.damageAlternatives"
+              :base-parts="form.damageParts"
+              :damage-type-options="damageTypeOptions"
+              :has-area="form.useArea"
+            />
+
+            <!-- Спасбросок (заменяет бросок попадания) -->
+            <FormSection
+              :title="FORM_FIELD_LABELS.savingThrow"
+              icon="tabler:shield"
+            >
+              <div class="grid grid-cols-3 gap-3">
+                <UFormField :label="CREATURE_ACTION_FORM_LABELS.saveTypeShort">
                   <USelect
-                    v-model="form.rangeType"
-                    :items="rangeTypeItems"
+                    v-model="form.saveType"
+                    :items="SAVE_TYPE_OPTIONS"
                     value-key="value"
                     class="w-full"
                     :portal="false"
@@ -763,342 +852,254 @@
                 </UFormField>
 
                 <UFormField
-                  v-if="isAttackBonusShown"
-                  :label="CREATURE_ACTION_FORM_LABELS.attackBonus"
+                  v-if="hasSave"
+                  :label="FORM_FIELD_LABELS.saveDc"
                 >
                   <UInput
-                    v-model="form.attackBonus"
+                    v-model.number="form.saveDC"
                     type="number"
-                    :placeholder="
-                      CREATURE_ACTION_FORM_LABELS.attackBonusPlaceholder
-                    "
+                    :min="1"
+                    placeholder="15"
+                    class="w-full"
+                  />
+                </UFormField>
+
+                <UFormField
+                  v-if="hasSave"
+                  :label="FORM_FIELD_LABELS.saveEffect"
+                >
+                  <USelect
+                    v-model="form.saveEffect"
+                    :items="SAVE_EFFECT_OPTIONS"
+                    value-key="value"
+                    class="w-full"
+                    :portal="false"
+                  />
+                </UFormField>
+              </div>
+            </FormSection>
+
+            <!-- Область действия (дыхательное оружие и т.п.) -->
+            <FormSection
+              :title="CREATURE_ACTION_FORM_LABELS.areaTitle"
+              icon="tabler:circle-dashed"
+              :has-content="form.useArea"
+            >
+              <template #actions>
+                <USwitch
+                  v-model="form.useArea"
+                  :aria-label="CREATURE_ACTION_FORM_LABELS.areaTitle"
+                />
+              </template>
+
+              <div class="grid grid-cols-3 gap-3">
+                <UFormField :label="AREA_FIELD_LABELS.shape">
+                  <USelect
+                    v-model="form.areaShape"
+                    :items="AREA_SHAPE_OPTIONS"
+                    value-key="value"
+                    class="w-full"
+                    :portal="false"
+                  />
+                </UFormField>
+
+                <UFormField :label="areaSizeLabel">
+                  <UInput
+                    v-model.number="areaSizeInWorld"
+                    type="number"
+                    :min="0"
+                    class="w-full"
+                  />
+                </UFormField>
+
+                <UFormField :label="FORM_FIELD_LABELS.unitShort">
+                  <WorldUnitSelect
+                    v-model="areaUnitInWorld"
+                    size="md"
+                    :portal="false"
+                  />
+                </UFormField>
+
+                <UFormField
+                  v-if="showAreaWidth"
+                  :label="AREA_FIELD_LABELS.width"
+                >
+                  <UInput
+                    v-model.number="areaWidthInWorld"
+                    type="number"
+                    :min="0"
+                    class="w-full"
+                  />
+                </UFormField>
+
+                <UFormField
+                  v-if="showAreaHeight"
+                  :label="AREA_FIELD_LABELS.height"
+                >
+                  <UInput
+                    v-model.number="areaHeightInWorld"
+                    type="number"
+                    :min="0"
+                    class="w-full"
+                  />
+                </UFormField>
+
+                <div class="col-span-3">
+                  <UCheckbox
+                    v-model="form.areaResizable"
+                    :label="AREA_FIELD_LABELS.resizable"
+                  />
+                </div>
+              </div>
+            </FormSection>
+
+            <!-- Дистанция -->
+            <FormSection
+              :title="FORM_FIELD_LABELS.range"
+              icon="tabler:ruler-measure"
+            >
+              <template #actions>
+                <WorldUnitSelect
+                  v-model="distanceUnitInWorld"
+                  size="xs"
+                  class="w-36"
+                  :portal="false"
+                />
+              </template>
+
+              <div class="grid grid-cols-3 gap-3">
+                <!-- Досягаемость -->
+                <UFormField :label="RANGE_FIELD_LABELS.reach">
+                  <UInput
+                    v-model.number="reachInWorld"
+                    type="number"
+                    :min="reachStep"
+                    :step="reachStep"
+                    :disabled="!isReachEnabled"
+                    class="w-full"
+                  />
+                </UFormField>
+
+                <!-- Нормальная -->
+                <UFormField :label="RANGE_FIELD_LABELS.normal">
+                  <UInput
+                    v-model.number="rangeNormalInWorld"
+                    type="number"
+                    :min="0"
+                    :disabled="!isRangeEnabled"
+                    class="w-full"
+                  />
+                </UFormField>
+
+                <!-- Максимальная -->
+                <UFormField :label="RANGE_FIELD_LABELS.long">
+                  <UInput
+                    v-model.number="rangeLongInWorld"
+                    type="number"
+                    :min="0"
+                    :disabled="!isRangeEnabled"
                     class="w-full"
                   />
                 </UFormField>
               </div>
 
-              <UCheckbox
-                v-model="form.autoHit"
-                :label="CREATURE_ACTION_FORM_LABELS.autoHit"
-              />
-
-              <!-- Урон (единая со заклинаниями и оружием система частей) -->
-              <div class="space-y-2">
-                <span class="text-xs font-semibold tracking-wide text-warning">
-                  {{ CREATURE_ACTION_FORM_LABELS.damageTitle }}
-                </span>
-
-                <p class="text-xs text-muted">
-                  {{ CREATURE_ACTION_FORM_LABELS.damageHint }}
-                </p>
-
-                <DamagePartsEditor
-                  v-model="form.damageParts"
-                  :damage-type-options="damageTypeOptions"
-                  :include-spell-modifier="false"
-                  :hide-modifiers="true"
-                  :allow-empty="true"
-                />
-              </div>
-
-              <!-- Урон «или»: сразу под основным — он его и заменяет -->
-              <CreatureDamageAlternativesEditor
-                v-model="form.damageAlternatives"
-                :base-parts="form.damageParts"
-                :damage-type-options="damageTypeOptions"
-                :has-area="form.useArea"
-              />
-
-              <!-- Спасбросок (заменяет бросок попадания) -->
-              <div
-                class="space-y-2 rounded-lg border border-muted/60 bg-elevated/20 p-3"
+              <p
+                v-if="form.rangeType === 'meleeOrRanged'"
+                class="mt-2 text-xs text-dimmed"
               >
-                <span class="text-xs font-semibold tracking-wide text-error">
-                  {{ FORM_FIELD_LABELS.savingThrow }}
-                </span>
+                {{ CREATURE_ACTION_FORM_LABELS.meleeOrRangedHint }}
+              </p>
+            </FormSection>
+          </div>
+        </template>
 
-                <div class="grid grid-cols-3 gap-3">
-                  <UFormField
-                    :label="CREATURE_ACTION_FORM_LABELS.saveTypeShort"
-                  >
-                    <USelect
-                      v-model="form.saveType"
-                      :items="SAVE_TYPE_OPTIONS"
-                      value-key="value"
-                      class="w-full"
-                      :portal="false"
-                    />
-                  </UFormField>
+        <!-- Вкладка «Эффекты» -->
+        <template #effects>
+          <FormSection
+            :title="CREATURE_ACTION_FORM_LABELS.effectsTitle"
+            icon="tabler:sparkles"
+            :add-label="MODAL_BUTTON_LABELS.addEffect"
+            @add="openEffectEditor(-1)"
+          >
+            <p
+              v-if="form.activeEffects.length === 0"
+              class="py-2 text-center text-xs text-dimmed"
+            >
+              {{ CREATURE_ACTION_FORM_LABELS.effectsEmpty }}
+            </p>
 
-                  <UFormField
-                    v-if="hasSave"
-                    :label="FORM_FIELD_LABELS.saveDc"
-                  >
-                    <UInput
-                      v-model.number="form.saveDC"
-                      type="number"
-                      :min="1"
-                      placeholder="15"
-                      class="w-full"
-                    />
-                  </UFormField>
-
-                  <UFormField
-                    v-if="hasSave"
-                    :label="FORM_FIELD_LABELS.saveEffect"
-                  >
-                    <USelect
-                      v-model="form.saveEffect"
-                      :items="SAVE_EFFECT_OPTIONS"
-                      value-key="value"
-                      class="w-full"
-                      :portal="false"
-                    />
-                  </UFormField>
-                </div>
-              </div>
-
-              <!-- Область действия (дыхательное оружие и т.п.) -->
+            <div
+              v-else
+              class="space-y-1"
+            >
               <div
-                class="space-y-2 rounded-lg border border-muted/60 bg-elevated/20 p-3"
+                v-for="(effect, effectIndex) in form.activeEffects"
+                :key="effect.id"
+                class="flex items-center gap-2 rounded-lg border border-default/50 bg-elevated/30 px-3 py-2"
+                :class="{ 'opacity-50 grayscale': effect.disabled }"
               >
-                <UCheckbox
-                  v-model="form.useArea"
-                  :label="CREATURE_ACTION_FORM_LABELS.areaTitle"
+                <UIcon
+                  :name="effect.icon || 'tabler:sparkles'"
+                  class="size-4 shrink-0 text-primary"
                 />
 
-                <div
-                  v-if="form.useArea"
-                  class="grid grid-cols-3 gap-3"
-                >
-                  <UFormField :label="AREA_FIELD_LABELS.shape">
-                    <USelect
-                      v-model="form.areaShape"
-                      :items="AREA_SHAPE_OPTIONS"
-                      value-key="value"
-                      class="w-full"
-                      :portal="false"
-                    />
-                  </UFormField>
+                <div class="min-w-0 flex-1">
+                  <div class="truncate text-sm font-medium text-toned">
+                    {{ effect.name }}
+                  </div>
 
-                  <UFormField :label="areaSizeLabel">
-                    <UInput
-                      v-model.number="areaSizeInWorld"
-                      type="number"
-                      :min="0"
-                      class="w-full"
-                    />
-                  </UFormField>
-
-                  <UFormField :label="FORM_FIELD_LABELS.unitShort">
-                    <WorldUnitSelect
-                      v-model="areaUnitInWorld"
-                      size="md"
-                      :portal="false"
-                    />
-                  </UFormField>
-
-                  <UFormField
-                    v-if="showAreaWidth"
-                    :label="AREA_FIELD_LABELS.width"
+                  <div
+                    v-if="effect.changes.length > 0 || effect.flags.length > 0"
+                    class="text-xs text-dimmed"
                   >
-                    <UInput
-                      v-model.number="areaWidthInWorld"
-                      type="number"
-                      :min="0"
-                      class="w-full"
-                    />
-                  </UFormField>
-
-                  <UFormField
-                    v-if="showAreaHeight"
-                    :label="AREA_FIELD_LABELS.height"
-                  >
-                    <UInput
-                      v-model.number="areaHeightInWorld"
-                      type="number"
-                      :min="0"
-                      class="w-full"
-                    />
-                  </UFormField>
-
-                  <div class="col-span-3">
-                    <UCheckbox
-                      v-model="form.areaResizable"
-                      :label="AREA_FIELD_LABELS.resizable"
-                    />
+                    {{
+                      formatCountWord(
+                        effect.changes.length,
+                        CREATURE_ACTION_FORM_LABELS.changesWord,
+                      )
+                    }},
+                    {{
+                      formatCountWord(
+                        effect.flags.length,
+                        CREATURE_ACTION_FORM_LABELS.flagsWord,
+                      )
+                    }}
                   </div>
                 </div>
-              </div>
 
-              <!-- Дистанция -->
-              <div
-                class="rounded-lg border border-muted/60 bg-elevated/20 px-3 pt-1 pb-3"
-              >
-                <div class="mb-2 flex items-center justify-between">
-                  <span
-                    class="text-xs font-semibold tracking-wide text-primary"
-                  >
-                    {{ FORM_FIELD_LABELS.range }}
-                  </span>
-
-                  <WorldUnitSelect
-                    v-model="distanceUnitInWorld"
-                    size="xs"
-                    class="w-36"
-                    :portal="false"
-                  />
-                </div>
-
-                <div class="grid grid-cols-3 gap-3">
-                  <!-- Досягаемость -->
-                  <UFormField :label="RANGE_FIELD_LABELS.reach">
-                    <UInput
-                      v-model.number="reachInWorld"
-                      type="number"
-                      :min="reachStep"
-                      :step="reachStep"
-                      :disabled="!isReachEnabled"
-                      class="w-full"
-                    />
-                  </UFormField>
-
-                  <!-- Нормальная -->
-                  <UFormField :label="RANGE_FIELD_LABELS.normal">
-                    <UInput
-                      v-model.number="rangeNormalInWorld"
-                      type="number"
-                      :min="0"
-                      :disabled="!isRangeEnabled"
-                      class="w-full"
-                    />
-                  </UFormField>
-
-                  <!-- Максимальная -->
-                  <UFormField :label="RANGE_FIELD_LABELS.long">
-                    <UInput
-                      v-model.number="rangeLongInWorld"
-                      type="number"
-                      :min="0"
-                      :disabled="!isRangeEnabled"
-                      class="w-full"
-                    />
-                  </UFormField>
-                </div>
-
-                <p
-                  v-if="form.rangeType === 'meleeOrRanged'"
-                  class="mt-2 text-xs text-dimmed"
-                >
-                  {{ CREATURE_ACTION_FORM_LABELS.meleeOrRangedHint }}
-                </p>
-              </div>
-            </div>
-          </template>
-
-          <!-- Вкладка «Эффекты» -->
-          <template #effects>
-            <div class="space-y-2">
-              <div class="flex items-center justify-between">
-                <span
-                  class="text-xs font-semibold tracking-wider text-muted uppercase"
-                >
-                  {{ CREATURE_ACTION_FORM_LABELS.effectsTitle }}
-                </span>
+                <USwitch
+                  :model-value="!effect.disabled"
+                  size="sm"
+                  :title="
+                    effect.disabled
+                      ? CREATURE_ACTION_FORM_LABELS.effectEnable
+                      : CREATURE_ACTION_FORM_LABELS.effectDisable
+                  "
+                  @update:model-value="toggleEffect(effectIndex)"
+                />
 
                 <UButton
-                  color="primary"
+                  color="neutral"
                   variant="ghost"
+                  icon="tabler:edit"
                   size="xs"
-                  icon="tabler:plus"
-                  @click.left.exact.prevent="openEffectEditor(-1)"
-                >
-                  {{ MODAL_BUTTON_LABELS.add }}
-                </UButton>
-              </div>
+                  :title="CREATURE_ACTION_FORM_LABELS.effectEdit"
+                  @click.left.exact.prevent="openEffectEditor(effectIndex)"
+                />
 
-              <div
-                v-if="form.activeEffects.length === 0"
-                class="rounded-lg border border-dashed border-default p-4 text-center text-xs text-dimmed italic"
-              >
-                {{ CREATURE_ACTION_FORM_LABELS.effectsEmpty }}
-              </div>
-
-              <div
-                v-else
-                class="space-y-1"
-              >
-                <div
-                  v-for="(effect, effectIndex) in form.activeEffects"
-                  :key="effect.id"
-                  class="flex items-center gap-2 rounded-lg border border-default/50 bg-elevated/30 px-3 py-2"
-                  :class="{ 'opacity-50 grayscale': effect.disabled }"
-                >
-                  <UIcon
-                    :name="effect.icon || 'tabler:sparkles'"
-                    class="size-4 shrink-0 text-primary"
-                  />
-
-                  <div class="min-w-0 flex-1">
-                    <div class="truncate text-sm font-medium text-toned">
-                      {{ effect.name }}
-                    </div>
-
-                    <div
-                      v-if="
-                        effect.changes.length > 0 || effect.flags.length > 0
-                      "
-                      class="text-xs text-dimmed"
-                    >
-                      {{
-                        formatCountWord(
-                          effect.changes.length,
-                          CREATURE_ACTION_FORM_LABELS.changesWord,
-                        )
-                      }},
-                      {{
-                        formatCountWord(
-                          effect.flags.length,
-                          CREATURE_ACTION_FORM_LABELS.flagsWord,
-                        )
-                      }}
-                    </div>
-                  </div>
-
-                  <USwitch
-                    :model-value="!effect.disabled"
-                    size="sm"
-                    :title="
-                      effect.disabled
-                        ? CREATURE_ACTION_FORM_LABELS.effectEnable
-                        : CREATURE_ACTION_FORM_LABELS.effectDisable
-                    "
-                    @update:model-value="toggleEffect(effectIndex)"
-                  />
-
-                  <UButton
-                    color="neutral"
-                    variant="ghost"
-                    icon="tabler:edit"
-                    size="xs"
-                    :title="CREATURE_ACTION_FORM_LABELS.effectEdit"
-                    @click.left.exact.prevent="openEffectEditor(effectIndex)"
-                  />
-
-                  <UButton
-                    color="error"
-                    variant="ghost"
-                    icon="tabler:trash"
-                    size="xs"
-                    :title="CREATURE_ACTION_FORM_LABELS.effectRemove"
-                    @click.left.exact.prevent="removeEffect(effectIndex)"
-                  />
-                </div>
+                <UButton
+                  color="error"
+                  variant="ghost"
+                  icon="tabler:trash"
+                  size="xs"
+                  :title="CREATURE_ACTION_FORM_LABELS.effectRemove"
+                  @click.left.exact.prevent="removeEffect(effectIndex)"
+                />
               </div>
             </div>
-          </template>
-        </UTabs>
-      </div>
+          </FormSection>
+        </template>
+      </SystemTabs>
     </template>
 
     <template #footer>
@@ -1120,5 +1121,5 @@
         </UButton>
       </div>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 </template>

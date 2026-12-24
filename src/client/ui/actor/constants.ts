@@ -6900,6 +6900,34 @@ export const DEATH_SAVE_STATUS_CLASS = {
 export const WILLING_SAVE_TOTAL = 1;
 
 /**
+ * Рамка блока в окнах правки. Плотнее рамки групп в окнах настроек
+ * (`SETTINGS_FRAME_CLASS`): там блок держат разделители строк, а здесь внутри
+ * свободная сетка полей, и бледная рамка её не собирала.
+ */
+export const FORM_SECTION_FRAME_CLASS =
+  'rounded-lg border border-default bg-elevated/40';
+
+/**
+ * Содержимое блока под шапкой: отделено от неё линией и видно, только когда в
+ * нём есть что показать — поле, кнопка, текст или таблица.
+ */
+export const FORM_SECTION_CONTENT_CLASS =
+  'hidden w-full border-t border-default px-4 py-3 has-[:is(button,input,textarea,p,span,table)]:block';
+
+/**
+ * Содержимое во всю площадь блока: редактор текста, поле или таблица занимают
+ * его целиком, без отступов.
+ */
+export const FORM_SECTION_FLUSH_CONTENT_CLASS =
+  'w-full overflow-hidden rounded-b-lg border-t border-default';
+
+/**
+ * Редактор текста во всю площадь блока: своей рамки, скругления и подложки у
+ * него нет — иначе выходила рамка в рамке.
+ */
+export const FORM_SECTION_EDITOR_CLASS = 'rounded-none border-0 bg-transparent';
+
+/**
  * Классы содержимого вкладок в окне: длинное содержимое прокручивается внутри
  * вкладки, а потолок высоты действует, только пока окно само подбирает высоту
  * по содержимому. Хост пишет габариты окна inline-стилем: `height: auto`, пока

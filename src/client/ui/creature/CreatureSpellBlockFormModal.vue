@@ -7,7 +7,6 @@
 
   import { computed, reactive, watch } from 'vue';
 
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { Z_INDEX } from '@/shared_ui/consts';
   import {
     ABILITY_OPTIONS,
@@ -16,6 +15,7 @@
 
   import { MODAL_BUTTON_LABELS } from '../actor/constants';
   import { formatSignedNumber } from '../actor/utils/formatSignedNumber';
+  import { DETAIL_KINDS, DETAIL_SCROLL_CLASS, DetailWindow } from '../detail';
   import {
     CREATURE_SPELL_BLOCK_FORM_LABELS,
     CREATURE_SPELLCASTING_LABELS,
@@ -169,18 +169,22 @@
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     v-model:open="isOpen"
-    :draggable="false"
-    :resizable="false"
-    :blocking="true"
+    :kind="DETAIL_KINDS.spell"
+    :kind-label="CREATURE_SPELL_BLOCK_FORM_LABELS.title"
+    :title="form.name"
+    persist-key="CreatureSpellBlockFormModal"
+    blocking
     :min-width="480"
     :min-height="440"
-    :title="CREATURE_SPELL_BLOCK_FORM_LABELS.title"
     :z-index="Z_INDEX.MODAL_ELEVATED"
   >
-    <template #body>
-      <div class="space-y-3">
+    <template #default>
+      <div
+        class="space-y-3"
+        :class="DETAIL_SCROLL_CLASS"
+      >
         <p class="text-xs leading-relaxed text-dimmed">
           {{ CREATURE_SPELL_BLOCK_FORM_LABELS.hint }}
         </p>
@@ -329,26 +333,26 @@
             </span>
           </div>
         </div>
-
-        <div class="flex justify-end gap-2 pt-2">
-          <UButton
-            variant="ghost"
-            color="neutral"
-            size="sm"
-            @click.left.exact.prevent="isOpen = false"
-          >
-            {{ MODAL_BUTTON_LABELS.cancel }}
-          </UButton>
-
-          <UButton
-            color="primary"
-            size="sm"
-            @click.left.exact.prevent="applyBlock"
-          >
-            {{ MODAL_BUTTON_LABELS.apply }}
-          </UButton>
-        </div>
       </div>
     </template>
-  </UDraggableModal>
+
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <UButton
+          variant="ghost"
+          color="neutral"
+          @click.left.exact.prevent="isOpen = false"
+        >
+          {{ MODAL_BUTTON_LABELS.cancel }}
+        </UButton>
+
+        <UButton
+          color="primary"
+          @click.left.exact.prevent="applyBlock"
+        >
+          {{ MODAL_BUTTON_LABELS.apply }}
+        </UButton>
+      </div>
+    </template>
+  </DetailWindow>
 </template>

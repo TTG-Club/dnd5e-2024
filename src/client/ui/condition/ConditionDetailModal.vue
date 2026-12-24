@@ -20,7 +20,10 @@
   import ItemEffectsView from '../actor/ItemEffectsView.vue';
   import { DETAIL_KINDS, DetailWindow } from '../detail';
   import ConditionBadge from './ConditionBadge.vue';
-  import { CONDITION_DETAIL_LABELS } from './conditionConsts';
+  import {
+    CONDITION_DETAIL_LABELS,
+    CONDITION_HEADER_BADGE_SIZE,
+  } from './conditionConsts';
 
   const props = defineProps<{
     /** Открыто ли окно */
@@ -71,7 +74,7 @@
       <ConditionBadge
         :icon="icon"
         :image="item.image"
-        :size="28"
+        :size="CONDITION_HEADER_BADGE_SIZE"
       />
     </template>
 

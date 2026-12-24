@@ -35,7 +35,6 @@
 
   import { loadCompendiumKindByPack } from '@/core/compendiumDataClient';
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
   import { useItemsStore } from '@/stores/itemsStore';
   import { generateId, isRecord, typedObjectEntries } from '@vtt/shared';
@@ -58,6 +57,13 @@
     loadSpellPacks,
   } from '../../../composables/spellCompendium';
   import { useWorldDistance } from '../../../composables/worldDistance';
+  import {
+    DETAIL_COLUMN_CLASS,
+    DETAIL_KINDS,
+    DETAIL_TABS_UI,
+    DetailWindow,
+  } from '../../detail';
+  import SystemTabs from '../../tabs/SystemTabs.vue';
   import CompendiumRefPickerModal from '../CompendiumRefPickerModal.vue';
   import {
     COMPENDIUM_PICKER_LABELS,
@@ -65,6 +71,7 @@
     FEAT_GRANTS_LABELS,
     FEET_UNIT_LABEL,
     FORM_FIELD_LABELS,
+    FORM_SECTION_EDITOR_CLASS,
     FORM_TAB_LABELS,
     GRANT_SECTION_LABELS,
     MODAL_BUTTON_LABELS,
@@ -124,12 +131,6 @@
     'save': [species: DnDGameItem];
     'bring-to-front': [];
   }>();
-
-  const initialPosition = computed(() =>
-    props.positionOffset
-      ? { x: props.positionOffset, y: props.positionOffset }
-      : undefined,
-  );
 
   // ============================================================
   // Опции для селектов
@@ -1229,41 +1230,41 @@
   const grantRows = useTemplateRef('grantRows');
   const counterRows = useTemplateRef('counterRows');
   const effectRows = useTemplateRef('effectRows');
+
+  /** Подпись над названием: правка записи или создание новой */
+  const windowLabel = computed(() =>
+    props.speciesDefinition
+      ? SPECIES_FORM_LABELS.editTitle
+      : SPECIES_FORM_LABELS.createTitle,
+  );
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
-    :title="
-      speciesDefinition
-        ? SPECIES_FORM_LABELS.editTitle
-        : SPECIES_FORM_LABELS.createTitle
-    "
-    :subtitle="nameEn || undefined"
+    :kind="DETAIL_KINDS.species"
+    :kind-label="windowLabel"
+    :title="name"
+    :subtitle="nameEn"
+    :icon="icon"
     :initial-width="960"
     :initial-height="700"
     :min-width="560"
     :min-height="420"
-    :resizable="true"
     :z-index="zIndex"
-    :saved-position="initialPosition"
-    :ui="{ body: 'flex min-h-0 flex-col' }"
+    :position-offset="positionOffset"
+    persist-key="SpeciesFormModal"
     @update:open="handleOpenChange"
     @bring-to-front="emit('bring-to-front')"
   >
     <!-- Тело окна — колонка на всю высоту, а прокручивается только содержимое
       вкладки: у окна с изменяемым размером фиксированная высота вкладок
       оставляла бы под ними пустоту, сколько окно ни растягивай -->
-    <template #body>
-      <UTabs
+    <template #default>
+      <SystemTabs
         :items="tabItems"
-        variant="pill"
-        class="flex min-h-0 flex-1 flex-col"
-        :ui="{
-          list: 'mb-3 shrink-0',
-          trigger: 'flex-1 justify-center',
-          content: 'min-h-0 flex-1 overflow-y-auto',
-        }"
+        :class="DETAIL_COLUMN_CLASS"
+        :ui="DETAIL_TABS_UI"
       >
         <!-- ОСНОВНОЕ -->
         <template #basic>
@@ -1369,8 +1370,12 @@
             <FormSection
               :title="FORM_FIELD_LABELS.descriptionMarkdown"
               icon="tabler:file-text"
+              flush
             >
-              <RichTextEditor v-model="description" />
+              <RichTextEditor
+                v-model="description"
+                :class="FORM_SECTION_EDITOR_CLASS"
+              />
             </FormSection>
           </div>
         </template>
@@ -1639,7 +1644,7 @@
             />
           </FormSection>
         </template>
-      </UTabs>
+      </SystemTabs>
     </template>
 
     <template #footer>
@@ -1672,7 +1677,7 @@
         </div>
       </div>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 
   <!-- Выбор основного вида стоит рядом с формой, а не внутри её вкладки:
     вкладка при переключении размонтируется и унесла бы окно выбора с собой -->

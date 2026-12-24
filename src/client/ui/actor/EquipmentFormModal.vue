@@ -9,20 +9,28 @@
 
   import { ItemImageField } from '@/shared_ui/components';
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
   import { getEquipmentCategoryIcon } from '@vtt/shared/system/dnd.js';
 
+  import { createItemFormCloseHandler } from '../../composables/itemFormClose';
   import { useEquipmentForm } from '../../composables/useEquipmentForm';
-  import ActiveEffectFormModal from '../effect/ActiveEffectFormModal.vue';
   import {
+    DETAIL_COLUMN_CLASS,
+    DETAIL_KINDS,
+    DETAIL_TABS_UI,
+    DetailWindow,
+  } from '../detail';
+  import ActiveEffectFormModal from '../effect/ActiveEffectFormModal.vue';
+  import SystemTabs from '../tabs/SystemTabs.vue';
+  import {
+    DEFINITION_FORM_LABELS,
     EQUIPMENT_FORM_LABELS,
     FORM_FIELD_LABELS,
+    FORM_SECTION_EDITOR_CLASS,
     FORM_TAB_LABELS,
     ITEM_FORM_LABELS,
     ITEM_USES_LABELS,
     MODAL_BUTTON_LABELS,
-    WINDOW_TAB_CONTENT_CLASS,
   } from './constants';
   import FormSection from './FormSection.vue';
   import ItemActiveWhenCarriedField from './ItemActiveWhenCarriedField.vue';
@@ -65,15 +73,6 @@
     'save': [item: DnDGameItem];
     'bring-to-front': [];
   }>();
-
-  /**
-   * Мемоизированная начальная позиция.
-   */
-  const initialPosition = computed(() =>
-    props.positionOffset
-      ? { x: props.positionOffset, y: props.positionOffset }
-      : undefined,
-  );
 
   const { getNextZIndex } = useModalManager();
 
@@ -199,74 +198,91 @@
     emit('save', buildArmor());
     emit('close');
   }
+
+  /** Подпись над названием: правка записи или создание новой */
+  const windowLabel = computed(() =>
+    props.item
+      ? EQUIPMENT_FORM_LABELS.editTitle
+      : EQUIPMENT_FORM_LABELS.createTitle,
+  );
+
+  const handleOpenChange = createItemFormCloseHandler({
+    isEditing: () => Boolean(props.item),
+    save: handleSave,
+    discard: () => emit('close'),
+  });
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
-    :title="
-      item ? EQUIPMENT_FORM_LABELS.editTitle : EQUIPMENT_FORM_LABELS.createTitle
-    "
+    :kind="DETAIL_KINDS.equipment"
+    :kind-label="windowLabel"
+    :title="name"
+    :subtitle="nameEn"
+    :image="image"
+    :icon="equipmentIcon"
     :initial-width="500"
     :z-index="zIndex"
-    :saved-position="initialPosition"
-    @update:open="
-      (value: boolean) => {
-        if (!value) {
-          if (item) handleSave();
-          else emit('close');
-        }
-      }
-    "
+    :position-offset="positionOffset"
+    persist-key="EquipmentFormModal"
+    @update:open="handleOpenChange"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #body>
-      <UTabs
+    <template #default>
+      <SystemTabs
         :items="tabItems"
-        variant="pill"
-        class="flex flex-col"
-        :ui="{
-          list: 'mb-3',
-          trigger: 'flex-1 justify-center',
-          content: WINDOW_TAB_CONTENT_CLASS,
-        }"
+        :class="DETAIL_COLUMN_CLASS"
+        :ui="DETAIL_TABS_UI"
       >
         <!-- Вкладка «Общие» -->
         <template #general>
           <div class="flex flex-col gap-4">
-            <!-- Название и Английское название -->
-            <div class="grid grid-cols-2 gap-3">
-              <UFormField :label="FORM_FIELD_LABELS.name">
-                <UInput
-                  v-model="name"
-                  :placeholder="EQUIPMENT_FORM_LABELS.namePlaceholder"
-                  class="w-full"
-                />
-              </UFormField>
+            <FormSection
+              :title="DEFINITION_FORM_LABELS.generalTitle"
+              icon="tabler:id"
+            >
+              <div class="flex flex-col gap-3">
+                <!-- Название и Английское название -->
+                <div class="grid grid-cols-2 gap-3">
+                  <UFormField :label="FORM_FIELD_LABELS.name">
+                    <UInput
+                      v-model="name"
+                      :placeholder="EQUIPMENT_FORM_LABELS.namePlaceholder"
+                      class="w-full"
+                    />
+                  </UFormField>
 
-              <UFormField :label="FORM_FIELD_LABELS.nameEn">
-                <UInput
-                  v-model="nameEn"
-                  :placeholder="EQUIPMENT_FORM_LABELS.nameEnPlaceholder"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
+                  <UFormField :label="FORM_FIELD_LABELS.nameEn">
+                    <UInput
+                      v-model="nameEn"
+                      :placeholder="EQUIPMENT_FORM_LABELS.nameEnPlaceholder"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
 
-            <!-- Своя картинка вместо значка -->
-            <ItemImageField
-              v-model="image"
-              :icon="equipmentIcon"
-              :name="name"
-            />
+                <!-- Своя картинка вместо значка -->
+                <ItemImageField
+                  v-model="image"
+                  :icon="equipmentIcon"
+                  :name="name"
+                />
+              </div>
+            </FormSection>
 
             <!-- Описание -->
-            <UFormField :label="FORM_FIELD_LABELS.description">
+            <FormSection
+              :title="FORM_FIELD_LABELS.description"
+              icon="tabler:file-text"
+              flush
+            >
               <RichTextEditor
                 v-model="description"
                 :placeholder="EQUIPMENT_FORM_LABELS.descriptionPlaceholder"
+                :class="FORM_SECTION_EDITOR_CLASS"
               />
-            </UFormField>
+            </FormSection>
 
             <!-- Стоимость + Вес -->
             <FormSection
@@ -597,7 +613,7 @@
             </div>
           </FormSection>
         </template>
-      </UTabs>
+      </SystemTabs>
     </template>
 
     <template #footer>
@@ -617,7 +633,7 @@
         />
       </div>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 
   <ActiveEffectFormModal
     v-model:open="isEffectModalOpen"

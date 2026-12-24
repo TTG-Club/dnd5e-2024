@@ -38,9 +38,11 @@
 
     <UTextarea
       v-model="description"
+      variant="none"
       :rows="EFFECT_DESCRIPTION_ROWS"
       autoresize
       class="w-full"
+      :ui="{ base: 'p-0' }"
       :placeholder="EFFECT_DESCRIPTION_LABELS.placeholder"
     />
   </EffectFormBlock>
