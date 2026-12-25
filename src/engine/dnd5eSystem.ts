@@ -261,7 +261,10 @@ import {
   resolveMovementModesState,
   resolveTurnSpeed,
 } from './movementModes.js';
-import { reconcileMovementMode } from './movementModeSync.js';
+import {
+  reconcileClimbingMode,
+  reconcileMovementMode,
+} from './movementModeSync.js';
 import {
   applyAuraTriggerEffects as computeAuraTriggerEffects,
   runPresenceTriggerSources,
@@ -1992,7 +1995,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.2.18';
+  readonly version = '1.2.19';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2734,7 +2737,8 @@ export class Dnd5eVttSystem implements VttSystem {
    *
    * Этажи (VTTG 0.9.780): подъём и спуск своим ходом (полёт, лазание) — тоже
    * футы пути; падение — нет, оно бьёт 1к6 за 10 футов и кладёт ничком
-   * (`falling.ts`).
+   * (`falling.ts`). Повисшая на стене фишка дальше идёт Скоростью лазания
+   * (`reconcileClimbingMode`).
    */
   applyMovementEffects(
     entity: SceneEntity,
@@ -2746,6 +2750,8 @@ export class Dnd5eVttSystem implements VttSystem {
     if (!isDndSceneEntity(entity)) {
       return { changed: false, chatSummary: null };
     }
+
+    reconcileClimbingMode(entity, movement, context);
 
     const hpBefore = resolveEntityCurrentHp(entity);
     const options = buildTriggerEventOptions(entity, context);
