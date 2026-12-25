@@ -226,6 +226,7 @@ export function buildEffectSaveRollRequest(
     ...(spec.sourceCreatureType
       ? { sourceCreatureType: spec.sourceCreatureType }
       : {}),
+    ...(spec.cover ? { cover: spec.cover } : {}),
   };
 
   return {

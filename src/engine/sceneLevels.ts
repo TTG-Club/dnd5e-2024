@@ -227,7 +227,7 @@ export function resolveLevelTokenRange(
 const BODY_EDGE_INSET = 0.01;
 
 /** Отрезок по одной оси: от и до */
-interface AxisSpan {
+export interface AxisSpan {
   /** Начало */
   min: number;
   /** Конец (не меньше начала) */
@@ -235,7 +235,7 @@ interface AxisSpan {
 }
 
 /** Отпечаток фишки по плану: отрезки по X и Y, пиксели */
-interface PlanFootprint {
+export interface PlanFootprint {
   /** По X */
   x: AxisSpan;
   /** По Y */
@@ -284,7 +284,7 @@ function closestOnAxis(
  * @param subject - фишка
  * @returns отрезки по X и Y
  */
-function resolveFootprint(
+export function resolveFootprint(
   model: SceneVerticalModel,
   subject: LevelTokenSubject,
 ): PlanFootprint {

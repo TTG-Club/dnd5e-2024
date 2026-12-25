@@ -174,6 +174,7 @@ import {
 import { bindOwnEffectFormulas } from './ownEffectFormulas.js';
 import { buildResolvedFormulaContext } from './resolvedFormulaContext.js';
 import { pickSaveAbility } from './saveAbilityChoice.js';
+import { withSaveCover } from './sceneCover.js';
 import { MIN_SPELL_SLOT_LEVEL } from './spellSlotTable.js';
 import {
   countEffectTag,
@@ -191,6 +192,7 @@ import {
   buildApplySaveSpec,
   buildEffectSavingThrowContext,
   formatSkippedFormulaNote,
+  isMagicalEffect,
   resolveEffectMagicCircumstances,
   restartEffectDuration,
   restoreEntityHitPoints,
@@ -623,12 +625,22 @@ export function buildTriggerSaveSpec(
       ? toSaveMode(ownMode === 'advantage', true)
       : ownMode;
 
+  // «Сила или Ловкость»: бросающий берёт лучшую из названных
+  const ability = pickSaveAbility(event?.entity, trigger.save);
+
+  const cover =
+    event
+    && event.eventData.saveCover?.(
+      event.entity,
+      ability,
+      isMagicalEffect(effect),
+    );
+
   // Спасбросок концентрации — не против магии: «Мантия сопротивления
   // заклинаниям» его не облегчает, «Боевой заклинатель» — да
   const base = {
     effectName: effect.name,
-    // «Сила или Ловкость»: бросающий берёт лучшую из названных
-    ability: pickSaveAbility(event?.entity, trigger.save),
+    ability,
     dc: resolveTriggerSaveDc(trigger.save, event),
     ...(mode ? { mode } : {}),
     ...(effect.concentration
@@ -637,6 +649,7 @@ export function buildTriggerSaveSpec(
     ...(effect.sourceCreatureType
       ? { sourceCreatureType: effect.sourceCreatureType }
       : {}),
+    ...(cover ? { cover } : {}),
   };
 
   return triggerHasEffects(trigger)
@@ -2329,9 +2342,17 @@ function buildTurnEventData(
       ? { isSourceWithin: (feet) => isSourceWithin(sourceId, feet) }
       : {};
 
-  return withSceneSight(
-    withCombatRound(proximity, options.combatRound),
-    options.sight,
+  return withSaveCover(
+    withSceneSight(
+      withCombatRound(proximity, options.combatRound),
+      options.sight,
+    ),
+    options.cover,
+    // Аура бьёт от своего носителя; эффект, который уже лежит на самой
+    // сущности, — изнутри, и укрытие от него не спасает
+    source.ambient && sourceId
+      ? { kind: 'entity', entityId: sourceId }
+      : undefined,
   );
 }
 
@@ -3133,7 +3154,12 @@ export function resolveEntryEffect(
   const saveOutcome = effect.applySave
     ? rollEffectSaveOutcome(
         entity,
-        buildApplySaveSpec(effect, effect.applySave, entity),
+        buildApplySaveSpec(
+          effect,
+          effect.applySave,
+          entity,
+          options.eventData?.saveCover,
+        ),
         options.ambientEffects,
       )
     : null;

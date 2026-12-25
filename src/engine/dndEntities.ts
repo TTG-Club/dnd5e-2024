@@ -780,6 +780,11 @@ export interface Spell {
   saveType: SpellSaveType;
   /** Что происходит с уроном при спасброске */
   saveEffect?: SaveDamageEffect;
+  /**
+   * Цель не получает прибавку за укрытие наполовину и на три четверти — ни к
+   * спасброску, ни к КД («Священное пламя»). Полное укрытие действует
+   */
+  ignoresCover?: boolean;
   /** Характеристика для броска атаки заклинанием */
   attackAbility?: AbilityType;
   /**

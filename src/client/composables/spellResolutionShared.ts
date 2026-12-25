@@ -24,6 +24,7 @@ import type {
 
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type { RollBonusEvaluator } from './rollBonusEvaluator';
+import type { ActionSaveCover } from './sceneCover';
 
 import { useChatStore } from '@/stores/chatStore';
 import { useSpellTemplateStore } from '@/stores/spellTemplateStore';
@@ -37,6 +38,7 @@ import {
   isDndSceneEntity,
   isMagicRoll,
   isSaveAbility,
+  isSpellRoll,
   listIgnoredResistances,
   readDamageStatusName,
   removesItselfOnApply,
@@ -51,6 +53,7 @@ import {
 import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
 import { withAttackHeldEffects } from './attackRollSnapshot';
 import { resolveActiveTurnActorId } from './encounterTurn';
+import { createActionSaveCover } from './sceneCover';
 import { resolveEntityStats } from './useResolvedStats';
 import { useWorldEntities } from './useWorldEntities';
 
@@ -127,6 +130,11 @@ export interface SpellResolutionContext {
    */
   attack?: AttackRollSnapshot;
   /**
+   * Шаблон области каста: спасброски укрываются от его точки начала, а не от
+   * заклинателя. Нет — область не ставили, бьёт сам заклинатель
+   */
+  areaTemplate?: MeasurementTemplate;
+  /**
    * Ключ этого применения заклинания: удары по всем целям одного каста несут
    * его, и «носитель нанёс урон» срабатывает у заклинателя один раз на каст
    * (`DamageHit.actionId`). Нет — разбор заводит свой
@@ -138,6 +146,24 @@ export interface SpellResolutionContext {
    * значка. Карточке броска атаки он не нужен: её шапку рисует бросок
    */
   chatIcon?: string;
+}
+
+/**
+ * Укрытие целей каста на спасбросках: от точки области, а без неё — от
+ * заклинателя.
+ *
+ * @param context - контекст разбора
+ * @returns укрытие цели по её id
+ */
+export function createSpellSaveCover(
+  context: Pick<SpellResolutionContext, 'spell' | 'casterId' | 'areaTemplate'>,
+): ActionSaveCover {
+  return createActionSaveCover({
+    casterId: context.casterId,
+    againstSpell: isSpellRoll(context.spell),
+    ignoresCover: context.spell.ignoresCover,
+    area: context.areaTemplate,
+  });
 }
 
 /**

@@ -150,6 +150,8 @@ const bundle = await build({
               'export const getSightBetween = () => null;',
             '@/stores/targetStore':
               'export const useTargetStore = () => ({ getTargetActor: () => null });',
+            '@/stores/systemSettingsStore':
+              'export const useSystemSettingsStore = () => ({ getValue: () => undefined });',
             '@/stores/spellTemplateStore':
               'export const useSpellTemplateStore = () => ({});',
             '@/stores/projectileStore':

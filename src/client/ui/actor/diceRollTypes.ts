@@ -1,4 +1,7 @@
-import type { ForcedSaveOutcome } from '@vtt/shared/system/dnd.js';
+import type {
+  ForcedSaveOutcome,
+  GrantedCover,
+} from '@vtt/shared/system/dnd.js';
 
 import type { AttackRollSnapshot } from '../../composables/attackRollSnapshot';
 import type { DamageTypeChoiceRequest } from '../../composables/damageTypeChoice';
@@ -10,6 +13,9 @@ import type {
 
 /** Кому виден бросок: всем, только ведущему или только себе */
 export type RollVisibility = 'public' | 'gm' | 'private';
+
+/** Укрытие цели в окне атаки: как показывает карта либо выбранное руками */
+export type CoverChoice = 'auto' | 'none' | GrantedCover;
 
 /**
  * Результат чистой d20-проверки из окна броска — в разбивке.

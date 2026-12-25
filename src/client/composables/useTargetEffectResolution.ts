@@ -1,4 +1,4 @@
-import type { SceneEntity } from '@vtt/shared';
+import type { MeasurementTemplate, SceneEntity } from '@vtt/shared';
 import type {
   AbilityType,
   ActiveEffect,
@@ -39,6 +39,7 @@ import { resolveCombatRound } from './encounterTurn';
 import { resolveClientSceneSight } from './sceneSightFacts';
 import { resolveSpellCastId, resolveSpellCastLevel } from './spellCasts';
 import {
+  createSpellSaveCover,
   getPartKindLabel,
   getTargetSpellEffects,
   stampEffectOnApply,
@@ -93,6 +94,8 @@ export interface TargetEffectsInput {
    * Без него добивающая часть («боеприпас убийства») не катается.
    */
   damageDealt?: boolean;
+  /** Шаблон области каста: от его точки начала укрывается цель */
+  areaTemplate?: MeasurementTemplate;
 }
 
 /** Спасброски эффектов цели по идентификатору эффекта */
@@ -213,6 +216,8 @@ function listEffectSaveRolls(input: TargetEffectsInput): EffectSaveRoll[] {
     spellSaveDC,
   );
 
+  const saveCover = createSpellSaveCover(input);
+
   return groups.flatMap((group) => {
     const [effect] = group;
 
@@ -220,12 +225,14 @@ function listEffectSaveRolls(input: TargetEffectsInput): EffectSaveRoll[] {
       return [];
     }
 
+    const ability = pickTargetSaveAbility(entity, effect.applySave);
+
     return [
       {
         effectIds: group.map((member) => member.id),
         target: {
           entity,
-          ability: pickTargetSaveAbility(entity, effect.applySave),
+          ability,
           dc: resolveEffectSaveDc(effect.applySave.dc, spellSaveDC),
           againstCondition: effect.conditionKey,
           againstSpell: isSpellRoll(spell),
@@ -233,6 +240,7 @@ function listEffectSaveRolls(input: TargetEffectsInput): EffectSaveRoll[] {
           sourceEntityId: casterId,
           sourceName: effect.name,
           ...describeSpellSaveSource(spell),
+          cover: saveCover(entity.id, ability),
         },
       },
     ];

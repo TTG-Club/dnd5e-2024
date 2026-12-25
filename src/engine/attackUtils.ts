@@ -21,6 +21,7 @@ import type {
 } from './activeEffectTypes.js';
 import type { AttackChatKind } from './attackChatBlocks.js';
 import type { ConditionRef } from './conditionKeys.js';
+import type { GrantedCover } from './cover.js';
 import type {
   CreatureAction,
   CreatureActionRangeType,
@@ -48,6 +49,7 @@ import {
   buildDamageChatBlock,
 } from './attackChatBlocks.js';
 import { SPELL_SAVE_DC_BASE } from './consts.js';
+import { getCoverSaveBonus } from './cover.js';
 import { getShortDamageTypeLabel } from './damageConstants.js';
 import { formatDamageDefenseSuffix } from './damageUtils.js';
 import { formatDiceFormula, isDeductionFormula } from './diceFormula.js';
@@ -609,6 +611,8 @@ export interface PerformAttackParams {
   attackKind?: AttackChatKind;
   /** Свой значок карточки чата (кулак безоружного удара); нет — по виду атаки */
   attackIcon?: string;
+  /** Укрытие цели: уже учтено в `targetAc`, здесь — для пометки в карточке */
+  cover?: GrantedCover;
 }
 
 /** Результат двухэтапной атаки */
@@ -665,6 +669,7 @@ export function performTwoStageAttack(
     attackKind: params.attackKind,
     ...(params.attackIcon ? { icon: params.attackIcon } : {}),
     isDisadvantage: params.isDisadvantage,
+    cover: params.cover,
   });
 
   const output: PerformAttackResult = { attackRoll, attackResult };
@@ -1061,10 +1066,13 @@ export function resolveSavingThrowRollMode(
 }
 
 /** Обстоятельства спасброска, от которых зависят его прибавки */
-export type SavingThrowBonusCircumstances = Pick<
+export interface SavingThrowBonusCircumstances extends Pick<
   SavingThrowRollModeParams,
   'againstConcentration'
->;
+> {
+  /** Укрытие бросающего от источника: +2 или +5 к спасброску Ловкости */
+  cover?: GrantedCover;
+}
 
 /**
  * Ключи кубиковых прибавок спасброска: своей характеристики и, у спасброска
@@ -1087,7 +1095,8 @@ export function listSavingThrowBonusKeys(
 
 /**
  * Модификатор спасброска с прибавками обстоятельств: спасбросок концентрации
- * получает ещё и свою прибавку.
+ * получает ещё и свою прибавку, спасбросок Ловкости из-за укрытия — прибавку
+ * укрытия.
  *
  * @param stats - посчитанные статы бросающего
  * @param ability - характеристика спасброска
@@ -1103,7 +1112,11 @@ export function resolveSavingThrowModifier(
     ? stats.concentrationSaveBonus
     : 0;
 
-  return stats.saves[ability] + concentrationBonus;
+  return (
+    stats.saves[ability]
+    + concentrationBonus
+    + getCoverSaveBonus(ability, circumstances.cover)
+  );
 }
 
 /** Кость к20 по режиму броска, без модификатора: атака, инициатива */

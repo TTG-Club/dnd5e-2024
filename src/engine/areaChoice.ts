@@ -42,7 +42,8 @@ import {
 } from './effectTriggerTypes.js';
 import { isDndSceneEntity } from './entityGuards.js';
 import { evaluateFormula } from './formulaParser.js';
-import { buildLevelSight, resolveDndEntitySceneHeight } from './sceneLevels.js';
+import { buildReachSight } from './sceneCover.js';
+import { resolveDndEntitySceneHeight } from './sceneLevels.js';
 import { findTokensInTemplate } from './templateGeometry.js';
 
 /** Сущность в области и её фишка с действующим отношением */
@@ -93,7 +94,7 @@ export function listAreaCandidates(
 
   // Модель вертикали берётся из подготовленного луча: строить её второй раз
   // по той же сцене незачем
-  const preparedSight = scene ? buildLevelSight(scene) : undefined;
+  const preparedSight = scene ? buildReachSight(scene) : undefined;
 
   const levels = preparedSight
     ? {

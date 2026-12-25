@@ -134,6 +134,7 @@
     deliveryType,
     damageParts,
     autoHit,
+    ignoresCover,
     saveType,
     saveEffect,
     attackAbility,
@@ -1146,6 +1147,13 @@
                   :auto-allowed="true"
                   :auto-label="SPELL_FORM_LABELS.ownSaveDcAuto"
                   :auto-value="casterSaveDc"
+                />
+
+                <UCheckbox
+                  v-model="ignoresCover"
+                  class="col-span-2"
+                  :label="SPELL_FORM_LABELS.ignoresCover"
+                  :description="SPELL_FORM_LABELS.ignoresCoverHint"
                 />
               </div>
             </FormSection>

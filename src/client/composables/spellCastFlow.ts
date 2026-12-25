@@ -1457,6 +1457,7 @@ export function settleSpellProjectileAttack(
           attackModifier: rollContext.attackModifier,
           rollMode: rollContext.rollMode,
           bonusDiceFormulasByTarget: rollContext.bonusDiceFormulasByTarget,
+          coverChoice: rollContext.coverChoice,
           attackType,
         },
         bonusDamageParts: projectileBonusParts,
@@ -1824,6 +1825,8 @@ export function openSpellCastWindow(
               )
           : undefined,
       incomingAttackType: attackType,
+      spellAttack: attackType !== undefined,
+      ignoresCover: sourceSpell.ignoresCover,
       isHealing: spellIsHealing(sourceSpell),
       damageType: getSpellPrimaryDamageType(sourceSpell),
       skipDamageApplication: plan.needsTargetResolution,

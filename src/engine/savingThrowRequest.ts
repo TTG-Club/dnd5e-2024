@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { isCreatureEntity } from '@vtt/shared';
 
 import { isAbilityType, isCreatureCategory } from './consts.js';
+import { GRANTED_COVERS } from './cover.js';
 import { EFFECT_TRIGGER_SAVE_MODES } from './effectTriggerTypes.js';
 import { SAVE_TYPE_LABELS } from './spellTypes.js';
 
@@ -190,6 +191,11 @@ export const savingThrowRequestPayloadSchema = z.object({
    * условием `source.damageType`
    */
   sourceDamageTypes: z.array(z.string()).optional().catch(undefined),
+  /**
+   * Укрытие цели от источника: сцену и точку, откуда бьют, знает инициатор, а
+   * прибавку к своему спасброску Ловкости считает адресат
+   */
+  cover: z.enum(GRANTED_COVERS).optional().catch(undefined),
 });
 
 /** Нагрузка запроса спасброска (форма — `savingThrowRequestPayloadSchema`) */

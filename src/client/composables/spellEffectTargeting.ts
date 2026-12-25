@@ -67,6 +67,7 @@ function serializeEffectCastDefinition(spell: Spell): string {
     autoHit: spell.autoHit,
     saveType: spell.saveType,
     saveEffect: spell.saveEffect,
+    ignoresCover: spell.ignoresCover,
     scaling: spell.scaling,
     cantripScalingTiers: spell.cantripScalingTiers,
     // Нет эффектов и пустой список — одно и то же: выгрузка компендиума пустой

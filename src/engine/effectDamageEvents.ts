@@ -100,6 +100,7 @@ import {
   EVENT_DAMAGE_TYPE_TOKEN,
 } from './formulaTokens.js';
 import { resolveEntityCurrentHp } from './hitPoints.js';
+import { withSaveCover } from './sceneCover.js';
 import { listChoiceCandidates } from './triggerChoice.js';
 import {
   isTriggerConditionMet,
@@ -710,6 +711,7 @@ function runTriggerEventSource(
     surroundings: options.surroundings,
     moveToken: options.moveToken,
     moveArea: options.moveArea,
+    cover: options.cover,
     movementOffset: eventData.movement?.offset,
   };
 
@@ -830,7 +832,7 @@ function runTriggerEventSource(
  * @param subject - субъект: на нём эффект
  * @param recipient - получатель
  * @param subjectSource - срабатывание с источником, как его видит субъект
- * @param eventData - данные события
+ * @param triggerEventData - данные события
  * @param options - с чем прогоняются события
  * @param result - общий итог (пополняется)
  * @param continuation - что делать после ответа игрока
@@ -840,12 +842,22 @@ function settleTriggerForRecipient(
   subject: DnDSceneEntity,
   recipient: DnDSceneEntity,
   subjectSource: EffectTriggerSource,
-  eventData: TriggerEventData,
+  triggerEventData: TriggerEventData,
   options: TriggerEventOptions,
   result: DamageEventsResult,
   continuation?: DamageEventsContinuation,
 ): 'settled' | 'deferred' {
   const { requestRoll } = options;
+
+  // Другому эффект приходит от субъекта — укрыться можно от него; самому
+  // субъекту укрываться от своего же эффекта не за чем
+  const eventData = withSaveCover(
+    triggerEventData,
+    options.cover,
+    recipient === subject
+      ? undefined
+      : { kind: 'entity', entityId: subject.id },
+  );
 
   // Сл формулой — по субъекту, на котором эффект, а не по бросающему
   const source = bindTriggerSourceSaveDcs(subjectSource, subject);
@@ -862,6 +874,7 @@ function settleTriggerForRecipient(
     surroundings: options.surroundings,
     moveToken: options.moveToken,
     moveArea: options.moveArea,
+    cover: options.cover,
     movementOffset: eventData.movement?.offset,
     collectNote: (note) => result.notes.push(note),
   };

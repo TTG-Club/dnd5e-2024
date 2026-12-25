@@ -92,6 +92,7 @@ import {
   triggerHasVariants,
 } from './effectTriggerTypes.js';
 import { bindOwnEffectFormulas } from './ownEffectFormulas.js';
+import { withSaveCover } from './sceneCover.js';
 import {
   formatTargetChoiceRequestTitle,
   readChoiceAnswer,
@@ -362,7 +363,12 @@ export function requestEntryEffect(
 
   return requestPresenceSave(
     entity,
-    buildApplySaveSpec(snapshot, effect.applySave, entity),
+    buildApplySaveSpec(
+      snapshot,
+      effect.applySave,
+      entity,
+      options.eventData?.saveCover,
+    ),
     requestRoll,
     requesterLabel,
     options,
@@ -583,6 +589,7 @@ function toTurnOptions(effectOptions: EntryEffectOptions): TurnEffectsOptions {
     surroundings: effectOptions.surroundings,
     moveToken: effectOptions.moveToken,
     moveArea: effectOptions.moveArea,
+    cover: effectOptions.cover,
   };
 }
 
@@ -1209,6 +1216,19 @@ function applyAskedTrigger(
 }
 
 /**
+ * Укрытие от источника ауры для срабатывания с вопросом: остальные данные
+ * события согласие не читает.
+ *
+ * @param eventData - данные события вопроса
+ * @returns данные только с укрытием либо `undefined`
+ */
+function pickSaveCoverData(
+  eventData: TriggerEventData | undefined,
+): TriggerEventData | undefined {
+  return eventData?.saveCover ? { saveCover: eventData.saveCover } : undefined;
+}
+
+/**
  * Срабатывание, которое спрашивает разрешения: пока человек не согласился,
  * ничего не происходит.
  *
@@ -1369,7 +1389,11 @@ export function requestTriggerAsk(
               recipients,
               effectOptions,
             )
-          : applyAskedTrigger(liveSubject, prepared.source, effectOptions);
+          : applyAskedTrigger(liveSubject, prepared.source, {
+              ...effectOptions,
+              eventData:
+                effectOptions.eventData ?? pickSaveCoverData(options.eventData),
+            });
 
         return finished(liveSubject, {
           ...outcome,
@@ -1462,8 +1486,20 @@ function settleTriggerRecipient(
       subject,
       recipient,
       source,
-      // Данные события — те же, что у броска без вопроса: Сл от урона события
-      rollTriggerSave(recipient, source, [], effectOptions.eventData),
+      // Данные события — те же, что у броска без вопроса: Сл от урона события,
+      // укрытие получателя от субъекта
+      rollTriggerSave(
+        recipient,
+        source,
+        [],
+        withSaveCover(
+          effectOptions.eventData ?? {},
+          effectOptions.cover,
+          recipient.id === subject.id
+            ? undefined
+            : { kind: 'entity', entityId: subject.id },
+        ),
+      ),
       { ...effectOptions, collectNote: (note) => notes.push(note) },
     ),
     notes,

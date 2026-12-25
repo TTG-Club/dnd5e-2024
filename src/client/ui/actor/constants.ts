@@ -35,12 +35,15 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { SheetColumnsConfig } from '../../composables/useSheetColumnWidths';
+import type { CoverChoice } from './diceRollTypes';
 
 import {
   CASTING_TIME_LABELS,
   COMPENDIUM_CLASS_KIND,
   COMPENDIUM_SPELL_KIND,
   COUNTER_RECOVERY_CHOICE_NONE,
+  COVER_BONUS,
+  COVER_DEGREE_LABELS,
   CUSTOM_SKILLS_MAX,
   DEATH_SAVE_DC,
   DEATH_SAVE_DOUBLE_FAILURE_ROLL,
@@ -1286,6 +1289,8 @@ export const SAVING_THROW_ROLL_LABELS = {
    * склонять имена персонажей неоткуда.
    */
   takeoverPrefix: 'За игрока: ',
+  /** Перед пометкой об укрытии: «Ловкости — Арт · Укрытие: наполовину (+2)» */
+  coverSeparator: ' · ',
   /** Хвост подписи броска в чате при успехе */
   successSuffix: ' ✓ Успех',
   /** Хвост подписи броска в чате при провале */
@@ -2154,6 +2159,10 @@ export const SPELL_FORM_LABELS = {
     'Полезно, если область заклинания может охватывать разную площадь '
     + '(например, облако)',
   autoHit: 'Автопопадание',
+  ignoresCover: 'Игнорирует укрытие цели',
+  ignoresCoverHint:
+    'Укрытие наполовину и на три четверти не прибавляет цели ни к спасброску, '
+    + 'ни к КД (Священное пламя). Полное укрытие действует',
   /**
    * Заголовок секции способа применения. НЕ переиспользует
    * `FORM_FIELD_LABELS.attackType` («Тип атаки» — общий с оружием и
@@ -5985,6 +5994,9 @@ export const CHOICE_REPLACEMENT_NONE = 'none';
 
 /** Подписи карточки заклинания — окна просмотра записи */
 export const SPELL_DETAIL_LABELS = {
+  /** Плитка «Укрытие цели: не помогает» */
+  cover: 'Укрытие цели',
+  ignoresCover: 'Не помогает',
   /** Заголовок окна, когда заклинания в окне ещё нет */
   fallbackTitle: 'Заклинание',
   /** Хвост подписи круга у заговора */
@@ -6153,6 +6165,24 @@ export const DICE_ROLL_LABELS = {
   rollModeDisadvantage: 'Помеха',
   /** Хвост заголовка строки причин: «Помеха» + это, дальше идут источники */
   rollModeReasonTitleSuffix: ':',
+  /** Заголовок выбора укрытия цели в окне атаки */
+  cover: 'Укрытие цели',
+  /** Кнопка «как показывает карта» */
+  coverAuto: 'По карте',
+  /** Строка под кнопками: «По карте: наполовину (+2 к КД)» */
+  coverDetectedPrefix: 'По карте: ',
+  coverBonusPrefix: ' (+',
+  coverBonusSuffix: ' к КД)',
+  /** По карте ничего не мешает */
+  coverDetectedNone: 'По карте: цель открыта',
+  /** Сцена не открыта либо фишки на ней нет */
+  coverDetectedUnknown: 'По карте не определить: нет сцены, цели или фишки',
+  /** Полное укрытие при открытом окне: цель сменили или она ушла */
+  coverDetectedTotal: 'По карте: полное укрытие — выбрать цель напрямую нельзя',
+  /** Черта атакующего: «Меткий стрелок», «Меткие заклинания» */
+  coverIgnoredSuffix: ' — эта атака его игнорирует',
+  /** Серия снарядов: у каждой цели укрытие своё */
+  coverPerTarget: 'По карте — своё у каждой цели',
   visibility: 'Кто увидит',
   visibilityAll: 'Все',
   visibilityGm: 'ГМ',
@@ -6191,6 +6221,19 @@ export const CHECK_OUTCOME_BADGES = {
   fail: { label: 'Провал', accent: 'error' },
   autoFail: { label: 'Автопровал', accent: 'error' },
 } as const satisfies Record<string, ChatBadge>;
+
+/**
+ * Кнопки выбора укрытия в окне атаки. Полного нет: за ним цель не выбирают.
+ */
+export const COVER_CHOICE_OPTIONS: ReadonlyArray<{
+  value: CoverChoice;
+  label: string;
+}> = [
+  { value: 'auto', label: DICE_ROLL_LABELS.coverAuto },
+  { value: 'none', label: COVER_DEGREE_LABELS.none },
+  { value: 'half', label: `½ (+${COVER_BONUS.half})` },
+  { value: 'threeQuarters', label: `¾ (+${COVER_BONUS.threeQuarters})` },
+];
 
 /**
  * Значок и цвет строки «откуда режим броска»: преимущество — как кнопка

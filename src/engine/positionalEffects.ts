@@ -12,6 +12,7 @@
 
 import type {
   CustomArea,
+  Drawing,
   GridSettings,
   SceneFloor,
   SceneStructure,
@@ -32,6 +33,7 @@ import type { TriggerSourcePreparer } from './effectPay.js';
 import type { EffectTriggerSource } from './effectTriggerRunner.js';
 import type { SceneSight } from './sceneSight.js';
 import type { ChoiceCandidateOptions } from './triggerChoice.js';
+import type { TriggerEventData } from './triggerConditions.js';
 import type {
   EntryEffectOptions,
   EntryEffectResult,
@@ -87,6 +89,7 @@ import {
   triggerHasVariants,
 } from './effectTriggerTypes.js';
 import { buildTriggerUsageScope } from './effectTriggerUsage.js';
+import { createSceneCover, withSaveCover } from './sceneCover.js';
 import { buildLevelModel, resolveDndEntitySceneHeight } from './sceneLevels.js';
 import { listChoiceCandidates } from './triggerChoice.js';
 import {
@@ -301,11 +304,12 @@ export function runPresenceTriggerSources(
   const outcome = createPresenceOutcome();
   const { requestRoll, requesterLabel, effectOptions } = context;
 
-  // Данных события у входа и выхода нет — только раунд боя и свет сцены
-  const eventData = withSceneSight(
-    withCombatRound({}, context.combatRound),
-    context.sight,
-  );
+  // Данных события у входа и выхода нет — только раунд боя, свет сцены и
+  // укрытие от носителя ауры
+  const eventData: TriggerEventData = {
+    ...withSceneSight(withCombatRound({}, context.combatRound), context.sight),
+    saveCover: effectOptions.eventData?.saveCover,
+  };
 
   for (const source of sources) {
     // Вариант выбирает только человек: спросить некого — выполнять нечего
@@ -776,6 +780,8 @@ export interface AuraTriggerScene {
   tokens?: Token[];
   /** Сетка сцены */
   gridSettings?: GridSettings;
+  /** Рисунки сцены: стены, двери и окна — преграды укрытия */
+  drawings?: Drawing[];
   /** Этажи сцены (VTTG 0.9.780); нет — одноэтажная */
   floors?: SceneFloor[];
   /** Постройки этажей: контуры пола, проёмы и лестницы */
@@ -815,6 +821,8 @@ export interface AuraTriggerScene {
  *   входит в неё один раз. Набор пополняется
  * @param options.listEntitiesInArea - кто стоит в радиусе: кандидаты
  *   получателя «по выбору»
+ * @param options.isAutoCoverEnabled - считает ли мир укрытие сам: прибавка к
+ *   спасброскам Ловкости от носителя ауры
  * @returns исходы по каждой затронутой сущности (для рассылки и чата)
  */
 export function applyAuraTriggerEffects(
@@ -833,6 +841,8 @@ export function applyAuraTriggerEffects(
     sight?: SceneSight;
     alreadyEnteredAuraKeys?: Set<string>;
     listEntitiesInArea?: ChoiceCandidateOptions['listEntitiesInArea'];
+    /** Считает ли мир укрытие сам */
+    isAutoCoverEnabled?: () => boolean;
   } = {},
 ): AuraTriggerOutcome[] {
   const tokens = scene.tokens;
@@ -886,6 +896,19 @@ export function applyAuraTriggerEffects(
     return created;
   };
 
+  // Фишка в сцене ядра может стоять ещё на прежнем месте — укрытие считается
+  // по новому
+  const cover =
+    scene.drawings && options.isAutoCoverEnabled?.()
+      ? createSceneCover({
+          scene: { ...scene, gridSettings },
+          participants: tokens.map((token) => ({
+            token: token.id === movedToken.id ? movedToken : token,
+            entity: getEntity(token.actorId),
+          })),
+        })
+      : undefined;
+
   /**
    * Вход или выход сущности из одной ауры.
    *
@@ -909,6 +932,11 @@ export function applyAuraTriggerEffects(
       effectOptions: {
         ambientEffects: resolveAmbientEffects?.(targetEntity),
         activeTurnActorId: getActiveTurnActorId?.(),
+        // Аура бьёт от своего носителя — от него и укрываются
+        eventData: withSaveCover({}, cover, {
+          kind: 'token',
+          tokenId: hit.sourceTokenId,
+        }),
       },
       listEntitiesInArea,
     };

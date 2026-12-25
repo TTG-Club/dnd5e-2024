@@ -106,6 +106,8 @@ export function useSpellForm(
   /** Части урона/лечения (источник истины боевой механики) */
   const damageParts = ref<DamagePart[]>([]);
   const autoHit = ref(false);
+  /** Укрытие цели не помогает ей от этого заклинания */
+  const ignoresCover = ref(false);
 
   /** Добавить пустую часть урона */
   function addDamagePart(): void {
@@ -320,6 +322,7 @@ export function useSpellForm(
         }));
 
         autoHit.value = spell.autoHit ?? false;
+        ignoresCover.value = spell.ignoresCover ?? false;
         saveType.value = spell.saveType;
         saveEffect.value = spell.saveEffect ?? 'none';
 
@@ -431,6 +434,7 @@ export function useSpellForm(
         deliveryType.value = 'none';
         damageParts.value = [];
         autoHit.value = false;
+        ignoresCover.value = false;
         saveType.value = 'none';
         saveEffect.value = 'none';
         attackAbility.value = '';
@@ -679,6 +683,7 @@ export function useSpellForm(
       projectiles: buildProjectiles(),
       saveType: saveType.value,
       saveEffect: saveType.value !== 'none' ? saveEffect.value : undefined,
+      ignoresCover: ignoresCover.value ? true : undefined,
       attackAbility: attackAbility.value || undefined,
       attackBonus: attackBonus.value || undefined,
       saveDC: readSpellOwnSaveDC({ saveDC: saveDC.value }),
@@ -751,6 +756,7 @@ export function useSpellForm(
     addDamagePart,
     removeDamagePart,
     autoHit,
+    ignoresCover,
     saveType,
     saveEffect,
     attackAbility,

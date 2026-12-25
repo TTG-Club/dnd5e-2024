@@ -776,6 +776,8 @@ export function openCreatureSpellRoll(
     initialRollMode: spellAttackRoll?.mode ?? 'normal',
     rollModeReasons: spellAttackRoll?.reasons,
     incomingAttackType: plan.attackType,
+    spellAttack: plan.attackType !== undefined,
+    ignoresCover: spell.ignoresCover,
     damageType: getDamagePartsPrimaryType(spell.damageParts),
     isHealing,
     spellLevel: castLevel === undefined ? undefined : spell.level,

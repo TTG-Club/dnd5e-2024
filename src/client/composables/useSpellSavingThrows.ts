@@ -8,6 +8,7 @@ import type {
   ConditionRef,
   CreatureCategory,
   ForcedSaveOutcome,
+  GrantedCover,
   RollAddressee,
   SaveSourceTraits,
   SavingThrowCircumstances,
@@ -28,7 +29,9 @@ import { getEntityOwnerIds, isNeutralRollAnswer } from '@vtt/shared';
 import {
   buildAttackFormula,
   buildForcedSavingThrowResult,
+  formatCoverNote,
   formatSavingThrowRequestTitle,
+  getCoverSaveBonus,
   getNaturalD20Roll,
   hasSaveSource,
   isDndSceneEntity,
@@ -122,6 +125,11 @@ export interface SavingThrowTarget extends SaveSourceTraits {
    * Решает владелец цели — тот, кто накладывает, только разрешает.
    */
   allowWilling?: boolean;
+  /**
+   * Укрытие цели от источника: прибавка к спасброску Ловкости. Считает
+   * инициатор — он знает точку, откуда бьют; в запросе едет готовым
+   */
+  cover?: GrantedCover;
 }
 
 /**
@@ -215,6 +223,7 @@ function buildSavingThrowResult(
  * @param options.againstCondition - состояние, которого он позволяет избежать
  * @param options.againstConcentration - спасбросок концентрации
  * @param options.mode - преимущество или помеха самого спасброска
+ * @param options.cover - укрытие цели от источника
  * @returns модификатор спасброска и флаги (преимущество/помеха/автопровал)
  */
 function getActorSaveInfo(
@@ -316,7 +325,26 @@ function resolveTargetSaveInfo(target: SavingThrowTarget): ActorSaveInfo {
     sourceCreatureType: resolveTargetSourceType(target),
     sourceSpellSchool: target.sourceSpellSchool,
     sourceDamageTypes: target.sourceDamageTypes,
+    cover: target.cover,
   });
+}
+
+/**
+ * Подпись броска спасброска: что, чей и с каким укрытием — без пометки +2 и +5
+ * к спасброску взялись бы ниоткуда. Подпись получают все, имя — публичное.
+ *
+ * @param target - цель спасброска
+ * @returns подпись
+ */
+function formatTargetRollLabel(target: SavingThrowTarget): string {
+  const label = formatSavingThrowRollLabel(
+    target.ability,
+    resolvePublicEntityName(target.entity),
+  );
+
+  return target.cover && getCoverSaveBonus(target.ability, target.cover) > 0
+    ? `${label}${SAVING_THROW_ROLL_LABELS.coverSeparator}${formatCoverNote(target.cover)}`
+    : label;
 }
 
 /**
@@ -355,6 +383,7 @@ function buildRollRequestOptions(
     ...(target.sourceDamageTypes
       ? { sourceDamageTypes: target.sourceDamageTypes }
       : {}),
+    ...(target.cover ? { cover: target.cover } : {}),
   };
 
   return {
@@ -440,10 +469,7 @@ export function useSpellSavingThrows() {
 
     const title = formatSavingThrowTitle(target.ability);
 
-    const rollLabel = formatSavingThrowRollLabel(
-      target.ability,
-      resolvePublicEntityName(target.entity),
-    );
+    const rollLabel = formatTargetRollLabel(target);
 
     return openDiceRollWindow(
       {
@@ -538,7 +564,7 @@ export function useSpellSavingThrows() {
       target.dc,
     );
 
-    rollData.label = `${formatSavingThrowRollLabel(target.ability, resolvePublicEntityName(target.entity))}${
+    rollData.label = `${formatTargetRollLabel(target)}${
       result.passed
         ? SAVING_THROW_ROLL_LABELS.successSuffix
         : SAVING_THROW_ROLL_LABELS.failureSuffix

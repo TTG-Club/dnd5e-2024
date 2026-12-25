@@ -469,7 +469,10 @@ export interface TemplateLevelContext {
  */
 export function resolveTemplateOrigin(
   model: SceneVerticalModel,
-  template: MeasurementTemplate,
+  template: Pick<
+    MeasurementTemplate,
+    'originX' | 'originY' | 'floorId' | 'aboveFloor'
+  >,
 ): ScenePoint3d {
   return {
     x: template.originX,

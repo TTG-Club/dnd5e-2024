@@ -441,6 +441,7 @@ export function promptRequestedRoll(
     sourceCreatureType: payload.sourceCreatureType,
     sourceSpellSchool: payload.sourceSpellSchool,
     sourceDamageTypes: payload.sourceDamageTypes,
+    cover: payload.cover,
   };
 
   // Прямой запрос — окно броска сразу и карточка центра запросов на случай,

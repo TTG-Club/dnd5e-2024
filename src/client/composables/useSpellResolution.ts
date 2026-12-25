@@ -28,6 +28,7 @@ import type {
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
+import type { CoverChoice } from '../ui/actor/diceRollTypes';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type {
   AoeContext,
@@ -61,6 +62,7 @@ import {
   formatDamageDefenseSuffix,
   formatHpChangeValue,
   formatProjectileOutcomeLine,
+  getCoverBonus,
   getNaturalD20Roll,
   getShortDamageTypeLabel,
   getSpellDamageParts,
@@ -109,8 +111,10 @@ import {
   buildSpeakerChatOptions,
 } from './damageChatMessage';
 import { changeEntityCombatState } from './entityCombatWrite';
+import { resolveAttackCover, resolveClientSceneCover } from './sceneCover';
 import {
   buildSaveDamageDefense,
+  createSpellSaveCover,
   formatRolledPartLine,
   getPartKindLabel,
   getTargetSpellEffects,
@@ -119,6 +123,7 @@ import {
   resolveAttackerIgnoredResistances,
   withSpellActionId,
 } from './spellResolutionShared';
+import { settleCoverChoice } from './useAttackCover';
 import { useSpellDamageWithParts } from './useSpellDamageWithParts';
 import { useSpellSavingThrows } from './useSpellSavingThrows';
 import {
@@ -148,6 +153,8 @@ export interface ProjectileAttackContext {
   rollMode: AttackRollMode;
   /** Бонусы по назначенным токенам, зафиксированные до расхода эффектов; каждый луч бросает их заново. */
   bonusDiceFormulasByTarget: ReadonlyMap<string, readonly string[]>;
+  /** Укрытие из окна броска: у каждой цели по карте либо выбранное на всех */
+  coverChoice?: CoverChoice;
   /** Тип атаки для условных бонусов к AC цели (напр. +2 КД от дальнобойных) */
   attackType: 'melee' | 'ranged';
   /**
@@ -516,6 +523,7 @@ export function useSpellResolution() {
         sourceEntityId: context.casterId,
         sourceName: spell.name,
         ...describeSpellSaveSource(spell),
+        cover: createSpellSaveCover(context)(entity.id, spell.saveType),
       });
 
       finalDamage = scaleSaveDamage(
@@ -537,6 +545,7 @@ export function useSpellResolution() {
       entity,
       spellSaveDC,
       casterId: context.casterId,
+      areaTemplate: context.areaTemplate,
       // Гейт `requiresDamage` у частей эффекта: добивающая часть катается
       // только по цели, которой урон действительно достался
       damageDealt: finalDamage > 0,
@@ -949,6 +958,7 @@ export function useSpellResolution() {
     );
 
     const askedIds = new Set(saveTargets.map((entity) => entity.id));
+    const saveCover = createSpellSaveCover(context);
 
     const saves = saveAbility
       ? await resolveSavingThrowsForTargets(
@@ -961,6 +971,7 @@ export function useSpellResolution() {
             sourceEntityId: context.casterId,
             sourceName: spell.name,
             ...describeSpellSaveSource(spell),
+            cover: saveCover(entity.id, saveAbility),
           })),
         )
       : null;
@@ -991,6 +1002,7 @@ export function useSpellResolution() {
         entity,
         spellSaveDC,
         casterId: context.casterId,
+        areaTemplate: context.areaTemplate,
       });
 
       if (!effectSaves) {
@@ -1048,16 +1060,20 @@ export function useSpellResolution() {
    * своей цели с `autoSaves: false` открывается окно, у остальных бросок идёт
    * автоматически. Первые два случая асинхронны и разбираются пачкой.
    *
-   * @param context - контекст заклинания (spell, damageTotal, spellSaveDC, actors, socket)
+   * @param rawContext - контекст заклинания (spell, damageTotal, spellSaveDC, actors, socket)
    * @param aoeContext - контекст AoE (template, tokens, gridSize) — если есть шаблон
    * @param chosenTargets - цели, выбранные окном до каста; главнее выбранной цели
    * @returns массив результатов по каждой цели
    */
   function resolveSpellTargets(
-    context: SpellResolutionContext,
+    rawContext: SpellResolutionContext,
     aoeContext?: AoeContext,
     chosenTargets?: readonly SceneEntity[],
   ): SpellTargetResult[] {
+    const context: SpellResolutionContext = aoeContext
+      ? { ...rawContext, areaTemplate: aoeContext.template }
+      : rawContext;
+
     const { spell, actors } = context;
     const results: SpellTargetResult[] = [];
 
@@ -1251,6 +1267,9 @@ export function useSpellResolution() {
     let totalHits = 0;
 
     const bonusPartInputs = options.bonusDamageParts ?? [];
+
+    // Стены и фишки готовятся один раз на всю серию
+    const sceneCover = resolveClientSceneCover();
     const totalProjectiles = projectileStore.assignedProjectilesCount;
 
     let projectileNumber = 0;
@@ -1275,11 +1294,30 @@ export function useSpellResolution() {
       // и флаги (иммунитет к критам) — per-target, как в targetStore
       const targetStats = resolveActorStats(targetEntity);
 
+      const targetCover = resolveAttackCover(
+        {
+          attackerId: context.casterId,
+          attackType: 'spell',
+          target: { entityId: targetEntity.id, tokenId },
+          ignoresCover: spell.ignoresCover,
+        },
+        sceneCover,
+      );
+
+      const cover = sceneCover
+        ? settleCoverChoice(
+            attack.coverChoice ?? 'auto',
+            targetCover.degree,
+            targetCover.ignored,
+          )
+        : undefined;
+
       const targetAc =
         targetStats.armorClass
         + evaluateDefensiveACBonus(collectActiveEffects(targetEntity), {
           attackType: attack.attackType,
-        });
+        })
+        + getCoverBonus(cover);
 
       const projectiles: ProjectileOutcome[] = [];
       const rolledBonusParts: RolledSpellDamagePart[] = [];
@@ -1323,6 +1361,7 @@ export function useSpellResolution() {
           targetEntityId: targetEntity.id,
           result: attackResult,
           attackKind: 'spell',
+          cover,
           ...(totalProjectiles > 1
             ? {
                 note: `${SPELL_SUMMARY_LABELS.projectile} ${projectileNumber}/${totalProjectiles}`,

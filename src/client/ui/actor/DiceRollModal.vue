@@ -2,13 +2,14 @@
   import type { ChatBadge } from '@vtt/shared';
   import type {
     AbilityType,
+    AttackFlagCategory,
     AttackHitConsequences,
     AttackRollMode,
     AttackRollModeReasons,
+    CoveredAttackContext,
     DamageApplyResult,
     DamageHitDetails,
     DamageType,
-    DndIncomingAttackContext,
     ForcedSaveOutcome,
     IncomingAttackContext,
     RollContext,
@@ -105,6 +106,7 @@
     buildDiceNote,
     resolveAttackerIgnoredResistances,
   } from '../../composables/spellResolutionShared';
+  import { useAttackCover } from '../../composables/useAttackCover';
   import { isSneakAttackOptionSelectable } from '../../composables/useBonusDamageParts';
   import {
     dispatchAttackRollTriggers,
@@ -128,6 +130,7 @@
     SPELL_LEVEL_SUFFIX,
     WILLING_SAVE_TOTAL,
   } from './constants';
+  import CoverRollPanel from './CoverRollPanel.vue';
   import { isEscapeInNestedLayer } from './nestedLayerEscape';
   import {
     describeSneakAttackOptionBlock,
@@ -214,6 +217,14 @@
     critThreshold?: number;
     /** Тип входящей атаки для расчёта условных бонусов к AC цели (melee/ranged/spell) */
     incomingAttackType?: IncomingAttackContext['attackType'];
+    /**
+     * Атакуют заклинанием: `incomingAttackType` у него «рукопашная» или
+     * «дальнобойная», а игнорирует ли атака укрытие, решает черта для
+     * заклинаний, а не для оружия
+     */
+    spellAttack?: boolean;
+    /** Заклинание лишает цель прибавки за укрытие (`Spell.ignoresCover`) */
+    ignoresCover?: boolean;
     /**
      * Бьют безоружным ударом: условия срабатываний видят атаку
      * «безоружной», а не «оружием»
@@ -427,6 +438,8 @@
     evaluateBonusRollFormulas: undefined,
     evaluateProjectileBonusRollFormulas: undefined,
     incomingAttackType: undefined,
+    spellAttack: false,
+    ignoresCover: false,
     unarmedAttack: false,
     chatIcon: undefined,
     attackAbility: undefined,
@@ -807,23 +820,6 @@
 
   const { findCurrentDndEntity } = useWorldEntities();
 
-  /** AC цели с учётом типа входящей атаки. Реактивен к смене цели, пока модалка открыта */
-  const targetAc = computed(() => {
-    const attacker = findCurrentDndEntity(props.attackerId);
-
-    // Ядро передаёт контекст системе как есть: тип атакующего едет в нём
-    const attackContext: DndIncomingAttackContext | undefined =
-      props.incomingAttackType
-        ? {
-            ...(attacker
-              ? buildIncomingAttackContext(attacker, props.incomingAttackType)
-              : { attackType: props.incomingAttackType }),
-          }
-        : undefined;
-
-    return targetStore.getTargetDefense(attackContext);
-  });
-
   /**
    * Будет ли бросок попадания. Единая точка решения для UI и самого броска:
    * вызывающий передаёт attackModifier, если действие — атака. Цель не нужна:
@@ -833,6 +829,60 @@
   const hasAttackRoll = computed(
     () => props.attackModifier !== undefined && !props.isHealing,
   );
+
+  /** Вид атаки для укрытия: у заклинания он свой, как бы луч ни летел */
+  const coverAttackType = computed((): AttackFlagCategory | undefined => {
+    if (
+      props.incomingAttackType === undefined
+      || (!hasAttackRoll.value && props.onProjectileAttack === undefined)
+    ) {
+      return undefined;
+    }
+
+    return props.spellAttack ? 'spell' : props.incomingAttackType;
+  });
+
+  /** Укрытие цели: по карте или выбранное игроком */
+  const {
+    choice: coverChoice,
+    isEnabled: isCoverEnabled,
+    applied: appliedCover,
+    detectedText: detectedCoverText,
+  } = useAttackCover(() => ({
+    attackerId: props.attackerId,
+    attackType: coverAttackType.value,
+    ignoresCover: props.ignoresCover,
+  }));
+
+  /** Показывать ли выбор укрытия: только у атаки — и у серии снарядов тоже */
+  const showCoverSection = computed(
+    () => !props.skipRoll && isCoverEnabled.value,
+  );
+
+  /** Что показывает карта; у серии снарядов цели и укрытия разные */
+  const coverPanelText = computed(() =>
+    props.onProjectileAttack
+      ? DICE_ROLL_LABELS.coverPerTarget
+      : detectedCoverText.value,
+  );
+
+  /** AC цели с учётом типа входящей атаки и укрытия. Реактивен к смене цели, пока модалка открыта */
+  const targetAc = computed(() => {
+    const attacker = findCurrentDndEntity(props.attackerId);
+
+    // Ядро передаёт контекст системе как есть: тип атакующего едет в нём
+    const attackContext: CoveredAttackContext | undefined =
+      props.incomingAttackType
+        ? {
+            ...(attacker
+              ? buildIncomingAttackContext(attacker, props.incomingAttackType)
+              : { attackType: props.incomingAttackType }),
+            ...(appliedCover.value ? { cover: appliedCover.value } : {}),
+          }
+        : undefined;
+
+    return targetStore.getTargetDefense(attackContext);
+  });
 
   /**
    * Свой значок карточки атаки в чате (кулак безоружного удара) — как его
@@ -1412,6 +1462,7 @@
         rollType.value = props.initialRollVisibility;
         attackRollMode.value = props.initialRollMode;
         manualRollMode.value = undefined;
+        coverChoice.value = 'auto';
         currentRollModeReasons.value = props.rollModeReasons;
         applySneakAttack.value = props.sneakAttack?.defaultEnabled ?? true;
         selectedSneakAttackOptionIds.value = [];
@@ -1449,6 +1500,14 @@
       selectVariantForMode(mode);
     }
   });
+
+  // Укрытие, выбранное руками, — про прежнюю цель: у новой оно своё
+  watch(
+    () => targetStore.targetTokenId,
+    () => {
+      coverChoice.value = 'auto';
+    },
+  );
 
   // Цель сменилась при открытом окне — режим и причины считаются по новой
   // цели: «союзник рядом», невидимость и дистанция у неё свои. Цель — это
@@ -1670,6 +1729,7 @@
             + currentConditionalBonuses.value.attackBonus,
           rollMode: attackRollMode.value,
           bonusDiceFormulasByTarget,
+          coverChoice: coverChoice.value,
           attack: projectileAttack,
         });
 
@@ -1965,6 +2025,8 @@
         critThreshold: props.critThreshold,
         damageType: resolvedDamageType.value,
         attackKind: props.incomingAttackType,
+        // Без цели укрывать некого
+        cover: targetAc === null ? undefined : appliedCover.value,
         ...attackChatIcon.value,
       },
       (formula) => diceRollerStore.parseAndRoll(formula),
@@ -2458,6 +2520,8 @@
         targetFlags: target.flags,
         critThreshold: props.critThreshold,
         attackKind: props.incomingAttackType,
+        // Без цели укрывать некого
+        cover: targetAc === null ? undefined : appliedCover.value,
         ...attackChatIcon.value,
       },
       (formula) => diceRollerStore.parseAndRoll(formula),
@@ -2904,6 +2968,12 @@
               @toggle-option="toggleSneakAttackOption"
             />
           </div>
+
+          <CoverRollPanel
+            v-if="showCoverSection"
+            v-model="coverChoice"
+            :detected-text="coverPanelText"
+          />
 
           <!-- Разделитель -->
           <div

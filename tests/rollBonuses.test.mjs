@@ -338,6 +338,7 @@ it('actual cast snapshots attack dice before consumeOn and forwards them to proj
     hasSpellCast: { value: false },
     rollType: { value: 'public' },
     attackRollMode: { value: 'normal' },
+    coverChoice: { value: 'half' },
     bonusValue: { value: 0 },
     currentConditionalBonuses: { value: { attackBonus: 0, damageBonus: 0 } },
     currentBonusRollFormulas: bonuses,
@@ -349,6 +350,9 @@ it('actual cast snapshots attack dice before consumeOn and forwards them to proj
   });
 
   performRoll();
+
+  // Выбранное в окне укрытие едет в серию вместе с бонусами
+  assert.equal(received.coverChoice, 'half');
 
   assert.deepEqual(
     [...received.bonusDiceFormulasByTarget.get('target')],

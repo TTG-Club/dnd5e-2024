@@ -111,6 +111,8 @@ const bundle = await build({
               'import { refusals } from "test:host"; export const useToast = () => ({ add: (toast) => refusals.push(toast) });',
             '@/stores/targetStore':
               'export const useTargetStore = () => ({ targetTokenId: null });',
+            '@/stores/systemSettingsStore':
+              'export const useSystemSettingsStore = () => ({ getValue: () => undefined });',
             '@/stores/spellTemplateStore':
               'export const useSpellTemplateStore = () => ({});',
             '@/stores/diceRollerStore':

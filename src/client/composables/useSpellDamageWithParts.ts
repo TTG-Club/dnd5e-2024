@@ -76,6 +76,7 @@ import {
 import { changeEntityCombatState } from './entityCombatWrite';
 import {
   buildSaveDamageDefense,
+  createSpellSaveCover,
   formatTargetGateSuffix,
   getPartKindLabel,
   isSaveAbility,
@@ -355,9 +356,15 @@ export function useSpellDamageWithParts() {
     // Один ключ на все цели этого каста: «нанёс урон» срабатывает один раз.
     // Приёмы Хитрого удара едут в части Скрытой атаки — к цели они идут с
     // эффектами источника
-    const context = withSpellActionId(withPartTargetPayload(rawContext, parts));
-    const { spell, spellSaveDC, actors } = context;
     const { scene, cachedTemplate } = options;
+
+    const context: SpellResolutionContext = {
+      ...withSpellActionId(withPartTargetPayload(rawContext, parts)),
+      // Спасброски области укрываются от её точки начала
+      areaTemplate: cachedTemplate ?? rawContext.areaTemplate,
+    };
+
+    const { spell, spellSaveDC, actors } = context;
 
     // 1. Целевые сущности: заранее выбранные цели, AoE-шаблон или одиночная
     // цель (`resolveSelectedAttackTarget`)
@@ -496,6 +503,7 @@ export function useSpellDamageWithParts() {
     if (isSaveAbility(spell.saveType)) {
       const saveAbility = spell.saveType;
       const againstCondition = getSpellSaveCondition(spell);
+      const saveCover = createSpellSaveCover(context);
 
       const resolved = await resolveSavingThrowsForTargets(
         collectLandingSaveTargets().map((entity) => ({
@@ -507,6 +515,7 @@ export function useSpellDamageWithParts() {
           sourceEntityId: context.casterId,
           sourceName: spell.name,
           ...describeSpellSaveSource(spell),
+          cover: saveCover(entity.id, saveAbility),
         })),
       );
 
@@ -856,6 +865,7 @@ export function useSpellDamageWithParts() {
           entity: accumulator.entity,
           spellSaveDC,
           casterId: context.casterId,
+          areaTemplate: context.areaTemplate,
           // Тот же гейт `requiresDamage`, что и у частей самого заклинания
           damageDealt: gateOpen,
         },

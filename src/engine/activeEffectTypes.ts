@@ -2196,6 +2196,9 @@ export type EffectFlagKey =
   | 'healing.tempBlocked'
   | 'hitPoints.maxReductionBlocked'
   | 'attacksAgainst.forceCritical'
+  | 'cover.ignore.rangedAttack'
+  | 'cover.ignore.spellAttack'
+  | 'cover.ignore.spellSave'
   | 'movement.teleportBlocked'
   | 'movement.levitate'
   | 'movement.hover'
@@ -2280,6 +2283,14 @@ const BASE_EFFECT_FLAG_LABELS: Record<
     'Преимущество атак заклинаниями по этому существу',
   'attacksAgainst.spell.disadvantage':
     'Помеха атак заклинаниями по этому существу',
+
+  // Укрытие цели (`cover.ts`): полное укрытие не игнорирует никто
+  'cover.ignore.rangedAttack':
+    'Дальнобойные атаки игнорируют укрытие наполовину и на три четверти',
+  'cover.ignore.spellAttack':
+    'Атаки заклинаниями игнорируют укрытие наполовину и на три четверти',
+  'cover.ignore.spellSave':
+    'Спасброски от своих заклинаний: цель не получает прибавку за укрытие',
 
   // Проверки характеристик
   'abilityCheck.disadvantage': 'Помеха на ВСЕ проверки характеристик',

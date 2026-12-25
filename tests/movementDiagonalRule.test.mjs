@@ -57,10 +57,11 @@ describe('настройка «диагонали при движении»', ()
 
   it('список каждый раз новый — правка ответа не портит объявления', () => {
     const [first] = system.getSystemSettings();
+    const declared = first.default;
 
-    first.default = true;
+    first.default = !declared;
 
-    assert.equal(system.getSystemSettings()[0].default, false);
+    assert.equal(system.getSystemSettings()[0].default, declared);
   });
 });
 

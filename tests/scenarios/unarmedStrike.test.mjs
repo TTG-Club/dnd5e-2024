@@ -3261,6 +3261,7 @@ async function rollAttackCard(windowProps) {
     bonusValue: { value: 0 },
     currentConditionalBonuses: { value: { attackBonus: 0 } },
     attackRollMode: { value: 'normal' },
+    appliedCover: { value: undefined },
     buildAttackFormula: engine.buildAttackFormula,
     performTwoStageAttack: engine.performTwoStageAttack,
     isKnownAttackHit: engine.isKnownAttackHit,

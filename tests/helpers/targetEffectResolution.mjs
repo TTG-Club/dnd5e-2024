@@ -28,6 +28,8 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
     // У фикстур нет урона при наложении — бросать нечего
     rollEffectDamage: () => ({ damage: 0, outcome: 'normal', lines: [] }),
     stampEffectOnApply: (effect) => effect,
+    // Сцены у фикстур нет — укрываться не за чем
+    createSpellSaveCover: () => () => undefined,
     resolveSpellCastId: () => undefined,
     resolveSpellCastLevel: () => 0,
     warnUnresolvedSaveDc: () => {},

@@ -367,6 +367,12 @@
               />
 
               <DetailStat
+                v-if="spell.ignoresCover"
+                :label="SPELL_DETAIL_LABELS.cover"
+                :value="SPELL_DETAIL_LABELS.ignoresCover"
+              />
+
+              <DetailStat
                 v-if="componentsLabel"
                 :label="SPELL_DETAIL_LABELS.components"
                 :value="componentsLabel"

@@ -24,6 +24,7 @@ import type {
   ResolvedActorStats,
 } from './activeEffectTypes.js';
 import type { ConditionRef } from './conditionKeys.js';
+import type { GrantedCover } from './cover.js';
 import type { CreatureCategory } from './creatureTypes.js';
 import type { DamageDefenseOutcome } from './damageUtils.js';
 import type { RolledDiceGroup, RolledFormula } from './diceFormula.js';
@@ -38,6 +39,7 @@ import type { SceneOffset } from './forcedMovement.js';
 import type { FormulaContext } from './formulaParser.js';
 import type { SaveSourceTraits } from './saveSourceTraits.js';
 import type { ForcedSaveOutcome } from './savingThrowRequest.js';
+import type { SaveCoverResolver, SceneCover } from './sceneCover.js';
 import type { SceneSight } from './sceneSight.js';
 import type { TriggerEventData } from './triggerConditions.js';
 import type { AbilityType, DamagePart } from './types.js';
@@ -917,6 +919,11 @@ export interface SceneMoveOptions {
   moveToken?: SystemTriggerContext['moveToken'];
   /** Сдвинуть область сцены на смещение (ядро, VTTG 0.9.533+) */
   moveArea?: SystemTriggerContext['moveArea'];
+  /**
+   * Укрытие на той же сцене: спасброски Ловкости от чужого источника. Нет —
+   * расчёт выключен или стен ядро не передало
+   */
+  cover?: SceneCover;
 }
 
 /** Как прогонять периодические эффекты */
@@ -996,6 +1003,8 @@ export interface SavingThrowCircumstances extends SaveSourceTraits {
    * `source.creatureType` («Защита от зла и добра»)
    */
   sourceCreatureType?: CreatureCategory;
+  /** Укрытие бросающего от источника: прибавка к спасброску Ловкости */
+  cover?: GrantedCover;
 }
 
 /**
@@ -1054,17 +1063,23 @@ export function resolveEffectMagicCircumstances(
  * @param effect - эффект с `applySave`
  * @param applySave - его спасбросок (передаётся отдельно, чтобы не проверять
  *   наличие второй раз)
+ * @param entity - кто бросает
+ * @param saveCover - его укрытие от источника эффекта; нет — эффект не внешний
  * @returns спецификация спасброска
  */
 export function buildApplySaveSpec(
   effect: ActiveEffect,
   applySave: NonNullable<ActiveEffect['applySave']>,
   entity?: DnDSceneEntity,
+  saveCover?: SaveCoverResolver,
 ): EffectSaveSpec {
+  // «Сила или Ловкость»: бросающий берёт лучшую из названных
+  const ability = pickSaveAbility(entity, applySave);
+  const cover = entity && saveCover?.(entity, ability, isMagicalEffect(effect));
+
   return {
     effectName: effect.name,
-    // «Сила или Ловкость»: бросающий берёт лучшую из названных
-    ability: pickSaveAbility(entity, applySave),
+    ability,
     // Эффект зоны и ауры получил числа владельца при сборе — формула уже
     // число либо ждёт того, чего здесь нет
     dc: resolveSaveDc(applySave),
@@ -1074,6 +1089,7 @@ export function buildApplySaveSpec(
     ...(effect.sourceCreatureType
       ? { sourceCreatureType: effect.sourceCreatureType }
       : {}),
+    ...(cover ? { cover } : {}),
   };
 }
 

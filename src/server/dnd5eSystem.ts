@@ -16,13 +16,45 @@ import type {
   WorldConditionDefinition,
 } from '@vtt/shared/system/dnd.js';
 
+import { isRecord } from '@vtt/shared';
 import {
+  AUTO_COVER_SETTING_KEY,
   computeEntityLight,
   Dnd5eVttSystem,
   isDndSceneEntity,
+  isSettingEnabled,
   parseWorldConditionRecords,
   setWorldConditionsSource,
 } from '@vtt/shared/system/dnd.js';
+
+/** Проверенная часть API системы: чтение настроек мира */
+interface SettingsApi {
+  settings: { get: (key: string) => unknown };
+}
+
+/**
+ * Есть ли в API системы чтение настроек (`api.settings`, VTTG 1.0.95+).
+ *
+ * @param api - API системы от ядра: для контракта — непрозрачное значение
+ * @returns `true`, если настройки читаются
+ */
+function hasSettingsApi(api: unknown): api is SettingsApi {
+  return (
+    isRecord(api)
+    && isRecord(api.settings)
+    && typeof api.settings.get === 'function'
+  );
+}
+
+/**
+ * Чтение настроек мира из API системы.
+ *
+ * @param api - API системы от ядра
+ * @returns функция чтения; `null` — настроек у ядра нет
+ */
+function pickSettingReader(api: unknown): ((key: string) => unknown) | null {
+  return hasSettingsApi(api) ? (key) => api.settings.get(key) : null;
+}
 
 export class Dnd5eSystem extends Dnd5eVttSystem {
   /**
@@ -57,7 +89,33 @@ export class Dnd5eSystem extends Dnd5eVttSystem {
     return isDndSceneEntity(entity) ? computeEntityLight(entity) : undefined;
   }
 
-  override init(_api: unknown): void {
+  /**
+   * Чтение настроек мира. Ядро отдаёт его вместе с API системы, но сами
+   * значения поднимает позже запуска — поэтому хранится функция, а не снимок.
+   */
+  private readSetting: ((key: string) => unknown) | null = null;
+
+  /**
+   * Считает ли этот мир укрытие сам — по своей настройке: на сервере разом
+   * идут несколько миров.
+   *
+   * @returns `true`, если настройка включена
+   */
+  protected override isWorldAutoCoverEnabled(): boolean {
+    return isSettingEnabled(
+      AUTO_COVER_SETTING_KEY,
+      this.readSetting?.(AUTO_COVER_SETTING_KEY),
+    );
+  }
+
+  /**
+   * Запуск мира: отсюда правила узнают, включено ли автоматическое укрытие.
+   *
+   * @param api - API системы от ядра
+   */
+  override init(api: unknown): void {
+    this.readSetting = pickSettingReader(api);
+
     // eslint-disable-next-line no-console -- журнал жизненного цикла системы: другого канала у серверной части нет
     console.log(`[${this.name}] System initialized (v${this.version})`);
   }
@@ -66,6 +124,7 @@ export class Dnd5eSystem extends Dnd5eVttSystem {
     super.destroy();
     // Движок живёт дольше мира: следующий мир не должен увидеть чужие состояния
     setWorldConditionsSource(null);
+    this.readSetting = null;
 
     // eslint-disable-next-line no-console -- журнал жизненного цикла системы: другого канала у серверной части нет
     console.log(`[${this.name}] System destroyed`);

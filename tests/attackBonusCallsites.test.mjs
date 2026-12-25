@@ -746,6 +746,10 @@ it('actual projectile series rolls attack bonus per beam and preserves natural c
         activeFlags: new Set(),
       }),
       evaluateDefensiveACBonus: () => 0,
+      // Сцены для лучей у фикстуры нет — укрытия тоже
+      resolveClientSceneCover: () => undefined,
+      resolveAttackCover: () => ({ degree: undefined, ignored: false }),
+      getCoverBonus: () => 0,
       collectActiveEffects: () => [],
       buildCombatChatOptions: () => ATTACK_CARD_OPTIONS,
       SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
@@ -1078,6 +1082,10 @@ it('projectile attack bonuses follow each assigned target instead of the unrelat
       }),
       collectActiveEffects: () => [],
       evaluateDefensiveACBonus: () => 0,
+      // Сцены для лучей у фикстуры нет — укрытия тоже
+      resolveClientSceneCover: () => undefined,
+      resolveAttackCover: () => ({ degree: undefined, ignored: false }),
+      getCoverBonus: () => 0,
       buildCombatChatOptions: () => ATTACK_CARD_OPTIONS,
       SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
       chatStore: { sendMessage() {} },

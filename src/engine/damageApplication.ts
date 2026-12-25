@@ -17,6 +17,7 @@
 
 import type { ActiveEffect, EffectOrigin } from './activeEffectTypes.js';
 import type { EffectChanges } from './combatEffectChanges.js';
+import type { CoveredAttackContext } from './cover.js';
 import type { DamageHit } from './damageHits.js';
 import type {
   DamageDefenseOutcome,
@@ -24,7 +25,6 @@ import type {
   DndDamageApplyResult,
 } from './damageUtils.js';
 import type { DnDSceneEntity } from './dndEntities.js';
-import type { IncomingAttackContext } from './effectPipeline.js';
 import type {
   EffectTriggerUsageLedger,
   TriggerUsageChanges,
@@ -44,6 +44,7 @@ import {
   buildConditionActiveEffect,
   resolveEffectConditionKey,
 } from './conditionTemplates.js';
+import { getCoverBonus } from './cover.js';
 import {
   parseDamageHitDetails,
   parseDamageHits,
@@ -640,15 +641,19 @@ function resolveNextEffects(
 /**
  * Возвращает итоговый класс доспеха (КД) сущности с учётом модификаторов.
  * Если передан контекст входящей атаки — учитывает условные бонусы к КД
- * (например, Щит ловли стрел даёт +2 КД от дальнобойных атак).
+ * (например, Щит ловли стрел даёт +2 КД от дальнобойных атак) и укрытие цели.
+ *
+ * Прибавка укрытия кладётся в КД только здесь: окно атаки, снаряды и действия
+ * существ спрашивают КД одной этой функцией, и дважды она не сложится.
  *
  * @param entity - сущность-цель
- * @param attackContext - опциональный контекст входящей атаки (melee/ranged/spell)
+ * @param attackContext - опциональный контекст входящей атаки
+ *   (melee/ranged/spell) и укрытие цели от неё
  * @returns эффективное значение КД
  */
 export function getEntityArmorClass(
   entity: DnDSceneEntity,
-  attackContext?: IncomingAttackContext,
+  attackContext?: CoveredAttackContext,
 ): number {
   const stats = resolveActorStats(entity);
 
@@ -662,6 +667,8 @@ export function getEntityArmorClass(
       attackContext,
       buildResolvedFormulaContext(entity, { stats }),
     );
+
+    totalAC += getCoverBonus(attackContext.cover);
   }
 
   return totalAC;

@@ -148,7 +148,8 @@ function groupOfFlag(key: string): EffectFlagGroup {
     return 'attacksAgainst';
   }
 
-  if (key.startsWith('attack.')) {
+  // Чужое укрытие мешает своим атакам и заклинаниям — ищут его там же
+  if (key.startsWith('attack.') || key.startsWith('cover.')) {
     return 'attack';
   }
 

@@ -37,6 +37,7 @@ async function loadResolver(saves, effectSaves = new Map()) {
     targetNeedsSpellSave: () => true,
     resolveSavingThrowsForTargets: () => Promise.resolve(saves),
     getSpellSaveCondition: () => undefined,
+    createSpellSaveCover: () => () => undefined,
     isSpellRoll: () => true,
     describeSpellSaveSource: () => ({}),
     resolveEffectSaves: ({ entity }) =>

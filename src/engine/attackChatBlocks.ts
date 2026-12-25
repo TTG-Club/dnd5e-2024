@@ -25,6 +25,7 @@
 import type { ChatBadge, ChatBlock, ChatBlockRow } from '@vtt/shared';
 
 import type { ChatTarget } from './chatTargets.js';
+import type { GrantedCover } from './cover.js';
 import type {
   DamageDefenseOutcome,
   DndDamageApplyResult,
@@ -32,6 +33,7 @@ import type {
 } from './damageUtils.js';
 
 import { buildChatTargetFields } from './chatTargets.js';
+import { formatCoverNote } from './cover.js';
 import { resolveDamageTypeLabel } from './damageConstants.js';
 import { SPELL_ICON } from './spellIcon.js';
 
@@ -70,6 +72,9 @@ const ATTACK_OUTCOME_BADGES = {
 
 /** Пометка под шапкой атаки с помехой на дальней дистанции */
 const ATTACK_LONG_RANGE_NOTE = 'Помеха (дальняя дистанция)';
+
+/** Чем разделены пометки под шапкой атаки */
+const ATTACK_NOTE_SEPARATOR = ' · ';
 
 /** Подписи строк урона и лечения, значки строк лечения */
 const DAMAGE_CHAT_LABELS = {
@@ -125,6 +130,8 @@ export interface AttackChatBlockParams {
   isDisadvantage?: boolean;
   /** Своя пометка под шапкой («Снаряд 2/3») — вместо пометки о помехе */
   note?: string;
+  /** Укрытие цели: пометкой под шапкой, рядом с остальными */
+  cover?: GrantedCover;
 }
 
 /**
@@ -151,7 +158,8 @@ function resolveAttackBadge(result: AttackChatOutcome): ChatBadge | undefined {
 }
 
 /**
- * Пометка под шапкой атаки: своя либо о помехе на дальней дистанции.
+ * Пометка под шапкой атаки: своя либо о помехе на дальней дистанции, и
+ * укрытие цели. КД в ней нет — он секрет мастера.
  *
  * @param params - параметры блока атаки
  * @returns поле `note` блока или пусто
@@ -159,11 +167,15 @@ function resolveAttackBadge(result: AttackChatOutcome): ChatBadge | undefined {
 function resolveAttackNote(
   params: AttackChatBlockParams,
 ): Pick<ChatBlock, 'note'> {
-  if (params.note) {
-    return { note: params.note };
-  }
+  const ownNote =
+    params.note ?? (params.isDisadvantage ? ATTACK_LONG_RANGE_NOTE : undefined);
 
-  return params.isDisadvantage ? { note: ATTACK_LONG_RANGE_NOTE } : {};
+  const notes = [
+    ...(ownNote ? [ownNote] : []),
+    ...(params.cover ? [formatCoverNote(params.cover)] : []),
+  ];
+
+  return notes.length > 0 ? { note: notes.join(ATTACK_NOTE_SEPARATOR) } : {};
 }
 
 /**
