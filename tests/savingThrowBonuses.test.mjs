@@ -391,6 +391,28 @@ it('manual save uses the selected mode for bonus conditions and keeps user bonus
   ]);
 });
 
+it('окно спасброска подписывает прибавку укрытия — только у Ловкости', () => {
+  const noteOf = (ability, cover) => {
+    runtime.fixture.prompts.length = 0;
+
+    runtime.useSpellSavingThrows().openSavingThrowModal(
+      {
+        entity: createEntity('actor', { autoSaves: false }),
+        ability,
+        dc: 12,
+        cover,
+      },
+      { onResult() {}, onCancel() {} },
+    );
+
+    return runtime.fixture.prompts[0].props.modifierNote;
+  };
+
+  assert.equal(noteOf('dexterity', 'half'), 'Укрытие: наполовину (+2)');
+  assert.equal(noteOf('dexterity', undefined), undefined);
+  assert.equal(noteOf('constitution', 'half'), undefined);
+});
+
 it('disabled and removed Bless stop contributing and auto-fail does not roll a bonus die', () => {
   const entity = createEntity();
 

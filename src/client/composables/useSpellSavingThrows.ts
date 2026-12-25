@@ -330,6 +330,18 @@ function resolveTargetSaveInfo(target: SavingThrowTarget): ActorSaveInfo {
 }
 
 /**
+ * Пометка об укрытии, прибавка которого вошла в спасбросок.
+ *
+ * @param target - цель спасброска
+ * @returns пометка; `undefined` — укрытие спасброску не помогает
+ */
+function formatTargetCoverNote(target: SavingThrowTarget): string | undefined {
+  return target.cover && getCoverSaveBonus(target.ability, target.cover) > 0
+    ? formatCoverNote(target.cover)
+    : undefined;
+}
+
+/**
  * Подпись броска спасброска: что, чей и с каким укрытием — без пометки +2 и +5
  * к спасброску взялись бы ниоткуда. Подпись получают все, имя — публичное.
  *
@@ -342,8 +354,10 @@ function formatTargetRollLabel(target: SavingThrowTarget): string {
     resolvePublicEntityName(target.entity),
   );
 
-  return target.cover && getCoverSaveBonus(target.ability, target.cover) > 0
-    ? `${label}${SAVING_THROW_ROLL_LABELS.coverSeparator}${formatCoverNote(target.cover)}`
+  const coverNote = formatTargetCoverNote(target);
+
+  return coverNote
+    ? `${label}${SAVING_THROW_ROLL_LABELS.coverSeparator}${coverNote}`
     : label;
 }
 
@@ -491,6 +505,7 @@ export function useSpellSavingThrows() {
           ),
         actorName: target.entity.name,
         modifier: info.modifier,
+        modifierNote: formatTargetCoverNote(target),
         initialRollMode: determineRollMode(
           info.hasAdvantage,
           info.hasDisadvantage,

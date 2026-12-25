@@ -63,6 +63,7 @@ import {
   rollD20WithMode,
 } from './attackUtils.js';
 import { ABILITY_LABELS, DND_SECONDS_PER_ROUND } from './consts.js';
+import { formatCoverNote, getCoverSaveBonus } from './cover.js';
 import { resolveDamageTypeLabel } from './damageConstants.js';
 import { damageReachesTarget } from './damageTargetGate.js';
 import { settleDamageTypeChoices } from './damageTypeChoice.js';
@@ -831,6 +832,8 @@ export interface TurnSaveOutcome {
   passed: boolean;
   /** Исход засчитан без броска (успех или провал); числа тогда условные */
   forced?: ForcedSaveOutcome;
+  /** Укрытие, прибавка которого вошла в итог, — для подписи в сводке */
+  cover?: GrantedCover;
   /**
    * Спасбросок против урона каждый ход: что даёт успех. Не задан — это
    * повторный спасбросок, снимающий эффект.
@@ -1251,6 +1254,9 @@ export function rollEffectSaveWithContext(
     spec,
   );
 
+  // Автопровал прибавок не считает — подписывать нечего
+  const isAutoFail = stats.activeFlags.has(`save.autoFail.${spec.ability}`);
+
   return {
     effectName: spec.effectName,
     ability: spec.ability,
@@ -1258,7 +1264,23 @@ export function rollEffectSaveWithContext(
     roll,
     total,
     passed,
+    ...(isAutoFail ? {} : pickCountedSaveCover(spec)),
   };
+}
+
+/**
+ * Укрытие, которое помогло спасброску, — для исхода: у характеристики, которой
+ * оно не помогает, поля нет.
+ *
+ * @param spec - что бросали
+ * @returns поле `cover` либо пусто
+ */
+export function pickCountedSaveCover(
+  spec: Pick<EffectSaveSpec, 'ability' | 'cover'>,
+): Pick<TurnSaveOutcome, 'cover'> {
+  return getCoverSaveBonus(spec.ability, spec.cover) > 0
+    ? { cover: spec.cover }
+    : {};
 }
 
 /**
@@ -1828,6 +1850,9 @@ const RECURRING_DAMAGE_SAVE_STATUS: Record<
   failed: '✗ полный урон',
 };
 
+/** Перед пометкой об укрытии в строке спасброска сводки */
+const SAVE_COVER_SEPARATOR = ' · ';
+
 /** Подпись временных хитов в сводке эффектов */
 const TEMP_HP_SUMMARY_LABEL = 'временных HP';
 
@@ -2097,8 +2122,14 @@ export function formatEffectsSummary(
       ? FORCED_SAVE_SUMMARY_LABELS[save.forced]
       : `[${save.roll}] = ${save.total} vs ${save.dc}`;
 
+    // Без подписи прибавка к выпавшему взялась бы ниоткуда
+    const coverNote =
+      save.cover && !save.forced
+        ? `${SAVE_COVER_SEPARATOR}${formatCoverNote(save.cover)}`
+        : '';
+
     lines.push(
-      `${save.effectName}: спас ${abilityLabel} ${rolled} — ${formatSaveStatus(save)}`,
+      `${save.effectName}: спас ${abilityLabel} ${rolled} — ${formatSaveStatus(save)}${coverNote}`,
     );
   }
 

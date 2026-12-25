@@ -169,6 +169,82 @@ describe('спасброски, которые бросает сервер', () 
     assert.equal(rollTurnSaveBonus({ drawings: [LOW_WALL] }), open);
   });
 
+  it('сводка хода подписывает укрытие, а без него — молчит', () => {
+    const summaryOf = (walls, heroOverrides = {}) => {
+      const hero = createHero(heroOverrides);
+      const dragon = createDragon(TURN_SAVE);
+
+      return withRandom(
+        [MIDDLE_ROLL],
+        () =>
+          new engine.Dnd5eVttSystem().runTurnEffects(
+            hero,
+            'startOfTurn',
+            turnContext(hero, dragon, walls),
+          ).chatSummary,
+      );
+    };
+
+    assert.match(
+      summaryOf({ drawings: [LOW_WALL] }),
+      /спас Ловкость \[11\].* · Укрытие: наполовину \(\+2\)$/mu,
+    );
+
+    assert.doesNotMatch(summaryOf({ drawings: [] }), /Укрытие/u);
+
+    // Автопровал прибавок не считает — подпись обещала бы лишнее
+    assert.doesNotMatch(
+      summaryOf(
+        { drawings: [LOW_WALL] },
+        {
+          activeEffects: [
+            createEffect('paralyzed', { flags: ['save.autoFail.dexterity'] }),
+          ],
+        },
+      ),
+      /Укрытие/u,
+    );
+  });
+
+  it('ответ игрока подписан в сводке; засчитанный без броска — нет', () => {
+    const spec = {
+      effectName: 'Жар',
+      ability: 'dexterity',
+      dc: 12,
+      cover: 'half',
+    };
+
+    const summaryOf = (answer, overrides = {}) =>
+      engine.formatEffectsSummary(
+        'Гримли',
+        'аура',
+        [],
+        [
+          engine.readEffectSaveAnswer(
+            createHero(),
+            { ...spec, ...overrides },
+            answer,
+          ),
+        ],
+        engine.formatEntrySaveStatus,
+      );
+
+    const rolledAnswer = { roll: 11, modifier: 2, total: 13, passed: true };
+
+    assert.match(summaryOf(rolledAnswer), /Укрытие: наполовину \(\+2\)$/u);
+
+    assert.doesNotMatch(
+      summaryOf({ ...rolledAnswer, forced: 'success' }),
+      /Укрытие/u,
+    );
+
+    // Телосложению укрытие не помогает
+    assert.doesNotMatch(
+      summaryOf(rolledAnswer, { ability: 'constitution' }),
+      /Укрытие/u,
+    );
+  });
+
   it('эффект на самом герое — не внешний: укрытия от него нет', () => {
     const own = {
       activeEffects: [

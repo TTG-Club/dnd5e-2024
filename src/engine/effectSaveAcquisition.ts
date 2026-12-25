@@ -47,6 +47,7 @@ import {
 } from './savingThrowRequest.js';
 import {
   buildEffectSavingThrowContext,
+  pickCountedSaveCover,
   rollEffectSaveOutcome,
 } from './turnEffects.js';
 
@@ -267,6 +268,7 @@ export function readEffectSaveAnswer(
       total: parsed.total,
       passed: parsed.passed,
       ...(parsed.forced ? { forced: parsed.forced } : {}),
+      ...pickCountedSaveCover(spec),
     };
   }
 
@@ -293,6 +295,7 @@ export function readEffectSaveAnswer(
     roll: natural,
     total: answer.total,
     passed: !autoFail && answer.total >= spec.dc,
+    ...(autoFail ? {} : pickCountedSaveCover(spec)),
   };
 }
 

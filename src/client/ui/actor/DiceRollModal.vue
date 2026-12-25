@@ -265,6 +265,8 @@
     damageType?: string;
     /** Сложность проверки/спасброска для вывода успеха или провала */
     targetDc?: number;
+    /** Откуда прибавка, уже вошедшая в формулу: «Укрытие: наполовину (+2)» */
+    modifierNote?: string;
 
     // --- Секция каста заклинания (опционально) ---
     /** Базовый круг заклинания (0 = заговор). Если задан — показываем секцию «Круг» */
@@ -473,6 +475,7 @@
     skipRoll: false,
     criticalDamage: false,
     targetDc: undefined,
+    modifierNote: undefined,
     actorName: undefined,
     allowWilling: false,
     allowForcedOutcome: false,
@@ -2857,6 +2860,13 @@
                 }}
               </span>
             </div>
+
+            <p
+              v-if="modifierNote"
+              class="mt-1 text-sm text-muted"
+            >
+              {{ modifierNote }}
+            </p>
           </div>
 
           <!-- Бонус одной строкой (скрыт при skipRoll — самобафф без броска) -->
