@@ -21,7 +21,6 @@ import type { SheetRowStat } from '../ui/actor/sheetRowTypes';
 import type { FormulaRoller } from './serverRolls';
 
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
-import { useChatStore } from '@/stores/chatStore';
 import { generateId } from '@vtt/shared';
 import {
   applySourceDamageTypeChoices,
@@ -45,13 +44,10 @@ import {
   DAMAGE_TYPE_CHOICE_PROMPT_LABELS,
   EFFECT_VARIANT_PROMPT_MODAL,
 } from '../ui/effect/constants';
+import { sendRollText } from './rollChatText';
 import { rollPaid } from './rollRepeatOffer';
-import {
-  buildTextVisibilityOptions,
-  readRollVisibility,
-} from './rollVisibility';
 import { rollDiceOnce } from './serverDice';
-import { pickServerRollIds, rollOnServer, runRollAction } from './serverRolls';
+import { rollOnServer, runRollAction } from './serverRolls';
 
 /**
  * Подпись типа урона на выбор для листов и итога формулы: «На выбор:
@@ -295,7 +291,6 @@ export function announceDamageTypeChoices(
   picks: DamageTypeChoicePicks,
   rolled?: RolledDamageTypes,
 ): void {
-  const chatStore = useChatStore();
   const getTypeLabel = useDamageTypeLabel();
 
   const chatLabels = choices.flatMap((choice) => {
@@ -312,15 +307,9 @@ export function announceDamageTypeChoices(
   });
 
   if (chatLabels.length > 0) {
-    chatStore.sendMessage(
+    sendRollText(
       `${sourceName}${DAMAGE_TYPE_CHOICE_PROMPT_LABELS.chatSeparator}${chatLabels.join(DAMAGE_TYPE_CHOICE_PROMPT_LABELS.chatJoiner)}`,
-      'text',
-      undefined,
-      undefined,
-      {
-        ...buildTextVisibilityOptions(readRollVisibility(chatStore)),
-        ...pickServerRollIds(rolled?.rolls ?? []),
-      },
+      { rolls: rolled?.rolls },
     );
   }
 }
@@ -446,6 +435,11 @@ export function runWithDamageTypeChoices<
     proceed(applySourceDamageTypeChoices(source, picks));
   };
 
+  /**
+   * Выбор человека сделан: случайные типы бросает сервер, и действие идёт.
+   *
+   * @param picked - что выбрал бросающий
+   */
   const finish = (picked: DamageTypeChoicePicks): void => {
     if (randomChoices.length === 0) {
       settle(picked);

@@ -149,6 +149,66 @@ export interface ProjectileVolley {
 }
 
 /**
+ * Бросок попадания по цели: КД с условными защитными бонусами (напр. +2 КД
+ * от дальнобойных) и укрытием, флаги (иммунитет к критам).
+ *
+ * @param input - заклинание, заклинатель и бросок атаки
+ * @param entity - цель
+ * @param tokenId - её фишка
+ * @param sceneCover - стены и фишки сцены; нет — укрытие не считается
+ * @returns бросок; снаряды попадают сами — `undefined`
+ */
+function aimAt(
+  input: ProjectileVolleyInput,
+  entity: DnDSceneEntity,
+  tokenId: string,
+  sceneCover: ReturnType<typeof resolveClientSceneCover>,
+): ProjectileAim | undefined {
+  const { spell, casterId, attack } = input;
+
+  if (!attack) {
+    return undefined;
+  }
+
+  const targetStats = resolveActorStats(entity);
+
+  const targetCover = resolveAttackCover(
+    {
+      attackerId: casterId,
+      attackType: 'spell',
+      target: { entityId: entity.id, tokenId },
+      ignoresCover: spell.ignoresCover,
+    },
+    sceneCover,
+  );
+
+  const cover = sceneCover
+    ? settleCoverChoice(
+        attack.coverChoice ?? 'auto',
+        targetCover.degree,
+        targetCover.ignored,
+      )
+    : undefined;
+
+  return {
+    attackFormula: buildAttackFormula(
+      attack.attackModifier,
+      attack.rollMode,
+      attack.bonusDiceFormulasByTarget.get(tokenId) ?? [],
+    ),
+    attackModifier: attack.attackModifier,
+    targetAc:
+      targetStats.armorClass
+      + evaluateDefensiveACBonus(collectActiveEffects(entity), {
+        attackType: attack.attackType,
+      })
+      + getCoverBonus(cover),
+    targetFlags: targetStats.activeFlags,
+    cover,
+  };
+}
+
+/**
  * Составляет план залпа по назначенным сейчас целям. Назначение не трогает: его
  * снимает применение.
  *
@@ -158,7 +218,7 @@ export interface ProjectileVolley {
 export function planProjectileVolley(
   input: ProjectileVolleyInput,
 ): ProjectileVolleyPlan | null {
-  const { spell, casterId, damageFormula, attack } = input;
+  const { spell, damageFormula, attack } = input;
   const projectileStore = useProjectileStore();
   const scene = useWorldStore().currentScene;
 
@@ -175,60 +235,6 @@ export function planProjectileVolley(
   // Стены и фишки готовятся один раз на весь залп
   const sceneCover = attack ? resolveClientSceneCover() : undefined;
 
-  /**
-   * Бросок попадания по цели: КД с условными защитными бонусами (напр. +2 КД
-   * от дальнобойных) и укрытием, флаги (иммунитет к критам).
-   *
-   * @param entity - цель
-   * @param tokenId - её фишка
-   * @returns бросок; снаряды попадают сами — `undefined`
-   */
-  const aimAt = (
-    entity: DnDSceneEntity,
-    tokenId: string,
-  ): ProjectileAim | undefined => {
-    if (!attack) {
-      return undefined;
-    }
-
-    const targetStats = resolveActorStats(entity);
-
-    const targetCover = resolveAttackCover(
-      {
-        attackerId: casterId,
-        attackType: 'spell',
-        target: { entityId: entity.id, tokenId },
-        ignoresCover: spell.ignoresCover,
-      },
-      sceneCover,
-    );
-
-    const cover = sceneCover
-      ? settleCoverChoice(
-          attack.coverChoice ?? 'auto',
-          targetCover.degree,
-          targetCover.ignored,
-        )
-      : undefined;
-
-    return {
-      attackFormula: buildAttackFormula(
-        attack.attackModifier,
-        attack.rollMode,
-        attack.bonusDiceFormulasByTarget.get(tokenId) ?? [],
-      ),
-      attackModifier: attack.attackModifier,
-      targetAc:
-        targetStats.armorClass
-        + evaluateDefensiveACBonus(collectActiveEffects(entity), {
-          attackType: attack.attackType,
-        })
-        + getCoverBonus(cover),
-      targetFlags: targetStats.activeFlags,
-      cover,
-    };
-  };
-
   const targets = [...projectileStore.assignedTargets].flatMap(
     ([tokenId, count]): PlannedTarget[] => {
       const sceneToken = scene.tokens.find((token) => token.id === tokenId);
@@ -242,7 +248,7 @@ export function planProjectileVolley(
         return [];
       }
 
-      const aim = aimAt(entity, tokenId);
+      const aim = aimAt(input, entity, tokenId, sceneCover);
 
       return [{ entity, count, ...(aim ? { aim } : {}) }];
     },

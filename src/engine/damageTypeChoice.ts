@@ -27,7 +27,7 @@ import type { DamageTypeChoice } from './formulaTokens.js';
 import type { DamagePart } from './types.js';
 
 import { listCreatureDamageAlternatives } from './creatureDamageAlternatives.js';
-import { toRandomValue } from './diceFormula.js';
+import { formatDiceTerm, toRandomValue } from './diceFormula.js';
 import { listTriggerBranches } from './effectTriggerTypes.js';
 import {
   damageTypeChoiceKey,
@@ -37,9 +37,6 @@ import {
   uniqueDamageTypeChoices,
 } from './formulaTokens.js';
 import { mapTriggerDamageParts } from './triggerDamageParts.js';
-
-/** Начало формулы кости случайного типа урона */
-const DAMAGE_TYPE_DIE_PREFIX = '1к';
 
 /** Итог выбора: ключ типа на выбор ({@link damageTypeChoiceKey}) → тип урона */
 export type DamageTypeChoicePicks = ReadonlyMap<string, string>;
@@ -371,7 +368,7 @@ export function rollDamageTypeChoice(
  */
 export function getDamageTypeDie(choice: DamageTypeChoice): string | undefined {
   return choice.options.length > 1
-    ? `${DAMAGE_TYPE_DIE_PREFIX}${choice.options.length}`
+    ? formatDiceTerm({ count: 1, sides: choice.options.length })
     : undefined;
 }
 

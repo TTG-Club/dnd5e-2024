@@ -121,7 +121,6 @@
   import {
     createResumableRolls,
     reportRollFailure,
-    ROLL_REFUSED_WINDOW_LABELS,
     rollOnServer,
     RollRefusedError,
     runRollAction,
@@ -146,6 +145,7 @@
     DICE_ROLL_REFUSAL_ICON,
     ROLL_ACTION_ID_PREFIX,
     ROLL_MODE_REASON_STYLES,
+    ROLL_REFUSED_WINDOW_LABELS,
     ROLL_SWITCH_BUTTON_STYLES,
     ROLL_SWITCH_GRID_CLASSES,
     ROLL_SWITCH_TRIPLE_COUNT,
@@ -1838,8 +1838,8 @@
     const bonusDiceFormulas = rollsHere ? currentBonusRollFormulas.value : [];
     const parts = rollsHere ? collectRollParts() : [];
 
-    // Итога никто не увидит (автопопадающие снаряды катятся разбором) — бросок
-    // пришёл бы мастеру как бросок без карточки
+    // Итога никто не увидит (снаряды без броска попадания бросает
+    // `planCastDice`) — бросок пришёл бы мастеру как бросок без карточки
     const isDiscarded = props.skipChatMessage && !props.onCheckRoll;
 
     const rollsAttack = rollsHere && hasAttackRoll.value;

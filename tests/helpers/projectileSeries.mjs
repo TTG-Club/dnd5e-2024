@@ -12,6 +12,7 @@ export const PUBLIC_VISIBILITY = { isPrivateRoll: false, isGmOnlyRoll: false };
 
 /** Функции, через которые идёт залп: от плана до применения */
 const VOLLEY_HANDLERS = [
+  [VOLLEY_PATH, 'aimAt'],
   [VOLLEY_PATH, 'planProjectileVolley'],
   [VOLLEY_PATH, 'buildRolledBonusPart'],
   [VOLLEY_PATH, 'rollBonusPartTypes'],

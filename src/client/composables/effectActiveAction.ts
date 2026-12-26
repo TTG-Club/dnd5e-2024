@@ -22,7 +22,8 @@ import {
 
 import { recordEntityActionSpend } from './actionSpend';
 import { placeAreaTemplate } from './areaTemplateTargets';
-import { choosePayOptions, warnPayShortfall } from './effectPayChoice';
+import { choosePayOptions } from './effectPayChoice';
+import { warnPayShortfall } from './effectPaySettlement';
 import { refuseWhilePaused } from './pauseLock';
 import { isRepeatedPress } from './serverDice';
 import { refuseWhileSheetEditing } from './sheetEditLock';

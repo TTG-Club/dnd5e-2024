@@ -347,6 +347,17 @@ export interface CastFailureOutcome {
 }
 
 /**
+ * Бросок на шанс провала в скобках: « (к100: 12 при шансе провала 25 %)».
+ *
+ * @param check - проверка
+ * @param roll - что выпало на к100
+ * @returns приписка к строке чата
+ */
+function formatChanceRoll(check: CastFailureCheck, roll: number): string {
+  return `${CAST_FAILURE_MESSAGE_LABELS.chancePrefix}${roll}${CAST_FAILURE_MESSAGE_LABELS.chanceMiddle}${check.chance ?? 0}${CAST_FAILURE_MESSAGE_LABELS.chanceSuffix}`;
+}
+
+/**
  * Строка чата о проваленном касте.
  *
  * @param casterName - имя заклинателя
@@ -363,10 +374,7 @@ export function formatCastFailureMessage(
 ): string {
   const { check, roll, saveTotal } = outcome;
 
-  const chanceDetail =
-    roll === undefined
-      ? ''
-      : `${CAST_FAILURE_MESSAGE_LABELS.chancePrefix}${roll}${CAST_FAILURE_MESSAGE_LABELS.chanceMiddle}${check.chance ?? 0}${CAST_FAILURE_MESSAGE_LABELS.chanceSuffix}`;
+  const chanceDetail = roll === undefined ? '' : formatChanceRoll(check, roll);
 
   const saveDetail =
     saveTotal === undefined || !check.save
@@ -396,7 +404,7 @@ export function formatCastChancePassedMessage(
   check: CastFailureCheck,
   roll: number,
 ): string {
-  return `${casterName}${CAST_FAILURE_MESSAGE_LABELS.middle}${spellName}${CAST_FAILURE_MESSAGE_LABELS.passed}${check.sourceName}${CAST_FAILURE_MESSAGE_LABELS.chancePrefix}${roll}${CAST_FAILURE_MESSAGE_LABELS.chanceMiddle}${check.chance ?? 0}${CAST_FAILURE_MESSAGE_LABELS.chanceSuffix}.`;
+  return `${casterName}${CAST_FAILURE_MESSAGE_LABELS.middle}${spellName}${CAST_FAILURE_MESSAGE_LABELS.passed}${check.sourceName}${formatChanceRoll(check, roll)}.`;
 }
 
 /** Что правило о потерянной ячейке читает у заклинания */

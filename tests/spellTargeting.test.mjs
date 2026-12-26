@@ -964,6 +964,12 @@ async function loadCastWindow(overrides) {
     ports,
   );
 
+  ports.castWithoutWindow = await loadHandler(
+    FLOW_PATH,
+    'castWithoutWindow',
+    ports,
+  );
+
   return loadHandler(FLOW_PATH, 'openSpellCastWindow', ports);
 }
 

@@ -11,9 +11,10 @@
     HitPointMethod,
   } from '@vtt/shared/system/dnd.js';
 
-  import { computed, ref } from 'vue';
+  import { computed } from 'vue';
 
   import { useChatStore } from '@/stores/chatStore';
+  import { formatDiceTerm } from '@vtt/shared/system/dnd.js';
 
   import {
     readRollVisibility,
@@ -24,6 +25,7 @@
     rollOnServer,
     runRollAction,
   } from '../../../../composables/serverRolls';
+  import { useRollLock } from '../../../../composables/useRollLock';
   import {
     CLASS_WIZARD_LABELS,
     DICE_ROLL_DEFAULT_BUTTON,
@@ -96,10 +98,12 @@
     });
   }
 
-  /** Сервер ещё бросает: второй щелчок дал бы второй бросок на выбор */
-  const isRolling = ref(false);
+  const { isRolling, runLocked } = useRollLock();
 
-  const hitDieFormula = computed(() => `1к${props.classDefinition.hitDie}`);
+  /** Кость хитов класса: «1к8» */
+  const hitDieFormula = computed(() =>
+    formatDiceTerm({ count: 1, sides: props.classDefinition.hitDie }),
+  );
 
   /** «Бросок хитов (Воин, 3 ур.)» */
   const hitDieRollTitle = computed(
@@ -112,25 +116,15 @@
    * мастер мог перейти к другому классу или уровню, а бросок — про прежний.
    */
   async function rollHitDie(): Promise<void> {
-    if (isRolling.value) {
-      return;
-    }
-
-    isRolling.value = true;
-
     const formula = hitDieFormula.value;
     const title = hitDieRollTitle.value;
     const visibility = readRollVisibility(chatStore);
 
-    try {
-      const rollData = await rollOnServer(formula, title);
+    const rollData = await rollOnServer(formula, title);
 
-      withRollVisibility(chatStore, visibility, () =>
-        showHitDieRoll(title, formula, rollData),
-      );
-    } finally {
-      isRolling.value = false;
-    }
+    withRollVisibility(chatStore, visibility, () =>
+      showHitDieRoll(title, formula, rollData),
+    );
   }
 
   /**
@@ -159,7 +153,7 @@
 
   /** Щелчок по кнопке броска: отказ сервера показан уведомлением */
   function handleHitDieRoll(): void {
-    runRollAction(rollHitDie());
+    runRollAction(runLocked(rollHitDie));
   }
 
   /** Обработка ручного ввода значения ХП */

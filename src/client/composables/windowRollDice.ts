@@ -22,6 +22,7 @@ import type { SpellDamagePartInput } from './spellResolutionShared';
 
 import {
   createRollReplay,
+  formatDiceTerm,
   raiseDiceToMinimum,
   rerollLowDice,
   resolveCriticalDamageFormula,
@@ -31,7 +32,6 @@ import {
   toRollerFormula,
 } from '@vtt/shared/system/dnd.js';
 
-import { SINGLE_DIE_PREFIX } from '../ui/actor/constants';
 import { rollDamageTypeChoices } from './damageTypeChoice';
 import { pickServerRollIds } from './serverRolls';
 import { buildDiceNote } from './spellResolutionShared';
@@ -87,7 +87,7 @@ function buildRolledPart(
     rollData.total,
     rollData.dice,
     part.rerollAtMost,
-    (sides) => replay(`${SINGLE_DIE_PREFIX}${sides}`).total,
+    (sides) => replay(formatDiceTerm({ count: 1, sides })).total,
   );
 
   const dice = raiseDiceToMinimum(
@@ -152,7 +152,7 @@ export async function rollWindowParts(
     parts.map((part, index) =>
       Promise.all(
         listLowDieSides(rolls[index], part.rerollAtMost).map((sides) =>
-          roll(`${SINGLE_DIE_PREFIX}${sides}`),
+          roll(formatDiceTerm({ count: 1, sides })),
         ),
       ),
     ),

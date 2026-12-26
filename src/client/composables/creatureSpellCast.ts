@@ -123,6 +123,7 @@ import {
   validateProjectileTargets,
 } from './spellEffectTargeting';
 import {
+  createTemplateDiscard,
   discardSpellTemplate,
   rememberCastRoll,
 } from './spellResolutionShared';
@@ -625,11 +626,11 @@ export function startCreatureSpellDamageRoll(
  * @param placement - группа, из которой идёт каст
  * @param sourceKey - источник действия: окно встаёт на место прежнего окна
  *   того же заклинания
- * @param commitCastStart - каст состоялся: вызывающий тратит ход и
- *   применение; `false` — тратить не из чего, каста не будет. У каста с окном
- *   зовётся броском окна, у каста без окна — сразу и ДО доведения каста:
- *   запись заряда — полная запись сущности, и после доведения она вернула бы
- *   серверу эффекты из стора — прежнюю метку концентрации вместо новой
+ * @param commitCastStart - чем каст платит: `check` — есть ли ещё из чего,
+ *   `spend` — ход и применение. У каста с окном их зовёт бросок окна, у каста
+ *   без окна — само применение, ДО доведения каста: запись заряда — полная
+ *   запись сущности, и после доведения она вернула бы серверу эффекты из стора
+ *   — прежнюю метку концентрации вместо новой
  * @param effectTargets - цели, выбранные окном до каста
  * @returns `true` — окно открылось или каст применён сразу
  */
@@ -712,11 +713,7 @@ export function openCreatureSpellRoll(
   // тип урона на выбор спросит плашка
   if (plan.window !== 'roll') {
     /** Каста не будет: шаблон с карты убирается */
-    const discardTemplate = (): void => {
-      if (templateId) {
-        discardSpellTemplate(templateId);
-      }
-    };
+    const discardTemplate = createTemplateDiscard(templateId);
 
     runWithDamageTypeChoices(
       setup.pseudoSpell,

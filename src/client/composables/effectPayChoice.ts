@@ -14,28 +14,21 @@
  * сохранением сущности — и ДО наложения эффектов: полное сохранение, пришедшее
  * вторым, вернуло бы эффекты прежними.
  *
- * Каст платит не здесь, а вместе с ходом и ячейкой ({@link DeferredPay}):
- * закрытое окно ничего не стоит. Кости Хитов, чью сумму читают формулы, бросает
- * кнопка окна — первыми среди его кубиков, и сумма подставляется в остальные.
- * До нажатия их не видно, а выпавшие, но не оплаченные помнятся
- * (`unpaidHitDice.ts`): ни закрыть окно, ни перезагрузить страницу ради новых
- * костей нельзя.
+ * Каст платит не здесь, а вместе с ходом и ячейкой ({@link DeferredPay},
+ * `deferredPay.ts`). Само списание — `effectPaySettlement.ts`.
  */
 
 import type { ChatSendOptions } from '@vtt/shared';
 import type {
-  DiceFormulaTerm,
   DnDSceneEntity,
   EffectPaid,
-  EffectPay,
   PaidSource,
-  PayContext,
-  PayOption,
   PayPlan,
-  PaySettlement,
   SelfTriggerReport,
 } from '@vtt/shared/system/dnd.js';
 
+import type { DeferredPay } from './deferredPay';
+import type { EffectPayRequest, LivePay } from './effectPaySettlement';
 import type { ServerDiceGroups } from './serverDice';
 
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
@@ -45,15 +38,11 @@ import {
   bindSourcePaid,
   collectSourcePay,
   defaultPayPicks,
-  formatDiceFormula,
   formatSelfTriggerReport,
-  listPayHitDiceRolls,
   payNeedsChoice,
   payUsesCastLevel,
   PENDING_PAID_FIELDS,
   planEffectPay,
-  resolvePublicEntityName,
-  settleEffectPay,
   sheetResourcesDiffer,
   usesPaidHitDiceRoll,
   withSheetResources,
@@ -64,86 +53,24 @@ import {
   EFFECT_PAY_PROMPT_LABELS,
   EFFECT_PAY_PROMPT_MODAL,
 } from '../ui/effect/payLabels';
-import { refuseAction } from './actionRefusal';
 import { askCastLevel } from './castLevelPrompt';
 import { DAMAGE_CHAT_OPTIONS } from './damageChatMessage';
+import { deferPay } from './deferredPay';
 import {
-  sendComputedCombatState,
-  sendTriggerUsageSpend,
-} from './entityCombatWrite';
+  commitPaySettlement,
+  isSameHitDice,
+  NO_PAID_HIT_DICE,
+  payHitDiceKey,
+  resolveLivePay,
+  rollPayHitDice,
+  settleLivePay,
+  warnPayShortfall,
+} from './effectPaySettlement';
+import { sendComputedCombatState } from './entityCombatWrite';
 import { changeEntitySheet } from './entitySheetWrite';
 import { rollPaid } from './rollRepeatOffer';
-import {
-  buildTextVisibilityOptions,
-  readRollVisibility,
-} from './rollVisibility';
-import { rollDiceGroupsOnServer, runWithServerDice } from './serverDice';
-import { pickServerRollIds } from './serverRolls';
-import {
-  forgetPaidHitDice,
-  isHitDiceUnpaid,
-  rollUnpaidHitDice,
-} from './unpaidHitDice';
-import { useWorldEntities } from './useWorldEntities';
-
-/** Что и чем оплачивают */
-export interface EffectPayRequest {
-  /** Кто платит — актуальная запись мира */
-  payer: DnDSceneEntity;
-  /** Цена */
-  pay: EffectPay;
-  /** За что платят: заклинание, умение, предмет — для плашки и чата */
-  sourceName: string;
-  /** Круг каста, предмет-источник и нужен ли бросок костей */
-  context?: PayContext;
-  /**
-   * Запись платящего после оплаты. Нет — обычным сохранением сущности мира;
-   * лист передаёт свою запись, чтобы его сохранение не затёрло оплату, а
-   * применение — чтобы тем же сохранением ушёл и прежний расход источника.
-   */
-  commit?: (paidPayer: DnDSceneEntity) => void;
-  /** Продолжение само решит, когда платить: получит {@link DeferredPay} */
-  canDefer?: boolean;
-  /**
-   * Можно ли ещё платить — после костей цены, прямо перед списанием: пока
-   * сервер бросал, игру могли поставить на паузу. Причину отказа говорит сам
-   */
-  canSettle?: () => boolean;
-  /** Чем источник отличается от других с тем же названием */
-  sourceId?: string;
-}
-
-/** Кости Хитов цены, чью сумму читают формулы действия */
-export interface PendingPayDice {
-  /** Что стоит в формуле до броска: «сумма 2к6 (Кости Хитов)» */
-  label: string;
-  /**
-   * Бросает кости либо отдаёт выпавшие раньше.
-   *
-   * @throws RollRefusedError - сервер отказал
-   */
-  roll: () => Promise<EffectPaid>;
-}
-
-/**
- * Цена, выбранная, но ещё не списанная: каст платит её вместе с ходом и
- * ячейкой, когда кубики окна выпали.
- */
-export interface DeferredPay {
-  /**
-   * Платящий после списания — по свежему листу: по нему проверяют, хватает ли
-   * остального (ячейки каста). `null` — платить уже нечем или цена стала другой;
-   * причина сказана
-   */
-  preview: () => DnDSceneEntity | null;
-  /** Списывает цену и пишет в чат, что потрачено */
-  spend: () => void;
-  /**
-   * Кости, которые каст бросает до списания: сумма нужна его формулам. Нет —
-   * цена известна и так
-   */
-  dice?: PendingPayDice;
-}
+import { runWithServerDice } from './serverDice';
+import { forgetPaidHitDice } from './unpaidHitDice';
 
 /** Продолжение оплаченного действия */
 type PaidProceed = (
@@ -159,64 +86,6 @@ type ServerRollMarks = Pick<ChatSendOptions, 'serverRollIds'>;
 export interface PayableSource extends PaidSource {
   id?: string;
   name: string;
-}
-
-/**
- * Предупреждает, что цена не по карману.
- *
- * @param sourceName - за что платят
- * @param shortfall - чего не хватает
- */
-export function warnPayShortfall(sourceName: string, shortfall: string): void {
-  // Цена каста списывается броском окна — причина видна и в нём
-  refuseAction(
-    `${EFFECT_PAY_PROMPT_LABELS.shortfallTitle}: ${sourceName}`,
-    shortfall,
-  );
-}
-
-/**
- * Сохраняет платящего после оплаты и пишет в чат, что потрачено.
- *
- * Ресурсы листа несёт запись листа (своя у вызывающего или общая), отметку
- * оплаты в журнале срабатываний (бесплатная кость) — боевой снимок, и шлёт
- * его только это место: разницей «платящий до оплаты → после». Дальше по
- * действию платящий идёт уже с отметкой, и следующая разница её не повторит.
- *
- * @param request - что и чем оплачивают
- * @param settlement - итог оплаты
- * @param rollMarks - отметки серверных бросков, чьи числа названы в строке
- */
-function commitPaySettlement(
-  request: EffectPayRequest,
-  settlement: PaySettlement,
-  rollMarks: ServerRollMarks,
-): void {
-  if (request.commit) {
-    request.commit(settlement.entity);
-  } else {
-    // Оплата прошла через вопросы человеку: ресурсы переносятся на свежую
-    // сущность, хиты и эффекты остаются её
-    changeEntitySheet(request.payer.id, (current) =>
-      withSheetResources(current, settlement.entity),
-    );
-  }
-
-  sendTriggerUsageSpend(request.payer, settlement.entity);
-
-  if (settlement.notes.length > 0) {
-    useChatStore().sendMessage(
-      `${resolvePublicEntityName(request.payer)}${EFFECT_PAY_PROMPT_LABELS.chatMiddle}${request.sourceName}${EFFECT_PAY_PROMPT_LABELS.chatSuffix}${settlement.notes.join(EFFECT_PAY_PROMPT_LABELS.chatJoiner)}`,
-      'text',
-      undefined,
-      undefined,
-      {
-        // Скрытый каст не выдаёт себя строкой о цене
-        ...buildTextVisibilityOptions(readRollVisibility(useChatStore())),
-        ...rollMarks,
-      },
-    );
-  }
 }
 
 /**
@@ -250,270 +119,6 @@ export function choosePayOptions(
       proceed(new Set([...fixed, ...optionIds]));
     },
   });
-}
-
-/**
- * Цена без брошенных костей: их нет или они ещё не выпали, и сумма не важна —
- * считается только то, что списывают
- */
-const NO_PAID_HIT_DICE: ServerDiceGroups = {
-  values: [],
-  createRandom: () => () => 0,
-};
-
-/**
- * Ключ костей цены: кто платит, за что, чем и какими костями.
- *
- * @param request - что и чем оплачивают
- * @param optionIds - выбранные варианты
- * @param hitDice - кости
- * @returns ключ
- */
-function payHitDiceKey(
-  request: EffectPayRequest,
-  optionIds: ReadonlySet<string>,
-  hitDice: readonly DiceFormulaTerm[],
-): string {
-  return JSON.stringify([
-    request.payer.id,
-    request.sourceId ?? request.sourceName,
-    [...optionIds].sort(),
-    hitDice,
-  ]);
-}
-
-/**
- * Бросает Кости Хитов цены на сервере. Уже выпавшие и не оплаченные не
- * перебрасываются (`unpaidHitDice.ts`).
- *
- * @param key - ключ костей
- * @param request - что и чем оплачивают
- * @param hitDice - кости
- * @returns выпавшее
- * @throws RollRefusedError - сервер отказал: запоминать нечего
- */
-function rollPayHitDice(
-  key: string,
-  request: EffectPayRequest,
-  hitDice: readonly DiceFormulaTerm[],
-): Promise<ServerDiceGroups> {
-  return rollUnpaidHitDice(key, hitDice, () =>
-    rollDiceGroupsOnServer(hitDice, request.sourceName),
-  );
-}
-
-/**
- * Те же ли это кости: черта или запас могли смениться.
- *
- * @param before - кости при выборе цены
- * @param now - кости по свежему листу
- * @returns `true`, если бросать надо то же самое
- */
-function isSameHitDice(
-  before: readonly DiceFormulaTerm[],
-  now: readonly DiceFormulaTerm[],
-): boolean {
-  return JSON.stringify(before) === JSON.stringify(now);
-}
-
-/**
- * Потраченное без суммы костей: по нему видно, та ли это цена.
- *
- * @param paid - потраченное
- * @returns запись для сравнения
- */
-function describeKnownPaid(paid: EffectPaid): string {
-  const { hitDiceRoll: _hitDiceRoll, ...known } = paid;
-
-  return JSON.stringify(known);
-}
-
-/** Разбор цены по свежему листу платящего */
-interface LivePay {
-  payer: DnDSceneEntity;
-  plan: PayPlan;
-  /** Выбранные варианты — по одному на платёж */
-  picks: PayOption[];
-  /** Кости Хитов, которые надо бросить */
-  hitDice: DiceFormulaTerm[];
-}
-
-/**
- * Разбирает цену заново по актуальному листу: пока человек выбирал, а сервер
- * бросал, ресурс могли потратить.
- *
- * @param request - что и чем оплачивают
- * @param optionIds - выбранные варианты
- * @returns разбор; платить уже нечем — `null`, предупреждение показано
- */
-function resolveLivePay(
-  request: EffectPayRequest,
-  optionIds: ReadonlySet<string>,
-): LivePay | null {
-  const payer =
-    useWorldEntities().findCurrentDndEntity(request.payer.id) ?? request.payer;
-
-  const plan = planEffectPay(payer, request.pay, request.context);
-
-  const picks = plan.prices.flatMap((entry) =>
-    entry.options.filter((option) => optionIds.has(option.id)).slice(0, 1),
-  );
-
-  if (plan.shortfall !== null || picks.length < plan.prices.length) {
-    warnPayShortfall(
-      request.sourceName,
-      plan.shortfall ?? EFFECT_PAY_PROMPT_LABELS.shortfallTitle,
-    );
-
-    return null;
-  }
-
-  return {
-    payer,
-    plan,
-    picks,
-    hitDice: listPayHitDiceRolls(payer, plan, picks, request.context),
-  };
-}
-
-/**
- * Откладывает выбранную цену до броска окна. Лист к тому времени мог измениться:
- * цена разбирается заново, и списывается ровно то, что вписано в формулы.
- *
- * @param request - что и чем оплачивают
- * @param optionIds - выбранные варианты
- * @param chosen - разбор цены при выборе
- * @param promised - потраченное, уже вписанное в формулы действия
- * @returns отложенная цена
- */
-function deferPay(
-  request: EffectPayRequest,
-  optionIds: ReadonlySet<string>,
-  chosen: LivePay,
-  promised: EffectPaid,
-): DeferredPay {
-  const { hitDice } = chosen;
-  const diceKey = payHitDiceKey(request, optionIds, hitDice);
-
-  /** Кости цены; пока не выпали — цена считается без их суммы */
-  let rolledDice = NO_PAID_HIT_DICE;
-
-  /** Бросок, который взяло это окно; нет — ещё не бросало */
-  let takenRoll: Promise<ServerDiceGroups> | undefined;
-
-  /**
-   * Свои ли ещё кости у этого окна. Второй такой же каст, нажатый, пока летели
-   * кости первого, получает тот же бросок, но платит им только один. Чужие
-   * кости отпускаются: следующее нажатие бросит новые.
-   *
-   * @returns `true`, если ими можно платить или они ещё не брошены
-   */
-  const keepsOwnDice = (): boolean => {
-    if (!takenRoll || isHitDiceUnpaid(diceKey, takenRoll)) {
-      return true;
-    }
-
-    takenRoll = undefined;
-    rolledDice = NO_PAID_HIT_DICE;
-    warnPayShortfall(request.sourceName, EFFECT_PAY_PROMPT_LABELS.diceSpent);
-
-    return false;
-  };
-
-  /**
-   * Разбирает цену по свежему листу.
-   *
-   * @returns платящий до оплаты и её итог; платить нечем — `null`
-   */
-  const settleLive = (): {
-    payer: DnDSceneEntity;
-    settlement: PaySettlement;
-  } | null => {
-    const live = resolveLivePay(request, optionIds);
-
-    if (!live) {
-      return null;
-    }
-
-    const settlement = settleEffectPay(
-      live.payer,
-      live.plan,
-      live.picks,
-      request.context,
-      rolledDice.createRandom(),
-    );
-
-    // Количество и кости цены считаются от листа: сменились — формулы уже
-    // неверны, а бросали не то
-    if (
-      !isSameHitDice(hitDice, live.hitDice)
-      || describeKnownPaid(settlement.paid) !== describeKnownPaid(promised)
-    ) {
-      warnPayShortfall(
-        request.sourceName,
-        EFFECT_PAY_PROMPT_LABELS.priceChanged,
-      );
-
-      return null;
-    }
-
-    return { payer: live.payer, settlement };
-  };
-
-  return {
-    preview: () =>
-      keepsOwnDice() ? (settleLive()?.settlement.entity ?? null) : null,
-    spend: () => {
-      const settled = settleLive();
-
-      if (settled) {
-        forgetPaidHitDice(diceKey);
-
-        commitPaySettlement(
-          { ...request, payer: settled.payer },
-          settled.settlement,
-          pickServerRollIds([rolledDice]),
-        );
-      }
-    },
-    ...(hitDice.length === 0
-      ? {}
-      : {
-          dice: {
-            label: formatPendingHitDice(hitDice),
-            roll: async () => {
-              const rolling = rollPayHitDice(diceKey, request, hitDice);
-
-              rolledDice = await rolling;
-              takenRoll = rolling;
-
-              return settleEffectPay(
-                chosen.payer,
-                chosen.plan,
-                chosen.picks,
-                request.context,
-                rolledDice.createRandom(),
-              ).paid;
-            },
-          },
-        }),
-  };
-}
-
-/**
- * Подпись костей, которые ещё не выпали: «сумма 2к6 (Кости Хитов)».
- *
- * @param hitDice - кости
- * @returns подпись
- */
-function formatPendingHitDice(hitDice: readonly DiceFormulaTerm[]): string {
-  const labels = EFFECT_PAY_PROMPT_LABELS;
-
-  const dice = hitDice
-    .map(({ count, sides }) => formatDiceFormula(`${count}к${sides}`))
-    .join(labels.pendingRollJoiner);
-
-  return `${labels.pendingRollPrefix}${dice}${labels.pendingRollSuffix}`;
 }
 
 /**
@@ -558,31 +163,15 @@ export function runWithEffectPay(
 
       forgetPaidHitDice(diceKey);
 
-      const settlement = settleEffectPay(
-        pay.payer,
-        pay.plan,
-        pay.picks,
-        request.context,
-        dice.createRandom(),
-      );
+      const settlement = settleLivePay(request, pay, dice);
 
-      commitPaySettlement(
-        { ...request, payer: pay.payer },
-        settlement,
-        pickServerRollIds([dice]),
-      );
+      commitPaySettlement({ ...request, payer: pay.payer }, settlement, dice);
 
       proceed(settlement.paid, settlement.entity);
     };
 
     if (request.canDefer) {
-      const { paid } = settleEffectPay(
-        live.payer,
-        live.plan,
-        live.picks,
-        request.context,
-        NO_PAID_HIT_DICE.createRandom(),
-      );
+      const { paid } = settleLivePay(request, live, NO_PAID_HIT_DICE);
 
       proceed(paid, live.payer, deferPay(request, optionIds, live, paid));
 

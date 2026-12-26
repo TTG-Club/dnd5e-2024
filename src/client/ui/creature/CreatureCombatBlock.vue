@@ -33,6 +33,7 @@
     ROLL_TOTAL_SEPARATOR,
   } from '../../composables/serverRolls';
   import { useProficiencyBonus } from '../../composables/useProficiencyBonus';
+  import { useRollLock } from '../../composables/useRollLock';
   import { useWorldSpeed } from '../../composables/worldDistance';
   import ArmorClassModal from '../actor/ArmorClassModal.vue';
   import {
@@ -55,13 +56,11 @@
   import { getSheetBlockClass } from '../actor/utils/sheetBlockClass';
   import {
     CREATURE_COMBAT_LABELS,
+    CREATURE_HIT_POINTS_ROLL_LOG_PREFIX,
     CREATURE_MOVEMENT_EMPTY,
     CREATURE_PROFICIENCY_RULE_TITLE,
   } from './constants';
   import CreatureHitPointsModal from './CreatureHitPointsModal.vue';
-
-  /** Начало строки консоли о сорванном броске хитов */
-  const HIT_POINTS_ROLL_LOG_PREFIX = '[CreatureCombatBlock] бросок хитов:';
 
   interface Props {
     system: CreatureSystem;
@@ -293,8 +292,7 @@
     });
   }
 
-  /** Сервер бросает хиты: кнопка занята, второй бросок не начинается */
-  const isRollingHitPoints = ref(false);
+  const { isRolling: isRollingHitPoints, runLocked } = useRollLock();
 
   /**
    * Бросает формулу здоровья на сервере и выставляет результат в максимум И в
@@ -304,45 +302,44 @@
   async function rollHitPointsFromFormula(): Promise<void> {
     const formula = props.system.hitPoints?.formula;
 
-    if (!formula || isRollingHitPoints.value) {
+    if (!formula) {
       return;
     }
 
-    isRollingHitPoints.value = true;
+    const roll = await rollEngineFormula(
+      formula,
+      CREATURE_COMBAT_LABELS.generateHitPoints,
+    );
 
-    try {
-      const roll = await rollEngineFormula(
-        formula,
-        CREATURE_COMBAT_LABELS.generateHitPoints,
-      );
+    const rolled = Math.max(1, roll.total);
 
-      const rolled = Math.max(1, roll.total);
+    useChatStore().sendMessage(
+      `${CREATURE_COMBAT_LABELS.hitPointsRolled}${formula}${ROLL_TOTAL_SEPARATOR}${rolled}`,
+      'text',
+      undefined,
+      undefined,
+      { gmOnly: true, ...pickServerRollIds([roll]) },
+    );
 
-      useChatStore().sendMessage(
-        `${CREATURE_COMBAT_LABELS.hitPointsRolled}${formula}${ROLL_TOTAL_SEPARATOR}${rolled}`,
-        'text',
-        undefined,
-        undefined,
-        { gmOnly: true, ...pickServerRollIds([roll]) },
-      );
-
-      // Из правки могли выйти, пока сервер бросал: лист уже не меняется
-      if (!props.isEditMode) {
-        return;
-      }
-
-      emit('update:system', {
-        hitPoints: {
-          ...props.system.hitPoints,
-          max: rolled,
-          current: rolled,
-        },
-      });
-    } catch (error) {
-      reportRollFailure(error, HIT_POINTS_ROLL_LOG_PREFIX);
-    } finally {
-      isRollingHitPoints.value = false;
+    // Из правки могли выйти, пока сервер бросал: лист уже не меняется
+    if (!props.isEditMode) {
+      return;
     }
+
+    emit('update:system', {
+      hitPoints: {
+        ...props.system.hitPoints,
+        max: rolled,
+        current: rolled,
+      },
+    });
+  }
+
+  /** Щелчок по кнопке броска хитов: отказ сервера показан уведомлением */
+  function handleHitPointsRoll(): void {
+    runLocked(rollHitPointsFromFormula).catch((error: unknown) => {
+      reportRollFailure(error, CREATURE_HIT_POINTS_ROLL_LOG_PREFIX);
+    });
   }
 
   // --- КД ---
@@ -716,7 +713,7 @@
               size="xs"
               class="absolute top-1/2 left-0 -translate-y-1/2"
               :loading="isRollingHitPoints"
-              @click.left.exact.stop.prevent="rollHitPointsFromFormula"
+              @click.left.exact.stop.prevent="handleHitPointsRoll"
             />
           </UTooltip>
 

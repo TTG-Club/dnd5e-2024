@@ -103,6 +103,7 @@ import {
   buildSpeakerChatOptions,
 } from './damageChatMessage';
 import { changeEntityCombatState } from './entityCombatWrite';
+import { sendExtraRollTexts } from './rollChatText';
 import {
   buildTextVisibilityOptions,
   withContextVisibility,
@@ -112,7 +113,6 @@ import {
   pickServerRollIds,
   reportRollFailure,
   runRollAction,
-  sendExtraRollCards,
 } from './serverRolls';
 import {
   buildSaveDamageDefense,
@@ -923,21 +923,14 @@ export function useSpellResolution() {
     carriers: readonly (ServerRollCarrier | undefined)[],
   ): void {
     const { spell, casterId } = context;
-    const visibility = buildTextVisibilityOptions(context.visibility);
 
     chatStore.sendMessage(message, 'text', undefined, undefined, {
       ...spellSummaryChatOptions(spell, casterId, blocks),
-      ...visibility,
+      ...buildTextVisibilityOptions(context.visibility),
       ...pickServerRollIds(carriers),
     });
 
-    sendExtraRollCards(spell.name, carriers, (content, marks) => {
-      chatStore.sendMessage(content, 'text', undefined, undefined, {
-        ...buildSpeakerChatOptions(casterId),
-        ...visibility,
-        ...marks,
-      });
-    });
+    sendExtraRollTexts(spell.name, casterId, context.visibility, carriers);
   }
 
   /**
@@ -1370,10 +1363,11 @@ export function useSpellResolution() {
     const { spell } = context;
     const { formula, rollData, result, cover } = attack;
     const isVolley = order.total > 1;
+    const projectileNote = `${SPELL_SUMMARY_LABELS.projectile} ${order.number}/${order.total}`;
 
     const label = buildAttackLabel({
       weaponName: isVolley
-        ? `${spell.name} (снаряд ${order.number}/${order.total})`
+        ? `${spell.name} (${projectileNote.toLowerCase()})`
         : spell.name,
       // Подпись получают все — скрытое имя цели в неё не идёт
       targetName: resolvePublicEntityName(target),
@@ -1387,11 +1381,7 @@ export function useSpellResolution() {
       result,
       attackKind: 'spell',
       cover,
-      ...(isVolley
-        ? {
-            note: `${SPELL_SUMMARY_LABELS.projectile} ${order.number}/${order.total}`,
-          }
-        : {}),
+      ...(isVolley ? { note: projectileNote } : {}),
     });
 
     withRollVisibility(chatStore, context.visibility, () =>

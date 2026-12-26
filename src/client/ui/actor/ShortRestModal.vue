@@ -1,12 +1,13 @@
 <script setup lang="ts">
   import type {
     ActorClassEntry,
+    HitDiceGroup,
     HitDiceSpendRules,
     ManualHitDieGroup,
     ShortRestHitDiceResult,
   } from '@vtt/shared/system/dnd.js';
 
-  import { computed, reactive, ref, watch } from 'vue';
+  import { computed, reactive, watch } from 'vue';
 
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { Z_INDEX } from '@/shared_ui/consts';
@@ -25,6 +26,7 @@
     withRollVisibility,
   } from '../../composables/rollVisibility';
   import { rollOnServer, runRollAction } from '../../composables/serverRolls';
+  import { useRollLock } from '../../composables/useRollLock';
   import {
     DICE_ROLL_LABELS,
     HIT_DIE_LETTER,
@@ -75,8 +77,7 @@
     set: (value) => emit('update:open', value),
   });
 
-  /** Сервер ещё бросает: второй щелчок потратил бы кости дважды */
-  const isRolling = ref(false);
+  const { isRolling, runLocked } = useRollLock();
 
   /** Сколько костей каждого размера игрок собирается потратить в этот отдых */
   const pending = reactive<Record<number, number>>({});
@@ -165,6 +166,26 @@
       }
     },
   );
+
+  /**
+   * Можно ли убрать кость из траты: уже брошенные не убирают.
+   *
+   * @param group - кости одного размера
+   * @returns `true`, если есть что убрать
+   */
+  function canRemoveDie(group: HitDiceGroup): boolean {
+    return !isRolling.value && (pending[group.die] ?? 0) > 0;
+  }
+
+  /**
+   * Можно ли добавить кость к трате: не больше доступных и не после броска.
+   *
+   * @param group - кости одного размера
+   * @returns `true`, если есть что добавить
+   */
+  function canAddDie(group: HitDiceGroup): boolean {
+    return !isRolling.value && (pending[group.die] ?? 0) < group.available;
+  }
 
   /** Изменяет количество костей к трате, не выходя за доступные */
   function adjustPending(die: number, delta: number) {
@@ -257,17 +278,7 @@
    * открытым, кости не потрачены.
    */
   function handleFinish(): void {
-    if (isRolling.value) {
-      return;
-    }
-
-    isRolling.value = true;
-
-    runRollAction(
-      finishRest().finally(() => {
-        isRolling.value = false;
-      }),
-    );
+    runRollAction(runLocked(finishRest));
   }
 </script>
 
@@ -349,7 +360,7 @@
                 color="neutral"
                 variant="soft"
                 icon="tabler:minus"
-                :disabled="isRolling || (pending[group.die] ?? 0) === 0"
+                :disabled="!canRemoveDie(group)"
                 @click.left.exact.prevent="adjustPending(group.die, -1)"
               />
 
@@ -362,9 +373,7 @@
                 color="neutral"
                 variant="soft"
                 icon="tabler:plus"
-                :disabled="
-                  isRolling || (pending[group.die] ?? 0) >= group.available
-                "
+                :disabled="!canAddDie(group)"
                 @click.left.exact.prevent="adjustPending(group.die, 1)"
               />
             </div>

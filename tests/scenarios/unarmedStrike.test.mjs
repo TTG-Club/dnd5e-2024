@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { describe, it } from 'vitest';
 
+import { loadClientModules } from '../helpers/clientModules.mjs';
 import { confirmRoll } from '../helpers/diceRollWindow.mjs';
 import { loadEngineBundle, systemRoot } from '../helpers/engineBundle.mjs';
 import { loadHandler } from '../helpers/sourceHandler.mjs';
@@ -60,6 +61,44 @@ function martialArts() {
     ],
     flags: [engine.UNARMED_BONUS_ACTION_FLAG],
   });
+}
+
+/**
+ * Бросает одну часть урона так, как её бросает окно.
+ *
+ * @param {object} part - часть урона
+ * @param {{ sides: number, values: number[] }[]} answers - что выпадает по
+ *   порядку просьб
+ * @returns {Promise<{ part: object, requests: string[] }>} брошенная часть и
+ *   просьбы к серверу
+ */
+async function rollWindowPart(part, answers) {
+  const requests = [];
+
+  const { rollWindowParts } = await loadClientModules(
+    `export { rollWindowParts } from './src/client/composables/windowRollDice.ts';`,
+    { 'stores/systemToastStore': {}, 'stores/systemDataStore': {} },
+  );
+
+  const [rolled] = await rollWindowParts(
+    [{ isHealing: false, target: 'selected', ...part }],
+    false,
+    (formula) => {
+      const dice = answers[requests.length];
+
+      requests.push(formula);
+
+      return Promise.resolve({
+        formula,
+        total: dice.values.reduce((sum, value) => sum + value, 0),
+        dice: [dice],
+        details: '',
+      });
+    },
+    Promise.resolve(new Map()),
+  );
+
+  return { part: rolled.part, requests };
 }
 
 /**
@@ -2081,7 +2120,7 @@ describe('стиль «Безоружный бой»: руки свободны'
 });
 
 describe('кости урона оружия: переброс и наименьшее значение', () => {
-  it('[US27] Драчун в таверне: единица на кости кулака перебрасывается один раз, новое значение обязательно', () => {
+  it('[US27] Драчун в таверне: единица на кости кулака перебрасывается один раз, новое значение обязательно', async () => {
     const brawler = createEffect('tavern-brawler-reroll', {
       changes: [
         change(engine.DAMAGE_DICE_REROLL_KEY, '1', {
@@ -2151,12 +2190,17 @@ describe('кости урона оружия: переброс и наимень
       'без порога — как есть',
     );
 
-    const windowDice = readFileSync(
-      join(systemRoot, 'src/client/composables/windowRollDice.ts'),
-      'utf8',
+    // Окно броска перебрасывает кость на сервере — одну и один раз
+    const { part, requests } = await rollWindowPart(
+      { formula: '2к4', rerollAtMost: 1 },
+      [
+        { sides: 4, values: [1, 3] },
+        { sides: 4, values: [4] },
+      ],
     );
 
-    assert.match(windowDice, /rerollLowDice\(/u);
+    assert.deepEqual(requests, ['2к4', '1к4']);
+    assert.equal(part.amount, 7);
   });
 });
 
@@ -2450,7 +2494,7 @@ describe('условные бонусы об оружии: лист = бросо
 });
 
 describe('переброс и наименьшее значение костей видны в записи броска', () => {
-  it('[US31] Переброшенная и поднятая кость — пометкой «что → во что» после итога части', () => {
+  it('[US31] Переброшенная и поднятая кость — пометкой «что → во что» после итога части', async () => {
     const rerolled = engine.rerollLowDice(
       6,
       [{ sides: 8, values: [1, 5] }],
@@ -2489,16 +2533,17 @@ describe('переброс и наименьшее значение костей
       [],
     );
 
-    const windowDice = readFileSync(
-      join(systemRoot, 'src/client/composables/windowRollDice.ts'),
-      'utf8',
+    // Окно броска отдаёт часть с пометкой обо всём, что поменялось
+    const { part } = await rollWindowPart(
+      { formula: '2к8', rerollAtMost: 1, minDie: 3 },
+      [
+        { sides: 8, values: [1, 2] },
+        { sides: 8, values: [5] },
+      ],
     );
 
-    assert.ok(
-      windowDice.includes(
-        'buildDiceNote([...rerolled.adjustments, ...dice.adjustments])',
-      ),
-    );
+    assert.equal(part.amount, 8);
+    assert.equal(part.diceNote, ' (переброс: 1 → 5; не меньше 3: 2 → 3)');
 
     const chat = readFileSync(
       join(systemRoot, 'src/client/composables/useSpellDamageWithParts.ts'),

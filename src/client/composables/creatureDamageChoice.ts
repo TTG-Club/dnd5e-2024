@@ -1,4 +1,3 @@
-import type { ChatSendOptions } from '@vtt/shared';
 import type {
   CreatureAction,
   CreatureDamageAlternative,
@@ -15,6 +14,7 @@ import type {
 import type { RollDamageVariant } from '../ui/actor/diceRollTypes';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type { DamageTypeChoiceRunOptions } from './damageTypeChoice';
+import type { RollTextOptions } from './rollChatText';
 import type { CreatureRollSetup } from './useBonusDamageParts';
 import type { RolledSpellDamagePart } from './useSpellResolution';
 
@@ -45,12 +45,9 @@ import {
   requestDamageTypeChoice,
   runWithDamageTypeChoices,
 } from './damageTypeChoice';
-import {
-  buildTextVisibilityOptions,
-  readRollVisibility,
-} from './rollVisibility';
+import { sendRollText } from './rollChatText';
+import { readRollVisibility } from './rollVisibility';
 import { rollDieOnServer, runWithServerDice } from './serverDice';
-import { pickServerRollIds } from './serverRolls';
 
 /** Приставка ключа атаки, чей набор урона сейчас бросает сервер */
 const RANDOM_DAMAGE_ACTION_KEY = 'creature-damage';
@@ -330,19 +327,16 @@ export function runWithCreatureDamageChoice(
     () => 0,
   );
 
+  // Скрытое действие и строку о решённом наборе игрокам не показывает
+  const visibility = readRollVisibility(useChatStore());
+
   if (planned.kind !== 'resolved' || planned.poolSize === undefined) {
-    proceedWithDamageChoice(
-      action,
-      planned,
-      buildTextVisibilityOptions(readRollVisibility(useChatStore())),
-      proceed,
-    );
+    proceedWithDamageChoice(action, planned, { visibility }, proceed);
 
     return;
   }
 
   const { poolSize } = planned;
-  const visibility = readRollVisibility(useChatStore());
 
   runWithServerDice(
     `${RANDOM_DAMAGE_ACTION_KEY}|${creature.id}|${action.name}`,
@@ -359,11 +353,7 @@ export function runWithCreatureDamageChoice(
       proceedWithDamageChoice(
         action,
         choice,
-        {
-          // Скрытое действие и строку о выпавшем игрокам не показывает
-          ...buildTextVisibilityOptions(visibility),
-          ...pickServerRollIds([die]),
-        },
+        { visibility, rolls: [die] },
         proceed,
       );
     },
@@ -382,13 +372,13 @@ function announceNothing(): void {}
  *
  * @param action - действие существа
  * @param choice - итог выбора
- * @param chatOptions - видимость строки и отметка кости, решившей набор
+ * @param textOptions - видимость строки и кость, решившая набор
  * @param proceed - продолжение атаки
  */
 function proceedWithDamageChoice(
   action: CreatureAction,
   choice: CreatureDamageChoice,
-  chatOptions: Pick<ChatSendOptions, 'gmOnly' | 'serverRollIds'>,
+  textOptions: RollTextOptions,
   proceed: CreatureDamageProceed,
 ): void {
   const systemDataStore = useSystemDataStore();
@@ -406,12 +396,9 @@ function proceedWithDamageChoice(
 
     const announceChoice = reason
       ? () =>
-          useChatStore().sendMessage(
+          sendRollText(
             `${action.name}${CREATURE_DAMAGE_CHOICE_LABELS.chatSeparator}${formatOptionLabel(choice.option, getTypeLabel, typeOnly)}${CREATURE_DAMAGE_CHOICE_LABELS.reasonOpen}${describeCreatureDamageCondition(reason)}${CREATURE_DAMAGE_CHOICE_LABELS.reasonClose}`,
-            'text',
-            undefined,
-            undefined,
-            chatOptions,
+            textOptions,
           )
       : announceNothing;
 

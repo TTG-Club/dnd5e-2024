@@ -548,6 +548,7 @@ async function loadClientEnvironment(paladin, target) {
     'settleSpellRoll',
     'settleSpellRollParts',
     'settleSpellCastWindowOpen',
+    'castWithoutWindow',
     'openSpellCastWindow',
     'buildSpellSlotProps',
   ]) {

@@ -29,8 +29,8 @@ import type {
 import type { RollWindowPrice } from '../ui/actor/diceRollTypes';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type { CastDice, CastDicePlan } from './castDice';
+import type { DeferredPay } from './deferredPay';
 import type { RollCommit, RollSlotChoice } from './diceRollWindow';
-import type { DeferredPay } from './effectPayChoice';
 import type { ProjectileAttackSetup } from './projectileVolley';
 import type { SpellCasterSource } from './spellCastCompletion';
 import type {
@@ -995,14 +995,12 @@ function spendSpellCastTurn(spell: Spell, port: SpellCasterPort): void {
 type SpellCastPrice = Pick<SpellCastExtras, 'freeCast' | 'pay'>;
 
 /**
- * Каст состоялся — в окне бросили или каст применён сразу: тратится ход, заряд
- * заклинания с откатом (врождённого), цена сверх ячейки и сама ячейка — один
- * раз на каст. До этого момента ничего необратимого: окно, которое не открылось
- * или закрыто без броска, ничего не съедает.
+ * Есть ли у каста ещё чем платить: ход, заряд заклинания с откатом
+ * (врождённого), цена сверх ячейки и сама ячейка. Ничего не тратит — тратит
+ * {@link spendSpellCastStart}.
  *
- * Окно могло простоять долго, а тратить к броску уже не из чего — заряд или
- * ячейка ушли другим окном, ход занят другим действием: тогда отказ с причиной,
- * и ничего не тратится.
+ * Окно могло простоять долго, а платить к броску уже нечем — заряд или ячейка
+ * ушли другим окном, ход занят другим действием: тогда отказ с причиной.
  *
  * @param spell - заклинание
  * @param port - заклинатель
@@ -1711,6 +1709,75 @@ function settleSpellCastWindowOpen(
 }
 
 /**
+ * Каст без окна броска: тип урона на выбор, кости цены и наложения, затем
+ * оплата и применение. Ничего не потрачено, пока кости не выпали.
+ *
+ * @param session - каст
+ * @param sourceSpell - заклинание; тип урона на выбор ещё не решён
+ * @param sourceKey - источник действия: повторный щелчок второго каста не даёт
+ * @param price - ресурс «без ячейки» и цена сверх ячейки
+ */
+function castWithoutWindow(
+  session: SpellCastSession,
+  sourceSpell: Spell,
+  sourceKey: string,
+  price: SpellCastPrice,
+): void {
+  const { port } = session;
+
+  /** Каста не будет: шаблон и выбор снарядов убираются */
+  const onAbandon = (): void => abandonSpellCast(session);
+
+  const diceRun = { key: sourceKey, onAbandon };
+
+  /**
+   * Кости наложения, оплата и применение.
+   *
+   * @param castSpell - заклинание с выпавшей суммой цены
+   * @param targetId - цель на момент выбора: пока сервер бросает кости,
+   *   выбрать могли другую
+   */
+  const settleCast = (castSpell: Spell, targetId: string | null): void =>
+    // Кости наложения — до расхода: сервер их не бросил, и тратить нечего
+    runWithApplyTimeRolls(castSpell, diceRun, (casterRolls) => {
+      // Ход и заряд — когда выбор сделан: закрытая плашка ничего не тратит
+      if (!commitRoll(buildSpellCastCommit(sourceSpell, port, price))) {
+        onAbandon();
+
+        return;
+      }
+
+      session.state.spell = castSpell;
+      session.state.dice = { volley: null, casterRolls };
+      settleNoRollSpellCast(session, targetId);
+    });
+
+  runWithDamageTypeChoices(
+    sourceSpell,
+    (chosen) => {
+      const targetId = useTargetStore().targetActorId;
+      const priceDice = price.pay?.dice;
+
+      if (!priceDice) {
+        settleCast(chosen, targetId);
+
+        return;
+      }
+
+      // Кости цены — раньше всех: их сумма стоит в формулах эффектов
+      runWithUnpaidDice(
+        diceRun,
+        () => rollPaid(priceDice.roll),
+        (paid) => {
+          settleCast(bindSourcePaid(chosen, paid), targetId);
+        },
+      );
+    },
+    { actorId: port.casterId, onAbandon },
+  );
+}
+
+/**
  * Окно каста — единственное место, где для заклинания персонажа собираются
  * свойства `DiceRollModal`: план решает, открыть ли окно броска, окно выбора
  * круга или применить каст сразу.
@@ -1913,68 +1980,12 @@ export function openSpellCastWindow(
   // Каст без окна броска: заговор и врождённое — сразу, уровневое — окном
   // выбора круга
   if (plan.window === 'none') {
-    runWithDamageTypeChoices(
-      sourceSpell,
-      (chosen) => {
-        // Пока сервер бросает кости наложения, выбрать могли другую цель
-        const targetId = useTargetStore().targetActorId;
-
-        const diceRun = {
-          key: sourceKey,
-          onAbandon: () => abandonSpellCast(session),
-        };
-
-        /**
-         * Кости наложения, оплата и применение.
-         *
-         * @param castSpell - заклинание с выпавшей суммой цены
-         */
-        const settleCast = (castSpell: Spell): void =>
-          // Кости наложения — до расхода: сервер их не бросил, и тратить нечего
-          runWithApplyTimeRolls(castSpell, diceRun, (casterRolls) => {
-            // Ход и заряд — когда выбор сделан: закрытая плашка ничего не
-            // тратит
-            if (
-              !commitRoll(
-                buildSpellCastCommit(sourceSpell, port, { freeCast, pay }),
-              )
-            ) {
-              abandonSpellCast(session);
-
-              return;
-            }
-
-            session.state.spell = castSpell;
-            session.state.dice = { volley: null, casterRolls };
-            settleNoRollSpellCast(session, targetId);
-          });
-
-        const priceDice = pay?.dice;
-
-        if (!priceDice) {
-          settleCast(chosen);
-
-          return;
-        }
-
-        // Кости цены — раньше всех: их сумма стоит в формулах эффектов
-        runWithUnpaidDice(
-          diceRun,
-          () => rollPaid(priceDice.roll),
-          (paid) => {
-            settleCast(bindSourcePaid(chosen, paid));
-          },
-        );
-      },
-      {
-        actorId: caster.id,
-        onAbandon: () => abandonSpellCast(session),
-      },
-    );
+    castWithoutWindow(session, sourceSpell, sourceKey, { freeCast, pay });
 
     return session;
   }
 
+  /** Уход со страницы: недоведённый каст убирается */
   const handleUnload = (): void => abandonSpellCast(session);
 
   window.addEventListener(PAGE_UNLOAD_EVENT, handleUnload);

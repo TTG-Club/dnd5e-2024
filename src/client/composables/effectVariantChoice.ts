@@ -1,8 +1,9 @@
-import type { ChatSendOptions } from '@vtt/shared';
 import type {
   ActiveEffect,
   EffectVariantChoices,
 } from '@vtt/shared/system/dnd.js';
+
+import type { ServerRollCarrier } from './serverRolls';
 
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
 import { useChatStore } from '@/stores/chatStore';
@@ -22,13 +23,10 @@ import {
   EFFECT_VARIANT_PROMPT_LABELS,
   EFFECT_VARIANT_PROMPT_MODAL,
 } from '../ui/effect/constants';
-import {
-  buildTextVisibilityOptions,
-  readRollVisibility,
-} from './rollVisibility';
+import { sendRollText } from './rollChatText';
+import { readRollVisibility } from './rollVisibility';
 import { formatRulesFeetOnScene } from './sceneDistanceLabel';
 import { rollDiceGroupsOnServer, runWithServerDice } from './serverDice';
-import { pickServerRollIds } from './serverRolls';
 
 /** Что бросают: заклинание, действие существа, оружие, предмет */
 export interface EffectVariantSource {
@@ -168,21 +166,18 @@ export function runWithEffectVariants<Source extends EffectVariantSource>(
    *
    * @param choices - выбор человека
    * @param random - источник случайности для случайных групп
-   * @param rollMarks - отметки брошенных костей
+   * @param rolls - брошенные кости: их отметки несёт строка чата
    */
   const applyVariants = (
     choices: EffectVariantChoices,
     random: () => number,
-    rollMarks: Pick<ChatSendOptions, 'serverRollIds'>,
+    rolls: readonly ServerRollCarrier[],
   ): void => {
     const rolled = rollRandomEffectVariants(randomGroups, random);
     const rolledMessage = formatVariantChoices(source.name, rolled);
 
     if (rolledMessage) {
-      useChatStore().sendMessage(rolledMessage, 'text', undefined, undefined, {
-        ...buildTextVisibilityOptions(visibility),
-        ...rollMarks,
-      });
+      sendRollText(rolledMessage, { visibility, rolls });
     }
 
     proceed({
@@ -191,10 +186,15 @@ export function runWithEffectVariants<Source extends EffectVariantSource>(
     });
   };
 
+  /**
+   * Выбор человека сделан: случайные группы решает кость сервера.
+   *
+   * @param choices - выбор человека
+   */
   const finish = (choices: EffectVariantChoices): void => {
     // Из одного варианта выпадать нечему — кость не нужна
     if (randomGroups.every((group) => group.labels.length === 1)) {
-      applyVariants(choices, () => 0, {});
+      applyVariants(choices, () => 0, []);
 
       return;
     }
@@ -210,7 +210,7 @@ export function runWithEffectVariants<Source extends EffectVariantSource>(
           source.name,
         ),
       (dice) => {
-        applyVariants(choices, dice.createRandom(), pickServerRollIds([dice]));
+        applyVariants(choices, dice.createRandom(), [dice]);
       },
     );
   };

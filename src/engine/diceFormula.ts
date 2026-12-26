@@ -25,6 +25,7 @@
  * собранной строке, где есть и пробелы записи мира, и `@`-токены, и слова.
  */
 
+import { HIT_DICE_FORMULA_LETTER } from './consts.js';
 import { evaluateDetachedFormula } from './formulaParser.js';
 
 /** Регэксп одного кубикового слагаемого: `2к6`, `1д8`, `3d10` */
@@ -72,6 +73,18 @@ export interface DiceFormulaTerm {
   count: number;
   /** Число граней кости */
   sides: number;
+}
+
+/**
+ * Кости записью формулы: «2к6».
+ *
+ * @param term - кости
+ * @param term.count - число костей
+ * @param term.sides - число граней
+ * @returns слагаемое формулы
+ */
+export function formatDiceTerm({ count, sides }: DiceFormulaTerm): string {
+  return `${count}${HIT_DICE_FORMULA_LETTER}${sides}`;
 }
 
 /** Кости одной группы броска: грани и выпавшие значения */
@@ -427,9 +440,7 @@ export function toRollableFormula(formula: string): string | null {
 
       hasDice = true;
 
-      return [
-        `${term.sign < 0 ? '-' : '+'}${diceTerm.count}к${diceTerm.sides}`,
-      ];
+      return [`${term.sign < 0 ? '-' : '+'}${formatDiceTerm(diceTerm)}`];
     }
 
     const flat = term.sign * (evaluateFlatTerm(term.body) ?? 0);

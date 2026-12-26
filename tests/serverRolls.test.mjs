@@ -3,9 +3,9 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { build } from 'esbuild';
 import { beforeEach, describe, it } from 'vitest';
 
+import { loadClientModules } from './helpers/clientModules.mjs';
 import { listClientDiceCalls } from './helpers/diceReach.mjs';
 
 /**
@@ -24,44 +24,6 @@ const host = {
   answer: undefined,
 };
 
-globalThis.serverRollsTestHost = host;
-
-const bundle = await build({
-  entryPoints: [join(systemRoot, 'src/client/composables/serverRolls.ts')],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-  plugins: [
-    {
-      name: 'host-stores',
-      setup(builder) {
-        builder.onResolve(
-          { filter: /diceRollerStore$|systemToastStore$|^@vueuse\/core$/ },
-          (request) => ({
-            path: request.path,
-            namespace: 'host',
-          }),
-        );
-
-        builder.onLoad({ filter: /.*/, namespace: 'host' }, () => ({
-          contents: `
-            const host = globalThis.serverRollsTestHost;
-            export const useDiceRollerStore = () => host.store;
-            export const promiseTimeout = (delay) => {
-              host.pauses.push(delay);
-              return Promise.resolve();
-            };
-            export const useSystemToastStore = () => ({
-              add: (toast) => host.toasts.push(toast),
-            });
-          `,
-        }));
-      },
-    },
-  ],
-});
-
 const {
   createResumableRolls,
   pickServerRollIds,
@@ -69,8 +31,23 @@ const {
   RollRefusedError,
   rollOnServer,
   sendExtraRollCards,
-} = await import(
-  `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`
+} = await loadClientModules(
+  `export * from './src/client/composables/serverRolls.ts';`,
+  {
+    '@/stores/diceRollerStore': { useDiceRollerStore: () => host.store },
+    'stores/systemToastStore': {
+      useSystemToastStore: () => ({
+        add: (toast) => host.toasts.push(toast),
+      }),
+    },
+    '@vueuse/core': {
+      promiseTimeout: (delay) => {
+        host.pauses.push(delay);
+
+        return Promise.resolve();
+      },
+    },
+  },
 );
 
 /**

@@ -151,19 +151,6 @@ describe('вычет кости из урона', () => {
     assert.deepEqual(roller.rolled, ['2d6+2', '0-1d8']);
   });
 
-  it('снаряды бросают вычет тем же способом', async () => {
-    const source = await readFile(
-      join(systemRoot, 'src/client/composables/projectileVolley.ts'),
-      'utf8',
-    );
-
-    assert.equal(
-      source.match(/roll\(\s*toRollerFormula\(/gu)?.length,
-      2,
-      'обе бонус-части снарядов идут через формулу для роллера',
-    );
-  });
-
   it('вычет виден в чате своей строкой, а не пропадает молча', async () => {
     const source = await readFile(join(systemRoot, orchestratorPath), 'utf8');
 

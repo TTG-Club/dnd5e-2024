@@ -159,6 +159,7 @@ const FLOW_FUNCTIONS = [
   'settleSpellProjectileAttack',
   'settleNoRollSpellCast',
   'settleSpellCastWindowOpen',
+  'castWithoutWindow',
   'openSpellCastWindow',
   'buildSpellSlotProps',
 ];

@@ -32,6 +32,28 @@ function usableEffect(name, overrides = {}) {
   };
 }
 
+/** Шаги применения источника — от выбора получателя до наложения */
+const APPLY_STEPS = [
+  'landEffectSource',
+  'payForEffectSource',
+  'settleCheckedEffectSource',
+  'chooseEffectSourceTargets',
+];
+
+/**
+ * Настоящее применение источника со всеми его шагами.
+ *
+ * @param {object} ports - окружение; меняется на месте
+ * @returns {Promise<Function>} `applyEffectSource`
+ */
+async function loadApplyEffectSource(ports) {
+  for (const name of APPLY_STEPS) {
+    ports[name] = await loadHandler(helperPath, name, ports);
+  }
+
+  return loadHandler(helperPath, 'applyEffectSource', ports);
+}
+
 /**
  * Настоящий хелпер применения с записью шагов.
  *
@@ -45,7 +67,7 @@ function usableEffect(name, overrides = {}) {
 async function loadApply({ chosenTargetId, unresolvedSaveDc = null }) {
   const steps = [];
 
-  const apply = await loadHandler(helperPath, 'applyEffectSource', {
+  const apply = await loadApplyEffectSource({
     findUnresolvedTargetSaveDc: () => unresolvedSaveDc,
     warnUnresolvedSaveDc: (sourceName, problem, outcomeSuffix) =>
       steps.push(['warn', sourceName, problem.formula, outcomeSuffix]),
@@ -548,7 +570,7 @@ it('цена ресурсом: оплата и прежний расход ид�
   const steps = [];
   const paidUser = { id: 'hero', name: 'Hero', paid: true };
 
-  const apply = await loadHandler(helperPath, 'applyEffectSource', {
+  const apply = await loadApplyEffectSource({
     getTargetSpellEffects: engine.getTargetSpellEffects,
     settleUseSpellArea: engine.settleUseSpellArea,
     collectSourcePay: engine.collectSourcePay,

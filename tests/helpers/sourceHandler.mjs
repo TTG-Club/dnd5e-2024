@@ -202,6 +202,13 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
   ports.writeOwnState ??= (write) => write();
   ports.ownStateDrafts ??= null;
 
+  // Уборка шаблона — через уборку теста
+  ports.createTemplateDiscard ??= (templateId) => () => {
+    if (templateId) {
+      ports.discardSpellTemplate(templateId);
+    }
+  };
+
   // Костей цены у фикстур нет: суммы ждать не надо
   ports.buildPriceDiceProp ??= () => ({});
   ports.readCastSpell ??= (session) => session.state.spell;

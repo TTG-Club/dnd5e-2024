@@ -812,6 +812,10 @@ export const CREATURE_SHEET_LABELS = {
   itemDropFailed: 'Не удалось разобрать предмет при перетаскивании',
 } as const;
 
+/** Начало строки консоли о сорванном броске хитов существа */
+export const CREATURE_HIT_POINTS_ROLL_LOG_PREFIX =
+  '[CreatureCombatBlock] бросок хитов:';
+
 /** Приставка сообщений листа существа в консоли — она одна на весь файл */
 export const CREATURE_SHEET_LOG_PREFIX =
   '[CreatureSheet] Не удалось привести существо к форме D&D:';

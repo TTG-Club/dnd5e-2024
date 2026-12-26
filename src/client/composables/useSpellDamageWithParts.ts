@@ -76,11 +76,12 @@ import {
   buildSpeakerChatOptions,
 } from './damageChatMessage';
 import { changeEntityCombatState } from './entityCombatWrite';
+import { sendExtraRollTexts } from './rollChatText';
 import {
   buildTextVisibilityOptions,
   withContextVisibility,
 } from './rollVisibility';
-import { pickServerRollIds, sendExtraRollCards } from './serverRolls';
+import { pickServerRollIds } from './serverRolls';
 import {
   buildSaveDamageDefense,
   createSpellSaveCover,
@@ -1422,15 +1423,13 @@ export function useSpellDamageWithParts() {
     ];
 
     const serverRollIds = pickServerRollIds(rollCarriers);
-    const visibility = buildTextVisibilityOptions(context.visibility);
 
-    sendExtraRollCards(spell.name, rollCarriers, (content, marks) => {
-      chatStore.sendMessage(content, 'text', undefined, undefined, {
-        ...buildSpeakerChatOptions(context.casterId),
-        ...visibility,
-        ...marks,
-      });
-    });
+    sendExtraRollTexts(
+      spell.name,
+      context.casterId,
+      context.visibility,
+      rollCarriers,
+    );
 
     const chatOptions = dealsDamage
       ? buildCombatChatOptions(context.casterId, standaloneBlocks)
@@ -1460,7 +1459,7 @@ export function useSpellDamageWithParts() {
 
     chatStore.sendMessage(summary, 'text', undefined, undefined, {
       ...chatOptions,
-      ...visibility,
+      ...buildTextVisibilityOptions(context.visibility),
       ...serverRollIds,
     });
   }

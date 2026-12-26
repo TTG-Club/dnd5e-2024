@@ -59,12 +59,9 @@ import {
   withAttackHeldEffects,
 } from './attackRollSnapshot';
 import { resolveActiveTurnActorId } from './encounterTurn';
-import {
-  buildTextVisibilityOptions,
-  readRollVisibility,
-} from './rollVisibility';
+import { sendRollText } from './rollChatText';
+import { readRollVisibility } from './rollVisibility';
 import { createActionSaveCover } from './sceneCover';
-import { pickServerRollIds } from './serverRolls';
 import { resolveEntityStats } from './useResolvedStats';
 import { useWorldEntities } from './useWorldEntities';
 
@@ -709,9 +706,9 @@ export function formatSpellEffectsMessage(
 }
 
 /**
- * Пишет в чат, что наложено, — с видимостью нынешнего броска. Мгновенные эффекты (зелье лечит и снимает себя)
- * в список не входят — их итог пишет исход срабатывания; не осталось ничего —
- * строки нет.
+ * Пишет в чат, что наложено, — с видимостью нынешнего броска. Мгновенные
+ * эффекты (зелье лечит и снимает себя) в список не входят — их итог пишет исход
+ * срабатывания; не осталось ничего — строки нет.
  *
  * @param spellName - название заклинания или источника
  * @param targetNames - имена получивших эффекты для общего текста
@@ -731,18 +728,9 @@ export function postSpellEffectsMessage(
     return;
   }
 
-  const chatStore = useChatStore();
-
-  chatStore.sendMessage(
-    formatSpellEffectsMessage(spellName, targetNames, lasting),
-    'text',
-    undefined,
-    undefined,
-    {
-      ...buildTextVisibilityOptions(readRollVisibility(chatStore)),
-      ...pickServerRollIds(rolls),
-    },
-  );
+  sendRollText(formatSpellEffectsMessage(spellName, targetNames, lasting), {
+    rolls,
+  });
 }
 
 /**
@@ -894,4 +882,20 @@ export function discardSpellTemplate(templateId: string): void {
 
   templateStore.removePlacedTemplate(templateId);
   templateStore.deleteTemplate(templateId);
+}
+
+/**
+ * Уборка шаблона для действия, которого не будет ({@link discardSpellTemplate}).
+ *
+ * @param templateId - id размещённого шаблона; нет — убирать нечего
+ * @returns уборка
+ */
+export function createTemplateDiscard(
+  templateId: string | undefined,
+): () => void {
+  return () => {
+    if (templateId) {
+      discardSpellTemplate(templateId);
+    }
+  };
 }

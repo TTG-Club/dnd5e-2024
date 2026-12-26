@@ -10,7 +10,9 @@
  * @module client/composables/unpaidHitDice
  */
 
-import type { DiceGroupRequest, ServerDiceGroups } from './serverDice';
+import type { DiceFormulaTerm } from '@vtt/shared/system/dnd.js';
+
+import type { ServerDiceGroups } from './serverDice';
 
 import { z } from 'zod';
 
@@ -106,7 +108,7 @@ function scopeToWorld(key: string): string {
  */
 export function rollUnpaidHitDice(
   key: string,
-  hitDice: readonly DiceGroupRequest[],
+  hitDice: readonly DiceFormulaTerm[],
   roll: () => Promise<ServerDiceGroups>,
 ): Promise<ServerDiceGroups> {
   const scopedKey = scopeToWorld(key);

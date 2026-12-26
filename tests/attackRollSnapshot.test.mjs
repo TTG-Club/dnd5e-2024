@@ -127,7 +127,6 @@ async function setup(entities) {
   const triggerPorts = {
     ...worldPorts,
     findDndWorldEntity: findEntity,
-    listAttackTargetIds: () => (targetId ? [targetId] : []),
     runAttackRollTriggers: engine.runAttackRollTriggers,
     listHeldAttackEffects: engine.listHeldAttackEffects,
     cloneEntityData: engine.cloneEntityData,

@@ -94,7 +94,19 @@ export function addServerRollPorts(ports) {
   ports.rollPaid ??= (roll) => roll();
   ports.offerRollRepeat ??= (action) => action();
 
-  ports.sendExtraRollCards ??= () => {};
+  ports.sendExtraRollTexts ??= () => {};
+
+  // Строка чата о броске — в чат теста, с видимостью и отметками
+  ports.sendRollText ??= (content, options = {}) => {
+    const chatStore = ports.useChatStore?.() ?? ports.chatStore;
+
+    chatStore.sendMessage(content, 'text', undefined, undefined, {
+      ...ports.buildTextVisibilityOptions(
+        options.visibility ?? ports.readRollVisibility(chatStore),
+      ),
+      ...ports.pickServerRollIds(options.rolls ?? []),
+    });
+  };
 
   // Случайных типов урона у фикстур нет
   ports.rollPaidDamageTypeChoices ??= () =>

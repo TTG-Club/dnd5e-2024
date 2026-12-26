@@ -508,9 +508,6 @@ export const ABILITY_LABEL_GEAR_SPACE = 18;
  */
 export const DICE_ROLL_DEFAULT_BUTTON = 'Бросить';
 
-/** Формула одной кости для переброса: дальше идёт грань («1d6») */
-export const SINGLE_DIE_PREFIX = '1d';
-
 /** Надпись на кнопке броска урона — она одна у заклинаний и действий */
 export const SPELL_DAMAGE_ROLL_BUTTON = 'Бросить урон';
 
@@ -3478,6 +3475,37 @@ export const SHEET_EDIT_LOCK_LABELS = {
 export const PAUSE_LOCK_LABELS = {
   title: 'Игра на паузе',
   description: 'Мастер поставил игру на паузу — действие подождёт.',
+} as const;
+
+/** Строка чата с отметками, не вошедшими в карточку: «Град: кубики» */
+export const ROLL_IDS_CARD_SUFFIX = ': кубики';
+
+/** Уведомление о том, что сервер бросать отказался */
+export const ROLL_REFUSED_TOAST = {
+  title: 'Бросок не состоялся',
+  icon: 'tabler:cube-off',
+  color: 'warning',
+} as const;
+
+/** Уведомление о том, что отказанный бросок повторится сам */
+export const ROLL_RETRY_TOAST = {
+  // Пачка бросков повторяется вместе — уведомление одно
+  id: 'dnd5e-roll-retry',
+  title: 'Повторяем бросок',
+  description: 'Действие не потеряно: кубики бросим ещё раз через пару секунд.',
+  icon: 'tabler:refresh',
+  color: 'warning',
+} as const;
+
+/** Пояснение в окне броска, которому сервер отказал */
+export const ROLL_REFUSED_WINDOW_LABELS = {
+  title: 'Кубики не брошены',
+  icon: 'tabler:cube-off',
+  /** Ничего ещё не выпало: всё в окне можно поменять */
+  startOver: 'Ничего не применено. Нажмите кнопку броска ещё раз.',
+  /** Попадание уже выпало: меняться условиям броска поздно */
+  resume:
+    'Часть кубиков уже выпала. Нажмите кнопку ещё раз — бросок продолжится с того же места.',
 } as const;
 
 /**

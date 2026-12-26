@@ -9,10 +9,13 @@
  * @module client/composables/serverDice
  */
 
+import type { DiceFormulaTerm } from '@vtt/shared/system/dnd.js';
+
 import type { FormulaRoller } from './serverRolls';
 
 import { useChatStore } from '@/stores/chatStore';
 import {
+  formatDiceTerm,
   rollDamageFormula,
   toRandomValue,
   toRollableFormula,
@@ -98,7 +101,7 @@ export async function rollDieOnServer(
   sides: number,
   label: string,
 ): Promise<ServerDie> {
-  const roll = await rollOnServer(`1к${sides}`, label);
+  const roll = await rollOnServer(formatDiceTerm({ count: 1, sides }), label);
 
   return {
     total: roll.total,
@@ -115,14 +118,6 @@ export async function rollDieOnServer(
  */
 export function rollPercentOnServer(label: string): Promise<ServerDie> {
   return rollDieOnServer(PERCENT_DIE_SIDES, label);
-}
-
-/** Группа одинаковых костей */
-export interface DiceGroupRequest {
-  /** Число костей */
-  count: number;
-  /** Грани */
-  sides: number;
 }
 
 /** Выпавшие группы костей */
@@ -165,11 +160,11 @@ export function createDiceGroups(
  * @returns источник случайности и отметки бросков
  */
 export async function rollDiceGroupsOnServer(
-  groups: readonly DiceGroupRequest[],
+  groups: readonly DiceFormulaTerm[],
   label: string,
 ): Promise<ServerDiceGroups> {
   const rolls = await Promise.all(
-    groups.map(({ count, sides }) => rollOnServer(`${count}к${sides}`, label)),
+    groups.map((group) => rollOnServer(formatDiceTerm(group), label)),
   );
 
   const values = rolls.flatMap((roll) =>

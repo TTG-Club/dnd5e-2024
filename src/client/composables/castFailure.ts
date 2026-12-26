@@ -10,7 +10,6 @@
  * всегда — и когда каст удался.
  */
 
-import type { ChatSendOptions } from '@vtt/shared';
 import type {
   CastFailureCheck,
   CastFailureOutcome,
@@ -19,7 +18,9 @@ import type {
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
-import type { DeferredPay, PayableSource } from './effectPayChoice';
+import type { DeferredPay } from './deferredPay';
+import type { PayableSource } from './effectPayChoice';
+import type { RollVisibilitySwitches } from './rollVisibility';
 
 import { useChatStore } from '@/stores/chatStore';
 import {
@@ -33,10 +34,8 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { runWithEffectPay, runWithSpellCastPay } from './effectPayChoice';
-import {
-  buildTextVisibilityOptions,
-  readRollVisibility,
-} from './rollVisibility';
+import { sendRollText } from './rollChatText';
+import { readRollVisibility } from './rollVisibility';
 import { rollDiceOnce, rollPercentOnServer } from './serverDice';
 import { pickServerRollIds, runRollAction } from './serverRolls';
 import { listAmbientEffects } from './useResolvedStats';
@@ -75,9 +74,6 @@ interface RolledCastFailure extends CastFailureOutcome {
   serverRollIds?: string[];
 }
 
-/** Кому видны строки о провале каста: тем же, кому виден сам каст */
-type CastChatOptions = Pick<ChatSendOptions, 'gmOnly'>;
-
 /**
  * Сообщает о провале каста и списывает ячейку, если так велит правило.
  *
@@ -85,14 +81,14 @@ type CastChatOptions = Pick<ChatSendOptions, 'gmOnly'>;
  * @param caster - заклинатель
  * @param options - с чем идёт каст
  * @param outcome - чем провалился каст
- * @param chatOptions - кому видна строка
+ * @param visibility - кому видна строка
  */
 function settleCastFailure(
   spell: CastFailureSource,
   caster: DnDSceneEntity,
   options: CastFailureOptions,
   outcome: RolledCastFailure,
-  chatOptions: CastChatOptions,
+  visibility: RollVisibilitySwitches,
 ): void {
   const { losesSlot } = outcome.check;
   const loseUse = losesSlot ? options.loseUse : undefined;
@@ -102,17 +98,14 @@ function settleCastFailure(
       ? resolveLostCastSlotLevel(spell, options)
       : undefined;
 
-  useChatStore().sendMessage(
+  sendRollText(
     formatCastFailureMessage(
       resolvePublicEntityName(caster),
       spell.name,
       outcome,
       loseUse !== undefined || slotLevel !== undefined,
     ),
-    'text',
-    undefined,
-    undefined,
-    { ...chatOptions, ...pickServerRollIds([outcome]) },
+    { visibility, rolls: [outcome] },
   );
 
   options.spendTurn?.();
@@ -140,7 +133,7 @@ function settleCastFailure(
  * @param check - проверка
  * @param spell - заклинание
  * @param caster - заклинатель
- * @param chatOptions - кому видна строка о пройденном шансе
+ * @param visibility - кому видна строка о пройденном шансе
  * @returns чем провалился каст; `null` — проверка пройдена; `undefined` —
  *   окно спасброска закрыли или шанс этого каста уже бросают: каст
  *   сворачивается без сообщения
@@ -149,7 +142,7 @@ async function runCastFailureCheck(
   check: CastFailureCheck,
   spell: CastFailureSource,
   caster: DnDSceneEntity,
-  chatOptions: CastChatOptions,
+  visibility: RollVisibilitySwitches,
 ): Promise<RolledCastFailure | null | undefined> {
   if (check.chance !== undefined) {
     const label = `${check.sourceName}: ${spell.name}`;
@@ -172,17 +165,14 @@ async function runCastFailureCheck(
       return { check, roll, ...pickServerRollIds([die]) };
     }
 
-    useChatStore().sendMessage(
+    sendRollText(
       formatCastChancePassedMessage(
         resolvePublicEntityName(caster),
         spell.name,
         check,
         roll,
       ),
-      'text',
-      undefined,
-      undefined,
-      { ...chatOptions, ...pickServerRollIds([die]) },
+      { visibility, rolls: [die] },
     );
   }
 
@@ -236,9 +226,7 @@ export function runWithCastFailure(
 
   // Скрытый каст и строки о провале игрокам не показывает; пока сервер бросает,
   // переключатели могли бы смениться
-  const chatOptions = buildTextVisibilityOptions(
-    readRollVisibility(useChatStore()),
-  );
+  const visibility = readRollVisibility(useChatStore());
 
   /**
    * Проверки по очереди: первая проваленная заканчивает каст.
@@ -251,7 +239,7 @@ export function runWithCastFailure(
         check,
         spell,
         caster,
-        chatOptions,
+        visibility,
       );
 
       if (outcome === undefined) {
@@ -259,7 +247,7 @@ export function runWithCastFailure(
       }
 
       if (outcome !== null) {
-        settleCastFailure(spell, caster, options, outcome, chatOptions);
+        settleCastFailure(spell, caster, options, outcome, visibility);
 
         return;
       }

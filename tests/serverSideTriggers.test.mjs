@@ -697,7 +697,7 @@ describe('срабатывания «после отдыха»', () => {
       },
     );
 
-    // Второй бросок провалился бы: раньше 50 % превращались в 25 %
+    // Второй бросок провалился бы: шанс решён один раз, до вопроса
     const patch = withRandom([0.99], () =>
       engine.applyActorRest(actor, 'long', { triggerAnswers }),
     );
@@ -1408,10 +1408,12 @@ describe('хиты существа по формуле', () => {
     const rolls = createServerRolls([3, 5]);
     const emitted = [];
     const messages = [];
-    const isRollingHitPoints = { value: false };
 
-    const { rollEngineFormula } = await loadClientModules(
-      `export * from '${COMPOSABLES}/serverDice.ts';`,
+    const { rollEngineFormula, useRollLock } = await loadClientModules(
+      `
+        export { rollEngineFormula } from '${COMPOSABLES}/serverDice.ts';
+        export { useRollLock } from '${COMPOSABLES}/useRollLock.ts';
+      `,
       {
         './serverRolls': rolls.exports,
         './rollRepeatOffer': { remindWaitingRolls: () => {} },
@@ -1424,7 +1426,6 @@ describe('хиты существа по формуле', () => {
       {
         ...rolls.exports,
         rollEngineFormula,
-        isRollingHitPoints,
         props: {
           isEditMode: true,
           system: { hitPoints: { formula: '2к8 + 4' } },
@@ -1432,7 +1433,6 @@ describe('хиты существа по формуле', () => {
         emit: (_name, patch) => emitted.push(patch.hitPoints),
         CREATURE_COMBAT_LABELS: { hitPointsRolled: 'Хиты: ' },
         ROLL_TOTAL_SEPARATOR: ' = ',
-        HIT_POINTS_ROLL_LOG_PREFIX: '',
         useChatStore: () => ({
           sendMessage: (text, _type, _rollData, _cardData, options) =>
             messages.push({ text, ...options }),
@@ -1440,13 +1440,14 @@ describe('хиты существа по формуле', () => {
       },
     );
 
-    const first = roll();
+    const { isRolling, runLocked } = useRollLock();
+    const first = runLocked(roll);
 
-    assert.equal(isRollingHitPoints.value, true);
-    await Promise.all([first, roll()]);
+    assert.equal(isRolling.value, true);
+    await Promise.all([first, runLocked(roll)]);
 
     assert.equal(rolls.requests.length, 1, 'второй щелчок не бросает');
-    assert.equal(isRollingHitPoints.value, false);
+    assert.equal(isRolling.value, false);
     assert.deepEqual([emitted[0].max, emitted[0].current], [12, 12]);
 
     assert.deepEqual(

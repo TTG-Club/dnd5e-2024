@@ -27,7 +27,7 @@ const DICE_WITH_TOKEN_SIDES_REGEX = /[\d)]\s*[кдd]\s*@/i;
  * @param formula - формула
  * @returns `true`, если формула бросается
  */
-function rolls(formula: string | undefined): boolean {
+function formulaRollsDice(formula: string | undefined): boolean {
   return (
     formula !== undefined
     && (formulaHasDice(formula) || DICE_WITH_TOKEN_SIDES_REGEX.test(formula))
@@ -43,8 +43,10 @@ function rolls(formula: string | undefined): boolean {
  */
 function effectCopyRollsDice(effect: ActiveEffect): boolean {
   return (
-    (typeof effect.duration.value !== 'number' && rolls(effect.durationFormula))
-    || (effect.savedRollValue === undefined && rolls(effect.savedRoll))
+    (typeof effect.duration.value !== 'number'
+      && formulaRollsDice(effect.durationFormula))
+    || (effect.savedRollValue === undefined
+      && formulaRollsDice(effect.savedRoll))
   );
 }
 
@@ -63,21 +65,23 @@ function actionRollsDice(
     case 'damage':
       // Тип урона «на выбор» без вопроса выпадает случайно
       return action.parts.some(
-        (part) => rolls(part.formula) || hasDamageTypeChoiceToken(part.formula),
+        (part) =>
+          formulaRollsDice(part.formula)
+          || hasDamageTypeChoiceToken(part.formula),
       );
     case 'applySelf':
       return effectCopyRollsDice(effect);
     case 'applyCondition':
     case 'applyTag':
-      return rolls(action.durationFormula);
+      return formulaRollsDice(action.durationFormula);
     case 'reduceMaxHp':
     case 'tempHp':
     case 'restore':
-      return rolls(action.amount);
+      return formulaRollsDice(action.amount);
     case 'setHp':
-      return rolls(action.formula);
+      return formulaRollsDice(action.formula);
     case 'notify':
-      return rolls(action.roll);
+      return formulaRollsDice(action.roll);
     default:
       return false;
   }

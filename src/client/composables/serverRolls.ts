@@ -16,6 +16,11 @@ import { promiseTimeout } from '@vueuse/core';
 import { useDiceRollerStore } from '@/stores/diceRollerStore';
 
 import { useSystemToastStore } from '../stores/systemToastStore';
+import {
+  ROLL_IDS_CARD_SUFFIX,
+  ROLL_REFUSED_TOAST,
+  ROLL_RETRY_TOAST,
+} from '../ui/actor/constants';
 
 /** Сколько формул приложение принимает за одну просьбу */
 const FORMULAS_PER_REQUEST = 20;
@@ -34,37 +39,6 @@ const ROLL_IDS_PER_CARD = 100;
 
 /** Между формулой и итогом в строках чата: «1к6 + 4 = 7» */
 export const ROLL_TOTAL_SEPARATOR = ' = ';
-
-/** Строка чата с отметками, не вошедшими в карточку: «Град: кубики» */
-const ROLL_IDS_CARD_SUFFIX = ': кубики';
-
-/** Уведомление о том, что сервер бросать отказался */
-const ROLL_REFUSED_TOAST = {
-  title: 'Бросок не состоялся',
-  icon: 'tabler:cube-off',
-  color: 'warning',
-} as const;
-
-/** Уведомление о том, что отказанный бросок повторится сам */
-const ROLL_RETRY_TOAST = {
-  // Пачка бросков повторяется вместе — уведомление одно
-  id: 'dnd5e-roll-retry',
-  title: 'Повторяем бросок',
-  description: 'Действие не потеряно: кубики бросим ещё раз через пару секунд.',
-  icon: 'tabler:refresh',
-  color: 'warning',
-} as const;
-
-/** Пояснение в окне броска, которому сервер отказал */
-export const ROLL_REFUSED_WINDOW_LABELS = {
-  title: 'Кубики не брошены',
-  icon: 'tabler:cube-off',
-  /** Ничего ещё не выпало: всё в окне можно поменять */
-  startOver: 'Ничего не применено. Нажмите кнопку броска ещё раз.',
-  /** Попадание уже выпало: меняться условиям броска поздно */
-  resume:
-    'Часть кубиков уже выпала. Нажмите кнопку ещё раз — бросок продолжится с того же места.',
-} as const;
 
 /** Сколько раз повторяется отказанный бросок, прежде чем действие сдаётся */
 const ROLL_RETRY_LIMIT = 4;
@@ -157,8 +131,7 @@ function flushPendingRolls(): void {
  * Бросает формулу на сервере. Броски, заказанные разом (`Promise.all`), уходят
  * одной просьбой: спасброски десятка целей не упираются в предел частоты.
  *
- * Приложение, которое ещё не умеет бросать без сообщения, бросает у себя — как
- * раньше.
+ * Приложение, которое не умеет бросать без сообщения, бросает в браузере.
  *
  * @param formula - формула броска
  * @param label - что бросают: увидит мастер, если карточки так и не будет

@@ -138,6 +138,12 @@ describe('бонус-части залпа', () => {
     );
 
     assert.equal(
+      requests.filter((formula) => formula === '0-1к8').length,
+      2,
+      'вычет — на каждое попадание, вычитанием из нуля',
+    );
+
+    assert.equal(
       requests.filter((formula) => formula.endsWith('+1к4')).length,
       1,
       'бонус к атаке — только по своей цели',
@@ -146,13 +152,17 @@ describe('бонус-части залпа', () => {
 
   it('снаряды без броска: один раз на залп, лечению бонусов нет', async () => {
     const modules = await loadVolley();
+    const requests = [];
 
-    const roll = (formula) =>
-      Promise.resolve({
+    const roll = (formula) => {
+      requests.push(formula);
+
+      return Promise.resolve({
         formula,
         total: 3,
         dice: [{ sides: 4, values: [3], dropped: [] }],
       });
+    };
 
     const input = {
       spell: { name: 'Стрела', damageParts: [{ formula: '1к4+1' }] },
@@ -177,6 +187,12 @@ describe('бонус-части залпа', () => {
     );
 
     assert.equal(volley.summaryRolls.length, 5);
+
+    assert.equal(
+      requests.filter((formula) => formula === '0-1к8').length,
+      1,
+      'вычет — один на залп, вычитанием из нуля',
+    );
 
     const healing = modules.planProjectileVolley({
       ...input,

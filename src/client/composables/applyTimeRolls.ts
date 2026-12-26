@@ -19,14 +19,11 @@ import {
   stampApplyTimeFormulas,
 } from '@vtt/shared/system/dnd.js';
 
+import { sendRollText } from './rollChatText';
 import { rollPaid } from './rollRepeatOffer';
-import {
-  buildTextVisibilityOptions,
-  readRollVisibility,
-  withRollVisibility,
-} from './rollVisibility';
+import { readRollVisibility, withRollVisibility } from './rollVisibility';
 import { rollEngineFormula, runWithServerDice } from './serverDice';
-import { pickServerRollIds, ROLL_TOTAL_SEPARATOR } from './serverRolls';
+import { ROLL_TOTAL_SEPARATOR } from './serverRolls';
 
 /** Разделители строки чата: «Замешательство: 1к4 = 3» */
 const APPLY_TIME_ROLL_LABELS = {
@@ -237,7 +234,6 @@ export function announceApplyTimeRolls(rolls: readonly ApplyTimeRoll[]): void {
     return;
   }
 
-  const chatStore = useChatStore();
   const labels = APPLY_TIME_ROLL_LABELS;
   const byEffect = new Map<string, string[]>();
 
@@ -248,20 +244,14 @@ export function announceApplyTimeRolls(rolls: readonly ApplyTimeRoll[]): void {
     ]);
   }
 
-  chatStore.sendMessage(
+  sendRollText(
     [...byEffect]
       .map(
         ([effectName, lines]) =>
           `${effectName}${labels.nameSeparator}${lines.join(labels.rollSeparator)}`,
       )
       .join(labels.effectSeparator),
-    'text',
-    undefined,
-    undefined,
-    {
-      ...buildTextVisibilityOptions(readRollVisibility(chatStore)),
-      ...pickServerRollIds(rolls),
-    },
+    { rolls },
   );
 }
 

@@ -89,7 +89,10 @@ import { refuseWhilePaused } from './pauseLock';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
 import { runRollAction } from './serverRolls';
 import { refuseWhileSheetEditing } from './sheetEditLock';
-import { discardSpellTemplate } from './spellResolutionShared';
+import {
+  createTemplateDiscard,
+  discardSpellTemplate,
+} from './spellResolutionShared';
 import { useBonusDamageParts } from './useBonusDamageParts';
 import { listAmbientEffects } from './useResolvedStats';
 import { refuseOutOfReach } from './useSceneRangeCheck';
@@ -443,8 +446,9 @@ export interface CreatureActionRollOptions {
   /** Источник действия: окно встаёт на место прежнего окна того же действия */
   sourceKey?: string;
   /**
-   * Действие состоялось: вызывающий тратит ход; `false` — действия не будет.
-   * У действия с окном зовётся броском окна, у действия без урона — сразу
+   * Чем действие платит: `check` — можно ли ещё действовать, `spend` — трата
+   * хода. У действия с окном их зовёт бросок окна, у действия без урона — само
+   * применение
    */
   commitAction?: RollCommit;
   /**
@@ -568,11 +572,7 @@ export function openCreatureActionRoll(
   }
 
   /** Действия не будет: шаблон с карты убирается */
-  const discardTemplate = (): void => {
-    if (templateId) {
-      discardSpellTemplate(templateId);
-    }
-  };
+  const discardTemplate = createTemplateDiscard(templateId);
 
   // Спасбросок или область без урона: бросать существу нечего — цели
   // спасаются сами, эффекты ложатся по исходу

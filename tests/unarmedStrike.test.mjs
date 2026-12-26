@@ -181,7 +181,6 @@ describe('безоружный удар: вид атаки событий', () =
 
     const ports = {
       findDndWorldEntity: () => hero,
-      listAttackTargetIds: () => [],
       runAttackRollTriggers: (_entity, _role, data) => {
         seen.push(data.attack?.kinds);
 

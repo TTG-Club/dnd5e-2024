@@ -32,6 +32,7 @@ import {
  */
 
 const PAY_PATH = 'src/client/composables/effectPayChoice.ts';
+const PAY_SETTLEMENT_PATH = 'src/client/composables/effectPaySettlement.ts';
 const TOGGLE_PATH = 'src/client/composables/effectToggle.ts';
 
 /** Хиты персонажа */
@@ -245,14 +246,15 @@ describe('журнал срабатываний уходит один раз н�
       Set,
     };
 
-    for (const name of [
-      'commitPaySettlement',
-      'payHitDiceKey',
-      'resolveLivePay',
-      'choosePayOptions',
-      'runWithEffectPay',
+    for (const [path, name] of [
+      [PAY_SETTLEMENT_PATH, 'commitPaySettlement'],
+      [PAY_SETTLEMENT_PATH, 'payHitDiceKey'],
+      [PAY_SETTLEMENT_PATH, 'resolveLivePay'],
+      [PAY_SETTLEMENT_PATH, 'settleLivePay'],
+      [PAY_PATH, 'choosePayOptions'],
+      [PAY_PATH, 'runWithEffectPay'],
     ]) {
-      payPorts[name] = await loadHandler(PAY_PATH, name, payPorts);
+      payPorts[name] = await loadHandler(path, name, payPorts);
     }
 
     const switchOnEntityEffect = await loadHandler(

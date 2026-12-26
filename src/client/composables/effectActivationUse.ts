@@ -190,6 +190,231 @@ function runWithSkillCheckDc(
   rollNext(source, skills);
 }
 
+/** Применение источника: кто, с какой Сл и чем платит */
+interface EffectSourceUse {
+  /** Применивший на момент нажатия */
+  user: DnDSceneEntity;
+  /** Сл применившего: ею заменяется Сл 0 эффекта */
+  saveDc: number;
+  /** Расход источника без цены ресурсом */
+  spend: () => void;
+  /** Расход источника вместе с ценой ресурсом */
+  withPay: EffectSourceSpend;
+  /** Можно ли применить прямо сейчас; причину отказа говорит сам */
+  canApplyNow: () => boolean;
+}
+
+/**
+ * Доводит оплаченное применение: трата хода, эффекты применившего и зона,
+ * затем цели.
+ *
+ * Финал тот же, что у каста заклинания: конец прежней концентрации, эффекты
+ * применившего, зона на месте шаблона («Масло» горит два раунда) — затем цели,
+ * когда эффекты прежнего каста сняты. Что сделало применение, пишут список
+ * наложенного, разбор цели и исход срабатываний — отдельная строка «применяет»
+ * их бы только повторяла.
+ *
+ * @param source - источник с потраченным в формулах
+ * @param use - применение
+ * @param targetIds - получатели эффектов «на цели»
+ * @param template - шаблон области применения
+ * @param casterRolls - кости наложения; нет — бросятся здесь
+ */
+function landEffectSource(
+  source: Spell,
+  use: EffectSourceUse,
+  targetIds: readonly string[],
+  template?: MeasurementTemplate,
+  casterRolls?: CasterApplyRolls,
+): void {
+  const { user, saveDc, withPay } = use;
+
+  // Применение точно идёт — трата хода в счёт («Замедление»)
+  recordEntityActionSpend(user.id, withPay.cost);
+
+  // Применение с концентрацией — свой каст: прежняя концентрация кончается,
+  // новая метка ляжет вместе с эффектами применившего
+  if (source.concentration) {
+    beginSpellCast(user.id, source, generateId(SPELL_CAST_KEY_PREFIX));
+  }
+
+  afterSpellCast(
+    completeWithApplyTimeRolls(
+      source,
+      (rolledSource) =>
+        completeSpellCast({
+          spell: rolledSource,
+          // Пока ждали кубиков, концентрация могла смениться
+          caster: useWorldEntities().findCurrentDndEntity(user.id) ?? user,
+          source: { saveDc },
+          template,
+        }),
+      casterRolls,
+    ),
+    () => {
+      if (targetIds.length > 0) {
+        applySpellTargetEffects(
+          source,
+          { casterId: user.id, spellSaveDC: saveDc },
+          createChosenEffectTargets(targetIds),
+        );
+      }
+    },
+  );
+}
+
+/**
+ * Оплата, расход и наложение, когда кости наложения уже выпали.
+ *
+ * @param source - источник после проверки навыка
+ * @param use - применение
+ * @param targetIds - получатели эффектов «на цели»
+ * @param template - шаблон области применения
+ * @param casterRolls - кости наложения; нет — бросятся после оплаты
+ */
+function payForEffectSource(
+  source: Spell,
+  use: EffectSourceUse,
+  targetIds: readonly string[],
+  template?: MeasurementTemplate,
+  casterRolls?: CasterApplyRolls,
+): void {
+  const { user, spend, withPay, canApplyNow } = use;
+
+  if (!canApplyNow()) {
+    return;
+  }
+
+  const itemUsesPaid = hasItemUsesPrice(collectSourcePay(source.activeEffects));
+
+  runWithSourcePay(
+    source,
+    user,
+    {
+      ...(withPay.itemId === undefined ? {} : { itemId: withPay.itemId }),
+      // Кости цены летят на сервере — за это время всё могло измениться
+      canSettle: canApplyNow,
+      commit: (paidUser) => {
+        const spent = withPay.spendOn?.(paidUser, itemUsesPaid) ?? paidUser;
+
+        // Оплата прошла через вопросы человеку: ресурсы переносятся на свежую
+        // сущность, хиты и эффекты остаются её
+        changeEntitySheet(user.id, (current) =>
+          withSheetResources(current, spent),
+        );
+      },
+    },
+    (paidSource, paid) => {
+      // Расход с ценой уже ушёл одним сохранением вместе с оплатой
+      if (!paid || !withPay.spendOn) {
+        spend();
+      }
+
+      landEffectSource(paidSource, use, targetIds, template, casterRolls);
+    },
+  );
+}
+
+/**
+ * Применяет источник с уже известной Сл: кости наложения, затем оплата, расход
+ * и само наложение.
+ *
+ * @param source - источник после проверки навыка
+ * @param use - применение
+ * @param targetIds - получатели эффектов «на цели»; пусто — их нет
+ * @param template - шаблон области применения: на его месте — зона
+ */
+function settleCheckedEffectSource(
+  source: Spell,
+  use: EffectSourceUse,
+  targetIds: readonly string[],
+  template?: MeasurementTemplate,
+): void {
+  // Цена входит в формулы эффектов — их кости раньше оплаты не бросить:
+  // бросит доведение каста, с повтором после отказа
+  if (collectSourcePay(source.activeEffects)) {
+    payForEffectSource(source, use, targetIds, template);
+
+    return;
+  }
+
+  // Срок и сохранённый бросок эффектов на себя — до расхода: сервер их не
+  // бросил, и тратить нечего
+  runWithApplyTimeRolls(
+    source,
+    { key: `${use.user.id}|${source.id}` },
+    (casterRolls) => {
+      payForEffectSource(source, use, targetIds, template, casterRolls);
+    },
+  );
+}
+
+/**
+ * Выбирает получателей применения и продолжает его: область — шаблоном, цель —
+ * на карте. Отказ от выбора ничего не тратит.
+ *
+ * @param chosen - источник с решёнными вариантом и типом урона
+ * @param use - применение
+ */
+function chooseEffectSourceTargets(chosen: Spell, use: EffectSourceUse): void {
+  const { user, saveDc } = use;
+
+  // Сл спасброска не из чего посчитать — бросок против нуля прошёл бы любой.
+  // Останавливаемся до выбора цели и оплаты: ничего не потрачено
+  const unresolved = findUnresolvedTargetSaveDc(chosen, user.id, saveDc);
+
+  if (unresolved) {
+    warnUnresolvedSaveDc(
+      chosen.name,
+      unresolved.problem,
+      UNRESOLVED_SAVE_DC_LABELS.notAppliedSuffix,
+    );
+
+    return;
+  }
+
+  /**
+   * Продолжает, когда цель известна. Сл от проверки навыка применившего — до
+   * оплаты: закрытое окно проверки ничего не тратит.
+   *
+   * @param targetIds - получатели эффектов «на цели»; пусто — их нет
+   * @param template - шаблон области применения
+   */
+  const settle = (
+    targetIds: readonly string[],
+    template?: MeasurementTemplate,
+  ): void => {
+    runWithSkillCheckDc(chosen, user, targetIds.length > 0, (checked) => {
+      settleCheckedEffectSource(checked, use, targetIds, template);
+    });
+  };
+
+  // Область: шаблон на карте вместо выбора одной цели
+  if (chosen.areaOfEffect) {
+    placeAreaTemplate(
+      chosen.areaOfEffect,
+      user.id,
+      getSpellMaxRangeOnScene(chosen),
+      chosen,
+      settle,
+    );
+
+    return;
+  }
+
+  if (getTargetSpellEffects(chosen).length === 0) {
+    settle([]);
+
+    return;
+  }
+
+  // Получателя выбирают на карте — себя или другого: «Зелье лечения» с
+  // доставкой «На цели при применении» и пьют, и вливают одним эффектом
+  chooseUseTarget(chosen, user, (targetId) => {
+    settle(targetId === undefined ? [] : [targetId]);
+  });
+}
+
 /**
  * Применяет эффекты псевдо-заклинания применения: сначала выбор варианта и
  * типа урона на выбор (окна броска здесь нет — спрашивает плашка), затем
@@ -246,208 +471,15 @@ export function applyEffectSource(
     )
     && (!withPay.canSpend || withPay.canSpend());
 
+  const use: EffectSourceUse = { user, saveDc, spend, withPay, canApplyNow };
+
   runWithEffectVariants(
     spell,
     (variant) => {
       // Область — у выбранного варианта: «луч» шаблона «вспышки» не требует
       runWithDamageTypeChoices(
         settleUseSpellArea(variant),
-        (chosen) => {
-          // Сл спасброска не из чего посчитать — бросок против нуля прошёл бы
-          // любой. Останавливаемся до выбора цели и оплаты: ничего не потрачено
-          const unresolved = findUnresolvedTargetSaveDc(
-            chosen,
-            user.id,
-            saveDc,
-          );
-
-          if (unresolved) {
-            warnUnresolvedSaveDc(
-              chosen.name,
-              unresolved.problem,
-              UNRESOLVED_SAVE_DC_LABELS.notAppliedSuffix,
-            );
-
-            return;
-          }
-
-          /**
-           * Оплата, расход и наложение, когда кости наложения уже выпали.
-           *
-           * @param source - источник после проверки навыка
-           * @param targetIds - получатели эффектов «на цели»
-           * @param template - шаблон области применения
-           * @param casterRolls - кости наложения; нет — бросятся после оплаты
-           */
-          const settleWithDice = (
-            source: Spell,
-            targetIds: readonly string[],
-            template?: MeasurementTemplate,
-            casterRolls?: CasterApplyRolls,
-          ): void => {
-            if (!canApplyNow()) {
-              return;
-            }
-
-            const itemUsesPaid = hasItemUsesPrice(
-              collectSourcePay(source.activeEffects),
-            );
-
-            runWithSourcePay(
-              source,
-              user,
-              {
-                ...(withPay.itemId === undefined
-                  ? {}
-                  : { itemId: withPay.itemId }),
-                // Кости цены летят на сервере — за это время всё могло
-                // измениться
-                canSettle: canApplyNow,
-                commit: (paidUser) => {
-                  const spent =
-                    withPay.spendOn?.(paidUser, itemUsesPaid) ?? paidUser;
-
-                  // Оплата прошла через вопросы человеку: ресурсы переносятся на
-                  // свежую сущность, хиты и эффекты остаются её
-                  changeEntitySheet(user.id, (current) =>
-                    withSheetResources(current, spent),
-                  );
-                },
-              },
-              (paidSource, paid) => {
-                // Расход с ценой уже ушёл одним сохранением вместе с оплатой
-                if (!paid || !withPay.spendOn) {
-                  spend();
-                }
-
-                // Применение точно идёт — трата хода в счёт («Замедление»)
-                recordEntityActionSpend(user.id, withPay.cost);
-
-                // Применение с концентрацией — свой каст: прежняя концентрация
-                // кончается, новая метка ляжет вместе с эффектами применившего
-                if (paidSource.concentration) {
-                  beginSpellCast(
-                    user.id,
-                    paidSource,
-                    generateId(SPELL_CAST_KEY_PREFIX),
-                  );
-                }
-
-                // Тот же финал, что у каста заклинания: конец прежней
-                // концентрации, эффекты применившего, зона на месте шаблона
-                // («Масло» горит два раунда) — затем цели, когда эффекты прежнего
-                // каста сняты. Что сделало применение, пишут список наложенного,
-                // разбор цели и исход срабатываний — отдельная строка «применяет»
-                // их бы только повторяла
-                afterSpellCast(
-                  completeWithApplyTimeRolls(
-                    paidSource,
-                    (rolledSource) =>
-                      completeSpellCast({
-                        spell: rolledSource,
-                        // Пока ждали кубиков, концентрация могла смениться
-                        caster:
-                          useWorldEntities().findCurrentDndEntity(user.id)
-                          ?? user,
-                        source: { saveDc },
-                        template,
-                      }),
-                    casterRolls,
-                  ),
-                  () => {
-                    if (targetIds.length > 0) {
-                      applySpellTargetEffects(
-                        paidSource,
-                        { casterId: user.id, spellSaveDC: saveDc },
-                        createChosenEffectTargets(targetIds),
-                      );
-                    }
-                  },
-                );
-              },
-            );
-          };
-
-          /**
-           * Источник с уже известной Сл: кости наложения, затем оплата, расход и
-           * само наложение.
-           *
-           * @param source - источник после проверки навыка
-           * @param targetIds - получатели эффектов «на цели»; пусто — их нет
-           * @param template - шаблон области применения: на его месте — зона
-           */
-          const settleChecked = (
-            source: Spell,
-            targetIds: readonly string[],
-            template?: MeasurementTemplate,
-          ): void => {
-            // Цена входит в формулы эффектов — их кости раньше оплаты не
-            // бросить: бросит доведение каста, с повтором после отказа
-            if (collectSourcePay(source.activeEffects)) {
-              settleWithDice(source, targetIds, template);
-
-              return;
-            }
-
-            // Срок и сохранённый бросок эффектов на себя — до расхода: сервер
-            // их не бросил, и тратить нечего
-            runWithApplyTimeRolls(
-              source,
-              { key: `${user.id}|${source.id}` },
-              (casterRolls) => {
-                settleWithDice(source, targetIds, template, casterRolls);
-              },
-            );
-          };
-
-          /**
-           * Оплата, расход и наложение — когда цель уже известна: отказ от выбора
-           * цели ничего не тратит.
-           *
-           * @param targetIds - получатели эффектов «на цели»; пусто — их нет
-           * @param template - шаблон области применения
-           */
-          const settle = (
-            targetIds: readonly string[],
-            template?: MeasurementTemplate,
-          ): void => {
-            // Сл от проверки навыка применившего — до оплаты: закрытое окно
-            // проверки ничего не тратит
-            runWithSkillCheckDc(
-              chosen,
-              user,
-              targetIds.length > 0,
-              (checked) => {
-                settleChecked(checked, targetIds, template);
-              },
-            );
-          };
-
-          // Область: шаблон на карте вместо выбора одной цели
-          if (chosen.areaOfEffect) {
-            placeAreaTemplate(
-              chosen.areaOfEffect,
-              user.id,
-              getSpellMaxRangeOnScene(chosen),
-              chosen,
-              settle,
-            );
-
-            return;
-          }
-
-          if (getTargetSpellEffects(chosen).length === 0) {
-            settle([]);
-
-            return;
-          }
-
-          // Получателя выбирают на карте — себя или другого: «Зелье лечения» с
-          // доставкой «На цели при применении» и пьют, и вливают одним эффектом
-          chooseUseTarget(chosen, user, (targetId) => {
-            settle(targetId === undefined ? [] : [targetId]);
-          });
-        },
+        (chosen) => chooseEffectSourceTargets(chosen, use),
         { actorId: user.id },
       );
     },

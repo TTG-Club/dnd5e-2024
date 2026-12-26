@@ -11,12 +11,14 @@
     summarizeActorLongRest,
   } from '@vtt/shared/system/dnd.js';
 
+  import { buildSpeakerChatOptions } from '../../composables/damageChatMessage';
   import {
     pickServerRollIds,
     ROLL_TOTAL_SEPARATOR,
     rollOnServer,
     runRollAction,
   } from '../../composables/serverRolls';
+  import { useRollLock } from '../../composables/useRollLock';
   import {
     ACTOR_LEFT_PANEL_LABELS,
     LONG_REST_LABELS,
@@ -82,8 +84,7 @@
     },
   );
 
-  /** Сервер ещё бросает: второй щелчок завершил бы отдых дважды */
-  const isRolling = ref(false);
+  const { isRolling, runLocked } = useRollLock();
 
   /**
    * Бросает формулы возврата зарядов («1к6+4») у предметов, которые их задают,
@@ -113,7 +114,10 @@
       'text',
       undefined,
       undefined,
-      { speakerEntityId: props.actor.id, ...pickServerRollIds(rolls) },
+      {
+        ...buildSpeakerChatOptions(props.actor.id),
+        ...pickServerRollIds(rolls),
+      },
     );
 
     return Object.fromEntries(
@@ -129,29 +133,19 @@
    * отдых можно завершить ещё раз.
    */
   async function finishRest(): Promise<void> {
-    if (isRolling.value) {
-      return;
-    }
+    const itemChargeRolls = await rollItemCharges();
 
-    isRolling.value = true;
+    emit('apply', {
+      recoverAllHitDice: recoverAllHitDice.value,
+      itemChargeRolls,
+    });
 
-    try {
-      const itemChargeRolls = await rollItemCharges();
-
-      emit('apply', {
-        recoverAllHitDice: recoverAllHitDice.value,
-        itemChargeRolls,
-      });
-
-      isOpen.value = false;
-    } finally {
-      isRolling.value = false;
-    }
+    isOpen.value = false;
   }
 
   /** Щелчок по кнопке отдыха: отказ сервера показан уведомлением */
   function handleFinish(): void {
-    runRollAction(finishRest());
+    runRollAction(runLocked(finishRest));
   }
 </script>
 
