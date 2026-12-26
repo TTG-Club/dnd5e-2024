@@ -350,6 +350,9 @@ function switchOnEntityEffect(entityId: string, effectId: string): void {
       payer: entity,
       pay,
       sourceName: effect.name,
+      sourceId: effect.id,
+      // Пауза могла начаться, пока летели кости цены
+      canSettle: () => !refuseActivationWhilePaused(entity, effect),
       context: { rollHitDice: usesPaidHitDiceRoll(effect) },
       // Цена и счётчик включения — одним сохранением: два подряд затёрли бы
       // друг друга

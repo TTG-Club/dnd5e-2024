@@ -241,6 +241,17 @@ describe('бросок на сервере', () => {
     );
   });
 
+  it('формула на том же месте сменилась — прежний бросок не о ней', async () => {
+    const rolls = createResumableRolls((formula) => rollOnServer(formula));
+
+    await rolls.start()('4 + 1к8');
+
+    const again = rolls.start();
+
+    assert.equal((await again('12 + 1к8')).formula, '12 + 1к8');
+    assert.equal(host.requests.length, 2);
+  });
+
   it('негодная формула срывает только себя', async () => {
     const [broken, valid] = await Promise.allSettled([
       rollOnServer('мусор'),

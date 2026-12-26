@@ -11,6 +11,7 @@
 
 import type { FormulaRoller } from './serverRolls';
 
+import { useChatStore } from '@/stores/chatStore';
 import {
   rollDamageFormula,
   toRandomValue,
@@ -18,6 +19,7 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { remindWaitingRolls } from './rollRepeatOffer';
+import { readRollVisibility, withRollVisibility } from './rollVisibility';
 import { pickServerRollIds, rollOnServer, runRollAction } from './serverRolls';
 
 /** Граней у кости на проценты */
@@ -123,6 +125,17 @@ export interface DiceGroupRequest {
   sides: number;
 }
 
+/** Выпавшие группы костей */
+export interface ServerDiceGroups {
+  /**
+   * Источник случайности движка: каждый раз с первой кости — считать исход по
+   * одним и тем же костям можно сколько угодно
+   */
+  createRandom: () => () => number;
+  /** Отметки серверных бросков */
+  serverRollIds?: string[];
+}
+
 /**
  * Бросает на сервере группы костей и собирает из каждой выпавшей кости
  * источник случайности для движка — в том же порядке.
@@ -134,7 +147,7 @@ export interface DiceGroupRequest {
 export async function rollDiceGroupsOnServer(
   groups: readonly DiceGroupRequest[],
   label: string,
-): Promise<{ random: () => number; serverRollIds?: string[] }> {
+): Promise<ServerDiceGroups> {
   const rolls = await Promise.all(
     groups.map(({ count, sides }) => rollOnServer(`${count}к${sides}`, label)),
   );
@@ -145,7 +158,10 @@ export async function rollDiceGroupsOnServer(
     ),
   );
 
-  return { random: createRandomSequence(values), ...pickServerRollIds(rolls) };
+  return {
+    createRandom: () => createRandomSequence(values),
+    ...pickServerRollIds(rolls),
+  };
 }
 
 /** Действия, чьи кости сейчас бросает сервер */
@@ -179,22 +195,44 @@ export function rollDiceOnce<Dice>(
 
 /**
  * Бросает кости действия ({@link rollDiceOnce}) и продолжает его. Продолжение
- * идёт уже без защиты от повтора: оно вправе бросить следующие кости.
+ * идёт уже без защиты от повтора: оно вправе бросить следующие кости. Кому
+ * видно действие, решает момент нажатия: пока сервер бросал, переключатели чата
+ * могли сменить.
  *
  * @param key - чем действие отличается от других
  * @param roll - бросок
  * @param proceed - продолжение с выпавшим, синхронное
+ * @param onAbandon - действия не будет: бросок сорвался или такой уже идёт
  */
 export function runWithServerDice<Dice>(
   key: string,
   roll: () => Promise<Dice>,
   proceed: (dice: Dice) => void,
+  onAbandon?: () => void,
 ): void {
+  const chatStore = useChatStore();
+  const visibility = readRollVisibility(chatStore);
   const rolling = rollDiceOnce(key, roll);
 
-  if (rolling) {
-    runRollAction(rolling.then(proceed));
+  if (!rolling) {
+    onAbandon?.();
+
+    return;
   }
+
+  runRollAction(
+    rolling.then(
+      (dice) =>
+        withRollVisibility(chatStore, visibility, () => {
+          proceed(dice);
+        }),
+      (error: unknown) => {
+        onAbandon?.();
+
+        throw error;
+      },
+    ),
+  );
 }
 
 /**

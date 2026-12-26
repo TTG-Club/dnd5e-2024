@@ -1354,6 +1354,22 @@ describe('цена Костями Хитов', () => {
     assert.deepEqual(host.messages[0].marks, ['roll_1']);
   });
 
+  it('кости выпали, а платить стало нельзя, — повтор получает те же кости', async () => {
+    const { host, pay, paid } = await loadPay();
+
+    pay({ canSettle: () => false });
+    await settled();
+
+    assert.deepEqual(paid, []);
+    assert.deepEqual(host.log, []);
+
+    pay({ canSettle: () => true });
+    await settled();
+
+    assert.equal(host.requests.length, 1, 'кости не переброшены');
+    assert.equal(paid[0].hitDiceRoll, 11);
+  });
+
   it('сумму никто не читает — оплата сразу и без броска', async () => {
     const { host, pay, paid } = await loadPay();
 

@@ -11,6 +11,7 @@
 import type { DiceRollData } from '@vtt/shared';
 
 import type {
+  PriceFormulaFiller,
   RolledWindowPart,
   WindowDice,
   WindowRollSnapshot,
@@ -211,16 +212,52 @@ async function rollMainDice(
 }
 
 /**
- * Бросает все кубики окна, ничего не применяя.
+ * Снимок, в чьи формулы подставлена сумма костей цены. Крит удваивает кости
+ * позже — уже в готовых формулах.
  *
  * @param snapshot - окно в момент нажатия
+ * @param fill - подстановка суммы
+ * @returns снимок с готовыми формулами
+ */
+function fillPriceFormulas(
+  snapshot: WindowRollSnapshot,
+  fill: PriceFormulaFiller,
+): WindowRollSnapshot {
+  const { attack, formula, parts } = snapshot;
+
+  return {
+    ...snapshot,
+    parts: parts.map((part) => ({ ...part, formula: fill(part.formula) })),
+    ...(formula === undefined ? {} : { formula: fill(formula) }),
+    ...(attack
+      ? {
+          attack: {
+            ...attack,
+            ...(attack.damageFormula === undefined
+              ? {}
+              : { damageFormula: fill(attack.damageFormula) }),
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * Бросает все кубики окна, ничего не применяя.
+ *
+ * @param pressed - окно в момент нажатия
  * @param roll - бросок формулы: после отказа отдаёт уже выпавшее
  * @returns выпавшие кубики
  */
 export async function rollWindowDice(
-  snapshot: WindowRollSnapshot,
+  pressed: WindowRollSnapshot,
   roll: FormulaRoller,
 ): Promise<WindowDice> {
+  // Кости цены — первыми и мимо памяти окна: их помнит сама цена, в том числе
+  // после закрытия окна
+  const fill = pressed.price ? await pressed.price.roll() : undefined;
+  const snapshot = fill ? fillPriceFormulas(pressed, fill) : pressed;
+
   const typesRoll: Promise<RolledDamageTypes> = rollDamageTypeChoices(
     snapshot.randomTypes,
     roll,
@@ -237,7 +274,7 @@ export async function rollWindowDice(
   ]);
 
   // Кости каста — последними: повтор узнаёт выпавшее по порядку бросков
-  await snapshot.castDice?.roll(roll);
+  await snapshot.castDice?.roll(roll, fill);
 
   return { ...dice, types };
 }

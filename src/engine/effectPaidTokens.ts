@@ -11,11 +11,16 @@
  * ({@link bindLivePaid}) — в единственных точках сбора: статы листа
  * (`collectActiveEffects`) и срабатывания (`buildTriggerSources`).
  *
+ * У каста с окном сумма брошенных костей хитов известна не сразу: их бросает
+ * кнопка окна. До неё токен суммы остаётся в эффектах и уроне заклинания
+ * ({@link PENDING_PAID_FIELDS}), а в формулах самого окна на его месте стоит
+ * метка ({@link maskPendingPaid}) — подстановка чисел листа её не трогает.
+ *
  * @module system/dnd/effectPaidTokens
  */
 
 import type { ActiveEffect } from './activeEffectTypes.js';
-import type { EffectPaid } from './effectPayTypes.js';
+import type { EffectPaid, EffectPaidField } from './effectPayTypes.js';
 import type { EffectTrigger } from './effectTriggerTypes.js';
 import type { DamagePart } from './types.js';
 
@@ -27,6 +32,21 @@ import {
   paidTokenOf,
 } from './effectPayTypes.js';
 import { bindEffectToken, bindTriggerToken } from './effectTokenBinding.js';
+
+/** Потраченное, которое до броска окна неизвестно: сумма костей хитов */
+export const PENDING_PAID_FIELDS: readonly EffectPaidField[] = ['hitDiceRoll'];
+
+/** Ничего неизвестного: оплата уже прошла */
+const NO_PENDING_FIELDS: readonly EffectPaidField[] = [];
+
+/** Токен суммы брошенных костей хитов */
+const HIT_DICE_ROLL_TOKEN = paidTokenOf('hitDiceRoll');
+
+/**
+ * Метка суммы в формуле окна. Без `@` и знаков арифметики: подстановка чисел
+ * листа, усиление кругом, крит и плоские прибавки проходят мимо неё
+ */
+const PENDING_ROLL_MARK = '[hitDiceRoll]';
 
 /** Все вхождения токенов потраченного в строке */
 const PAID_TOKEN_PATTERN = /@paid\.([a-z]+)\b/gi;
@@ -62,20 +82,67 @@ function readPaidField(paid: EffectPaid, field: string): number | undefined {
  *
  * @param formula - формула
  * @param paid - потраченное
+ * @param pending - поля, чьи токены пока остаются: числа ещё не выпали
  * @returns формула с числами
  */
-export function bindPaidFormula(formula: string, paid: EffectPaid): string {
+export function bindPaidFormula(
+  formula: string,
+  paid: EffectPaid,
+  pending: readonly EffectPaidField[] = NO_PENDING_FIELDS,
+): string {
   if (!hasPaidToken(formula)) {
     return formula;
   }
 
+  // Имя поля из токена — любая строка
+  const pendingNames: readonly string[] = pending;
+
   return resolveDiceCountExpressions(
     formula.replace(PAID_TOKEN_PATTERN, (token, field: string) => {
-      const value = readPaidField(paid, field);
+      const value = pendingNames.includes(field)
+        ? undefined
+        : readPaidField(paid, field);
 
       return value === undefined ? token : String(value);
     }),
   );
+}
+
+/**
+ * Формула окна броска, чья сумма костей хитов ещё не выпала: вместо токена —
+ * метка.
+ *
+ * @param formula - формула
+ * @returns формула с меткой; без токена — как есть
+ */
+export function maskPendingPaid(formula: string): string {
+  return formula.replaceAll(HIT_DICE_ROLL_TOKEN, PENDING_ROLL_MARK);
+}
+
+/**
+ * Та же формула, когда кости хитов выпали.
+ *
+ * @param formula - формула с меткой
+ * @param hitDiceRoll - сумма броска
+ * @returns формула, готовая к броску
+ */
+export function fillPendingPaid(formula: string, hitDiceRoll: number): string {
+  return formula.includes(PENDING_ROLL_MARK)
+    ? resolveDiceCountExpressions(
+        formula.replaceAll(PENDING_ROLL_MARK, String(hitDiceRoll)),
+      )
+    : formula;
+}
+
+/**
+ * Та же формула для показа до броска: «сумма 2к6 (Кости Хитов) + 3».
+ *
+ * @param formula - формула с меткой
+ * @param label - что бросят
+ * @returns формула с подписью
+ */
+export function labelPendingPaid(formula: string, label: string): string {
+  return formula.replaceAll(PENDING_ROLL_MARK, label);
 }
 
 /**
@@ -96,11 +163,13 @@ export function labelPaidTokens(formula: string): string {
  *
  * @param part - часть урона
  * @param paid - потраченное
+ * @param pending - поля, чьи токены пока остаются
  * @returns часть урона с числами
  */
 export function bindPaidDamagePart(
   part: DamagePart,
   paid: EffectPaid,
+  pending: readonly EffectPaidField[] = NO_PENDING_FIELDS,
 ): DamagePart {
   if (!hasPaidToken(part.formula) && !hasPaidToken(part.versatileFormula)) {
     return part;
@@ -108,10 +177,16 @@ export function bindPaidDamagePart(
 
   return {
     ...part,
-    formula: bindPaidFormula(part.formula, paid),
+    formula: bindPaidFormula(part.formula, paid, pending),
     ...(part.versatileFormula === undefined
       ? {}
-      : { versatileFormula: bindPaidFormula(part.versatileFormula, paid) }),
+      : {
+          versatileFormula: bindPaidFormula(
+            part.versatileFormula,
+            paid,
+            pending,
+          ),
+        }),
   };
 }
 
@@ -121,13 +196,15 @@ export function bindPaidDamagePart(
  *
  * @param effect - эффект
  * @param paid - потраченное
+ * @param pending - поля, чьи токены пока остаются
  * @returns эффект с числами
  */
 export function bindEffectPaid(
   effect: ActiveEffect,
   paid: EffectPaid,
+  pending: readonly EffectPaidField[] = NO_PENDING_FIELDS,
 ): ActiveEffect {
-  return EFFECT_PAID_FIELDS.reduce(
+  return EFFECT_PAID_FIELDS.filter((field) => !pending.includes(field)).reduce(
     (bound, field) =>
       bindEffectToken(bound, paidTokenOf(field), paid[field] ?? 0),
     effect,
@@ -176,18 +253,20 @@ export function bindLivePaid(effect: ActiveEffect): ActiveEffect {
  * @param effect - эффект источника
  * @param paid - потраченное
  * @param keepTemplate - формулы не трогать (переключатель)
+ * @param pending - поля, чьи токены пока остаются
  * @returns эффект с потраченным
  */
 export function stampEffectPaid(
   effect: ActiveEffect,
   paid: EffectPaid,
   keepTemplate = false,
+  pending: readonly EffectPaidField[] = NO_PENDING_FIELDS,
 ): ActiveEffect {
   if (keepTemplate) {
     return { ...effect, paid };
   }
 
-  const { pay: _pay, ...bound } = bindEffectPaid(effect, paid);
+  const { pay: _pay, ...bound } = bindEffectPaid(effect, paid, pending);
 
   return { ...bound, paid };
 }
@@ -234,11 +313,14 @@ export interface PaidSource {
  *
  * @param source - заклинание или псевдо-заклинание применения
  * @param paid - потраченное
+ * @param pending - поля, чьи токены пока остаются: их числа подставит второй
+ *   вызов, когда кости выпадут
  * @returns источник с числами
  */
 export function bindSourcePaid<Source extends PaidSource>(
   source: Source,
   paid: EffectPaid,
+  pending: readonly EffectPaidField[] = NO_PENDING_FIELDS,
 ): Source {
   return {
     ...source,
@@ -249,13 +331,13 @@ export function bindSourcePaid<Source extends PaidSource>(
           // накладывать его не на кого
           activeEffects: source.activeEffects
             .filter((effect) => !isPriceOnlyEffect(effect))
-            .map((effect) => stampEffectPaid(effect, paid)),
+            .map((effect) => stampEffectPaid(effect, paid, false, pending)),
         }),
     ...(source.damageParts === undefined
       ? {}
       : {
           damageParts: source.damageParts.map((part) =>
-            bindPaidDamagePart(part, paid),
+            bindPaidDamagePart(part, paid, pending),
           ),
         }),
   };

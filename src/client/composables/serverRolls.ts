@@ -242,13 +242,18 @@ export interface ResumableRolls {
 /**
  * Запоминает выпавшее в многошаговом броске (попадание, затем урон). Сервер
  * отказал на полпути — следующий проход берёт прежние кубики: перебросить
- * неудачное попадание отказом нельзя.
+ * неудачное попадание отказом нельзя. Формула на том же месте стала другой
+ * (сменилась сумма костей цены) — прежний бросок не о ней, и бросается новый.
  *
  * @param roll - бросок формулы
  * @returns броски с памятью
  */
 export function createResumableRolls(roll: FormulaRoller): ResumableRolls {
-  const results = new Map<number, DiceRollData>();
+  const results = new Map<
+    number,
+    { formula: string; rollData: DiceRollData }
+  >();
+
   const flying = new Set<Promise<DiceRollData>>();
 
   return {
@@ -262,8 +267,8 @@ export function createResumableRolls(roll: FormulaRoller): ResumableRolls {
 
         const known = results.get(index);
 
-        if (known) {
-          return known;
+        if (known?.formula === formula) {
+          return known.rollData;
         }
 
         const rolling = roll(formula);
@@ -271,11 +276,11 @@ export function createResumableRolls(roll: FormulaRoller): ResumableRolls {
         flying.add(rolling);
 
         try {
-          const result = await rolling;
+          const rollData = await rolling;
 
-          results.set(index, result);
+          results.set(index, { formula, rollData });
 
-          return result;
+          return rollData;
         } finally {
           flying.delete(rolling);
         }

@@ -202,6 +202,10 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
   ports.writeOwnState ??= (write) => write();
   ports.ownStateDrafts ??= null;
 
+  // Костей цены у фикстур нет: суммы ждать не надо
+  ports.buildPriceDiceProp ??= () => ({});
+  ports.readCastSpell ??= (session) => session.state.spell;
+
   // Цели снарядов у фикстур назначены: проверяется только сам выбор
   ports.validateProjectileTargets ??= (_spell, isCurrentCast) =>
     isCurrentCast();

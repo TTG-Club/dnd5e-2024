@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { beforeEach, describe, it } from 'vitest';
+import { afterEach, beforeEach, describe, it } from 'vitest';
 
 import { loadClientModules } from './helpers/clientModules.mjs';
 import { loadPerformRoll } from './helpers/diceRollWindow.mjs';
@@ -38,7 +38,8 @@ const chatStore = {
   isGmOnlyRoll: false,
   messages: [],
   getSocket: () => ({ emit: () => {} }),
-  sendMessage: (content, type) => host.messages.push({ content, type }),
+  sendMessage: (content, type, _rollData, _cardData, options = {}) =>
+    host.messages.push({ content, type, options }),
 };
 
 const projectileStore = {
@@ -68,8 +69,9 @@ const SCENE = {
   id: 'scene',
   gridSettings: { size: 50, units: 'ft', scale: 5 },
   tokens: [
-    { id: 'token_a', actorId: 'a' },
-    { id: 'token_b', actorId: 'b' },
+    { id: 'token_a', actorId: 'a', x: 0, y: 0, scale: 1 },
+    { id: 'token_b', actorId: 'b', x: 0, y: 0, scale: 1 },
+    { id: 'token_mage', actorId: 'mage', x: 0, y: 0, scale: 1 },
   ],
 };
 
@@ -93,7 +95,7 @@ const diceRollerStore = {
         rollCount += 1;
 
         const value = host.roll(formula);
-        const [, count] = /^(\d+)к/u.exec(formula) ?? [undefined, '1'];
+        const [, count, sides] = /^(\d+)к(\d+)/u.exec(formula) ?? ['', 1, 20];
 
         return {
           formula,
@@ -101,7 +103,7 @@ const diceRollerStore = {
           details: '',
           dice: [
             {
-              sides: 20,
+              sides: Number(sides),
               values: Array.from({ length: Number(count) }, () => value),
               dropped: [],
             },
@@ -122,6 +124,7 @@ const modules = await loadClientModules(
   `
     export * from './src/client/composables/spellCastFlow.ts';
     export * from './src/client/composables/creatureSpellCast.ts';
+    export { damageWorldEntity } from './src/client/composables/worldEntityDamage.ts';
     export { applyEffectSource } from './src/client/composables/effectActivationUse.ts';
     export * from './src/client/composables/serverRolls.ts';
     export { collectActiveEffects } from './src/engine/effectPipeline.ts';
@@ -157,6 +160,11 @@ const modules = await loadClientModules(
         },
       }),
     },
+    '@/stores/worldMeasureStore': {
+      useWorldMeasureStore: () => ({
+        measure: { key: 'imperial', small: 'ft', large: 'mi', cell: 5 },
+      }),
+    },
     '@/stores/initiativeStore': {
       useInitiativeStore: () => ({ encounter: null }),
     },
@@ -187,6 +195,7 @@ const modules = await loadClientModules(
       },
       emitEntityPatch: () => Promise.resolve({ ok: true, changed: true }),
       buildEntityPatchFailureToast: () => null,
+      resolveTokenScale: () => 1,
       collectWorldEntities: () => [...host.world.values()],
       findEntityInWorld: (_world, id) => host.world.get(id),
     },
@@ -310,6 +319,8 @@ async function openedWindow() {
       held: new Map(),
     }),
     reportAttackRoll: () => {},
+    buildCombatChatOptions: () => ({}),
+    damageWorldEntity: modules.damageWorldEntity,
     DICE_ROLL_LOG_PREFIX: '[test]',
   };
 
@@ -671,12 +682,438 @@ describe('оплата ячейкой настоящего листа', () => {
     assert.match(host.toasts[0], /Цена не по карману/u);
   });
 
-  it('сумма брошенных Костей Хитов в формуле — цена сразу: закрытие не перебрасывает', async () => {
-    const [effect] = COSTLY.activeEffects;
+  /** Урон — сумма двух потраченных Костей Хитов: цена лежит в пустом эффекте */
+  const BLOOD_BOLT = {
+    id: 'blood-bolt',
+    name: 'Кровавая стрела',
+    level: 1,
+    saveType: 'none',
+    deliveryType: 'ranged',
+    autoHit: true,
+    damageParts: [{ formula: '@paid.hitDiceRoll + 1к8', type: 'necrotic' }],
+    activeEffects: [
+      createEffect('Цена', { pay: [{ kind: 'hitDice', amount: '2' }] }),
+    ],
+  };
 
-    modules.proceedWithSpellCast(
-      {
+  /** Кости цены — 2к6 — выпадают двойками, остальное — четвёрками */
+  const rollPrice = (formula) => (formula === '2к6' ? 2 : 4);
+
+  /** Бросает ли окно части урона: формулы и типы */
+  const listWindowFormulas = ({ damageParts, formula }) =>
+    damageParts?.map((part) => part.formula) ?? [formula];
+
+  describe('сумма костей цены в формулах', () => {
+    beforeEach(() => {
+      host.roll = rollPrice;
+      targetStore.targetTokenId = 'token_a';
+      targetStore.targetActorId = 'a';
+      targetStore.getTargetActor = () => host.world.get('a') ?? null;
+    });
+
+    afterEach(() => {
+      targetStore.targetTokenId = null;
+      targetStore.targetActorId = null;
+      targetStore.getTargetActor = () => null;
+    });
+
+    /** Открывает окно каста, как это делает нажатие на листе */
+    function openCast(spell, port) {
+      modules.proceedWithSpellCast(spell, port);
+
+      return openedWindow();
+    }
+
+    /** Кто сколько раз просил кости цены */
+    const countPriceRolls = () =>
+      host.requests.filter((formulas) => formulas.includes('2к6')).length;
+
+    it('окно закрыто: кости не брошены, ничего не потрачено; формула — подписью', async () => {
+      const { props } = await openCast(BLOOD_BOLT, createMage(VETERAN));
+      const [formula] = listWindowFormulas(props);
+
+      assert.match(
+        engine.labelPendingPaid(formula, props.priceDice.label),
+        /^сумма 2к6 \(Кости Хитов\) \+ 1к8$/u,
+      );
+
+      assert.doesNotMatch(formula, /@paid/u);
+      props['onUpdate:open'](false);
+      await settle();
+
+      assert.deepEqual(host.requests, []);
+      assert.equal(readHitDiceUsed(), 0);
+      assert.deepEqual(host.messages, []);
+    });
+
+    it('применил: кости цены — первыми, урон равен сумме, списано один раз', async () => {
+      const { performRoll } = await openCast(BLOOD_BOLT, createMage(VETERAN));
+
+      await Promise.all([performRoll(), performRoll()]);
+      await settle();
+
+      // Две двойки, единица к8 здесь выпадает четвёркой
+      assert.deepEqual(host.requests, [['2к6'], ['4 + 1к8']]);
+      assert.equal(readHitDiceUsed(), 2);
+      assert.equal(host.world.get('mage').system.spellSlotsUsed[0], 1);
+      assert.equal(hitPointsOf('a'), 56);
+
+      const [price] = host.messages.filter(({ content }) =>
+        /цена/u.test(content),
+      );
+
+      assert.match(price.content, /2 \+ 2 = 4/u);
+      assert.equal(price.options.serverRollIds.length, 1);
+    });
+
+    it('урон — ровно сумма костей цены: полная запись заклинания', async () => {
+      const { performRoll } = await openCast(
+        {
+          ...BLOOD_BOLT,
+          school: 'necromancy',
+          castingTimeValue: 1,
+          castingTimeUnit: 'action',
+          components: { verbal: true, somatic: true, material: false },
+          range: 60,
+          rangeUnit: 'ft',
+          durationValue: 0,
+          durationUnit: 'instantaneous',
+          concentration: false,
+          ritual: false,
+          targetType: 'creature',
+          description: '',
+          prepared: true,
+          damageParts: [{ formula: '@paid.hitDiceRoll', type: 'necrotic' }],
+        },
+        createMage(VETERAN),
+      );
+
+      host.roll = (formula) => (formula === '2к6' ? 5 : Number(formula));
+      await performRoll();
+      await settle();
+
+      assert.deepEqual(host.requests, [['2к6'], ['10']]);
+      assert.equal(hitPointsOf('a'), 50);
+      assert.equal(readHitDiceUsed(), 2);
+    });
+
+    it('отказ после костей цены → закрыл → открыл: те же кости', async () => {
+      const port = createMage(VETERAN);
+      const first = await openCast(BLOOD_BOLT, port);
+
+      host.refuse = (formulas) => !formulas.includes('2к6');
+      await first.performRoll();
+      assert.equal(first.ports.isOpen.value, true);
+      assert.equal(readHitDiceUsed(), 0);
+
+      first.props['onUpdate:open'](false);
+      host.refuse = () => false;
+      host.roll = (formula) => (formula === '2к6' ? 6 : 4);
+
+      const second = await openCast(BLOOD_BOLT, port);
+
+      await second.performRoll();
+      await settle();
+
+      assert.equal(countPriceRolls(), 1, 'кости цены не переброшены');
+      assert.deepEqual(host.requests.at(-1), ['4 + 1к8']);
+      assert.equal(readHitDiceUsed(), 2);
+
+      // Оплачено — следующий каст бросает новые
+      const third = await openCast(BLOOD_BOLT, port);
+
+      await third.performRoll();
+      await settle();
+      assert.equal(countPriceRolls(), 2);
+      assert.deepEqual(host.requests.at(-1), ['12 + 1к8']);
+    });
+
+    it('пауза застала кости в полёте — выпавшее ждёт, списания нет', async () => {
+      const { performRoll } = await openCast(BLOOD_BOLT, createMage(VETERAN));
+      const rolling = performRoll();
+
+      host.isFree = false;
+      await rolling;
+      assert.equal(readHitDiceUsed(), 0);
+
+      host.isFree = true;
+      await performRoll();
+      await settle();
+      assert.equal(countPriceRolls(), 1);
+      assert.equal(readHitDiceUsed(), 2);
+    });
+
+    it('набор костей сменился — отказ с причиной, ничего не списано', async () => {
+      const { performRoll, ports } = await openCast(
+        BLOOD_BOLT,
+        createMage(VETERAN),
+      );
+
+      const rolling = performRoll();
+
+      changeSheet({ classes: [{ ...VETERAN.classes[0], hitDie: 8 }] });
+      await rolling;
+      await settle();
+
+      assert.equal(ports.isOpen.value, true);
+      assert.equal(readHitDiceUsed(), 0);
+      assert.equal(host.world.get('mage').system.spellSlotsUsed[0], 0);
+      assert.match(host.toasts.at(-1), /Цена не по карману/u);
+    });
+
+    it('скрытый каст: строка о цене — только мастеру', async () => {
+      const { performRoll, ports } = await openCast(
+        BLOOD_BOLT,
+        createMage(VETERAN),
+      );
+
+      ports.rollType.value = 'gm';
+      await performRoll();
+      await settle();
+
+      const price = host.messages.find(({ content }) => /цена/u.test(content));
+
+      assert.equal(price.options.gmOnly, true);
+    });
+
+    it('залп: сумма цены — в уроне каждого снаряда', async () => {
+      projectileStore.startTargeting();
+
+      projectileStore.assignedTargets = new Map([
+        ['token_a', 2],
+        ['token_b', 1],
+      ]);
+
+      const { performRoll } = await openCast(
+        {
+          ...MISSILES,
+          damageParts: [{ formula: '1к4 + @paid.hitDiceRoll', type: 'force' }],
+          activeEffects: BLOOD_BOLT.activeEffects,
+        },
+        createMage(VETERAN),
+      );
+
+      await performRoll();
+      await settle();
+
+      assert.deepEqual(host.requests, [
+        ['2к6'],
+        ['1к4 + 4', '1к4 + 4', '1к4 + 4'],
+      ]);
+
+      assert.equal(readHitDiceUsed(), 2);
+    });
+
+    it('эффект: сумма — в изменении и в сроке, который бросают следом', async () => {
+      const [effect] = COSTLY.activeEffects;
+
+      const { performRoll } = await openCast(
+        {
+          ...COSTLY,
+          activeEffects: [
+            {
+              ...effect,
+              duration: { type: 'rounds' },
+              durationFormula: '1к4 + @paid.hitDiceRoll',
+              changes: [
+                {
+                  key: 'armorClass',
+                  mode: 'add',
+                  value: '@paid.hitDiceRoll',
+                  priority: 20,
+                },
+              ],
+            },
+          ],
+        },
+        createMage(VETERAN),
+      );
+
+      await performRoll();
+      await settle();
+
+      assert.equal(countPriceRolls(), 1);
+      assert.equal(host.requests.at(-1)[0].replaceAll(' ', ''), '1к4+4');
+
+      const [landed] = host.world.get('mage').activeEffects;
+
+      assert.equal(landed.changes[0].value, '4');
+      assert.equal(landed.paid.hitDiceRoll, 4);
+    });
+
+    it('несколько выбранных целей: у каждой — число, а не токен, и цены нет', async () => {
+      const gift = {
+        id: 'gift',
+        name: 'Дар крови',
+        level: 1,
+        prepared: true,
+        saveType: 'none',
+        targetCount: 2,
+        activeEffects: [
+          createEffect('Дар', {
+            effectTarget: 'target',
+            variant: { group: 'Дар', label: 'Стойкость', pick: 'choose' },
+            pay: [{ kind: 'hitDice', amount: '2' }],
+            changes: [
+              {
+                key: 'armorClass',
+                mode: 'add',
+                value: '@paid.hitDiceRoll',
+                priority: 20,
+              },
+              {
+                key: 'speed.walk',
+                mode: 'add',
+                value: '5 * @paid.hitDice',
+                priority: 20,
+              },
+            ],
+          }),
+          createEffect('Другой дар', {
+            effectTarget: 'target',
+            variant: { group: 'Дар', label: 'Сила', pick: 'choose' },
+          }),
+        ],
+      };
+
+      const port = createMage(VETERAN);
+
+      host.world.set('mage', { ...host.world.get('mage'), spells: [gift] });
+      modules.startSpellCast(gift, port);
+      host.windows.at(-1).props.onConfirm({ Дар: 'Стойкость' });
+
+      projectileStore.assignedTargets = new Map([
+        ['token_a', 1],
+        ['token_b', 1],
+      ]);
+
+      host.windows.at(-1).props.onConfirm(1);
+
+      const { performRoll } = await openedWindow();
+
+      await performRoll();
+      await settle();
+
+      for (const id of ['a', 'b']) {
+        const [landed, ...others] = host.world.get(id).activeEffects;
+
+        assert.equal(landed.name, 'Дар');
+        assert.deepEqual(others, [], 'лёг только выбранный вариант');
+
+        assert.deepEqual(
+          landed.changes.map(({ value }) => value),
+          ['4', '5 * 2'],
+        );
+
+        assert.equal(landed.pay, undefined);
+        assert.equal(landed.paid.hitDiceRoll, 4);
+      }
+
+      assert.equal(readHitDiceUsed(), 2);
+    });
+
+    it('второй каст нажат, пока летят кости первого: одним броском платит один', async () => {
+      const port = createMage(VETERAN);
+
+      let release;
+
+      const answerRolls = diceRollerStore.requestRolls;
+
+      const gate = new Promise((resolve) => {
+        release = resolve;
+      });
+
+      diceRollerStore.requestRolls = async (formulas) => {
+        await gate;
+
+        return answerRolls(formulas);
+      };
+
+      try {
+        const first = await openCast(BLOOD_BOLT, port);
+        const firstRoll = first.performRoll();
+
+        first.ports.props.open = false;
+        first.props['onUpdate:open'](false);
+
+        const second = await openCast(BLOOD_BOLT, port);
+        const secondRoll = second.performRoll();
+
+        release();
+        await Promise.all([firstRoll, secondRoll]);
+        await settle();
+
+        assert.equal(countPriceRolls(), 1);
+        assert.equal(readHitDiceUsed(), 2, 'заплатил один каст');
+        assert.equal(host.world.get('mage').system.spellSlotsUsed[0], 1);
+        assert.equal(second.ports.isOpen.value, true);
+        assert.match(host.toasts.at(-1), /Цена не по карману/u);
+
+        // То же окно бросает новые кости, и урон считается от них
+        host.roll = (formula) => (formula === '2к6' ? 6 : 4);
+        await second.performRoll();
+        await settle();
+
+        assert.equal(countPriceRolls(), 2);
+        assert.deepEqual(host.requests.at(-1), ['12 + 1к8']);
+        assert.equal(readHitDiceUsed(), 4);
+        assert.equal(second.ports.isOpen.value, false);
+
+        const marks = host.messages
+          .filter(({ content }) => /цена/u.test(content))
+          .map(({ options }) => options.serverRollIds[0]);
+
+        assert.equal(new Set(marks).size, 2, 'у каждой цены свой бросок');
+      } finally {
+        diceRollerStore.requestRolls = answerRolls;
+      }
+    });
+
+    it('применение умения: строка цены видна тем, кому была при нажатии', async () => {
+      createMage(VETERAN);
+
+      const [effect] = COSTLY.activeEffects;
+
+      chatStore.isGmOnlyRoll = true;
+
+      modules.applyEffectSource(
+        {
+          ...COSTLY,
+          level: 0,
+          activeEffects: [
+            {
+              ...effect,
+              changes: [
+                {
+                  key: 'armorClass',
+                  mode: 'add',
+                  value: '@paid.hitDiceRoll',
+                  priority: 20,
+                },
+              ],
+            },
+          ],
+        },
+        host.world.get('mage'),
+        10,
+        () => {},
+      );
+
+      chatStore.isGmOnlyRoll = false;
+      await settle();
+
+      const price = host.messages.find(({ content }) => /цена/u.test(content));
+
+      assert.equal(price.options.gmOnly, true);
+      assert.equal(chatStore.isGmOnlyRoll, false);
+    });
+
+    it('каст без окна: кости → списание → применение; отказ человека ничего не тратит', async () => {
+      const [effect] = COSTLY.activeEffects;
+
+      const cantrip = {
         ...COSTLY,
+        level: 0,
         activeEffects: [
           {
             ...effect,
@@ -690,13 +1127,29 @@ describe('оплата ячейкой настоящего листа', () => {
             ],
           },
         ],
-      },
-      createMage(VETERAN),
-    );
+      };
 
-    await settle();
-    assert.equal(host.requests.length, 1);
-    assert.equal(readHitDiceUsed(), 2);
+      const port = createMage(VETERAN);
+
+      host.refuse = () => true;
+      modules.proceedWithSpellCast(cantrip, port);
+      await settle();
+      assert.equal(readHitDiceUsed(), 0);
+      host.prompts[0].actions.at(-1).onClick();
+      await settle();
+      assert.equal(readHitDiceUsed(), 0);
+      assert.deepEqual(host.world.get('mage').activeEffects ?? [], []);
+
+      host.refuse = () => false;
+      modules.proceedWithSpellCast(cantrip, port);
+      await settle();
+      assert.equal(readHitDiceUsed(), 2);
+
+      assert.equal(
+        host.world.get('mage').activeEffects[0].changes[0].value,
+        '4',
+      );
+    });
   });
 });
 

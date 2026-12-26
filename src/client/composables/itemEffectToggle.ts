@@ -223,6 +223,9 @@ export function toggleEntityItemEffect(
       payer: entity,
       pay: effect.pay,
       sourceName: `${item.name}: ${effect.name}`,
+      sourceId: `${itemId}|${effect.id}`,
+      // Пауза могла начаться, пока летели кости цены
+      canSettle: () => !refuseActivationWhilePaused(entity, effect, itemId),
       context: { itemId, rollHitDice: usesPaidHitDiceRoll(effect) },
       commit: (settled) => {
         paidEntity = settled;

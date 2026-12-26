@@ -25,12 +25,8 @@ import {
   readRollVisibility,
   withRollVisibility,
 } from './rollVisibility';
-import { rollDiceOnce, rollEngineFormula } from './serverDice';
-import {
-  pickServerRollIds,
-  ROLL_TOTAL_SEPARATOR,
-  runRollAction,
-} from './serverRolls';
+import { rollEngineFormula, runWithServerDice } from './serverDice';
+import { pickServerRollIds, ROLL_TOTAL_SEPARATOR } from './serverRolls';
 
 /** Разделители строки чата: «Замешательство: 1к4 = 3» */
 const APPLY_TIME_ROLL_LABELS = {
@@ -39,7 +35,7 @@ const APPLY_TIME_ROLL_LABELS = {
   effectSeparator: '\n',
 } as const;
 
-/** Приставка ключа: эти кости наложения уже летят */
+/** Приставка ключа: кости этого действия без окна уже летят */
 const APPLY_TIME_ROLL_KEY = 'apply-time';
 
 /** Брошенная формула эффекта */
@@ -167,8 +163,8 @@ export async function rollCasterApplyFormulas(
   );
 }
 
-/** Как бросать кости наложения до оплаты */
-export interface ApplyTimeRollRun {
+/** Как бросать кости действия без окна — до его оплаты */
+export interface UnpaidDiceRun {
   /** Чем действие отличается от других: повторный щелчок второго не даёт */
   key: string;
   /** Действия не будет: человек отказался от броска или такой уже идёт */
@@ -176,17 +172,37 @@ export interface ApplyTimeRollRun {
 }
 
 /**
- * Действие без окна броска: сначала кости наложения на самом применившем, потом
- * продолжение — оно и платит. Сервер отказал — предлагает бросить ещё раз, а
- * отказ человека ничего не тратит. Костей нет — продолжает сразу и синхронно.
+ * Действие без окна броска: сначала кости, потом продолжение — оно и платит.
+ * Отказ человека повторять бросок ничего не тратит.
+ *
+ * @param run - ключ действия и что убрать, если его не будет
+ * @param roll - бросок с повтором после отказа сервера
+ * @param proceed - продолжение с выпавшим; видимость броска — как при нажатии
+ */
+export function runWithUnpaidDice<Dice>(
+  run: UnpaidDiceRun,
+  roll: () => Promise<Dice>,
+  proceed: (dice: Dice) => void,
+): void {
+  runWithServerDice(
+    `${APPLY_TIME_ROLL_KEY}|${run.key}`,
+    roll,
+    proceed,
+    run.onAbandon,
+  );
+}
+
+/**
+ * Бросает кости наложения на самом применившем и продолжает действие, которое
+ * платит ({@link runWithUnpaidDice}). Костей нет — продолжает сразу и синхронно.
  *
  * @param spell - заклинание или псевдо-заклинание применения
  * @param run - ключ действия и что убрать, если его не будет
- * @param proceed - продолжение с выпавшим; видимость броска — как при нажатии
+ * @param proceed - продолжение с выпавшим
  */
 export function runWithApplyTimeRolls(
   spell: Pick<Spell, 'activeEffects'>,
-  run: ApplyTimeRollRun,
+  run: UnpaidDiceRun,
   proceed: (rolls: CasterApplyRolls) => void,
 ): void {
   if (!getCasterSpellEffects(spell).some(rollsOnApply)) {
@@ -195,32 +211,7 @@ export function runWithApplyTimeRolls(
     return;
   }
 
-  const chatStore = useChatStore();
-  const visibility = readRollVisibility(chatStore);
-
-  const rolling = rollDiceOnce(`${APPLY_TIME_ROLL_KEY}|${run.key}`, () =>
-    rollCasterApplyFormulas(spell),
-  );
-
-  if (!rolling) {
-    run.onAbandon?.();
-
-    return;
-  }
-
-  runRollAction(
-    rolling.then(
-      (rolls) =>
-        withRollVisibility(chatStore, visibility, () => {
-          proceed(rolls);
-        }),
-      (error: unknown) => {
-        run.onAbandon?.();
-
-        throw error;
-      },
-    ),
-  );
+  runWithUnpaidDice(run, () => rollCasterApplyFormulas(spell), proceed);
 }
 
 /**

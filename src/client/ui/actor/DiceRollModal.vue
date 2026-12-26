@@ -39,6 +39,7 @@
     RolledWindowPart,
     RollSwitch,
     RollVisibility,
+    RollWindowPrice,
     SimpleDice,
     WindowDice,
     WindowRollSnapshot,
@@ -84,6 +85,7 @@
     getShortDamageTypeLabel,
     isDamageType,
     isKnownAttackHit,
+    labelPendingPaid,
     listPartDamageTypeChoices,
     listRolledDiceValues,
     performTwoStageAttack,
@@ -437,6 +439,11 @@
      */
     planCastDice?: (setup: ProjectileAttackSetup) => CastDicePlan;
     /**
+     * Кости цены каста, чья сумма входит в его формулы. До броска на её месте
+     * стоит метка — окно показывает вместо неё подпись
+     */
+    priceDice?: RollWindowPrice;
+    /**
      * Серия атак снарядов (Мистический заряд, Палящий луч): модалка НЕ катает
      * ни атаку, ни урон сама — у каждого снаряда свой бросок попадания, их
      * бросает `planCastDice`. Здесь вызывающий применяет выпавшее; получает
@@ -508,6 +515,7 @@
     attackerId: undefined,
     critThreshold: undefined,
     planCastDice: undefined,
+    priceDice: undefined,
     onProjectileAttack: undefined,
     skipDamageApplication: false,
     skipChatMessage: false,
@@ -1310,6 +1318,13 @@
     );
   });
 
+  /** Формула для показа: сумма костей цены ещё не выпала — вместо неё подпись */
+  const shownRollFormula = computed(() =>
+    props.priceDice
+      ? labelPendingPaid(displayFormula.value, props.priceDice.label)
+      : displayFormula.value,
+  );
+
   /**
    * Бросок этого открытия окна уже пошёл: закрытие после него отменой не
    * считается, а кнопки броска гаснут. Сбрасывается новым открытием и
@@ -1862,6 +1877,7 @@
       consumeSlot: consumeSpellSlot.value,
       isPactSlot: usePactSlot.value && consumeSpellSlot.value,
       ...(castDice ? { castDice } : {}),
+      ...(props.priceDice ? { price: props.priceDice } : {}),
       ...(rollsAttack ? { attack: buildAttackParams(bonusDiceFormulas) } : {}),
       ...(rollsFormula
         ? { formula: buildSimpleRollFormula(bonusDiceFormulas) }
@@ -3063,7 +3079,7 @@
               </span>
 
               <div class="mt-1 font-mono text-lg font-bold text-highlighted">
-                {{ displayFormula }}
+                {{ shownRollFormula }}
                 <span
                   v-if="bonusValue !== 0"
                   class="text-primary"

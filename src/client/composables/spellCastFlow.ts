@@ -19,12 +19,14 @@ import type { MeasurementTemplate } from '@vtt/shared';
 import type {
   DnDActor,
   DnDSceneEntity,
+  EffectPaid,
   RollContext,
   Spell,
   SpellCastPlan,
   SpellFreeCast,
 } from '@vtt/shared/system/dnd.js';
 
+import type { RollWindowPrice } from '../ui/actor/diceRollTypes';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type { CastDice, CastDicePlan } from './castDice';
 import type { RollCommit, RollSlotChoice } from './diceRollWindow';
@@ -51,7 +53,9 @@ import { useWorldStore } from '@/stores/worldStore';
 import { generateId } from '@vtt/shared';
 import {
   areaOriginatesFromCaster,
+  bindSourcePaid,
   calculateSpellAttackModifier,
+  fillPendingPaid,
   findCastLevelBlock,
   findSpellCastBlock,
   formatConditionalDamageDisplay,
@@ -70,6 +74,7 @@ import {
   isTargetAtFullHp,
   isVerbalSpellCast,
   limitCastLevels,
+  maskPendingPaid,
   MAX_SPELL_SLOT_LEVEL,
   needsSpellEffectTargets,
   resolveCastSlot,
@@ -109,6 +114,7 @@ import { recordEntityActionSpend } from './actionSpend';
 import {
   completeWithApplyTimeRolls,
   runWithApplyTimeRolls,
+  runWithUnpaidDice,
 } from './applyTimeRolls';
 import { chooseAreaCastLevel } from './areaCastLevelChoice';
 import { resolveTargetedAttackRoll } from './attackRollMode';
@@ -134,6 +140,7 @@ import {
   buildRollBonusEvaluator,
   collectProjectileRollBonuses,
 } from './rollBonusEvaluator';
+import { rollPaid } from './rollRepeatOffer';
 import { runRollAction } from './serverRolls';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import {
@@ -379,6 +386,11 @@ export interface SpellCastSession {
     attackLanded: boolean;
     /** Окно применило каст — закрытие уже ничего не убирает */
     applied: boolean;
+    /**
+     * Потраченное вместе с выпавшей суммой Костей Хитов; нет — кости цены ещё
+     * не брошены или сумма каста не касается
+     */
+    paid?: EffectPaid;
     /**
      * Кубики каста, выпавшие до оплаты: залп снарядов, кости наложения. Нет —
      * бросать было нечего
@@ -1243,6 +1255,51 @@ function finishSpellCast(
 }
 
 /**
+ * Заклинание каста сейчас: сумма костей цены выпала — она в формулах эффектов
+ * и урона.
+ *
+ * @param session - каст
+ * @returns заклинание
+ */
+function readCastSpell(session: SpellCastSession): Spell {
+  const { spell, paid } = session.state;
+
+  return paid ? bindSourcePaid(spell, paid) : spell;
+}
+
+/**
+ * Кости цены для окна каста: бросаются по нажатию, первыми, и сумма ложится в
+ * формулы окна и самого заклинания.
+ *
+ * @param session - каст
+ * @param pay - цена сверх ячейки
+ * @returns свойство окна; костей у цены нет — пусто
+ */
+function buildPriceDiceProp(
+  session: SpellCastSession,
+  pay: DeferredPay | undefined,
+): { priceDice?: RollWindowPrice } {
+  const dice = pay?.dice;
+
+  if (!dice) {
+    return {};
+  }
+
+  return {
+    priceDice: {
+      label: dice.label,
+      roll: async () => {
+        const paid = await dice.roll();
+
+        session.state.paid = paid;
+
+        return (formula) => fillPendingPaid(formula, paid.hitDiceRoll ?? 0);
+      },
+    },
+  };
+}
+
+/**
  * Кубики каста на момент нажатия «Бросить»: залп снарядов по назначенным целям
  * и кости наложения эффектов на заклинателе. Окно бросает их до оплаты.
  *
@@ -1282,7 +1339,7 @@ export function planSpellCastDice(
     });
 
   return planCastDice(
-    spell,
+    () => readCastSpell(session),
     session.hasProjectiles ? planVolley() : null,
     (dice) => {
       session.state.dice = dice;
@@ -1315,12 +1372,14 @@ function claimCastTemplate(
 
 /**
  * Помечает каст применённым: закрытие окна шаблон и снаряды уже не убирает.
- * Назначенные снарядам цели отпускаются сразу — залп помнит их сам.
+ * Назначенные снарядам цели отпускаются сразу — залп помнит их сам. Дальше каст
+ * идёт заклинанием с выпавшей суммой цены.
  *
  * @param session - каст
  */
 function markSpellCastApplied(session: SpellCastSession): void {
   session.state.applied = true;
+  session.state.spell = readCastSpell(session);
 
   if (session.isCurrentProjectileCast()) {
     useProjectileStore().stopTargeting();
@@ -1409,11 +1468,7 @@ export function settleSpellRoll(
         spell,
         targetEffectsSourceOf(session, roll),
         chosenTargets
-          ? createChosenEffectTargets(
-              spell,
-              session.port.casterId,
-              chosenTargets.map((entity) => entity.id),
-            )
+          ? createChosenEffectTargets(chosenTargets.map((entity) => entity.id))
           : undefined,
         attack,
       );
@@ -1703,10 +1758,13 @@ export function openSpellCastWindow(
 
   const hasProjectiles = projectileCount > 0 && !template;
 
-  // Ступень заговора целиком заменяет базовые части урона
+  // Ступень заговора целиком заменяет базовые части урона. Суммы костей цены
+  // ещё нет — в формулах окна вместо неё метка
   const spellDamageParts = getEffectiveSpellDamageParts(
     sourceSpell,
     casterLevel,
+  ).map((part) =>
+    pay?.dice ? { ...part, formula: maskPendingPaid(part.formula) } : part,
   );
 
   // Кость-бонусы урона заклинаний с эффектов (и аур на карте) катаются
@@ -1861,11 +1919,19 @@ export function openSpellCastWindow(
         // Пока сервер бросает кости наложения, выбрать могли другую цель
         const targetId = useTargetStore().targetActorId;
 
-        // Кости наложения — до расхода: сервер их не бросил, и тратить нечего
-        runWithApplyTimeRolls(
-          chosen,
-          { key: sourceKey, onAbandon: () => abandonSpellCast(session) },
-          (casterRolls) => {
+        const diceRun = {
+          key: sourceKey,
+          onAbandon: () => abandonSpellCast(session),
+        };
+
+        /**
+         * Кости наложения, оплата и применение.
+         *
+         * @param castSpell - заклинание с выпавшей суммой цены
+         */
+        const settleCast = (castSpell: Spell): void =>
+          // Кости наложения — до расхода: сервер их не бросил, и тратить нечего
+          runWithApplyTimeRolls(castSpell, diceRun, (casterRolls) => {
             // Ход и заряд — когда выбор сделан: закрытая плашка ничего не
             // тратит
             if (
@@ -1878,9 +1944,25 @@ export function openSpellCastWindow(
               return;
             }
 
-            session.state.spell = chosen;
+            session.state.spell = castSpell;
             session.state.dice = { volley: null, casterRolls };
             settleNoRollSpellCast(session, targetId);
+          });
+
+        const priceDice = pay?.dice;
+
+        if (!priceDice) {
+          settleCast(chosen);
+
+          return;
+        }
+
+        // Кости цены — раньше всех: их сумма стоит в формулах эффектов
+        runWithUnpaidDice(
+          diceRun,
+          () => rollPaid(priceDice.roll),
+          (paid) => {
+            settleCast(bindSourcePaid(chosen, paid));
           },
         );
       },
@@ -1917,6 +1999,8 @@ export function openSpellCastWindow(
       planSpellCastDice(session, setup),
   };
 
+  const priceDiceProp = buildPriceDiceProp(session, pay);
+
   /** Бросок окна состоялся: ход и заряд заклинания */
   const commitCast = buildSpellCastCommit(sourceSpell, port, {
     freeCast,
@@ -1933,6 +2017,7 @@ export function openSpellCastWindow(
         skipRoll: true,
         damageTypeChoice,
         ...planCastDiceProp,
+        ...priceDiceProp,
         ...slotProps,
         onRoll: (
           _total: number,
@@ -2027,6 +2112,7 @@ export function openSpellCastWindow(
       skipDamageApplication: plan.needsTargetResolution,
       skipChatMessage: hasProjectiles,
       ...planCastDiceProp,
+      ...priceDiceProp,
       // Атакующие снаряды: попадания выпали в залпе, окно отдаёт снимок броска
       onProjectileAttack:
         hasProjectiles && attackType

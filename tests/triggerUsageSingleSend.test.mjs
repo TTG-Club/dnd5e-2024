@@ -224,7 +224,8 @@ describe('журнал срабатываний уходит один раз н�
       settleEffectPay: engine.settleEffectPay,
       listPayHitDiceRolls: engine.listPayHitDiceRolls,
       // Кости Хитов здесь только тратятся: их суммы никто не читает
-      NO_PAID_HIT_DICE: { random: () => 0 },
+      NO_PAID_HIT_DICE: { createRandom: () => () => 0 },
+      unpaidHitDice: new Map(),
       payNeedsChoice: engine.payNeedsChoice,
       defaultPayPicks: engine.defaultPayPicks,
       withSheetResources: engine.withSheetResources,
@@ -246,6 +247,7 @@ describe('журнал срабатываний уходит один раз н�
 
     for (const name of [
       'commitPaySettlement',
+      'payHitDiceKey',
       'resolveLivePay',
       'choosePayOptions',
       'runWithEffectPay',

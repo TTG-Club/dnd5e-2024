@@ -47,7 +47,7 @@ async function loadHelper() {
       dice.push(...groups);
 
       return Promise.resolve({
-        random: () => MIDDLE_ROLL,
+        createRandom: () => () => MIDDLE_ROLL,
         serverRollIds: ['variant'],
       });
     },

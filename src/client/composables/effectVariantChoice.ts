@@ -210,7 +210,7 @@ export function runWithEffectVariants<Source extends EffectVariantSource>(
           source.name,
         ),
       (dice) => {
-        applyVariants(choices, dice.random, pickServerRollIds([dice]));
+        applyVariants(choices, dice.createRandom(), pickServerRollIds([dice]));
       },
     );
   };

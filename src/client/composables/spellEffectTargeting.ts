@@ -98,11 +98,10 @@ export interface SpellEffectTargets {
     consumeSlot?: boolean,
     isPactSlot?: boolean,
   ) => boolean;
-  /** Накладывает эффекты выбранным целям напрямую — с видимостью каста */
-  apply: (visibility?: RollVisibilitySwitches) => void;
   /**
-   * Забирает выбранные цели для разбора оркестратором: проверяет выбор и
-   * помечает каст применённым.
+   * Забирает выбранные цели: проверяет выбор и помечает каст применённым.
+   * Накладывает эффекты вызывающий — своим заклинанием: в нём уже решён тип
+   * урона и подставлена цена, а запомненное при выборе целей этого не знает.
    *
    * @returns сущности целей либо `null`, если выбор уже не действует
    */
@@ -244,14 +243,10 @@ function applyTargetEffectsToEntities(
  * один раз и берутся из мира в момент наложения — хиты могли измениться, пока
  * открыта плашка или ведущий решал, разрешить ли.
  *
- * @param spell - псевдо-заклинание применения
- * @param casterId - кто накладывает
  * @param entityIds - выбранные сущности
  * @returns цели для `applySpellTargetEffects`
  */
 export function createChosenEffectTargets(
-  spell: Spell,
-  casterId: string,
   entityIds: readonly string[],
 ): SpellEffectTargets {
   let applied = false;
@@ -280,20 +275,7 @@ export function createChosenEffectTargets(
       .filter((entity): entity is DnDSceneEntity => entity !== undefined);
   }
 
-  /**
-   * Накладывает эффекты выбранным напрямую.
-   *
-   * @param visibility - кому виден каст
-   */
-  function apply(visibility?: RollVisibilitySwitches): void {
-    const entities = claimEntities();
-
-    if (entities) {
-      applyTargetEffectsToEntities(spell, casterId, entities, visibility);
-    }
-  }
-
-  return { validate, apply, claimEntities };
+  return { validate, claimEntities };
 }
 
 /** Кто накладывает эффекты на цель — для спасбросков и Сл 0 эффектов */
@@ -720,25 +702,12 @@ export function requestSpellEffectTargets(
         .filter((entity): entity is DnDSceneEntity => entity !== undefined);
     }
 
-    /**
-     * Накладывает эффект каждой выбранной сущности боевым каналом ядра.
-     *
-     * @param visibility - кому виден каст
-     */
-    function apply(visibility?: RollVisibilitySwitches): void {
-      const entities = claimEntities();
-
-      if (entities) {
-        applyTargetEffectsToEntities(spell, casterId, entities, visibility);
-      }
-    }
-
     if (!validate(slotLevel)) {
       return false;
     }
 
     projectileStore.stopTargeting();
-    onConfirm(slotLevel, { validate, apply, claimEntities });
+    onConfirm(slotLevel, { validate, claimEntities });
 
     return true;
   }
@@ -834,7 +803,16 @@ export function applySpellTargetEffects(
   }
 
   if (effectTargets) {
-    effectTargets.apply(source.visibility);
+    const entities = effectTargets.claimEntities();
+
+    if (entities) {
+      applyTargetEffectsToEntities(
+        spell,
+        source.casterId,
+        entities,
+        source.visibility,
+      );
+    }
 
     return;
   }

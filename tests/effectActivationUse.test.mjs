@@ -72,7 +72,7 @@ async function loadApply({ chosenTargetId, unresolvedSaveDc = null }) {
         proceed(chosenTargetId);
       }
     },
-    createChosenEffectTargets: (spell, casterId, entityIds) => ({
+    createChosenEffectTargets: (entityIds) => ({
       entityIds,
     }),
     // Финал — общий путь каста: эффекты на себя, затем цели после ожидания

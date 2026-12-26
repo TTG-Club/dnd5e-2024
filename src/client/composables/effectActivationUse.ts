@@ -300,6 +300,9 @@ export function applyEffectSource(
                 ...(withPay.itemId === undefined
                   ? {}
                   : { itemId: withPay.itemId }),
+                // Кости цены летят на сервере — за это время всё могло
+                // измениться
+                canSettle: canApplyNow,
                 commit: (paidUser) => {
                   const spent =
                     withPay.spendOn?.(paidUser, itemUsesPaid) ?? paidUser;
@@ -356,11 +359,7 @@ export function applyEffectSource(
                       applySpellTargetEffects(
                         paidSource,
                         { casterId: user.id, spellSaveDC: saveDc },
-                        createChosenEffectTargets(
-                          paidSource,
-                          user.id,
-                          targetIds,
-                        ),
+                        createChosenEffectTargets(targetIds),
                       );
                     }
                   },

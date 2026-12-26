@@ -870,9 +870,13 @@ export function openCreatureSpellRoll(
    * @returns план бросков
    */
   const planDice = (aim: ProjectileAttackSetup): CastDicePlan =>
-    planCastDice(castSpell, hasProjectiles ? planVolley(aim) : null, (dice) => {
-      castDice = dice;
-    });
+    planCastDice(
+      () => castSpell,
+      hasProjectiles ? planVolley(aim) : null,
+      (dice) => {
+        castDice = dice;
+      },
+    );
 
   if (hasProjectiles) {
     return openCreatureProjectileRoll({
