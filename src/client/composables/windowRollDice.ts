@@ -236,5 +236,8 @@ export async function rollWindowDice(
     settledTypes,
   ]);
 
+  // Кости каста — последними: повтор узнаёт выпавшее по порядку бросков
+  await snapshot.castDice?.roll(roll);
+
   return { ...dice, types };
 }

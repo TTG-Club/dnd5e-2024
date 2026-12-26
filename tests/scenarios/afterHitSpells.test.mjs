@@ -521,6 +521,7 @@ async function loadClientEnvironment(paladin, target) {
 
   for (const name of [
     'createSpellCasterPort',
+    'findCastSlot',
     'formatSpellFreeCastOption',
     'chooseSpellCastPayment',
     'chooseSpellCastTargets',
@@ -539,6 +540,7 @@ async function loadClientEnvironment(paladin, target) {
     'afterHitStrikeSnapshot',
     'targetEffectsSourceOf',
     'finishSpellCast',
+    'planSpellCastDice',
     'claimCastTemplate',
     'markSpellCastApplied',
     'abandonSpellCast',

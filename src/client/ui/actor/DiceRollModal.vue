@@ -18,8 +18,10 @@
 
   import type { TargetedAttackRoll } from '../../composables/attackRollMode';
   import type { AttackRollSnapshot } from '../../composables/attackRollSnapshot';
+  import type { CastDicePlan } from '../../composables/castDice';
   import type { DamageTypeChoiceRequest } from '../../composables/damageTypeChoice';
   import type { RollWindowRefusal } from '../../composables/diceRollWindow';
+  import type { ProjectileAttackSetup } from '../../composables/projectileVolley';
   import type { RollBonusEvaluator } from '../../composables/rollBonusEvaluator';
   import type { ResumableRolls } from '../../composables/serverRolls';
   import type {
@@ -27,7 +29,6 @@
     SneakAttackRollPort,
   } from '../../composables/useBonusDamageParts';
   import type {
-    ProjectileAttackContext,
     RolledSpellDamagePart,
     SpellDamagePartInput,
   } from '../../composables/useSpellResolution';
@@ -128,7 +129,6 @@
   import { isSneakAttackOptionSelectable } from '../../composables/useBonusDamageParts';
   import {
     dispatchAttackRollTriggers,
-    listProjectileTargetIds,
     reportAttackRoll,
   } from '../../composables/useEffectTriggerEvents';
   import { useWorldEntities } from '../../composables/useWorldEntities';
@@ -336,10 +336,15 @@
       isPactSlot: boolean,
     ) => boolean;
     /**
-     * Кубики выпали, действие состоялось: ход и ресурсы. `false` — платить уже
-     * нечем, применять нельзя; причину сказал вызывающий
+     * Кубики выпали, действие состоялось: ход и ресурсы. Ячейка — та, что была
+     * выбрана в момент нажатия. `false` — платить уже нечем или игра на паузе,
+     * применять нельзя; причину сказал вызывающий
      */
-    commitRoll?: () => boolean;
+    commitRoll?: (
+      castLevel: number,
+      consumeSlot: boolean,
+      isPactSlot: boolean,
+    ) => boolean;
     /**
      * Части урона/лечения (многочастный путь). Если заданы — модалка катает
      * каждую часть, объединяет в один бросок и вызывает `onRollParts` с разбивкой
@@ -425,15 +430,19 @@
      */
     attackerId?: string;
     /**
-     * Серия атак снарядов (Мистический заряд, Палящий луч): по кнопке модалка
-     * НЕ катает ни атаку, ни урон сама, а отдаёт контекст броска (итоговый
-     * модификатор атаки с учётом доп. бонуса и режим преимущества/помехи)
-     * вызывающему — тот выполняет бросок попадания для каждого снаряда и урон
-     * за попадания (useSpellResolution.resolveSpellDamage → projectileAttack).
+     * Кубики каста, которые катает не само окно: залп снарядов, кости
+     * наложения эффектов на заклинателе. Окно зовёт план в момент нажатия — с
+     * итоговым модификатором атаки, режимом и укрытием, — бросает по нему
+     * вместе со своими кубиками и только потом платит за каст
      */
-    onProjectileAttack?: (
-      context: Omit<ProjectileAttackContext, 'attackType'>,
-    ) => void;
+    planCastDice?: (setup: ProjectileAttackSetup) => CastDicePlan;
+    /**
+     * Серия атак снарядов (Мистический заряд, Палящий луч): модалка НЕ катает
+     * ни атаку, ни урон сама — у каждого снаряда свой бросок попадания, их
+     * бросает `planCastDice`. Здесь вызывающий применяет выпавшее; получает
+     * снимок броска атаки серии
+     */
+    onProjectileAttack?: (attack?: AttackRollSnapshot) => void;
     /** Если true — модалка НЕ применяет урон к цели (обработка делегирована вызывающему) */
     skipDamageApplication?: boolean;
     /** Если true — модалка НЕ отправляет результат в чат (вызывающий сам формирует сообщение) */
@@ -498,6 +507,7 @@
     rollSwitches: undefined,
     attackerId: undefined,
     critThreshold: undefined,
+    planCastDice: undefined,
     onProjectileAttack: undefined,
     skipDamageApplication: false,
     skipChatMessage: false,
@@ -1653,19 +1663,17 @@
    * Цель — из снимка окна: пока сервер бросал, выбрать могли другую.
    *
    * @param snapshot - окно в момент нажатия
-   * @param projectile - серия снарядов (цели — назначенные цели снарядов)
+   * @param targetIds - цели атаки: у серии снарядов их несколько
    * @returns снимок броска: цели и израсходованные эффекты сторон — его
    *   получают обработчики урона; атакующий неизвестен — `undefined`
    */
   function announceAttackRoll(
     snapshot: WindowRollSnapshot,
-    projectile: boolean,
+    targetIds: string[] = listSnapshotTargets(snapshot),
   ): AttackRollSnapshot | undefined {
     return props.attackerId
       ? dispatchAttackRollTriggers(props.attackerId, {
-          targetIds: projectile
-            ? listProjectileTargetIds()
-            : listSnapshotTargets(snapshot),
+          targetIds,
           rollMode: snapshot.rollMode,
           attackType: props.incomingAttackType,
           unarmed: props.unarmedAttack,
@@ -1808,7 +1816,7 @@
    * @returns снимок окна
    */
   function takeRollSnapshot(): WindowRollSnapshot {
-    // Самобафф не бросает вовсе, а серию снарядов катит вызывающий
+    // Самобафф не бросает вовсе, а серию снарядов бросает `planCastDice`
     const rollsHere = !props.skipRoll && !props.onProjectileAttack;
 
     // Бонусы фиксируются до расхода одноразовых эффектов: они про этот бросок
@@ -1826,6 +1834,19 @@
 
     const typeRequest = rollDamageTypeChoice.value;
 
+    const castDice = props.planCastDice?.({
+      attackModifier:
+        (props.attackModifier ?? 0)
+        + bonusValue.value
+        + currentConditionalBonuses.value.attackBonus,
+      rollMode: attackRollMode.value,
+      bonusDiceFormulasByTarget:
+        (props.onProjectileAttack
+          && props.evaluateProjectileBonusRollFormulas?.(readRollModeFlags()))
+        || new Map<string, readonly string[]>(),
+      coverChoice: coverChoice.value,
+    });
+
     const chosenTypes = new Map(
       partTypeChoiceRows.value.map((row): [string, string] => [
         row.key,
@@ -1840,15 +1861,7 @@
       castLevel: selectedSpellLevel.value,
       consumeSlot: consumeSpellSlot.value,
       isPactSlot: usePactSlot.value && consumeSpellSlot.value,
-      coverChoice: coverChoice.value,
-      attackModifier:
-        (props.attackModifier ?? 0)
-        + bonusValue.value
-        + currentConditionalBonuses.value.attackBonus,
-      projectileBonusDice:
-        (props.onProjectileAttack
-          && props.evaluateProjectileBonusRollFormulas?.(readRollModeFlags()))
-        || new Map<string, readonly string[]>(),
+      ...(castDice ? { castDice } : {}),
       ...(rollsAttack ? { attack: buildAttackParams(bonusDiceFormulas) } : {}),
       ...(rollsFormula
         ? { formula: buildSimpleRollFormula(bonusDiceFormulas) }
@@ -1960,7 +1973,12 @@
 
       applyWithSnapshot(snapshot, () => {
         // Расход — одним шагом с применением: кубиков нет — не потрачено ничего
-        isCommitted = props.commitRoll?.() ?? true;
+        isCommitted =
+          props.commitRoll?.(
+            snapshot.castLevel,
+            snapshot.consumeSlot,
+            snapshot.isPactSlot,
+          ) ?? true;
 
         if (isCommitted) {
           settleWindowRoll(snapshot, dice);
@@ -1973,6 +1991,10 @@
         return;
       }
     } catch (error) {
+      // Остальные просьбы большого залпа ещё могут ответить: их кубики — тоже
+      // этого броска, и повтор не должен бросать их заново
+      await attempt?.rolls.settled();
+
       handleFailedRoll(error, attempt);
 
       return;
@@ -2023,20 +2045,16 @@
       return;
     }
 
-    // --- Серия атак снарядов: модалка только собирает контекст броска ---
-    // Цели уже распределены (projectileStore); броски попадания и урон
-    // выполняет вызывающий — по броску на каждый снаряд против AC его цели.
+    // --- Серия атак снарядов: кубики залпа уже выпали (`planCastDice`) ---
+    // Применяет их вызывающий — каждый снаряд по своей цели.
     if (props.onProjectileAttack) {
       // Израсходованное едет в разбор снимком броска — серия считается с ним
-      const projectileAttack = announceAttackRoll(snapshot, true);
+      const projectileAttack = announceAttackRoll(
+        snapshot,
+        snapshot.castDice?.targetIds ?? [],
+      );
 
-      props.onProjectileAttack({
-        attackModifier: snapshot.attackModifier,
-        rollMode: snapshot.rollMode,
-        bonusDiceFormulasByTarget: snapshot.projectileBonusDice,
-        coverChoice: snapshot.coverChoice,
-        attack: projectileAttack,
-      });
+      props.onProjectileAttack(projectileAttack);
 
       finishAttackRoll(snapshot, projectileAttack);
 
@@ -2056,7 +2074,7 @@
           snapshot,
           dice.attack,
           parts,
-          announceAttackRoll(snapshot, false),
+          announceAttackRoll(snapshot),
         );
       } else {
         performPartsRoll(snapshot, parts);
@@ -2074,7 +2092,7 @@
     if (dice.attack) {
       // Урон окно применяет в этом же тике — мир расхода ещё не видел; а
       // обработчик `onRoll` разбирает цели позже и считает их по снимку
-      attackSnapshot = announceAttackRoll(snapshot, false);
+      attackSnapshot = announceAttackRoll(snapshot);
 
       const attack = performAttackRoll(snapshot, dice.attack, attackSnapshot);
 

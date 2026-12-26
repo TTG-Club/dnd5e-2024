@@ -132,6 +132,7 @@ const BONUS_PARTS_PATH = 'src/client/composables/useBonusDamageParts.ts';
 /** Функции разбора каста персонажа — настоящие */
 const FLOW_FUNCTIONS = [
   'createSpellCasterPort',
+  'findCastSlot',
   'resolveCastableSpellLevels',
   'listSlotSpellLevels',
   'findSpellCastRefusal',

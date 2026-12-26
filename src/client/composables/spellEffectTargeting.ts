@@ -18,17 +18,18 @@ import { generateId, isEntityOwner, isRecord } from '@vtt/shared';
 import {
   applyEffectsToEntity,
   getSpellEffectTargetCount,
-  hasAvailableSpellSlot,
   isDndSceneEntity,
   isSpellReady,
   pickEffectVariants,
   readEffectVariantChoices,
+  resolveCastSlot,
   resolvePublicEntityName,
   targetEffectsNeedResolution,
 } from '@vtt/shared/system/dnd.js';
 
 import {
   PROJECTILE_MODAL_KEY_PREFIX,
+  PROJECTILE_PROMPT_LABELS,
   PROJECTILE_PROMPT_MODAL,
   SPELL_EFFECT_TARGET_LABELS,
   SPELL_EFFECT_TARGET_MODE,
@@ -38,6 +39,7 @@ import { refuseAction } from './actionRefusal';
 import { rollApplyTimeFormulas, rollsOnApply } from './applyTimeRolls';
 import { listAttackResolutionEntities } from './attackRollSnapshot';
 import { changeEntityCombatState } from './entityCombatWrite';
+import { refuseWhileSceneFrozen } from './pauseLock';
 import { readRollVisibility, withRollVisibility } from './rollVisibility';
 import { runRollAction } from './serverRolls';
 import { resolveSpellCastId, resolveSpellCastLevel } from './spellCasts';
@@ -375,6 +377,49 @@ export function createProjectileCastValidator(
 }
 
 /**
+ * Есть ли в кого лететь снарядам: хоть одна назначенная фишка стоит на сцене и
+ * принадлежит сущности мира.
+ *
+ * @returns `true`, если цель есть
+ */
+function hasProjectileTargets(): boolean {
+  const tokens = useWorldStore().currentScene?.tokens ?? [];
+  const { findCurrentDndEntity } = useWorldEntities();
+
+  return [...useProjectileStore().assignedTargets.keys()].some((tokenId) =>
+    findCurrentDndEntity(tokens.find((token) => token.id === tokenId)?.actorId),
+  );
+}
+
+/**
+ * Проверка залпа перед броском: выбор снарядов ещё этого каста и лететь им есть
+ * в кого. Цели снимают и при открытом окне — без проверки каст тратил бы ячейку
+ * впустую. Причину отказа говорит сама.
+ *
+ * @param spell - заклинание
+ * @param isCurrentCast - проверка выбора ({@link createProjectileCastValidator})
+ * @returns `true`, если бросать можно
+ */
+export function validateProjectileTargets(
+  spell: Pick<Spell, 'name'>,
+  isCurrentCast: () => boolean,
+): boolean {
+  let problem: string | undefined;
+
+  if (!isCurrentCast()) {
+    problem = SPELL_EFFECT_TARGET_LABELS.changed;
+  } else if (!hasProjectileTargets()) {
+    problem = PROJECTILE_PROMPT_LABELS.noTargets;
+  }
+
+  if (problem !== undefined) {
+    refuseAction(spell.name, problem);
+  }
+
+  return problem === undefined;
+}
+
+/**
  * Открывает выбор разных целей через нейтральный механизм распределения ядра.
  * Цели фиксируются для этого каста и не зависят от обычной цели атаки.
  *
@@ -463,6 +508,10 @@ export function requestSpellEffectTargets(
     );
   }
 
+  if (refuseWhileSceneFrozen()) {
+    return;
+  }
+
   if (!hasCastContext()) {
     refuseAction(spell.name, SPELL_EFFECT_TARGET_LABELS.unavailable);
 
@@ -542,7 +591,7 @@ export function requestSpellEffectTargets(
 
       // Свои бонусы к ячейкам считаются от итоговых статов — как на вкладке
       // заклинаний, иначе вкладка и проверка каста разошлись бы в числе ячеек
-      return hasAvailableSpellSlot(
+      return resolveCastSlot(
         caster,
         castLevel,
         isPactSlot,
@@ -864,8 +913,6 @@ export function settleNoRollSpellTargets(
         targetId: source.targetId,
       },
       {
-        hasProjectiles: false,
-        resolvedDamageFormula: '',
         scene: useWorldStore().currentScene,
         cachedTemplate: options.template ?? null,
         targetEntities,

@@ -99,7 +99,7 @@
   /** Сервер ещё бросает: второй щелчок дал бы второй бросок на выбор */
   const isRolling = ref(false);
 
-  const hitDieFormula = computed(() => `1d${props.classDefinition.hitDie}`);
+  const hitDieFormula = computed(() => `1к${props.classDefinition.hitDie}`);
 
   /** «Бросок хитов (Воин, 3 ур.)» */
   const hitDieRollTitle = computed(

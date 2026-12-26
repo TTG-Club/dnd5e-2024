@@ -619,44 +619,29 @@ it('macro source lookup reads a replaced entity and returns no stale source afte
   assert.equal(lookup('caster'), undefined);
 });
 
-it('actual projectile callback of the shared cast flow preserves the captured bonus formulas', async () => {
+it('actual volley plan of the shared cast flow preserves the captured bonus formulas', async () => {
   let forwarded;
-  let finishedCasts = 0;
-
-  const entity = createEntity();
 
   // Лист и горячая панель зовут один обработчик общего разбора каста
-  const handler = await loadHandler(
+  const plan = await loadHandler(
     'src/client/composables/spellCastFlow.ts',
-    'settleSpellProjectileAttack',
+    'planSpellCastDice',
     {
-      markSpellCastApplied: (session) => {
-        session.state.applied = true;
-      },
       withFlatDamageBonusPart: (parts) => parts,
       spellIsHealing: () => false,
-      useChatStore: () => ({ getSocket: () => ({}) }),
-      useWorldEntities: () => ({ getCurrentWorldEntities: () => [entity] }),
-      useWorldStore: () => ({ currentScene: { tokens: [] } }),
-      targetEffectsSourceOf: () => ({ casterId: entity.id, spellSaveDC: 13 }),
-      useSpellResolution: () => ({
-        resolveSpellDamage: (_context, options) => {
-          forwarded = options.projectileAttack;
-        },
-      }),
-      finishSpellCast: () => {
-        finishedCasts += 1;
+      planProjectileVolley: (input) => {
+        forwarded = input;
 
-        return Promise.resolve();
+        return null;
       },
-      // Разбор целей ждёт доведения каста; здесь — сразу
-      afterSpellCast: (_completion, proceed) => proceed(),
+      planCastDice: () => ({ targetIds: [], roll: () => Promise.resolve() }),
     },
   );
 
   const session = {
-    port: { casterId: entity.id },
+    port: { casterId: 'caster' },
     plan: { attackType: 'ranged' },
+    hasProjectiles: true,
     resolvedDamageFormula: '1d6',
     flatSpellDamageBonus: 0,
     evaluateSpellBonusParts: undefined,
@@ -665,14 +650,70 @@ it('actual projectile callback of the shared cast flow preserves the captured bo
 
   const formulas = new Map([['target', Object.freeze(['1d4'])]]);
 
-  handler(session, {
+  plan(session, {
     attackModifier: 5,
     rollMode: 'advantage',
     bonusDiceFormulasByTarget: formulas,
   });
 
-  assert.equal(forwarded.bonusDiceFormulasByTarget, formulas);
-  assert.equal(forwarded.rollMode, 'advantage');
+  assert.equal(forwarded.attack.bonusDiceFormulasByTarget, formulas);
+  assert.equal(forwarded.attack.rollMode, 'advantage');
+  assert.equal(forwarded.damageFormula, '1d6');
+});
+
+it('actual projectile callback of the shared cast flow completes the cast and applies the rolled volley', async () => {
+  const volley = { isAttack: true, targets: [] };
+  const attack = { attackerId: 'caster', targetIds: [], held: new Map() };
+
+  let applied;
+  let finishedCasts = 0;
+
+  const ports = {
+    markSpellCastApplied: (session) => {
+      session.state.applied = true;
+    },
+    useChatStore: () => ({ getSocket: () => ({}) }),
+    useWorldEntities: () => ({
+      getCurrentWorldEntities: () => [createEntity()],
+    }),
+    useWorldStore: () => ({ currentScene: { tokens: [] } }),
+    targetEffectsSourceOf: () => ({ casterId: 'caster', spellSaveDC: 13 }),
+    useSpellResolution: () => ({
+      resolveSpellDamage: (context, options) => {
+        applied = { attack: context.attack, volley: options.volley };
+      },
+    }),
+    finishSpellCast: () => {
+      finishedCasts += 1;
+
+      return Promise.resolve();
+    },
+    // Разбор целей ждёт доведения каста; здесь — сразу
+    afterSpellCast: (_completion, proceed) => proceed(),
+  };
+
+  ports.resolveSpellTargets = await loadHandler(
+    'src/client/composables/spellCastFlow.ts',
+    'resolveSpellTargets',
+    ports,
+  );
+
+  const settle = await loadHandler(
+    'src/client/composables/spellCastFlow.ts',
+    'settleSpellProjectileAttack',
+    ports,
+  );
+
+  const session = {
+    port: { casterId: 'caster' },
+    hasProjectiles: true,
+    state: { spell: { name: 'Ray' }, applied: false, dice: { volley } },
+  };
+
+  settle(session, attack);
+
+  assert.equal(applied.volley, volley);
+  assert.equal(applied.attack, attack);
 
   // Серия снарядов доводит каст: конец прежней концентрации и эффекты на
   // заклинателе раньше оставались без неё
@@ -818,7 +859,8 @@ it('actual projectile series rolls attack bonus per beam and preserves natural c
     ATTACK_CARD_OPTIONS,
   ]);
 
-  assert.equal(projectileStore.isActive, false);
+  // Залп свои цели помнит сам: выбор отпускает применение каста
+  assert.equal(projectileStore.isActive, true);
 });
 
 it('registered weapon macro selects melee/ranged dice from the fresh actor and omits them for save-based weapons', async () => {

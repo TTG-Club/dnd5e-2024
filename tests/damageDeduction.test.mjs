@@ -19,7 +19,6 @@ import {
  * костью как «минус одна кость» и не бросал ничего — урон оставался полным.
  */
 
-const resolutionPath = 'src/client/composables/useSpellResolution.ts';
 const orchestratorPath = 'src/client/composables/useSpellDamageWithParts.ts';
 
 /** «Пока отравлена, вычитает кость выстрела из урона своих атак» */
@@ -153,10 +152,13 @@ describe('вычет кости из урона', () => {
   });
 
   it('снаряды бросают вычет тем же способом', async () => {
-    const source = await readFile(join(systemRoot, resolutionPath), 'utf8');
+    const source = await readFile(
+      join(systemRoot, 'src/client/composables/projectileVolley.ts'),
+      'utf8',
+    );
 
     assert.equal(
-      source.match(/rollPaidFormula\(\s*toRollerFormula\(/gu)?.length,
+      source.match(/roll\(\s*toRollerFormula\(/gu)?.length,
       2,
       'обе бонус-части снарядов идут через формулу для роллера',
     );

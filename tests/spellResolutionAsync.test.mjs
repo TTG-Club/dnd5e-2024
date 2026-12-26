@@ -25,6 +25,8 @@ const host = {
   writes: [],
   toasts: [],
   modals: [],
+  prompts: [],
+  scene: null,
   selectedId: null,
   assigned: new Map(),
   refuse: () => false,
@@ -104,6 +106,8 @@ const targetStore = {
 const modules = await loadClientModules(
   `
     export { useSpellResolution } from './src/client/composables/useSpellResolution.ts';
+    export { planProjectileVolley, rollProjectileVolley } from './src/client/composables/projectileVolley.ts';
+    export { rollOnServer } from './src/client/composables/serverRolls.ts';
     export { useSpellSavingThrows } from './src/client/composables/useSpellSavingThrows.ts';
     export { sendGmRollRequest } from './src/client/composables/gmRollRequest.ts';
     export { answerActionRechargeInTurn } from './src/client/composables/actionRechargeRoll.ts';
@@ -121,9 +125,10 @@ const modules = await loadClientModules(
     '@/stores/worldStore': {
       useWorldStore: () => ({
         isGM: true,
+        canPerformActions: true,
         currentUser: { id: 'gm', username: 'Мастер' },
-        currentWorld: { users: [{ id: 'gm', role: 'admin' }] },
-        currentScene: null,
+        currentWorld: { id: 'world', users: [{ id: 'gm', role: 'admin' }] },
+        currentScene: host.scene,
         connectionState: { loggedAsUserId: 'gm' },
         currentUserRestrictions: {},
       }),
@@ -137,6 +142,18 @@ const modules = await loadClientModules(
           0,
         ),
         stopTargeting: () => {},
+      }),
+    },
+    '@/stores/actionPromptStore': {
+      useActionPromptStore: () => ({
+        addPrompt: (prompt) => {
+          if (!host.prompts.some(({ id }) => id === prompt.id)) {
+            host.prompts.push(prompt);
+          }
+        },
+        removePrompt: (id) => {
+          host.prompts = host.prompts.filter((prompt) => prompt.id !== id);
+        },
       }),
     },
     '@/stores/initiativeStore': {
@@ -233,6 +250,45 @@ function castOf(spell, overrides = {}) {
   };
 }
 
+/**
+ * Залп целиком, как его ведёт окно каста: план, кубики, применение.
+ *
+ * @param {object} context - контекст каста
+ * @param {object} options - что известно до броска
+ * @param {string} options.resolvedDamageFormula - урон одного снаряда
+ * @param {object} options.scene - сцена с фишками целей
+ * @param {object} options.projectileAttack - бросок атаки серии; нет —
+ *   снаряды попадают сами
+ */
+async function castVolley(
+  context,
+  { resolvedDamageFormula, scene, projectileAttack },
+) {
+  host.scene = scene;
+
+  const plan = modules.planProjectileVolley({
+    spell: context.spell,
+    casterId: context.casterId,
+    damageFormula: resolvedDamageFormula,
+    bonusDamageParts: [],
+    attack: projectileAttack,
+  });
+
+  const volley = await modules.rollProjectileVolley(plan, (formula) =>
+    modules.rollOnServer(formula, context.spell.name),
+  );
+
+  await modules
+    .useSpellResolution()
+    .resolveSpellDamage(context, { volley, scene });
+}
+
+/** Нажимает кнопку плашки «кубики не брошены» */
+function answerRepeatPrompt(label) {
+  assert.equal(host.prompts.length, 1, 'плашка одна на все ждущие броски');
+  host.prompts[0].actions.find((action) => action.label === label).onClick();
+}
+
 beforeEach(() => {
   Object.assign(host, {
     world: new Map(
@@ -247,6 +303,8 @@ beforeEach(() => {
     writes: [],
     toasts: [],
     modals: [],
+    prompts: [],
+    scene: null,
     selectedId: null,
     assigned: new Map(),
     refuse: () => false,
@@ -266,8 +324,7 @@ describe('сначала все кубики, потом применение', 
 
     host.roll = () => 4;
 
-    await modules.useSpellResolution().resolveSpellDamage(castOf(MISSILES), {
-      hasProjectiles: true,
+    await castVolley(castOf(MISSILES), {
       resolvedDamageFormula: '1к4+1',
       scene: SCENE,
     });
@@ -309,8 +366,7 @@ describe('сначала все кубики, потом применение', 
       ],
     };
 
-    await modules.useSpellResolution().resolveSpellDamage(castOf(ray), {
-      hasProjectiles: true,
+    await castVolley(castOf(ray), {
       resolvedDamageFormula: '1к10',
       scene: SCENE,
       projectileAttack: {
@@ -335,26 +391,78 @@ describe('сначала все кубики, потом применение', 
     assert.equal(engine.resolveEntityCurrentHp(host.world.get('b')), 34);
   });
 
-  it('сервер отказал уроном эффекта — повтор сам, урон цели не потерян', async () => {
-    let refusals = 0;
+  /** Стрела, чьё попадание ещё и жжёт */
+  const BURNING = {
+    ...MISSILES,
+    activeEffects: [
+      createEffect('Ожог', {
+        effectTarget: 'target',
+        damageParts: [{ formula: '1к6@dmg.fire' }],
+      }),
+    ],
+  };
 
+  /** Залп одной стрелой, чей ожог бросается уже после оплаты */
+  function castBurning() {
     host.assigned = new Map([['token_a', 1]]);
 
-    host.refuse = () => {
-      refusals += 1;
-
-      return refusals === 1;
-    };
-
-    await modules.useSpellResolution().resolveSpellDamage(castOf(MISSILES), {
-      hasProjectiles: true,
+    return castVolley(castOf(BURNING), {
       resolvedDamageFormula: '1к4+1',
       scene: SCENE,
     });
+  }
 
-    assert.equal(host.requests.length, 2);
-    assert.equal(engine.resolveEntityCurrentHp(host.world.get('a')), 30);
+  it('сервер отказал уроном эффекта — повтор сам, урон не потерян', async () => {
+    let refusals = 0;
+
+    host.refuse = (formulas) => {
+      const isBurn = formulas[0] === '1к6';
+
+      refusals += isBurn ? 1 : 0;
+
+      return isBurn && refusals === 1;
+    };
+
+    await castBurning();
+
+    assert.equal(engine.resolveEntityCurrentHp(host.world.get('a')), 20);
     assert.ok(host.toasts.some(({ title }) => title === 'Повторяем бросок'));
+    assert.deepEqual(host.prompts, []);
+  });
+
+  it('повторы кончились — действие ждёт, и щелчок продолжает его с того же места', async () => {
+    host.refuse = (formulas) => formulas[0] === '1к6';
+
+    const casting = castBurning();
+
+    await settle();
+    assert.deepEqual(host.writes, [], 'ничего не применено наполовину');
+
+    host.refuse = () => false;
+    answerRepeatPrompt('Бросить ещё раз');
+    await casting;
+
+    assert.deepEqual(host.prompts, []);
+    assert.equal(engine.resolveEntityCurrentHp(host.world.get('a')), 20);
+
+    assert.equal(
+      host.requests.filter(({ formulas }) => formulas[0] === '1к4+1').length,
+      1,
+      'выпавший урон не перебрасывается',
+    );
+  });
+
+  it('человек отказался повторять — пропадает только этот шаг', async () => {
+    host.refuse = (formulas) => formulas[0] === '1к6';
+
+    const casting = castBurning();
+
+    await settle();
+    answerRepeatPrompt('Отказаться');
+    await casting;
+
+    assert.deepEqual(host.prompts, []);
+    assert.equal(engine.resolveEntityCurrentHp(host.world.get('a')), 30);
   });
 });
 
@@ -493,12 +601,11 @@ describe('скрытый мастером каст', () => {
   it('видимость контекста доходит до бросков серии снарядов', async () => {
     host.assigned = new Map([['token_a', 2]]);
 
-    await modules.useSpellResolution().resolveSpellDamage(
+    await castVolley(
       castOf(MISSILES, {
         visibility: { isGmOnlyRoll: false, isPrivateRoll: true },
       }),
       {
-        hasProjectiles: true,
         resolvedDamageFormula: '1к10',
         scene: SCENE,
         projectileAttack: {

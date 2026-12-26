@@ -45,17 +45,13 @@ import {
   DAMAGE_TYPE_CHOICE_PROMPT_LABELS,
   EFFECT_VARIANT_PROMPT_MODAL,
 } from '../ui/effect/constants';
+import { rollPaid } from './rollRepeatOffer';
 import {
   buildTextVisibilityOptions,
   readRollVisibility,
 } from './rollVisibility';
 import { rollDiceOnce } from './serverDice';
-import {
-  pickServerRollIds,
-  retryRefusedRoll,
-  rollOnServer,
-  runRollAction,
-} from './serverRolls';
+import { pickServerRollIds, rollOnServer, runRollAction } from './serverRolls';
 
 /**
  * Подпись типа урона на выбор для листов и итога формулы: «На выбор:
@@ -267,7 +263,8 @@ export async function rollDamageTypeChoices(
 }
 
 /**
- * То же, но когда за действие уже заплачено: отказанный бросок повторяется сам.
+ * То же, но без окна, которое удержало бы действие: отказанный бросок
+ * повторяется, а потом ждёт решения человека ({@link rollPaid}).
  *
  * @param choices - типы на выбор без повторов
  * @param label - чем действуют
@@ -278,7 +275,7 @@ export function rollPaidDamageTypeChoices(
   label: string,
 ): Promise<RolledDamageTypes> {
   return rollDamageTypeChoices(choices, (formula) =>
-    retryRefusedRoll(() => rollOnServer(formula, label)),
+    rollPaid(() => rollOnServer(formula, label)),
   );
 }
 

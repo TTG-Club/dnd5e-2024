@@ -55,6 +55,7 @@ import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
 import { openDiceRollWindow } from './diceRollWindow';
 import { isGameMasterUser } from './gmApprovalRequest';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
+import { offerRollRepeat } from './rollRepeatOffer';
 import {
   buildTextVisibilityOptions,
   readRollVisibility,
@@ -622,8 +623,9 @@ export function useSpellSavingThrows() {
   }
 
   /**
-   * То же, но сбой броска — исход одной цели, а не всей пачки: цель выпадает
-   * из урона и эффектов, и чат говорит почему.
+   * То же, но за действие уже заплачено: после отказа сервера бросок можно
+   * повторить с плашки стола. Сбой или отказ повторять — исход одной цели, а
+   * не всей пачки: цель выпадает из урона и эффектов, и чат говорит почему.
    *
    * @param target - цель спасброска
    * @returns результат либо `null`, если бросить не вышло
@@ -632,7 +634,7 @@ export function useSpellSavingThrows() {
     target: SavingThrowTarget,
   ): Promise<SavingThrowResult | null> {
     try {
-      return await rollSavingThrow(target);
+      return await offerRollRepeat(() => rollSavingThrow(target));
     } catch (error) {
       reportRollFailure(error, SAVING_THROW_LOG_PREFIX);
       postSaveMissed(target, 'rejected');

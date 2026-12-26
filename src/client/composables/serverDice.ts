@@ -9,12 +9,15 @@
  * @module client/composables/serverDice
  */
 
+import type { FormulaRoller } from './serverRolls';
+
 import {
   rollDamageFormula,
   toRandomValue,
   toRollableFormula,
 } from '@vtt/shared/system/dnd.js';
 
+import { remindWaitingRolls } from './rollRepeatOffer';
 import { pickServerRollIds, rollOnServer, runRollAction } from './serverRolls';
 
 /** Граней у кости на проценты */
@@ -63,11 +66,13 @@ function createRandomSequence(values: readonly number[]): () => number {
  *
  * @param formula - формула без `@`-токенов
  * @param label - что бросают
+ * @param roll - бросок формулы; нет — обычный бросок на сервере
  * @returns итог и отметки броска
  */
 export async function rollEngineFormula(
   formula: string,
   label: string,
+  roll: FormulaRoller = (rollable) => rollOnServer(rollable, label),
 ): Promise<ServerFormulaRoll> {
   const rollable = toRollableFormula(formula);
 
@@ -75,9 +80,9 @@ export async function rollEngineFormula(
     return { total: rollDamageFormula(formula).total };
   }
 
-  const roll = await rollOnServer(rollable, label);
+  const rollData = await roll(rollable);
 
-  return { total: roll.total, ...pickServerRollIds([roll]) };
+  return { total: rollData.total, ...pickServerRollIds([rollData]) };
 }
 
 /**
@@ -148,7 +153,8 @@ const rollingActions = new Set<string>();
 
 /**
  * Бросает кости действия, если такие же ещё не летят: пока сервер отвечает,
- * двойной щелчок не должен дать второго действия.
+ * двойной щелчок не должен дать второго действия. Прежние кости застряли на
+ * отказе сервера — напоминает о плашке.
  *
  * @param key - чем действие отличается от других
  * @param roll - бросок
@@ -159,6 +165,8 @@ export function rollDiceOnce<Dice>(
   roll: () => Promise<Dice>,
 ): Promise<Dice> | null {
   if (rollingActions.has(key)) {
+    remindWaitingRolls();
+
     return null;
   }
 

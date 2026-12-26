@@ -329,7 +329,7 @@ it('actual save modal reports natural d20 and complete bonus without adding d4 t
   assert.equal(checks.length, 1);
 });
 
-it('actual cast snapshots attack dice before consumeOn and forwards them to projectile resolution', async () => {
+it('actual cast snapshots attack dice before consumeOn and hands them to the volley', async () => {
   const bonuses = { value: ['1d4'] };
 
   let received;
@@ -341,9 +341,12 @@ it('actual cast snapshots attack dice before consumeOn and forwards them to proj
       attackerId: 'hero',
       evaluateProjectileBonusRollFormulas: () =>
         new Map([['target', bonuses.value]]),
-      onProjectileAttack: (context) => {
-        received = context;
+      planCastDice: (setup) => {
+        received = setup;
+
+        return { targetIds: ['target'], roll: () => Promise.resolve() };
       },
+      onProjectileAttack: () => {},
     },
     announceAttackRoll: () => {
       bonuses.value = [];

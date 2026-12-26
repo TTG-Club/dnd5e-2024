@@ -19,7 +19,7 @@ import type {
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
-import type { PayableSource } from './effectPayChoice';
+import type { DeferredPay, PayableSource } from './effectPayChoice';
 
 import { useChatStore } from '@/stores/chatStore';
 import {
@@ -272,15 +272,15 @@ export function runWithCastFailure(
 }
 
 /**
- * Каст заклинания листа от проверки провала до оплаты: сперва провал
+ * Каст заклинания листа от проверки провала до выбора цены: сперва провал
  * («Замедление», «Слово силы: Боль») — неудавшееся заклинание цену сверх
  * ячейки не берёт, — затем цена ресурсом, затем сам каст.
  *
  * @param spell - заклинание
  * @param caster - заклинатель
  * @param options - закреплённый круг, доступные круги и запись оплаты
- * @param proceed - продолжение каста: оплаченное заклинание, закреплённый
- *   круг и заклинатель после оплаты
+ * @param proceed - продолжение каста: заклинание с потраченным в формулах,
+ *   закреплённый круг и цена, которую каст ещё должен списать
  */
 export function runWithCastFailureAndPay<
   Source extends CastFailureSource & PayableSource,
@@ -291,7 +291,7 @@ export function runWithCastFailureAndPay<
   proceed: (
     paidSpell: Source,
     lockedLevel: number | undefined,
-    paidCaster: DnDSceneEntity,
+    pay?: DeferredPay,
   ) => void,
 ): void {
   runWithCastFailure(spell, caster, options, () => {

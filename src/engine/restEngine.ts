@@ -79,6 +79,7 @@ import {
   writeEntityHitPoints,
 } from './hitPoints.js';
 import { selfTriggerRollsDice } from './triggerDice.js';
+import { selfTriggersReachOthers } from './triggerReach.js';
 
 /** Тип отдыха */
 export type RestType = 'short' | 'long';
@@ -675,6 +676,31 @@ export function restTriggersRollDice(
     recoverRestEntity(entity, restType, options),
     restType,
   ).some(({ trigger, effect }) => selfTriggerRollsDice(trigger, effect));
+}
+
+/**
+ * Дотянутся ли срабатывания «после отдыха» до других: на паузе такой отдых
+ * ждёт ({@link selfTriggersReachOthers}).
+ *
+ * @param entity - персонаж или существо до отдыха
+ * @param restType - тип отдыха
+ * @param options - параметры долгого отдыха: от них зависит, что вернётся
+ * @param nearbyEffects - ауры соседей, накрывающие отдыхающего
+ * @returns `true`, если срабатывания заденут кого-то ещё
+ */
+export function restTriggersReachOthers(
+  entity: DnDActor | DnDCreature,
+  restType: RestType,
+  options: LongRestOptions = {},
+  nearbyEffects: readonly ActiveEffect[] = [],
+): boolean {
+  const rested = recoverRestEntity(entity, restType, options);
+
+  return selfTriggersReachOthers(
+    rested,
+    listRestTriggerSources(rested, restType).map(({ trigger }) => trigger),
+    nearbyEffects,
+  );
 }
 
 /**

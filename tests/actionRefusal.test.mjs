@@ -139,7 +139,7 @@ describe('отказ не уходит в общий чат', () => {
     const REFUSING = {
       'src/client/composables/useSceneRangeCheck.ts': 2,
       'src/client/composables/effectActivationUse.ts': 3,
-      'src/client/composables/spellEffectTargeting.ts': 2,
+      'src/client/composables/spellEffectTargeting.ts': 3,
     };
 
     for (const [path, count] of Object.entries(REFUSING)) {

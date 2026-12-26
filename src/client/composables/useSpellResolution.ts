@@ -19,25 +19,24 @@ import type {
 } from '@vtt/shared';
 import type {
   ActiveEffect,
-  AttackResult,
-  AttackRollMode,
   DamageDefenseOutcome,
   DamageHit,
   DnDSceneEntity,
-  GrantedCover,
   HpChangeDetail,
   ProjectileOutcome,
   SavingThrowResult,
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
-import type { CoverChoice } from '../ui/actor/diceRollTypes';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
+import type {
+  ProjectileShotAttack,
+  ProjectileVolley,
+} from './projectileVolley';
 import type { ServerRollCarrier } from './serverRolls';
 import type {
   AoeContext,
   RolledSpellDamagePart,
-  SpellDamagePartInput,
   SpellResolutionContext,
   SpellTargetResult,
 } from './spellResolutionShared';
@@ -48,28 +47,22 @@ import type {
 
 import { useChatStore } from '@/stores/chatStore';
 import { useDiceRollerStore } from '@/stores/diceRollerStore';
-import { useProjectileStore } from '@/stores/projectileStore';
 import { generateId, resolveGridCellSize } from '@vtt/shared';
 import {
   applyDamageDefenses,
   applyHpChange,
   buildActionChatHeader,
   buildAttackChatBlock,
-  buildAttackFormula,
   buildAttackLabel,
   buildChatTargetFields,
   buildDamageChatRowLabel,
-  collectActiveEffects,
   damagePartIsHealing,
   describeSpellSaveSource,
   detectFormulaDamageType,
-  evaluateDefensiveACBonus,
   formatDamageDefenseNote,
   formatDamageDefenseSuffix,
   formatHpChangeValue,
   formatProjectileOutcomeLine,
-  getCoverBonus,
-  getNaturalD20Roll,
   getShortDamageTypeLabel,
   getSpellDamageParts,
   getSpellPrimaryDamageType,
@@ -78,26 +71,20 @@ import {
   isEntityHpShownToPlayers,
   isSpellRoll,
   limitEntityHealing,
-  listPartDamageTypeChoices,
   mergeAppliedEffects,
   pickLandedEffects,
   pickRowTarget,
   recordDamageHit,
-  resolveActorStats,
-  resolveAttackRoll,
   resolveAutoSaves,
-  resolveCriticalDamageFormula,
   resolveEntityCurrentHp,
   resolveEntityMaxHp,
   resolveEntityTempHp,
   resolvePublicEntityName,
   resolveTargetDamageDefenses,
   scaleSaveDamage,
-  settleDamageTypeChoices,
   SPELL_CHAT_ICON,
   spellHealsTempHp,
   spellIsHealing,
-  toRollerFormula,
   withHpChangeDetail,
   withInitializedDuration,
   writeEntityHitPoints,
@@ -115,19 +102,15 @@ import {
   buildCombatChatOptions,
   buildSpeakerChatOptions,
 } from './damageChatMessage';
-import { rollPaidDamageTypeChoices } from './damageTypeChoice';
 import { changeEntityCombatState } from './entityCombatWrite';
 import {
   buildTextVisibilityOptions,
   withContextVisibility,
   withRollVisibility,
 } from './rollVisibility';
-import { resolveAttackCover, resolveClientSceneCover } from './sceneCover';
 import {
   pickServerRollIds,
   reportRollFailure,
-  retryRefusedRoll,
-  rollOnServer,
   runRollAction,
   sendExtraRollCards,
 } from './serverRolls';
@@ -143,7 +126,6 @@ import {
   resolveContextTarget,
   withSpellActionId,
 } from './spellResolutionShared';
-import { settleCoverChoice } from './useAttackCover';
 import { useSpellDamageWithParts } from './useSpellDamageWithParts';
 import { useSpellSavingThrows } from './useSpellSavingThrows';
 import {
@@ -158,31 +140,6 @@ export type {
   SpellDamagePartInput,
   SpellTargetResult,
 } from './spellResolutionShared';
-
-/**
- * Контекст серии атак снарядов (атакующие снарядные заклинания: Мистический
- * заряд, Палящий луч). Каждый снаряд кидает СВОЙ бросок попадания против AC
- * своей цели; урон катается только за попавшие снаряды, крит удваивает кости
- * только своего снаряда. Режим броска (преимущество/помеха) — общий на серию,
- * выбирается один раз в DiceRollModal.
- */
-export interface ProjectileAttackContext {
-  /** Итоговый модификатор атаки заклинанием (включая доп. бонус из модалки) */
-  attackModifier: number;
-  /** Режим бросков атаки — общий для всех снарядов серии */
-  rollMode: AttackRollMode;
-  /** Бонусы по назначенным токенам, зафиксированные до расхода эффектов; каждый луч бросает их заново. */
-  bonusDiceFormulasByTarget: ReadonlyMap<string, readonly string[]>;
-  /** Укрытие из окна броска: у каждой цели по карте либо выбранное на всех */
-  coverChoice?: CoverChoice;
-  /** Тип атаки для условных бонусов к AC цели (напр. +2 КД от дальнобойных) */
-  attackType: 'melee' | 'ranged';
-  /**
-   * Снимок броска атаки серии: стороны считаются с эффектами, которые
-   * бросок израсходовал
-   */
-  attack?: AttackRollSnapshot;
-}
 
 /**
  * Решает ли спасбросок самого заклинания хоть что-то для этой цели.
@@ -333,89 +290,6 @@ const NO_TARGET_EFFECTS: TargetEffectsResult = {
   defenseOutcome: 'normal',
   damageLines: [],
 };
-
-/** Луч серии атак до броска: чем и против чего */
-interface SeriesBeam {
-  attackFormula: string;
-  targetAc: number;
-  targetFlags: ReadonlySet<string>;
-  /** Укрытие цели, уже учтённое в её КД */
-  cover: GrantedCover | undefined;
-}
-
-/** Луч серии атак после броска попадания */
-interface SeriesHit {
-  attackRoll: DiceRollData;
-  attackResult: AttackResult;
-  /** Урон луча; нет — промах или у заклинания нет урона */
-  damageFormula: string | undefined;
-  /** Урон бонус-частей эффектов, в порядке частей */
-  bonusFormulas: string[];
-}
-
-/**
- * Бросает бонус-части урона от эффектов. Тип на выбор здесь не спросить (окно
- * уже закрыто) — он выпадает, но часть не остаётся без типа.
- *
- * @param parts - бонус-части
- * @param label - чем действуют
- * @returns части с решённым типом и кости типов
- */
-async function settleBonusPartTypes(
-  parts: readonly SpellDamagePartInput[],
-  label: string,
-): Promise<{ parts: SpellDamagePartInput[]; rolls: DiceRollData[] }> {
-  const types = await rollPaidDamageTypeChoices(
-    listPartDamageTypeChoices(parts),
-    label,
-  );
-
-  return {
-    parts: settleDamageTypeChoices(parts, types.picks),
-    rolls: types.rolls,
-  };
-}
-
-/**
- * Брошенная бонус-часть урона для применения к цели.
- *
- * @param part - бонус-часть с решённым типом
- * @param formula - брошенная формула
- * @param rollData - бросок
- * @returns брошенная часть
- */
-function buildRolledBonusPart(
-  part: SpellDamagePartInput,
-  formula: string,
-  rollData: DiceRollData,
-): RolledSpellDamagePart {
-  return {
-    amount: rollData.total,
-    formula,
-    values: rollData.dice.flatMap((group) => group.values),
-    type: part.type,
-    isHealing: false,
-    target: 'selected',
-    requiresDamage: false,
-    targetGate: part.targetGate,
-    targetTypeGate: part.targetTypeGate,
-    targetStatusGate: part.targetStatusGate,
-  };
-}
-
-/**
- * Бросок каста после расхода ячейки: отказ сервера его не теряет.
- *
- * @param formula - формула
- * @param label - чем действуют
- * @returns бросок
- */
-function rollPaidFormula(
-  formula: string,
-  label: string,
-): Promise<DiceRollData> {
-  return retryRefusedRoll(() => rollOnServer(formula, label));
-}
 
 /**
  * Показывает кубики урона всех снарядов одной общей 3D-анимацией.
@@ -1476,278 +1350,200 @@ export function useSpellResolution() {
   }
 
   /**
-   * Серия атак снарядов: каждый снаряд кидает отдельный бросок попадания
-   * против AC своей цели (с условными защитными бонусами и иммунитетом к
-   * критам), урон катается только за попавшие снаряды, крит удваивает кости
-   * только своего снаряда. Бонус-части урона от эффектов (напр. Hex) катаются
-   * НА КАЖДОЕ попадание — со своими типами и защитами цели; крит удваивает и
-   * их кости. Плоские добавки вида «+мод. ХАР» (Agonizing Blast) живут прямо
-   * в формуле части урона снаряда и входят в каждый бросок автоматически.
-   *
-   * Броски атаки уходят в чат отдельными roll-сообщениями (как у оружия),
-   * урон — одной общей 3D-анимацией и сводкой по целям (как у Волшебной
-   * стрелы).
+   * Пишет в чат бросок попадания снаряда — отдельным сообщением, как у оружия.
+   * Выделяется всегда — и промах, и попадание без урона; подписывается
+   * заклинателем.
    *
    * @param context - контекст разрешения заклинания
-   * @param options - параметры серии
-   * @param options.attack - модификатор, режим и тип атаки
-   * @param options.resolvedDamageFormula - формула урона ОДНОГО снаряда (с разрешёнными @-переменными)
-   * @param options.scene - текущая сцена (для токенов распределения)
-   * @param options.bonusDamageParts - бонус-части урона от эффектов (за каждое попадание)
+   * @param target - цель снаряда
+   * @param attack - бросок попадания и его исход
+   * @param order - номер снаряда в залпе
+   * @param order.number - сквозной номер
+   * @param order.total - снарядов в залпе
    */
-  async function resolveProjectileAttackSeries(
+  function sendProjectileAttackCard(
     context: ResolutionContext,
-    options: {
-      attack: ProjectileAttackContext;
-      resolvedDamageFormula: string;
-      scene: Scene | null;
-      bonusDamageParts?: SpellDamagePartInput[];
-    },
-  ): Promise<void> {
-    const projectileStore = useProjectileStore();
-
-    if (!projectileStore.isActive) {
-      return;
-    }
-
-    const assigned = projectileStore.assignedTargets;
+    target: DnDSceneEntity,
+    attack: ProjectileShotAttack,
+    order: { number: number; total: number },
+  ): void {
     const { spell } = context;
-    const { attack, resolvedDamageFormula, scene } = options;
+    const { formula, rollData, result, cover } = attack;
+    const isVolley = order.total > 1;
 
-    if (assigned.size === 0 || !scene) {
-      projectileStore.stopTargeting();
+    const label = buildAttackLabel({
+      weaponName: isVolley
+        ? `${spell.name} (снаряд ${order.number}/${order.total})`
+        : spell.name,
+      // Подпись получают все — скрытое имя цели в неё не идёт
+      targetName: resolvePublicEntityName(target),
+      result,
+    });
 
-      return;
-    }
+    const block = buildAttackChatBlock({
+      name: spell.name,
+      targetName: target.name,
+      targetEntityId: target.id,
+      result,
+      attackKind: 'spell',
+      cover,
+      ...(isVolley
+        ? {
+            note: `${SPELL_SUMMARY_LABELS.projectile} ${order.number}/${order.total}`,
+          }
+        : {}),
+    });
 
-    // Стены и фишки готовятся один раз на всю серию
-    const sceneCover = resolveClientSceneCover();
-    const totalProjectiles = projectileStore.assignedProjectilesCount;
-
-    /** Лучи серии по порядку: сквозной номер — место в списке */
-    const beams: SeriesBeam[] = [];
-
-    /** Цели серии: лучи каждой идут подряд */
-    const seriesTargets: Array<{
-      targetEntity: DnDSceneEntity;
-      beams: SeriesBeam[];
-    }> = [];
-
-    for (const [tokenId, count] of assigned.entries()) {
-      const sceneToken = scene.tokens.find((token) => token.id === tokenId);
-
-      if (!sceneToken) {
-        continue;
-      }
-
-      const targetEntity = context.actors.find(
-        (actorEntry) => actorEntry.id === sceneToken.actorId,
-      );
-
-      // Цель без данных системы пропускается: считать по ней нечего
-      if (!targetEntity || !isDndSceneEntity(targetEntity)) {
-        continue;
-      }
-
-      // AC цели с условными защитными бонусами (напр. +2 КД от дальнобойных)
-      // и флаги (иммунитет к критам) — per-target, как в targetStore
-      const targetStats = resolveActorStats(targetEntity);
-
-      const targetCover = resolveAttackCover(
-        {
-          attackerId: context.casterId,
-          attackType: 'spell',
-          target: { entityId: targetEntity.id, tokenId },
-          ignoresCover: spell.ignoresCover,
-        },
-        sceneCover,
-      );
-
-      const cover = sceneCover
-        ? settleCoverChoice(
-            attack.coverChoice ?? 'auto',
-            targetCover.degree,
-            targetCover.ignored,
-          )
-        : undefined;
-
-      const targetAc =
-        targetStats.armorClass
-        + evaluateDefensiveACBonus(collectActiveEffects(targetEntity), {
-          attackType: attack.attackType,
-        })
-        + getCoverBonus(cover);
-
-      const attackFormula = buildAttackFormula(
-        attack.attackModifier,
-        attack.rollMode,
-        attack.bonusDiceFormulasByTarget.get(tokenId) ?? [],
-      );
-
-      const targetBeams = Array.from({ length: count }, (): SeriesBeam => ({
-        attackFormula,
-        targetAc,
-        targetFlags: targetStats.activeFlags,
-        cover,
-      }));
-
-      seriesTargets.push({ targetEntity, beams: targetBeams });
-      beams.push(...targetBeams);
-    }
-
-    // Цели прочитаны — распределение снарядов больше не нужно. Дальше идёт
-    // ожидание сервера, и завершение позже оборвало бы уже следующий каст
-    projectileStore.stopTargeting();
-
-    const [bonusTypes, attackRolls] = await Promise.all([
-      settleBonusPartTypes(options.bonusDamageParts ?? [], spell.name),
-      Promise.all(
-        beams.map((beam) => rollPaidFormula(beam.attackFormula, spell.name)),
+    withRollVisibility(chatStore, context.visibility, () =>
+      chatStore.sendMessage(
+        formula,
+        'roll',
+        { ...rollData, label, block },
+        undefined,
+        buildCombatChatOptions(context.casterId),
       ),
-    ]);
+    );
+  }
 
-    const bonusPartInputs = bonusTypes.parts;
+  /**
+   * Строки разбивки бонус-частей урона в сводке залпа.
+   *
+   * @param context - контекст разрешения заклинания
+   * @param volley - залп
+   * @param results - итоги целей
+   * @returns строки; бонус-частей не было — пусто
+   */
+  function describeVolleyBonusParts(
+    context: ResolutionContext,
+    volley: ProjectileVolley,
+    results: readonly SpellTargetResult[],
+  ): string[] {
+    // Бонус-части серии показываем формулами «за каждое попадание»: значения у
+    // каждого попадания свои и уже вошли в итог по целям
+    if (volley.isAttack) {
+      const hasHits = volley.targets.some(({ shots }) =>
+        shots.some((shot) => shot.attack?.result.isHit),
+      );
 
-    const hits = beams.map((beam, index): SeriesHit => {
-      const attackRoll = attackRolls[index];
+      return hasHits
+        ? volley.bonusParts.map(
+            (bonusPart) =>
+              `${bonusPart.formula} ${getPartKindLabel({
+                isHealing: false,
+                type: bonusPart.type,
+              })}${SPELL_SUMMARY_LABELS.perHitSuffix}`,
+          )
+        : [];
+    }
 
-      const attackResult = resolveAttackRoll({
-        total: attackRoll.total,
-        attackModifier: attack.attackModifier,
-        naturalRoll: getNaturalD20Roll(attackRoll),
-        targetAc: beam.targetAc,
-        targetFlags: beam.targetFlags,
+    // Нулевые и не прошедшие гейты ни у одной цели — не показываем, чтобы не
+    // засорять чат
+    return volley.sharedBonusParts
+      .filter(
+        (rolledPart) =>
+          rolledPart.amount > 0
+          && results.some((result) => {
+            const entity = context.actors.find(
+              (actorEntry) => actorEntry.id === result.actorId,
+            );
+
+            return entity && partPassesTargetGate(rolledPart, entity);
+          }),
+      )
+      .map((rolledPart) => formatRolledPartLine(rolledPart));
+  }
+
+  /**
+   * Применяет залп снарядов, чьи кубики уже выпали: до оплаты каста их бросило
+   * окно ({@link rollProjectileVolley}).
+   *
+   * Атакующие снаряды («Палящий луч»): попадание у каждого своё, урон — только
+   * за попавшие, крит удваивает кости только своего снаряда, бонус-части
+   * эффектов (Hex) идут за каждое попадание. Снаряды без броска («Волшебная
+   * стрела»): урон у каждого свой, а бонус-части — одни на залп и достаются
+   * каждой задетой цели один раз. Плоские добавки «+мод. ХАР» (Agonizing
+   * Blast) живут в формуле снаряда и входят в каждый бросок сами.
+   *
+   * Броски атаки уходят в чат отдельными сообщениями (как у оружия), урон —
+   * одной общей 3D-анимацией и сводкой по целям.
+   *
+   * @param context - контекст разрешения заклинания
+   * @param volley - выпавшее
+   */
+  async function resolveProjectileVolley(
+    context: ResolutionContext,
+    volley: ProjectileVolley,
+  ): Promise<void> {
+    const { spell } = context;
+
+    const total = volley.targets.reduce(
+      (sum, { shots }) => sum + shots.length,
+      0,
+    );
+
+    // Номер снаряда сквозной по всем целям: «Снаряд 4» у второй цели
+    let projectileNumber = 0;
+
+    const hits = volley.targets.map(({ entity, shots }) => {
+      // Пока летели кубики, цель могла измениться: считается свежая. Могла и
+      // исчезнуть из мира — тогда её броски видны, а урона и строки итога нет
+      const liveEntity = context.actors
+        .filter(isDndSceneEntity)
+        .find((candidate) => candidate.id === entity.id);
+
+      const targetEntity = liveEntity ?? entity;
+
+      // Промахи тоже идут строками: иначе номера снарядов под целью шли бы с
+      // дырами и не сверялись с бросками атаки выше в чате
+      const projectiles = shots.map(({ attack, damage }): ProjectileOutcome => {
+        projectileNumber += 1;
+
+        const number = projectileNumber;
+
+        if (!attack) {
+          return {
+            number,
+            damage: damage?.rollData.total ?? 0,
+            formula: damage?.formula,
+          };
+        }
+
+        sendProjectileAttackCard(context, targetEntity, attack, {
+          number,
+          total,
+        });
+
+        return attack.result.isHit
+          ? {
+              number,
+              damage: damage?.rollData.total ?? 0,
+              formula: damage?.formula,
+              critical: attack.result.isCriticalHit,
+            }
+          : { number, damage: null };
       });
 
-      const { isHit, isCriticalHit } = attackResult;
-
       return {
-        attackRoll,
-        attackResult,
-        // Крит удваивает кости только этого снаряда
-        damageFormula:
-          isHit && resolvedDamageFormula
-            ? resolveCriticalDamageFormula(resolvedDamageFormula, isCriticalHit)
-            : undefined,
-        // Бонус-части эффектов — отдельный бросок на каждое попадание. Вычет
-        // из урона крит не удваивает: это не кости урона
-        bonusFormulas: isHit
-          ? bonusPartInputs.map((bonusPart) =>
-              resolveCriticalDamageFormula(bonusPart.formula, isCriticalHit),
-            )
-          : [],
+        targetEntity,
+        projectiles,
+        damage: shots.reduce(
+          (sum, shot) => sum + (shot.damage?.rollData.total ?? 0),
+          0,
+        ),
+        bonusParts: volley.isAttack
+          ? shots.flatMap((shot) => shot.bonusParts)
+          : volley.sharedBonusParts,
+        critical: shots.some((shot) => shot.attack?.result.isCriticalHit),
+        isGone: liveEntity === undefined,
+        // Снаряд без броска достаёт цель всегда
+        isReached:
+          !volley.isAttack || shots.some((shot) => shot.attack?.result.isHit),
       };
     });
 
-    // Урон всех попаданий — одной просьбой
-    const [damageRolls, bonusRolls] = await Promise.all([
-      Promise.all(
-        hits.map((hit) =>
-          hit.damageFormula
-            ? rollPaidFormula(hit.damageFormula, spell.name)
-            : undefined,
-        ),
-      ),
-      Promise.all(
-        hits.map((hit) =>
-          Promise.all(
-            hit.bonusFormulas.map((formula) =>
-              rollPaidFormula(toRollerFormula(formula), spell.name),
-            ),
-          ),
-        ),
-      ),
-    ]);
-
-    let projectileNumber = 0;
-
-    const seriesHits = seriesTargets.map(
-      ({ targetEntity, beams: targetBeams }) => {
-        const projectiles: ProjectileOutcome[] = [];
-        const bonusParts: RolledSpellDamagePart[] = [];
-
-        let damage = 0;
-        let critical = false;
-
-        for (const { attackFormula, cover } of targetBeams) {
-          const { attackRoll, attackResult, damageFormula, bonusFormulas } =
-            hits[projectileNumber];
-
-          const damageRoll = damageRolls[projectileNumber];
-          const beamBonusRolls = bonusRolls[projectileNumber];
-
-          projectileNumber += 1;
-
-          attackRoll.label = buildAttackLabel({
-            weaponName:
-              totalProjectiles > 1
-                ? `${spell.name} (снаряд ${projectileNumber}/${totalProjectiles})`
-                : spell.name,
-            // Подпись получают все — скрытое имя цели в неё не идёт
-            targetName: resolvePublicEntityName(targetEntity),
-            result: attackResult,
-          });
-
-          attackRoll.block = buildAttackChatBlock({
-            name: spell.name,
-            targetName: targetEntity.name,
-            targetEntityId: targetEntity.id,
-            result: attackResult,
-            attackKind: 'spell',
-            cover,
-            ...(totalProjectiles > 1
-              ? {
-                  note: `${SPELL_SUMMARY_LABELS.projectile} ${projectileNumber}/${totalProjectiles}`,
-                }
-              : {}),
-          });
-
-          // Бросок атаки выделяется всегда — и промах, и попадание без урона;
-          // подписывается он заклинателем
-          withRollVisibility(chatStore, context.visibility, () =>
-            chatStore.sendMessage(
-              attackFormula,
-              'roll',
-              attackRoll,
-              undefined,
-              buildCombatChatOptions(context.casterId),
-            ),
-          );
-
-          if (!attackResult.isHit) {
-            projectiles.push({ number: projectileNumber, damage: null });
-
-            continue;
-          }
-
-          critical ||= attackResult.isCriticalHit;
-          damage += damageRoll?.total ?? 0;
-
-          bonusParts.push(
-            ...beamBonusRolls.map((bonusRoll, bonusIndex) =>
-              buildRolledBonusPart(
-                bonusPartInputs[bonusIndex],
-                bonusFormulas[bonusIndex],
-                bonusRoll,
-              ),
-            ),
-          );
-
-          projectiles.push({
-            number: projectileNumber,
-            damage: damageRoll?.total ?? 0,
-            formula: damageFormula,
-            critical: attackResult.isCriticalHit,
-          });
-        }
-
-        return { targetEntity, projectiles, bonusParts, damage, critical };
-      },
-    );
-
     // Спасброски и урон эффектов — по всем целям до первой записи
-    const prepared = await prepareTargetsTogether(seriesHits, (hit) =>
-      hit.projectiles.some((projectile) => projectile.damage !== null)
+    const prepared = await prepareTargetsTogether(hits, (hit) =>
+      hit.isReached && !hit.isGone
         ? prepareTarget(
             hit.targetEntity,
             { ...context, damageTotal: hit.damage },
@@ -1756,18 +1552,17 @@ export function useSpellResolution() {
         : Promise.resolve(null),
     );
 
-    const results = seriesHits.flatMap(
-      ({ targetEntity, projectiles }, index): SpellTargetResult[] => {
+    const results = hits.flatMap(
+      ({ targetEntity, projectiles, isGone, isReached }, index) => {
         const result = settlePreparedTarget(prepared[index]);
 
-        // Промахи тоже идут строками: иначе номера снарядов под целью шли бы
-        // с дырами и не сверялись с бросками атаки выше в чате
         if (result) {
           return [{ ...result, projectiles }];
         }
 
-        // Цель выпала: её спасбросок не состоялся, и чат уже сказал об этом
-        if (projectiles.some((projectile) => projectile.damage !== null)) {
+        // Цель выпала: исчезла из мира либо её спасбросок не состоялся, и чат
+        // уже сказал об этом
+        if (isGone || isReached) {
           return [];
         }
 
@@ -1787,169 +1582,16 @@ export function useSpellResolution() {
       },
     );
 
-    const summaryRolls = [
-      ...damageRolls.filter((roll) => roll !== undefined),
-      ...bonusRolls.flat(),
-    ];
-
-    animateProjectileDamage(spell.name, resolvedDamageFormula, summaryRolls);
-
-    // Бонус-части показываем формулами «за каждое попадание»: значения у
-    // каждого попадания свои и уже вошли в итог по целям
-    const bonusPartLines = hits.some((hit) => hit.attackResult.isHit)
-      ? bonusPartInputs.map(
-          (bonusPart) =>
-            `${bonusPart.formula} ${getPartKindLabel({
-              isHealing: false,
-              type: bonusPart.type,
-            })} за каждое попадание`,
-        )
-      : [];
-
-    sendAoeSummary(context, results, {
-      bonusPartLines,
-      emptyReason: SPELL_NO_TARGETS_LABELS.noTarget,
-      rolls: [...summaryRolls, ...bonusTypes.rolls],
-    });
-  }
-
-  /**
-   * Автопопадающие снаряды (Волшебная стрела): урон каждого — своим броском.
-   * Бонус-части эффектов катаются ОДИН раз на каст, как в области, и достаются
-   * каждой задетой цели один раз, сколько бы снарядов в неё ни летело.
-   *
-   * @param context - контекст разрешения заклинания
-   * @param options - параметры залпа
-   * @param options.resolvedDamageFormula - формула урона ОДНОГО снаряда
-   * @param options.scene - текущая сцена (для токенов распределения)
-   * @param options.bonusDamageParts - бонус-части урона от эффектов
-   */
-  async function resolveAutoHitProjectiles(
-    context: ResolutionContext,
-    options: {
-      resolvedDamageFormula: string;
-      scene: Scene | null;
-      bonusDamageParts?: SpellDamagePartInput[];
-    },
-  ): Promise<void> {
-    const projectileStore = useProjectileStore();
-    const { spell } = context;
-    const { resolvedDamageFormula, scene } = options;
-
-    if (!projectileStore.isActive) {
-      return;
-    }
-
-    // Распределение читается до ожидания сервера и сразу закрывается:
-    // завершение позже оборвало бы уже следующий каст
-    const assigned = new Map(projectileStore.assignedTargets);
-
-    projectileStore.stopTargeting();
-
-    if (assigned.size === 0 || !scene) {
-      return;
-    }
-
-    const volleys = [...assigned].flatMap(([tokenId, count]) => {
-      const sceneToken = scene.tokens.find((token) => token.id === tokenId);
-
-      const targetActor = context.actors.find(
-        (actorEntry) => actorEntry.id === sceneToken?.actorId,
-      );
-
-      // Цель без данных системы пропускается: считать по ней нечего
-      return targetActor && isDndSceneEntity(targetActor)
-        ? [{ targetActor, count }]
-        : [];
-    });
-
-    // Все кубики залпа — одной просьбой, до первой записи: иначе ответ сервера
-    // о первой цели вклинился бы между уроном остальных. К лечащим заклинаниям
-    // бонус-урон не применяется
-    const bonusInputs = spellIsHealing(spell)
-      ? []
-      : (options.bonusDamageParts ?? []);
-
-    const [bonusTypes, bonusRolls, volleyRolls] = await Promise.all([
-      settleBonusPartTypes(bonusInputs, spell.name),
-      Promise.all(
-        bonusInputs.map((bonusPart) =>
-          rollPaidFormula(toRollerFormula(bonusPart.formula), spell.name),
-        ),
-      ),
-      Promise.all(
-        volleys.map(({ count }) =>
-          Promise.all(
-            Array.from({ length: resolvedDamageFormula ? count : 0 }, () =>
-              rollPaidFormula(resolvedDamageFormula, spell.name),
-            ),
-          ),
-        ),
-      ),
-    ]);
-
-    const rolledBonusParts = bonusTypes.parts.map((bonusPart, index) =>
-      buildRolledBonusPart(bonusPart, bonusPart.formula, bonusRolls[index]),
+    animateProjectileDamage(
+      spell.name,
+      volley.damageFormula,
+      volley.damageRolls,
     );
 
-    const prepared = await prepareTargetsTogether(
-      volleys.map(({ targetActor }, index) => ({
-        targetActor,
-        damage: volleyRolls[index].reduce((sum, roll) => sum + roll.total, 0),
-      })),
-      ({ targetActor, damage }) =>
-        prepareTarget(
-          targetActor,
-          { ...context, damageTotal: damage },
-          { bonusParts: rolledBonusParts },
-        ),
-    );
-
-    // Номер снаряда сквозной по всем целям: «Снаряд 4» у второй цели
-    let projectileNumber = 0;
-
-    const results = prepared.flatMap((target, index): SpellTargetResult[] => {
-      // Урон снарядов — строками под целью: одна сумма на цель не говорила,
-      // сколько нанёс каждый
-      const projectiles = volleyRolls[index].map((roll): ProjectileOutcome => {
-        projectileNumber += 1;
-
-        return {
-          number: projectileNumber,
-          damage: roll.total,
-          formula: resolvedDamageFormula,
-        };
-      });
-
-      const result = settlePreparedTarget(target);
-
-      return result ? [{ ...result, projectiles }] : [];
-    });
-
-    const summaryRolls = [...volleyRolls.flat(), ...bonusRolls];
-
-    animateProjectileDamage(spell.name, resolvedDamageFormula, summaryRolls);
-
-    // Разбивка бонус-частей в сводке (нулевые и не прошедшие гейты
-    // ни у одной цели — не показываем, чтобы не засорять чат)
-    const bonusPartLines = rolledBonusParts
-      .filter(
-        (rolledPart) =>
-          rolledPart.amount > 0
-          && results.some((result) => {
-            const entity = context.actors.find(
-              (actorEntry) => actorEntry.id === result.actorId,
-            );
-
-            return entity && partPassesTargetGate(rolledPart, entity);
-          }),
-      )
-      .map((rolledPart) => formatRolledPartLine(rolledPart));
-
     sendAoeSummary(context, results, {
-      bonusPartLines,
+      bonusPartLines: describeVolleyBonusParts(context, volley, results),
       emptyReason: SPELL_NO_TARGETS_LABELS.noTarget,
-      rolls: [...summaryRolls, ...bonusTypes.rolls],
+      rolls: volley.summaryRolls,
     });
   }
 
@@ -1957,46 +1599,29 @@ export function useSpellResolution() {
    * Единая точка разрешения урона заклинания после броска кастера.
    *
    * Инкапсулирует общую логику обоих путей каста (хотбар-макрос и лист
-   * персонажа): снаряды (каждый — отдельный бросок), AoE-шаблон или одиночная
-   * цель. Вызывающий код отвечает за гейт (план каста движка,
-   * `spellNeedsTargetResolution`), построение `context` и жизненный цикл
-   * шаблона.
+   * персонажа): залп снарядов, AoE-шаблон или одиночная цель. Вызывающий код
+   * отвечает за гейт (план каста движка, `spellNeedsTargetResolution`),
+   * построение `context` и жизненный цикл шаблона.
    *
    * @param rawContext - контекст разрешения (заклинание, урон, цели, сокет);
    *   без ключа применения разбор заводит свой
-   * @param options - параметры каста (снаряды, формула, сцена, кэш шаблона)
-   * @param options.hasProjectiles - многоснарядное заклинание (напр. Волшебная стрела)
-   * @param options.resolvedDamageFormula - формула урона с подставленными @-переменными
+   * @param options - параметры каста (снаряды, сцена, кэш шаблона)
+   * @param options.volley - залп снарядов, чьи кубики уже выпали; нет — каст
+   *   идёт без снарядов
    * @param options.scene - текущая сцена
    * @param options.cachedTemplate - кэшированный шаблон AoE (если заклинание с областью)
-   * @param options.bonusDamageParts - бонус-части урона от Active Effects для
-   *   снарядного пути: катаются один раз на каст и применяются каждой задетой
-   *   цели (per-target гейты по HP, свои защиты по типу)
-   * @param options.projectileAttack - серия атак снарядов: бросок попадания
-   *   на каждый снаряд, урон только за попавшие (Мистический заряд)
    * @param options.targetEntities - цели, выбранные окном до каста; разбираются
    *   вместо выбранной цели
    */
   async function resolveSpellDamage(
     rawContext: SpellResolutionContext,
     options: {
-      /** Многоснарядное заклинание (напр. Волшебная стрела) */
-      hasProjectiles: boolean;
-      /** Формула урона с подставленными @-переменными (для снарядов) */
-      resolvedDamageFormula: string;
+      /** Залп снарядов, чьи кубики уже выпали */
+      volley?: ProjectileVolley;
       /** Текущая сцена (для токенов и размера клетки) */
       scene: Scene | null;
       /** Кэшированный шаблон AoE (если заклинание с областью) */
       cachedTemplate?: MeasurementTemplate | null;
-      /** Бонус-части урона от эффектов (снарядный путь, формулы разрешены) */
-      bonusDamageParts?: SpellDamagePartInput[];
-      /**
-       * Серия атак снарядов (атакующие снарядные заклинания: Мистический
-       * заряд, Палящий луч): бросок попадания на каждый снаряд, урон только
-       * за попавшие. Без этого поля снаряды применяются авто-попаданием
-       * (Волшебная стрела).
-       */
-      projectileAttack?: ProjectileAttackContext;
       /**
        * Цели, выбранные окном до каста («Удержание личности» ячейкой выше):
        * разбираются вместо выбранной цели
@@ -2010,28 +1635,10 @@ export function useSpellResolution() {
       chatStore,
     );
 
-    const { hasProjectiles, resolvedDamageFormula, scene, cachedTemplate } =
-      options;
+    const { volley, scene, cachedTemplate } = options;
 
-    // Атакующие снаряды: серия бросков попадания, урон только за попавшие
-    if (hasProjectiles && options.projectileAttack) {
-      await resolveProjectileAttackSeries(context, {
-        attack: options.projectileAttack,
-        resolvedDamageFormula,
-        scene,
-        bonusDamageParts: options.bonusDamageParts,
-      });
-
-      return;
-    }
-
-    // Снаряды: каждый снаряд — отдельный бросок урона (D&D 5e правила)
-    if (hasProjectiles) {
-      await resolveAutoHitProjectiles(context, {
-        resolvedDamageFormula,
-        scene,
-        bonusDamageParts: options.bonusDamageParts,
-      });
+    if (volley) {
+      await resolveProjectileVolley(context, volley);
 
       return;
     }

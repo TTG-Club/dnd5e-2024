@@ -82,6 +82,11 @@ export async function loadClientModules(contents, stubs) {
   );
 }
 
+/** Отказ сервера бросать — для ветвей, которые узнают его по классу */
+class RollRefusedError extends Error {
+  name = 'RollRefusedError';
+}
+
 /**
  * Двойник `rollOnServer`: кости выпадают по списку, у каждого броска своя
  * отметка, ответ приходит промисом — как в приложении.
@@ -122,6 +127,7 @@ export function createServerRolls(values) {
   return {
     requests,
     exports: {
+      RollRefusedError,
       rollOnServer,
       pickServerRollIds,
       retryRefusedRoll: (roll) => roll(),

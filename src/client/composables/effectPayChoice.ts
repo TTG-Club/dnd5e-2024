@@ -13,6 +13,11 @@
  * Ресурсы листа боевой канал не несёт, поэтому оплата сохраняется обычным
  * сохранением сущности — и ДО наложения эффектов: полное сохранение, пришедшее
  * вторым, вернуло бы эффекты прежними.
+ *
+ * Каст с окном броска платит не здесь, а вместе с ходом и ячейкой
+ * ({@link DeferredPay}): закрытое окно ничего не стоит. Исключение — цена, чьи
+ * Кости Хитов брошены, а их сумма уже вписана в формулы: она списывается сразу.
+ * Иначе неудачный бросок отменяли бы закрытием окна и бросали заново.
  */
 
 import type { ChatSendOptions } from '@vtt/shared';
@@ -48,12 +53,12 @@ import {
   withSheetResources,
 } from '@vtt/shared/system/dnd.js';
 
-import { useSystemToastStore } from '../stores/systemToastStore';
 import {
   EFFECT_PAY_MODAL_KEY_PREFIX,
   EFFECT_PAY_PROMPT_LABELS,
   EFFECT_PAY_PROMPT_MODAL,
 } from '../ui/effect/payLabels';
+import { refuseAction } from './actionRefusal';
 import { askCastLevel } from './castLevelPrompt';
 import { DAMAGE_CHAT_OPTIONS } from './damageChatMessage';
 import {
@@ -80,7 +85,34 @@ export interface EffectPayRequest {
    * применение — чтобы тем же сохранением ушёл и прежний расход источника.
    */
   commit?: (paidPayer: DnDSceneEntity) => void;
+  /**
+   * Продолжение само решит, когда платить: получит {@link DeferredPay}. Цена с
+   * брошенными Костями Хитов всё равно списывается сразу
+   */
+  canDefer?: boolean;
 }
+
+/**
+ * Цена, выбранная, но ещё не списанная: каст платит её вместе с ходом и
+ * ячейкой, когда кубики окна выпали.
+ */
+export interface DeferredPay {
+  /**
+   * Платящий после списания — по свежему листу: по нему проверяют, хватает ли
+   * остального (ячейки каста). `null` — платить уже нечем или цена стала другой;
+   * причина сказана
+   */
+  preview: () => DnDSceneEntity | null;
+  /** Списывает цену и пишет в чат, что потрачено */
+  spend: () => void;
+}
+
+/** Продолжение оплаченного действия */
+type PaidProceed = (
+  paid: EffectPaid,
+  paidPayer: DnDSceneEntity,
+  deferred?: DeferredPay,
+) => void;
 
 /** Отметки серверных бросков для строки чата */
 type ServerRollMarks = Pick<ChatSendOptions, 'serverRollIds'>;
@@ -97,11 +129,11 @@ export interface PayableSource extends PaidSource {
  * @param shortfall - чего не хватает
  */
 export function warnPayShortfall(sourceName: string, shortfall: string): void {
-  useSystemToastStore().add({
-    title: `${EFFECT_PAY_PROMPT_LABELS.shortfallTitle}: ${sourceName}`,
-    description: shortfall,
-    color: 'warning',
-  });
+  // Цена каста списывается броском окна — причина видна и в нём
+  refuseAction(
+    `${EFFECT_PAY_PROMPT_LABELS.shortfallTitle}: ${sourceName}`,
+    shortfall,
+  );
 }
 
 /**
@@ -235,15 +267,82 @@ function resolveLivePay(
 }
 
 /**
+ * Откладывает выбранную цену до броска окна. Лист к тому времени мог измениться:
+ * цена разбирается заново, и списывается ровно то, что вписано в формулы.
+ *
+ * @param request - что и чем оплачивают
+ * @param optionIds - выбранные варианты
+ * @param promised - потраченное, уже вписанное в формулы действия
+ * @returns отложенная цена
+ */
+function deferPay(
+  request: EffectPayRequest,
+  optionIds: ReadonlySet<string>,
+  promised: EffectPaid,
+): DeferredPay {
+  /**
+   * Разбирает цену по свежему листу.
+   *
+   * @returns платящий до оплаты и её итог; платить нечем — `null`
+   */
+  const settleLive = (): {
+    payer: DnDSceneEntity;
+    settlement: PaySettlement;
+  } | null => {
+    const live = resolveLivePay(request, optionIds);
+
+    if (!live) {
+      return null;
+    }
+
+    const settlement = settleEffectPay(
+      live.payer,
+      live.plan,
+      live.picks,
+      request.context,
+      NO_PAID_HIT_DICE.random,
+    );
+
+    // Количество цены считается от листа: сменилось — формулы уже неверны
+    if (JSON.stringify(settlement.paid) !== JSON.stringify(promised)) {
+      warnPayShortfall(
+        request.sourceName,
+        EFFECT_PAY_PROMPT_LABELS.priceChanged,
+      );
+
+      return null;
+    }
+
+    return { payer: live.payer, settlement };
+  };
+
+  return {
+    preview: () => settleLive()?.settlement.entity ?? null,
+    spend: () => {
+      const settled = settleLive();
+
+      if (settled) {
+        commitPaySettlement(
+          { ...request, payer: settled.payer },
+          settled.settlement,
+          {},
+        );
+      }
+    },
+  };
+}
+
+/**
  * Оплачивает цену и продолжает действие с потраченным. Не хватает ресурса —
  * предупреждение, действие не продолжается.
  *
  * @param request - что и чем оплачивают
- * @param proceed - продолжение с потраченным и платящим после оплаты
+ * @param proceed - продолжение с потраченным и платящим после оплаты; цена
+ *   отложена — платящий ещё прежний, а списывает её само продолжение
  */
 export function runWithEffectPay(
   request: EffectPayRequest,
-  proceed: (paid: EffectPaid, paidPayer: DnDSceneEntity) => void,
+  proceed: PaidProceed,
 ): void {
   const plan = planEffectPay(request.payer, request.pay, request.context);
 
@@ -285,7 +384,21 @@ export function runWithEffectPay(
     };
 
     if (live.hitDice.length === 0) {
-      settle(live, NO_PAID_HIT_DICE);
+      if (!request.canDefer) {
+        settle(live, NO_PAID_HIT_DICE);
+
+        return;
+      }
+
+      const { paid } = settleEffectPay(
+        live.payer,
+        live.plan,
+        live.picks,
+        request.context,
+        NO_PAID_HIT_DICE.random,
+      );
+
+      proceed(paid, live.payer, deferPay(request, optionIds, paid));
 
       return;
     }
@@ -327,6 +440,8 @@ export interface SourcePayOptions {
   itemId?: string;
   /** Запись платящего после оплаты; нет — обычным сохранением сущности */
   commit?: (paidPayer: DnDSceneEntity) => void;
+  /** Продолжение само решит, когда платить (см. {@link EffectPayRequest}) */
+  canDefer?: boolean;
 }
 
 /**
@@ -337,8 +452,9 @@ export interface SourcePayOptions {
  * @param source - заклинание или псевдо-заклинание применения
  * @param payer - кто платит
  * @param options - круг каста, предмет-источник и запись оплаты
- * @param proceed - продолжение; `paid` — была ли оплата, `paidPayer` —
- *   платящий после неё (без оплаты — прежний)
+ * @param proceed - продолжение; `paid` — есть ли у источника цена, `paidPayer`
+ *   — платящий после неё (без оплаты — прежний), `deferred` — цена, которую
+ *   спишет само продолжение
  */
 export function runWithSourcePay<Source extends PayableSource>(
   source: Source,
@@ -348,6 +464,7 @@ export function runWithSourcePay<Source extends PayableSource>(
     paidSource: Source,
     paid: boolean,
     paidPayer: DnDSceneEntity,
+    deferred?: DeferredPay,
   ) => void,
 ): void {
   const pay = collectSourcePay(source.activeEffects);
@@ -371,16 +488,18 @@ export function runWithSourcePay<Source extends PayableSource>(
         rollHitDice: usesPaidHitDiceRoll(source),
       },
       ...(options.commit ? { commit: options.commit } : {}),
+      ...(options.canDefer ? { canDefer: true } : {}),
     },
-    (paid, paidPayer) => {
-      proceed(bindSourcePaid(source, paid), true, paidPayer);
+    (paid, paidPayer, deferred) => {
+      proceed(bindSourcePaid(source, paid), true, paidPayer, deferred);
     },
   );
 }
 
 /**
- * Оплачивает цену каста сверх ячейки («потратьте две Кости Хитов, иначе
- * заклинание провалится») и продолжает каст оплаченным заклинанием.
+ * Выбирает цену каста сверх ячейки («потратьте две Кости Хитов, иначе
+ * заклинание провалится») и продолжает каст заклинанием с потраченным в
+ * формулах. Списывает цену сам каст — вместе с ходом и ячейкой.
  *
  * Количество цены, которое растёт от круга (`@castLevel`), требует круг до
  * оплаты: его спрашивают плашкой со списком кругов (`castLevelPrompt.ts`), и
@@ -392,8 +511,8 @@ export function runWithSourcePay<Source extends PayableSource>(
  * @param options.lockedLevel - круг, выбранный раньше (область, снаряды, цели)
  * @param options.availableLevels - круги, которыми можно наложить
  * @param options.commit - запись заклинателя после оплаты
- * @param proceed - продолжение каста: заклинание, закреплённый круг и
- *   заклинатель после оплаты
+ * @param proceed - продолжение каста: заклинание, закреплённый круг и цена,
+ *   которую каст ещё должен списать (нет — цены нет или она уже списана)
  */
 export function runWithSpellCastPay<Source extends PayableSource>(
   spell: Source,
@@ -406,7 +525,7 @@ export function runWithSpellCastPay<Source extends PayableSource>(
   proceed: (
     paidSpell: Source,
     lockedLevel: number | undefined,
-    paidCaster: DnDSceneEntity,
+    pay?: DeferredPay,
   ) => void,
 ): void {
   const pay = collectSourcePay(spell.activeEffects);
@@ -424,9 +543,10 @@ export function runWithSpellCastPay<Source extends PayableSource>(
       {
         ...(castLevel === undefined ? {} : { castLevel }),
         ...(commit ? { commit } : {}),
+        canDefer: true,
       },
-      (paidSpell, _paid, paidCaster) => {
-        proceed(paidSpell, castLevel, paidCaster);
+      (paidSpell, _paid, _paidCaster, deferred) => {
+        proceed(paidSpell, castLevel, deferred);
       },
     );
   };

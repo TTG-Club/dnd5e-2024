@@ -76,6 +76,7 @@ async function loadApply({ chosenTargetId, unresolvedSaveDc = null }) {
       entityIds,
     }),
     // Финал — общий путь каста: эффекты на себя, затем цели после ожидания
+    useWorldEntities: () => ({ findCurrentDndEntity: () => undefined }),
     completeSpellCast: ({ spell }) => {
       steps.push(['self', engine.getCasterSpellEffects(spell).length]);
 
@@ -569,6 +570,7 @@ it('цена ресурсом: оплата и прежний расход ид�
     changeEntitySheet: (entityId, change) =>
       steps.push(['save', entityId, change(hero)]),
     withSheetResources: (_current, spent) => spent,
+    useWorldEntities: () => ({ findCurrentDndEntity: () => undefined }),
     completeSpellCast: () => {
       steps.push(['self']);
 

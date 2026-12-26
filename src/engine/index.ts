@@ -200,6 +200,7 @@ export * from './triggerChoice.js';
 export * from './triggerConditions.js';
 export * from './triggerDice.js';
 export * from './triggerPrompt.js';
+export * from './triggerReach.js';
 export * from './turnEffects.js';
 export * from './types.js';
 export * from './unarmedManeuver.js';

@@ -19,7 +19,6 @@ import type {
 
 import {
   activateItemEffectOnEntity,
-  buildEffectActivatedEvent,
   effectActivationRollsDice,
   isDnDEffect,
   isToggleActivatedEffect,
@@ -32,13 +31,17 @@ import {
 import { ITEM_TOGGLE_LABELS } from '../ui/effect/constants';
 import { recordEntityActionSpend, warnActionCostBlocked } from './actionSpend';
 import {
+  buildActivationEvent,
+  refuseActivationWhilePaused,
+} from './effectActivationPause';
+import {
   emitActedEntity,
   runWithEffectPay,
   sendSelfTriggerReport,
 } from './effectPayChoice';
 import { resolveCombatRound } from './encounterTurn';
+import { writeOwnState } from './entityCombatWrite';
 import { changeEntitySheet } from './entitySheetWrite';
-import { refuseWhilePaused } from './pauseLock';
 import { resolveClientSceneSight } from './sceneSightFacts';
 import { isRepeatedPress } from './serverDice';
 import { refuseWhileSheetEditing } from './sheetEditLock';
@@ -129,13 +132,13 @@ function commitItemToggleOn(
     { report, sight: resolveClientSceneSight(), deferTriggers: rollsDice },
   );
 
-  emitActedEntity(before, activated);
-  recordEntityActionSpend(before.id, effect.activation?.cost);
+  writeOwnState(() => {
+    emitActedEntity(before, activated);
+    recordEntityActionSpend(before.id, effect.activation?.cost);
+  });
 
   if (rollsDice) {
-    emitSystemClientEvent(
-      buildEffectActivatedEvent(before.id, effect.id, item.id),
-    );
+    emitSystemClientEvent(buildActivationEvent(before, effect, item.id));
 
     return;
   }
@@ -178,10 +181,8 @@ export function toggleEntityItemEffect(
     return;
   }
 
-  // Срабатывания с костями выполняет сервер, а на паузе он событий не принимает
-  const rollsDice = effectActivationRollsDice(effect);
-
-  if (rollsDice && refuseWhilePaused()) {
+  // На паузе включение идёт, пока касается одного носителя
+  if (refuseActivationWhilePaused(entity, effect, itemId)) {
     return;
   }
 
@@ -194,6 +195,8 @@ export function toggleEntityItemEffect(
   ) {
     return;
   }
+
+  const rollsDice = effectActivationRollsDice(effect);
 
   // Второй щелчок подряд — не новое нажатие: он погасил бы только что
   // включённое, пока сервер бросает кости

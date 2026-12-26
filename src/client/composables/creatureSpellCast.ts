@@ -21,18 +21,16 @@ import type {
   SpellCastPlan,
 } from '@vtt/shared/system/dnd.js';
 
+import type { CasterApplyRolls } from './applyTimeRolls';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
+import type { CastDice, CastDicePlan } from './castDice';
 import type { RollCommit } from './diceRollWindow';
+import type { ProjectileAttackSetup } from './projectileVolley';
 import type { RollBonusEvaluator } from './rollBonusEvaluator';
 import type { SpellCasterSource } from './spellCastCompletion';
 import type { SpellCastRefusal } from './spellCastFlow';
 import type { SpellEffectTargets } from './spellEffectTargeting';
-import type { BonusPartsRollContext } from './useBonusDamageParts';
-import type {
-  ProjectileAttackContext,
-  RolledSpellDamagePart,
-  SpellDamagePartInput,
-} from './useSpellResolution';
+import type { RolledSpellDamagePart } from './useSpellResolution';
 
 import { useChatStore } from '@/stores/chatStore';
 import { useProjectileStore } from '@/stores/projectileStore';
@@ -77,9 +75,13 @@ import {
 import { ACTOR_SPELLS_TAB_LABELS } from '../ui/actor/constants';
 import { CREATURE_ACTIONS_BLOCK_LABELS } from '../ui/creature/constants';
 import { recordEntityActionSpend } from './actionSpend';
-import { completeWithApplyTimeRolls } from './applyTimeRolls';
+import {
+  completeWithApplyTimeRolls,
+  runWithApplyTimeRolls,
+} from './applyTimeRolls';
 import { resolveTargetedAttackRoll } from './attackRollMode';
 import { listAttackResolutionEntities } from './attackRollSnapshot';
+import { planCastDice } from './castDice';
 import { runWithCastFailure } from './castFailure';
 import {
   findSpellGroupLimitBlock,
@@ -100,6 +102,7 @@ import { runWithEffectVariants } from './effectVariantChoice';
 import { isEntityInCombat } from './encounterTurn';
 import { changeEntitySheet } from './entitySheetWrite';
 import { refuseWhilePaused } from './pauseLock';
+import { planProjectileVolley } from './projectileVolley';
 import {
   buildRollBonusEvaluator,
   collectProjectileRollBonuses,
@@ -117,6 +120,7 @@ import {
   createProjectileCastValidator,
   requestProjectileTargets,
   requestSpellEffectTargets,
+  validateProjectileTargets,
 } from './spellEffectTargeting';
 import {
   discardSpellTemplate,
@@ -717,23 +721,35 @@ export function openCreatureSpellRoll(
     runWithDamageTypeChoices(
       setup.pseudoSpell,
       (chosen) => {
-        // Ресурсы каста — когда выбор сделан (закрытая плашка ничего не
-        // тратит) и до доведения каста (правило `completeSpellCast`)
-        if (commitCastStart && !commitRoll(commitCastStart)) {
-          discardTemplate();
+        // Пока сервер бросает кости наложения, выбрать могли другую цель
+        const targetId = useTargetStore().targetActorId;
 
-          return;
-        }
-
-        applyCreatureSpellParts(
-          creature.id,
+        // Кости наложения — до расхода: сервер их не бросил, и тратить нечего
+        runWithApplyTimeRolls(
           chosen,
-          [],
-          templateId,
-          casterSource,
-          castKey,
-          undefined,
-          effectTargets,
+          {
+            key: buildRollSourceKey(creature.id, 'spell', spell.id),
+            onAbandon: discardTemplate,
+          },
+          (casterRolls) => {
+            // Ресурсы каста — когда выбор сделан (закрытая плашка ничего не
+            // тратит) и до доведения каста (правило `completeSpellCast`)
+            if (commitCastStart && !commitRoll(commitCastStart)) {
+              discardTemplate();
+
+              return;
+            }
+
+            applyCreatureSpellParts(
+              creature.id,
+              chosen,
+              [],
+              templateId,
+              casterSource,
+              castKey,
+              { effectTargets, targetId, casterRolls },
+            );
+          },
         );
       },
       { actorId: creature.id, onAbandon: discardTemplate },
@@ -765,6 +781,9 @@ export function openCreatureSpellRoll(
     ? resolveTargetedAttackRoll(creature, 'spell')
     : undefined;
 
+  /** Кубики каста, выпавшие до оплаты: залп снарядов, кости наложения */
+  let castDice: CastDice | undefined;
+
   /**
    * Применяет каст брошенными частями.
    *
@@ -784,9 +803,12 @@ export function openCreatureSpellRoll(
       templateId,
       casterSource,
       castKey,
-      attack,
-      effectTargets,
-      targetId,
+      {
+        attack,
+        effectTargets,
+        targetId,
+        casterRolls: castDice?.casterRolls,
+      },
     );
 
   const evaluateAttackBonusRollFormulas = usesAttack
@@ -818,6 +840,40 @@ export function openCreatureSpellRoll(
 
   const attackModifier = usesAttack ? numbers.attackBonus : undefined;
 
+  /**
+   * Залп по назначенным целям. Бонус-части эффектов — с режимом серии; у
+   * снарядов без броска атаки преимущества и помехи нет.
+   *
+   * @param aim - модификатор атаки, режим, бонусы и укрытие из окна
+   * @returns план залпа; целей не назначено — `null`
+   */
+  const planVolley = (
+    aim: ProjectileAttackSetup,
+  ): ReturnType<typeof planProjectileVolley> =>
+    planProjectileVolley({
+      spell: castSpell,
+      casterId: creature.id,
+      damageFormula: commonWindowProps.formula,
+      bonusDamageParts: setup.evaluateBonusDamageParts({
+        hasAdvantage: usesAttack && aim.rollMode === 'advantage',
+        hasDisadvantage: usesAttack && aim.rollMode === 'disadvantage',
+      }),
+      ...(plan.attackType
+        ? { attack: { ...aim, attackType: plan.attackType } }
+        : {}),
+    });
+
+  /**
+   * Кубики каста, которые окно бросает вместе со своими — до оплаты.
+   *
+   * @param aim - модификатор атаки, режим, бонусы и укрытие из окна
+   * @returns план бросков
+   */
+  const planDice = (aim: ProjectileAttackSetup): CastDicePlan =>
+    planCastDice(castSpell, hasProjectiles ? planVolley(aim) : null, (dice) => {
+      castDice = dice;
+    });
+
   if (hasProjectiles) {
     return openCreatureProjectileRoll({
       creatureId: creature.id,
@@ -825,8 +881,8 @@ export function openCreatureSpellRoll(
       windowProps: commonWindowProps,
       attackModifier,
       readCastSpell: () => castSpell,
-      projectileFormula: commonWindowProps.formula,
-      evaluateBonusDamageParts: setup.evaluateBonusDamageParts,
+      planCastDice: planDice,
+      readCastDice: () => castDice,
       evaluateAttackBonusRollFormulas,
       casterSource,
       castKey,
@@ -845,6 +901,7 @@ export function openCreatureSpellRoll(
       damageParts: setup.baseParts,
       evaluateBonusDamageParts: setup.evaluateBonusDamageParts,
       onRollParts: applyParts,
+      planCastDice: planDice,
       // Атака без частей урона: окно не зовёт `onRollParts`, и эффекты на
       // попадании разбирает тот же оркестратор с пустым набором частей
       onHit:
@@ -876,12 +933,10 @@ interface CreatureProjectileRollInput {
   attackModifier: number | undefined;
   /** Заклинание каста: тип урона на выбор окно может заменить в броске */
   readCastSpell: () => Spell;
-  /** Формула одного снаряда с числами существа */
-  projectileFormula: string;
-  /** Кость-бонусы урона заклинаний с эффектов существа */
-  evaluateBonusDamageParts: (
-    context: BonusPartsRollContext,
-  ) => SpellDamagePartInput[];
+  /** Кубики залпа: окно бросает их до оплаты каста */
+  planCastDice: (setup: ProjectileAttackSetup) => CastDicePlan;
+  /** Выпавшее: залп и кости наложения; нет — окно ещё не бросало */
+  readCastDice: () => CastDice | undefined;
   /** Бонусы к броску атаки с эффектов существа; нет — снаряды без атаки */
   evaluateAttackBonusRollFormulas: RollBonusEvaluator | undefined;
   /** Сл и модификатор существа как заклинателя */
@@ -924,16 +979,19 @@ function openCreatureProjectileRoll(
   };
 
   /**
-   * Применяет снаряды: доводит каст и разбирает цели.
+   * Применяет снаряды: отпускает их цели (залп помнит их сам), доводит каст и
+   * разбирает выпавшее.
    *
-   * @param projectileAttack - контекст серии атак; нет — автопопадание
+   * @param attack - снимок броска атаки серии; нет — автопопадание
    */
-  const applyProjectiles = (
-    projectileAttack?: ProjectileAttackContext,
-  ): void => {
+  const applyProjectiles = (attack?: AttackRollSnapshot): void => {
     applied = true;
 
-    applyCreatureSpellProjectiles(input, projectileAttack);
+    if (isCurrentProjectileCast()) {
+      useProjectileStore().stopTargeting();
+    }
+
+    applyCreatureSpellProjectiles(input, attack);
   };
 
   const opened = openDiceRollWindow(
@@ -951,17 +1009,19 @@ function openCreatureProjectileRoll(
               evaluateAttackBonusRollFormulas,
             )
         : undefined,
-      // Атакующие снаряды: окно отдаёт контекст, серию бросков катит разбор
-      onProjectileAttack: attackType
-        ? (rollContext: Omit<ProjectileAttackContext, 'attackType'>) =>
-            applyProjectiles({ ...rollContext, attackType })
-        : undefined,
+      planCastDice: input.planCastDice,
+      // Атакующие снаряды: попадания выпали в залпе, окно отдаёт снимок броска
+      onProjectileAttack: attackType ? applyProjectiles : undefined,
       onRoll: () => applyProjectiles(),
     },
     {
       ...(input.sourceKey === undefined ? {} : { sourceKey: input.sourceKey }),
       onClose: handleClose,
-      validateRoll: isCurrentProjectileCast,
+      validateRoll: () =>
+        validateProjectileTargets(
+          input.readCastSpell(),
+          isCurrentProjectileCast,
+        ),
       ...(input.commitCastStart ? { commit: input.commitCastStart } : {}),
     },
   );
@@ -974,16 +1034,15 @@ function openCreatureProjectileRoll(
 }
 
 /**
- * Применяет снаряды заклинания существа: доводит каст и катит формулу на
- * каждый снаряд по выбранным целям. Бонус-части эффектов катаются на каждый
- * снаряд с режимом броска серии.
+ * Применяет снаряды заклинания существа: доводит каст и разбирает залп, чьи
+ * кубики выпали до оплаты.
  *
  * @param input - каст
- * @param projectileAttack - контекст серии атак; нет — автопопадание
+ * @param attack - снимок броска атаки серии; нет — автопопадание
  */
 function applyCreatureSpellProjectiles(
   input: CreatureProjectileRollInput,
-  projectileAttack: ProjectileAttackContext | undefined,
+  attack: AttackRollSnapshot | undefined,
 ): void {
   const creature = readCreature(input.creatureId);
 
@@ -993,27 +1052,27 @@ function applyCreatureSpellProjectiles(
 
   const spell = input.readCastSpell();
   const roll = rememberCastRoll();
-
-  const bonusDamageParts = input.evaluateBonusDamageParts({
-    hasAdvantage: projectileAttack?.rollMode === 'advantage',
-    hasDisadvantage: projectileAttack?.rollMode === 'disadvantage',
-  });
+  const dice = input.readCastDice();
 
   afterSpellCast(
-    completeWithApplyTimeRolls(spell, (rolledSpell) =>
-      completeSpellCast({
-        spell: rolledSpell,
-        caster: creature,
-        source: input.casterSource,
-        template: null,
-        castKey: input.castKey,
-      }),
+    completeWithApplyTimeRolls(
+      spell,
+      (rolledSpell) =>
+        completeSpellCast({
+          spell: rolledSpell,
+          caster: creature,
+          source: input.casterSource,
+          template: null,
+          castKey: input.castKey,
+        }),
+      dice?.casterRolls,
     ),
     () => {
       const socket = useChatStore().getSocket();
-      const actors = listAttackResolutionEntities(projectileAttack?.attack);
+      const actors = listAttackResolutionEntities(attack);
 
-      if (!socket || actors.length === 0) {
+      // Без назначенных целей лететь снарядам не в кого
+      if (!socket || actors.length === 0 || !dice?.volley) {
         return;
       }
 
@@ -1027,19 +1086,28 @@ function applyCreatureSpellProjectiles(
             actors,
             socket,
             casterId: input.creatureId,
-            attack: projectileAttack?.attack,
+            attack,
           },
-          {
-            hasProjectiles: true,
-            resolvedDamageFormula: input.projectileFormula,
-            scene: useWorldStore().currentScene,
-            bonusDamageParts,
-            ...(projectileAttack ? { projectileAttack } : {}),
-          },
+          { volley: dice.volley, scene: useWorldStore().currentScene },
         ),
       );
     },
   );
+}
+
+/** Что известно о броске заклинания существа к применению */
+interface CreatureSpellRollOutcome {
+  /**
+   * Снимок броска атаки: стороны удара считаются с эффектами, которые бросок
+   * израсходовал
+   */
+  attack?: AttackRollSnapshot;
+  /** Цели, выбранные окном до каста; без них — цель броска или шаблон */
+  effectTargets?: SpellEffectTargets;
+  /** Цель, по которой бросали; нет — берётся выбранная сейчас */
+  targetId?: string | null;
+  /** Кости наложения эффектов на существе, брошенные до оплаты */
+  casterRolls?: CasterApplyRolls;
 }
 
 /**
@@ -1054,12 +1122,7 @@ function applyCreatureSpellProjectiles(
  * @param templateId - размещённый шаблон области
  * @param casterSource - Сл блока и модификатор характеристики существа
  * @param castKey - ключ каста: окно зовёт применение и по попаданию, и по частям
- * @param attack - снимок броска атаки: стороны удара считаются с эффектами,
- *   которые бросок израсходовал
- * @param effectTargets - цели, выбранные окном до каста; без них — цель броска
- *   или шаблон
- * @param targetId - цель, по которой бросало окно; нет — окна не было, и
- *   берётся выбранная сейчас
+ * @param options - что известно о броске
  */
 export function applyCreatureSpellParts(
   creatureId: string,
@@ -1068,10 +1131,9 @@ export function applyCreatureSpellParts(
   templateId: string | undefined,
   casterSource: SpellCasterSource,
   castKey: string,
-  attack?: AttackRollSnapshot,
-  effectTargets?: SpellEffectTargets,
-  targetId?: string | null,
+  options: CreatureSpellRollOutcome = {},
 ): void {
+  const { attack, effectTargets, targetId } = options;
   const templateStore = useSpellTemplateStore();
 
   const cachedTemplate = templateId
@@ -1094,14 +1156,17 @@ export function applyCreatureSpellParts(
   const roll = rememberCastRoll(targetId);
 
   afterSpellCast(
-    completeWithApplyTimeRolls(pseudoSpell, (rolledSpell) =>
-      completeSpellCast({
-        spell: rolledSpell,
-        caster: creature,
-        source: casterSource,
-        template: cachedTemplate,
-        castKey,
-      }),
+    completeWithApplyTimeRolls(
+      pseudoSpell,
+      (rolledSpell) =>
+        completeSpellCast({
+          spell: rolledSpell,
+          caster: creature,
+          source: casterSource,
+          template: cachedTemplate,
+          castKey,
+        }),
+      options.casterRolls,
     ),
     () => {
       const socket = useChatStore().getSocket();

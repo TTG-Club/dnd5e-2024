@@ -5,8 +5,8 @@ import { join } from 'node:path';
 
 import { describe, it } from 'vitest';
 
+import { loadClientModules } from './helpers/clientModules.mjs';
 import { systemRoot } from './helpers/engineBundle.mjs';
-import { loadHandler } from './helpers/sourceHandler.mjs';
 
 /**
  * На паузе не действуют: всё, что меняет бой, останавливается во входе
@@ -123,19 +123,28 @@ function isCheckStatement(statement, checkName) {
  * Проверка паузы с подставленным окружением.
  *
  * @param {boolean} canPerformActions - свободен ли пользователь от паузы
- * @returns {Promise<{ refuse: () => boolean, toasts: object[] }>} проверка и
- *   показанные уведомления
+ * @param {object} worldStore - прочие ответы стора мира
+ * @returns {Promise<object>} проверки и показанные уведомления
  */
-async function loadPauseLock(canPerformActions) {
+async function loadPauseLock(canPerformActions, worldStore = {}) {
   const toasts = [];
 
-  const refuse = await loadHandler(LOCK_PATH, PAUSE_CHECK, {
-    useWorldStore: () => ({ canPerformActions }),
-    useSystemToastStore: () => ({ add: (toast) => toasts.push(toast) }),
-    PAUSE_LOCK_LABELS: { title: PAUSE_TOAST_TITLE, description: 'почему' },
-  });
+  const { refuseEventWhilePaused, refuseWhilePaused, refuseWhileSceneFrozen } =
+    await loadClientModules(`export * from './${LOCK_PATH}';`, {
+      '/stores/worldStore': {
+        useWorldStore: () => ({ canPerformActions, ...worldStore }),
+      },
+      '/stores/systemToastStore': {
+        useSystemToastStore: () => ({ add: (toast) => toasts.push(toast) }),
+      },
+    });
 
-  return { refuse, toasts };
+  return {
+    refuse: refuseWhilePaused,
+    refuseEvent: refuseEventWhilePaused,
+    refuseScene: refuseWhileSceneFrozen,
+    toasts,
+  };
 }
 
 describe('пауза останавливает действия', () => {
@@ -155,6 +164,59 @@ describe('пауза останавливает действия', () => {
 
     assert.equal(lock.refuse(), false);
     assert.deepEqual(lock.toasts, []);
+  });
+
+  it('помощника с правом снять паузу она не держит', async () => {
+    // Приложение отвечает ему «да» на любое событие; игроку — только на
+    // разрешённые системой
+    const assistant = await loadPauseLock(false, {
+      canSendSystemEvent: () => true,
+    });
+
+    const player = await loadPauseLock(false, {
+      canSendSystemEvent: ({ type }) => type === 'rest',
+    });
+
+    assert.equal(assistant.refuse(), false);
+    assert.equal(player.refuse(), true);
+  });
+
+  it('выбирать цели на замороженной карте не может и помощник', async () => {
+    const assistant = await loadPauseLock(false, {
+      canSendSystemEvent: () => true,
+    });
+
+    const free = await loadPauseLock(true);
+
+    assert.equal(assistant.refuseScene(), true);
+
+    assert.deepEqual(
+      assistant.toasts.map((toast) => toast.title),
+      [PAUSE_TOAST_TITLE],
+    );
+
+    assert.equal(free.refuseScene(), false);
+    assert.deepEqual(free.toasts, []);
+  });
+
+  it('событие, которое сервер примет, идёт; прочие и старое приложение ждут', async () => {
+    const event = { type: 'rest' };
+
+    const accepting = await loadPauseLock(false, {
+      canSendSystemEvent: ({ type }) => type === 'rest',
+    });
+
+    const refusing = await loadPauseLock(false, {
+      canSendSystemEvent: () => false,
+    });
+
+    const legacy = await loadPauseLock(false);
+
+    assert.equal(accepting.refuseEvent(event), false);
+    assert.deepEqual(accepting.toasts, []);
+    assert.equal(refusing.refuseEvent(event), true);
+    assert.equal(legacy.refuseEvent(event), true);
+    assert.equal(legacy.toasts.length, 1);
   });
 
   for (const entry of PAUSED_ENTRIES) {

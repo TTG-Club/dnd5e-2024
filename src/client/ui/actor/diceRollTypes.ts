@@ -9,6 +9,7 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackRollSnapshot } from '../../composables/attackRollSnapshot';
+import type { CastDicePlan } from '../../composables/castDice';
 import type {
   DamageTypeChoiceRequest,
   RolledDamageTypes,
@@ -173,12 +174,8 @@ export interface WindowRollSnapshot {
   castLevel: number;
   consumeSlot: boolean;
   isPactSlot: boolean;
-  /** Укрытие, выбранное в окне, — для серии снарядов */
-  coverChoice: CoverChoice;
-  /** Модификатор броска вместе с бонусами окна и эффектов */
-  attackModifier: number;
-  /** Бонусные кости по целям серии снарядов */
-  projectileBonusDice: ReadonlyMap<string, readonly string[]>;
+  /** Кубики каста, которые бросает не окно: залп, кости наложения */
+  castDice?: CastDicePlan;
   /** Бросок попадания; нет — окно его не бросает */
   attack?: PerformAttackParams;
   /** Формула обычного броска; нет — бросать её нечего */

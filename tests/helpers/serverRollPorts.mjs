@@ -37,6 +37,7 @@ function createResumableRolls(roll) {
       };
     },
     hasResults: () => results.size > 0,
+    settled: () => Promise.resolve(),
   };
 }
 
@@ -90,6 +91,8 @@ export function addServerRollPorts(ports) {
 
   // Отказов у фикстур нет — повторять нечего; залп в карточку помещается
   ports.retryRefusedRoll ??= (roll) => roll();
+  ports.rollPaid ??= (roll) => roll();
+  ports.offerRollRepeat ??= (action) => action();
 
   ports.sendExtraRollCards ??= () => {};
 
@@ -104,11 +107,19 @@ export function addServerRollPorts(ports) {
     Promise.resolve({ effects: [...effects], rolls: [] });
 
   ports.completeWithApplyTimeRolls ??= (spell, complete) => complete(spell);
+
+  ports.planCastDice ??= () => ({
+    targetIds: [],
+    roll: () => Promise.resolve(),
+  });
+
+  ports.runWithApplyTimeRolls ??= (_spell, _options, proceed) =>
+    proceed(new Map());
+
   ports.refuseBrowserRoll ??= undefined;
 
   // Цель за время броска у фикстур не меняется
   ports.rememberCastRoll ??= () => ({});
-  ports.listProjectileTargetIds ??= () => [];
 
   ports.resolveContextTarget ??= (context) =>
     ports.resolveSelectedAttackTarget(context.actors);

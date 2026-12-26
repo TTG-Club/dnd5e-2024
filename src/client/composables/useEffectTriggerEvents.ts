@@ -9,8 +9,6 @@ import type {
 
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 
-import { useProjectileStore } from '@/stores/projectileStore';
-import { useWorldStore } from '@/stores/worldStore';
 import {
   buildAttackRollEvent,
   buildSpellCastEvent,
@@ -52,33 +50,6 @@ import { useWorldEntities } from './useWorldEntities';
 
 /** Лог-префикс событий срабатываний */
 const TRIGGER_EVENTS_LOG_PREFIX = '[EffectTriggers]';
-
-/**
- * Назначенные цели серии снарядов.
- *
- * @returns id сущностей-целей без повторов
- */
-export function listProjectileTargetIds(): string[] {
-  const projectileStore = useProjectileStore();
-  const scene = useWorldStore().currentScene;
-
-  if (!projectileStore.isActive || !scene) {
-    return [];
-  }
-
-  const tokensById = new Map(scene.tokens.map((token) => [token.id, token]));
-  const targetIds = new Set<string>();
-
-  for (const tokenId of projectileStore.assignedTargets.keys()) {
-    const actorId = tokensById.get(tokenId)?.actorId;
-
-    if (actorId) {
-      targetIds.add(actorId);
-    }
-  }
-
-  return [...targetIds];
-}
 
 /**
  * D&D-сущность мира по id в момент броска.
@@ -194,7 +165,7 @@ function settleAttackRollSide(
  * @param attackerId - атакующая сущность
  * @param options - цели и режим броска
  * @param options.targetIds - по кому бросали: цель окна в момент нажатия либо
- *   назначенные цели снарядов ({@link listProjectileTargetIds})
+ *   назначенные цели снарядов
  * @param options.rollMode - режим броска атаки
  * @param options.attackType - чем бьют: условия об атаке читают вид
  * @param options.unarmed - безоружный удар: вид атаки «безоружная», а не

@@ -105,10 +105,11 @@ it('полная запись сущности — только запасной
   assert.deepEqual(listCallers(FULL_WRITE_CALL), [SHEET_WRITE_FILE]);
 });
 
-it('частичную запись ядра зовут только два помощника записи', () => {
+it('частичную запись ядра зовут только помощники записи', () => {
+  // Боевой помощник — на паузе и только для своего (`writeOwnState`)
   assert.deepEqual(
     listCallers(PARTIAL_WRITE_CALL),
-    [SHEET_WRITE_FILE, DRAFT_WRITE_FILE].sort(),
+    [COMBAT_WRITE_FILE, SHEET_WRITE_FILE, DRAFT_WRITE_FILE].sort(),
   );
 });
 

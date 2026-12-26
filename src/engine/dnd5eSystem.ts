@@ -198,7 +198,10 @@ import {
   requestTriggerChoice,
   requestTurnTriggerSave,
 } from './deferredEffectSaves.js';
-import { rollDamageFormula as rollDamageFormulaImpl } from './diceFormula.js';
+import {
+  rollDamageFormula as rollDamageFormulaImpl,
+  toRollableFormula,
+} from './diceFormula.js';
 import {
   claimEffectActivation,
   REST_TRIGGER_SUMMARY_LABEL,
@@ -292,7 +295,10 @@ import { createContextSightSource, createSceneSight } from './sceneSight.js';
 import { answerSavingThrowOnServer } from './serverSaveAnswer.js';
 import { SPELL_SCHOOL_LABELS } from './spellTypes.js';
 import { damagePartIsHealing } from './spellUtils.js';
-import { parseSystemClientEvent } from './systemClientEvents.js';
+import {
+  isSystemClientEventAllowedOnPause,
+  parseSystemClientEvent,
+} from './systemClientEvents.js';
 import { SYSTEM_ID } from './systemId.js';
 import {
   pickMovementDiagonalRule,
@@ -329,6 +335,32 @@ type WorldTriggerContext = SystemTriggerContext & WorldRules;
 
 /** То же — для события правил от клиента */
 type WorldClientEventContext = SystemClientEventContext & WorldRules;
+
+/**
+ * Контекст, из которого не дотянуться до других: соседей и чужих сущностей
+ * нет, фишки и области на карте стоят. С ним сервер выполняет события, которые
+ * идут на паузе, — что бы ни прислал клиент, чужим оно ничего не сделает.
+ *
+ * @param context - возможности ядра
+ * @param subjectId - носитель: только он и виден
+ * @returns урезанный контекст
+ */
+function limitContextToSubject<Context extends SystemTriggerContext>(
+  context: Context,
+  subjectId: string,
+): Context {
+  return {
+    ...context,
+    getEntity: (entityId: string) =>
+      entityId === subjectId ? context.getEntity?.(entityId) : undefined,
+    getSceneSurroundings: undefined,
+    moveToken: undefined,
+    takeTokenOffScene: undefined,
+    returnTokenToScene: undefined,
+    moveArea: undefined,
+    setTokenMovementMode: undefined,
+  };
+}
 
 /** Подпись момента в сводке сработавших зон */
 const AREA_SUMMARY_LABEL = 'область';
@@ -2216,7 +2248,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.2.21';
+  readonly version = '1.2.22';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2228,6 +2260,12 @@ export class Dnd5eVttSystem implements VttSystem {
    * старше VTTG 0.9.956 поле не читает и подсвечивает фигуру целиком.
    */
   readonly templatesBlockedBySight = true;
+
+  /**
+   * Касты, которые сейчас кончаются тихо: на паузе их конец снимает эффекты, но
+   * срабатываний «когда заклинание заканчивается» у чужих не будит.
+   */
+  private readonly quietlyEndedCastIds = new Set<string>();
 
   /**
    * Выполняет валидацию данных актера по правилам системы D&D 5e.
@@ -2712,7 +2750,9 @@ export class Dnd5eVttSystem implements VttSystem {
 
   /**
    * Снимает с сущности эффекты закончившихся кастов заклинателя: наложенные им
-   * и с `castId` из списка. Эффекты других заклинателей не трогаются.
+   * и с `castId` из списка. Эффекты других заклинателей не трогаются. Каст,
+   * который кончился на паузе, срабатывания конца будит только у самого
+   * заклинателя, и дальше него они не идут.
    */
   removeCastEffects(
     entity: SceneEntity,
@@ -2720,7 +2760,16 @@ export class Dnd5eVttSystem implements VttSystem {
     castIds: ReadonlySet<string>,
     hostContext?: SystemTriggerContext,
   ): SystemDeferredTriggerResult {
-    const context = hostContext && this.withWorldRules(hostContext);
+    const worldContext = hostContext && this.withWorldRules(hostContext);
+
+    const endsQuietly = [...castIds].some((castId) =>
+      this.quietlyEndedCastIds.has(castId),
+    );
+
+    const context =
+      endsQuietly && worldContext
+        ? limitContextToSubject(worldContext, entity.id)
+        : worldContext;
 
     if (!isDndSceneEntity(entity)) {
       return { changed: false, chatSummary: null };
@@ -2748,6 +2797,10 @@ export class Dnd5eVttSystem implements VttSystem {
       changed: true,
       chatSummary: `${entity.name}: ${CAST_ENDED_SUMMARY_PREFIX}${removed.map((effect) => effect.name).join(', ')}`,
     };
+
+    if (endsQuietly && entity.id !== casterId) {
+      return withScenePresence(entity, context, removal);
+    }
 
     return withScenePresence(
       entity,
@@ -2817,15 +2870,62 @@ export class Dnd5eVttSystem implements VttSystem {
       const caster = context.getEntity(event.casterId);
 
       if (caster && context.canControl(caster)) {
-        context.endCasts?.(event.casterId, event.castIds);
+        if (event.onRest) {
+          this.endCastsQuietly(context, event.casterId, event.castIds);
+        } else {
+          context.endCasts?.(event.casterId, event.castIds);
+        }
       }
 
       return [];
     }
 
-    return settleOwnTriggersEvent(event, context).map((outcome) =>
-      withScenePresence(outcome.entity, context, outcome),
+    // Событие для паузы исполняется так, что до других ему не дотянуться
+    const ownContext =
+      'selfOnly' in event && event.selfOnly
+        ? {
+            ...limitContextToSubject(context, event.entityId),
+            endCasts: (casterId: string, castIds: readonly string[]) => {
+              this.endCastsQuietly(context, casterId, castIds);
+            },
+          }
+        : context;
+
+    return settleOwnTriggersEvent(event, ownContext).map((outcome) =>
+      withScenePresence(outcome.entity, ownContext, outcome),
     );
+  }
+
+  /**
+   * Принять ли событие правил от игрока, пока игра на паузе: отдых и включение
+   * эффекта, которые остаются на самом носителе. Зовётся и на сервере, и на
+   * клиенте (`canSendSystemEvent`).
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  isClientEventAllowedOnPause(payload: unknown): boolean {
+    return isSystemClientEventAllowedOnPause(payload);
+  }
+
+  /**
+   * Заканчивает касты, не давая их концу ранить других
+   * ({@link removeCastEffects}). Ядро снимает касты следующей микрозадачей —
+   * отметка живёт ровно до неё.
+   *
+   * @param context - возможности ядра
+   * @param casterId - заклинатель
+   * @param castIds - касты
+   */
+  private endCastsQuietly(
+    context: SystemTriggerContext,
+    casterId: string,
+    castIds: readonly string[],
+  ): void {
+    castIds.forEach((castId) => this.quietlyEndedCastIds.add(castId));
+    context.endCasts?.(casterId, castIds);
+
+    queueMicrotask(() => {
+      castIds.forEach((castId) => this.quietlyEndedCastIds.delete(castId));
+    });
   }
 
   /**
@@ -4006,10 +4106,28 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
-   * Случайный запас хитов копии существа — бросок формулы хитов статблока
-   * (VTTG 0.9.920+). `undefined` — формулы нет либо бросок не дал положительного
-   * числа (текстовые хиты вида «половина хитов призывателя»): копия берёт
-   * запас источника.
+   * Формула случайного запаса хитов копии существа: кости бросает сервер.
+   * Отдаётся в записи, которую читает роллер приложения.
+   * `undefined` — бросать нечего: формулы нет, в ней одно число либо текст
+   * («половина хитов призывателя»), и копия берёт запас источника.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getCreatureInstanceResourceFormula(
+    creature: BaseCreature,
+  ): string | undefined {
+    const hitPoints = creature.system.hitPoints;
+
+    return isRecord(hitPoints) && typeof hitPoints.formula === 'string'
+      ? (toRollableFormula(hitPoints.formula) ?? undefined)
+      : undefined;
+  }
+
+  /**
+   * То же для приложений (VTTG 0.9.920+), которые
+   * {@link getCreatureInstanceResourceFormula} ещё не зовут: запас бросает
+   * клиент мастера. `undefined` —
+   * формулы нет либо бросок не дал положительного числа: копия берёт запас
+   * источника.
    */
   rollCreatureInstanceResource(creature: BaseCreature): number | undefined {
     const hitPoints = creature.system.hitPoints;

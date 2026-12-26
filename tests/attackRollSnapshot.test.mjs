@@ -595,7 +595,7 @@ describe('снимок броска доходит до разбора на вс
   it('окно броска отдаёт снимок каждому обработчику урона', () => {
     const modal = readSource('src/client/ui/actor/DiceRollModal.vue');
 
-    assert.match(modal, /attack: projectileAttack,/u);
+    assert.match(modal, /onProjectileAttack\(projectileAttack\)/u);
 
     assert.match(
       modal,

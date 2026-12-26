@@ -67,14 +67,11 @@ import { changeEntityCombatState } from './entityCombatWrite';
 import { controlsEntityAsUser } from './gmApprovalRequest';
 import { refuseWhilePaused } from './pauseLock';
 import { chooseOne } from './questionChoice';
+import { rollPaid } from './rollRepeatOffer';
 import { formatRulesFeetOnScene } from './sceneDistanceLabel';
 import { createSceneLevelMeasure } from './sceneLevelMeasure';
 import { rollEngineFormula } from './serverDice';
-import {
-  pickServerRollIds,
-  retryRefusedRoll,
-  runRollAction,
-} from './serverRolls';
+import { pickServerRollIds, runRollAction } from './serverRolls';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { openSkillCheckModal } from './skillCheckRoll';
 import { resolveEntityStats } from './useResolvedStats';
@@ -324,7 +321,7 @@ export async function dealEscapeFailDamage(
   // Провал уже показан: отказ сервера не должен избавить от урона
   const rolls = await Promise.all(
     (effect.escape?.onFailDamage ?? []).map(async (part) => ({
-      ...(await retryRefusedRoll(() =>
+      ...(await rollPaid(() =>
         rollEngineFormula(
           stripDamageTypeTokens(part.formula),
           formatEffectEscapeLabel(effect),

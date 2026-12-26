@@ -19,6 +19,8 @@ import type {
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
+import type { CasterApplyRolls } from './applyTimeRolls';
+
 import { generateId } from '@vtt/shared';
 import {
   buildEffectGroupUseSpell,
@@ -49,7 +51,10 @@ import {
 import { EFFECT_USE_LABELS } from '../ui/effect/constants';
 import { refuseAction } from './actionRefusal';
 import { recordEntityActionSpend, warnActionCostBlocked } from './actionSpend';
-import { completeWithApplyTimeRolls } from './applyTimeRolls';
+import {
+  completeWithApplyTimeRolls,
+  runWithApplyTimeRolls,
+} from './applyTimeRolls';
 import { placeAreaTemplate } from './areaTemplateTargets';
 import {
   buildAmmunitionPool,
@@ -226,6 +231,21 @@ export function applyEffectSource(
     return;
   }
 
+  /**
+   * Можно ли применить прямо сейчас: пока человек выбирал, а сервер бросал
+   * кости, игру могли поставить на паузу, а ход — занять другим действием.
+   *
+   * @returns `true`, если можно; иначе причина уже сказана
+   */
+  const canApplyNow = (): boolean =>
+    !refuseWhilePaused()
+    && !warnActionCostBlocked(
+      useWorldEntities().findCurrentDndEntity(user.id) ?? user,
+      withPay.cost,
+      `${EFFECT_USE_LABELS.blockedTitle}: ${spell.name}`,
+    )
+    && (!withPay.canSpend || withPay.canSpend());
+
   runWithEffectVariants(
     spell,
     (variant) => {
@@ -252,18 +272,20 @@ export function applyEffectSource(
           }
 
           /**
-           * Оплата, расход и наложение источника с уже известной Сл.
+           * Оплата, расход и наложение, когда кости наложения уже выпали.
            *
            * @param source - источник после проверки навыка
-           * @param targetIds - получатели эффектов «на цели»; пусто — их нет
-           * @param template - шаблон области применения: на его месте — зона
+           * @param targetIds - получатели эффектов «на цели»
+           * @param template - шаблон области применения
+           * @param casterRolls - кости наложения; нет — бросятся после оплаты
            */
-          const settleChecked = (
+          const settleWithDice = (
             source: Spell,
             targetIds: readonly string[],
             template?: MeasurementTemplate,
+            casterRolls?: CasterApplyRolls,
           ): void => {
-            if (withPay.canSpend && !withPay.canSpend()) {
+            if (!canApplyNow()) {
               return;
             }
 
@@ -315,14 +337,19 @@ export function applyEffectSource(
                 // разбор цели и исход срабатываний — отдельная строка «применяет»
                 // их бы только повторяла
                 afterSpellCast(
-                  // Срок и сохранённый бросок эффектов на себя бросает сервер
-                  completeWithApplyTimeRolls(paidSource, (rolledSource) =>
-                    completeSpellCast({
-                      spell: rolledSource,
-                      caster: user,
-                      source: { saveDc },
-                      template,
-                    }),
+                  completeWithApplyTimeRolls(
+                    paidSource,
+                    (rolledSource) =>
+                      completeSpellCast({
+                        spell: rolledSource,
+                        // Пока ждали кубиков, концентрация могла смениться
+                        caster:
+                          useWorldEntities().findCurrentDndEntity(user.id)
+                          ?? user,
+                        source: { saveDc },
+                        template,
+                      }),
+                    casterRolls,
                   ),
                   () => {
                     if (targetIds.length > 0) {
@@ -338,6 +365,38 @@ export function applyEffectSource(
                     }
                   },
                 );
+              },
+            );
+          };
+
+          /**
+           * Источник с уже известной Сл: кости наложения, затем оплата, расход и
+           * само наложение.
+           *
+           * @param source - источник после проверки навыка
+           * @param targetIds - получатели эффектов «на цели»; пусто — их нет
+           * @param template - шаблон области применения: на его месте — зона
+           */
+          const settleChecked = (
+            source: Spell,
+            targetIds: readonly string[],
+            template?: MeasurementTemplate,
+          ): void => {
+            // Цена входит в формулы эффектов — их кости раньше оплаты не
+            // бросить: бросит доведение каста, с повтором после отказа
+            if (collectSourcePay(source.activeEffects)) {
+              settleWithDice(source, targetIds, template);
+
+              return;
+            }
+
+            // Срок и сохранённый бросок эффектов на себя — до расхода: сервер
+            // их не бросил, и тратить нечего
+            runWithApplyTimeRolls(
+              source,
+              { key: `${user.id}|${source.id}` },
+              (casterRolls) => {
+                settleWithDice(source, targetIds, template, casterRolls);
               },
             );
           };

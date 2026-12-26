@@ -20,6 +20,7 @@ import { getActiveSocket } from '@/system-runtime/activeSocket';
 import { systemRegistry } from '@vtt/shared';
 import { dnd5eSystemInstance } from '@vtt/shared/system/dnd.js';
 
+import { abandonWaitingRolls } from './composables/rollRepeatOffer';
 import { useSystemDataStore } from './stores/systemDataStore';
 import {
   readSystemReference,
@@ -229,9 +230,11 @@ function handleSocketSetup(socket: TypedWebSocketClient): void {
  * отпускаются. Обычное переподключение сокета хук не зовёт, но зовёт отказ в
  * авторизации при переподключении (сессия истекла, пока мир перезапускался):
  * для ядра это тот же выход из мира. Справочники после нового входа приедут
- * сами, вписанный пользователем источник — нет.
+ * сами, вписанный пользователем источник — нет. Броски, что ждали ответа на
+ * плашке, отпускаются.
  */
 function handleWorldClosed(): void {
+  abandonWaitingRolls();
   useSystemDataStore().releaseWorldData();
 }
 

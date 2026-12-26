@@ -21,7 +21,9 @@
  * Ход и ресурсы действия (заряд, боеприпас) тратит бросок, а не открытие
  * окна: вызывающий отдаёт помощнику проверку и расход (`commit`). Проверка
  * идёт до кубиков, расход — когда они выпали, одним шагом с применением: если
- * сервер кубики не бросил, ничего не потрачено. Окно, закрытое без броска —
+ * сервер кубики не бросил, ничего не потрачено. Игру могли поставить на паузу,
+ * пока окно стояло или кубики летели: урон приложение на паузе не пропустит,
+ * поэтому такое действие ждёт в окне — с выпавшим и без расхода. Окно, закрытое без броска —
  * крестиком или заменой, — тоже ничего не потратило, и возвращать нечего.
  *
  * Отказ, сказанный во время этой проверки (ход уже занят, заряд ушёл),
@@ -33,7 +35,11 @@
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
 import { generateId } from '@vtt/shared';
 
-import { DICE_ROLL_MODAL_KEY_PREFIX } from '../ui/actor/constants';
+import {
+  DICE_ROLL_MODAL_KEY_PREFIX,
+  PAUSE_LOCK_LABELS,
+} from '../ui/actor/constants';
+import { refuseWhilePaused } from './pauseLock';
 
 /** Имя окна броска в менеджере окон ядра */
 const DICE_ROLL_MODAL = 'DiceRollModal';
@@ -57,25 +63,52 @@ export type RollValidator = (
   isPactSlot: boolean,
 ) => boolean;
 
+/** Ячейка, выбранная в окне каста: круг, тратится ли она и чья */
+export interface RollSlotChoice {
+  castLevel: number;
+  consumeSlot: boolean;
+  isPactSlot: boolean;
+}
+
 /** Чем действие платит, когда бросок состоялся: ход, заряд, боеприпас */
 export interface RollCommit {
   /**
    * Есть ли ещё чем платить: заряд мог уйти другим окном, ход — занят.
-   * Причину отказа говорит сам. Зовётся до кубиков и ещё раз перед расходом
+   * Причину отказа говорит сам. Зовётся до кубиков и ещё раз перед расходом.
+   * Ячейка — из окна каста; окна нет — её и не выбирали
    */
-  check: () => boolean;
+  check: (slot?: RollSlotChoice) => boolean;
   /** Сам расход */
   spend: () => void;
 }
 
 /**
- * Проверяет и тратит — для действия, которое идёт без окна.
+ * Держит ли оплаченное действие пауза. Причина — уведомлением и в самом окне.
+ *
+ * @returns `true`, если действие надо остановить
+ */
+function refusePausedRoll(): boolean {
+  if (!refuseWhilePaused()) {
+    return false;
+  }
+
+  showRefusalInRollWindow({
+    title: PAUSE_LOCK_LABELS.title,
+    description: PAUSE_LOCK_LABELS.description,
+  });
+
+  return true;
+}
+
+/**
+ * Проверяет и тратит — одним шагом с применением.
  *
  * @param commit - проверка и расход
- * @returns `false`, если платить нечем: ничего не потрачено
+ * @param slot - ячейка, выбранная в окне каста
+ * @returns `false`, если платить нечем или игра на паузе: ничего не потрачено
  */
-export function commitRoll(commit: RollCommit): boolean {
-  if (!commit.check()) {
+export function commitRoll(commit: RollCommit, slot?: RollSlotChoice): boolean {
+  if (refusePausedRoll() || !commit.check(slot)) {
     return false;
   }
 
@@ -235,7 +268,7 @@ interface RollWindowGuards {
   /** До кубиков: бросать ещё можно */
   beforeRoll?: RollValidator;
   /** Кубики выпали: проверка ещё раз и расход */
-  commitRoll?: () => boolean;
+  commitRoll?: RollValidator;
 }
 
 /**
@@ -276,16 +309,21 @@ function buildRollGuards(
           beforeRoll: (castLevel, consumeSlot, isPactSlot) =>
             withWindowRefusal(
               () =>
-                (!validateRoll
+                (!commit || committed || !refusePausedRoll())
+                && (!validateRoll
                   || validateRoll(castLevel, consumeSlot, isPactSlot))
-                && (!commit || committed || commit.check()),
+                && (!commit
+                  || committed
+                  || commit.check({ castLevel, consumeSlot, isPactSlot })),
             ),
         }
       : {}),
     ...(commit
       ? {
-          commitRoll: () => {
-            committed ||= withWindowRefusal(() => commitRoll(commit));
+          commitRoll: (castLevel, consumeSlot, isPactSlot) => {
+            committed ||= withWindowRefusal(() =>
+              commitRoll(commit, { castLevel, consumeSlot, isPactSlot }),
+            );
 
             return committed;
           },

@@ -148,6 +148,8 @@ const bundle = await build({
               'export const useInitiativeStore = () => ({ encounter: null });',
             '@/system-runtime/sceneSight':
               'export const getSightBetween = () => null;',
+            '@/stores/actionPromptStore':
+              'export const useActionPromptStore = () => ({ addPrompt: () => {}, removePrompt: () => {} });',
             '@/stores/targetStore':
               'export const useTargetStore = () => ({ getTargetActor: () => null });',
             '@/stores/systemSettingsStore':

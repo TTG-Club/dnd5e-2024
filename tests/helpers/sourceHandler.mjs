@@ -193,6 +193,22 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
 
   // Игра у фикстур не на паузе: проверка паузы проходная
   ports.refuseWhilePaused ??= () => false;
+  ports.refuseEventWhilePaused ??= () => false;
+  ports.refuseActivationWhilePaused ??= () => false;
+  ports.isHeldByPause ??= () => false;
+
+  ports.refusePausedRoll ??= () => false;
+
+  ports.writeOwnState ??= (write) => write();
+  ports.ownStateDrafts ??= null;
+
+  // Цели снарядов у фикстур назначены: проверяется только сам выбор
+  ports.validateProjectileTargets ??= (_spell, isCurrentCast) =>
+    isCurrentCast();
+
+  // Вне паузы боевое состояние уходит боевым каналом, как и раньше
+  ports.sendCombatState ??= (socket, _base, next) =>
+    ports.emitEntityCombatState(socket, next);
 
   // Окно броска открывает один помощник: тестам с подменённым менеджером окон
   // он даётся настоящим поверх их менеджера (импорт здесь, а не наверху:

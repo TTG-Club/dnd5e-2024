@@ -72,11 +72,13 @@ function hero(activeEffects, system = {}) {
  * @param {number[]} options.values - что выпадет на сервере
  * @param {boolean} options.paused - игра на паузе
  * @param {boolean} options.hidden - бросок виден только мастеру
+ * @param {(event: unknown) => boolean} options.canSendSystemEvent - ответ
+ *   приложения «примет ли сервер событие»; нет — приложение старое
  * @returns {object} подмены модулей и журналы
  */
 function createHost(
   entity,
-  { values = [], paused = false, hidden = false } = {},
+  { values = [], paused = false, hidden = false, canSendSystemEvent } = {},
 ) {
   const log = [];
   const messages = [];
@@ -133,6 +135,7 @@ function createHost(
         sendComputedCombatState: (_before, after) =>
           log.push(['combat', after]),
         sendTriggerUsageSpend: () => {},
+        writeOwnState: (writeState) => writeState(),
       },
       './entitySheetWrite': { changeEntitySheet: write('sheet') },
       './actionSpend': {
@@ -144,7 +147,15 @@ function createHost(
         isEntityInCombat: () => false,
         resolveActiveTurnActorId: () => null,
       },
-      './pauseLock': { refuseWhilePaused: () => paused },
+      '/stores/worldStore': {
+        useWorldStore: () => ({
+          canPerformActions: !paused,
+          ...(canSendSystemEvent ? { canSendSystemEvent } : {}),
+        }),
+      },
+      '/stores/auraStore': {
+        useAuraStore: () => ({ getAmbientEffectsForActor: () => [] }),
+      },
       './sheetEditLock': { refuseWhileSheetEditing: () => false },
       './sceneSightFacts': { resolveClientSceneSight: () => undefined },
       './spellResolutionShared': { stampEffectOnApply: (effect) => effect },
@@ -414,10 +425,111 @@ describe('включение эффекта', () => {
     assert.ok(host.log[0][1].activeEffects.some(({ tag }) => tag === 'ready'));
   });
 
-  it('на паузе включение с костями ждёт: сервер событий не принимает', async () => {
+  it('старое приложение: на паузе включение с костями ждёт', async () => {
     const host = await toggle(stance([HEAL]), { paused: true });
 
-    assert.deepEqual(host.log, []);
+    assert.deepEqual(host.log, [['toast', 'Игра на паузе']]);
+  });
+
+  /** Откликается на урон носителя ударом по всем рядом */
+  const RETALIATION = createEffect('Взрывной нрав', {
+    triggers: [
+      trigger([{ type: 'damage', parts: [{ formula: '1к8', type: 'fire' }] }], {
+        event: 'damageTaken',
+        recipient: 'area',
+        area: { radius: 10 },
+      }),
+    ],
+  });
+
+  /** Бьёт самого носителя */
+  const SELF_HARM = {
+    type: 'damage',
+    parts: [{ formula: '1к8', type: 'psychic' }],
+  };
+
+  /** Приложение, где на паузе решает хук системы */
+  const PAUSED = {
+    paused: true,
+    canSendSystemEvent: (event) =>
+      new engine.Dnd5eVttSystem().isClientEventAllowedOnPause(
+        structuredClone(event),
+      ),
+  };
+
+  it('на паузе своё включение с костями идёт: запись, трата, событие', async () => {
+    const host = await toggle(stance([HEAL]), PAUSED);
+
+    assert.deepEqual(
+      host.log.map(([kind]) => kind),
+      ['combat', 'spend', 'event'],
+    );
+
+    assert.equal(host.events()[0].selfOnly, true);
+
+    const [, sent] = host.log[0];
+
+    runOnServer(host.events()[0], sent);
+    assert.equal(engine.resolveEntityCurrentHp(sent), HERO_HP + 5);
+  });
+
+  it('на паузе включение, которое заденет других, ждёт', async () => {
+    const effect = stance([SELF_HARM]);
+    const actor = hero([effect, RETALIATION]);
+    const host = createHost(actor, PAUSED);
+
+    const { toggleEntityEffect } = await loadClientModules(
+      `export * from '${COMPOSABLES}/effectToggle.ts';`,
+      host.stubs,
+    );
+
+    toggleEntityEffect(actor.id, effect.id);
+    assert.deepEqual(host.log, [['toast', 'Игра на паузе']]);
+
+    const others = await toggle(
+      stance([HEAL], { recipient: 'area', area: { radius: 10 } }),
+      PAUSED,
+    );
+
+    assert.deepEqual(others.log, [['toast', 'Игра на паузе']]);
+  });
+
+  it('на паузе урон себе без костей ждёт: считать его последствия некому', async () => {
+    const host = await toggle(
+      stance([{ type: 'damage', parts: [{ formula: '3', type: 'fire' }] }]),
+      PAUSED,
+    );
+
+    assert.deepEqual(host.log, [['toast', 'Игра на паузе']]);
+  });
+
+  it('подделанное «только на себе» до других не дотягивается', () => {
+    const effect = { ...stance([SELF_HARM]), disabled: false };
+    const actor = hero([effect, RETALIATION]);
+    const neighbour = withHp(createCreature, 30, { id: 'neighbour' });
+    const asked = [];
+
+    const surroundings = {
+      getEntity: (entityId) =>
+        [actor, neighbour].find(({ id }) => id === entityId),
+      getSceneSurroundings: () => {
+        asked.push('scene');
+
+        return null;
+      },
+      moveToken: () => assert.fail('карта на паузе стоит'),
+    };
+
+    runOnServer(
+      engine.buildEffectActivatedEvent(actor.id, effect.id, undefined, true),
+      actor,
+      [FIVE_OF_EIGHT],
+      surroundings,
+    );
+
+    assert.equal(engine.resolveEntityCurrentHp(actor), HERO_HP - 5);
+    assert.deepEqual(asked, [], 'соседей сервер не спрашивал');
+    assert.equal(engine.resolveEntityCurrentHp(neighbour), 30);
   });
 
   it('повтор события при том же включении второй раз не лечит', () => {
@@ -766,7 +878,24 @@ describe('срабатывания «после отдыха»', () => {
     assert.deepEqual(host.events(), []);
   });
 
-  it('на паузе отдых с костями не начинается, без костей — идёт', async () => {
+  it('на паузе отдых с костями идёт, если касается одного отдыхающего', async () => {
+    const canSendSystemEvent = (event) =>
+      new engine.Dnd5eVttSystem().isClientEventAllowedOnPause(event);
+
+    const { host, rested } = await rest(hero([lucky]), {
+      values: [50],
+      paused: true,
+      canSendSystemEvent,
+    });
+
+    const [event] = host.events();
+
+    assert.equal(event.selfOnly, true);
+    runOnServer(event, rested, [0.99]);
+    assert.equal(isTagged(rested), true);
+  });
+
+  it('старое приложение: на паузе отдых с костями не начинается, без костей — идёт', async () => {
     const paused = await rest(hero([lucky]), { paused: true });
 
     assert.equal(paused.rested, null);
@@ -784,6 +913,97 @@ describe('срабатывания «после отдыха»', () => {
 
     assert.equal(isTagged(free.rested), true);
     assert.deepEqual(free.host.events(), []);
+  });
+});
+
+describe('пауза: что пропускает система', () => {
+  const allows = (event) =>
+    new engine.Dnd5eVttSystem().isClientEventAllowedOnPause(event);
+
+  it('идут отдых и включение, оставшиеся на носителе, — остальное ждёт', () => {
+    assert.equal(
+      allows(engine.buildRestEvent('a', 'long', new Map(), true)),
+      true,
+    );
+
+    assert.equal(
+      allows(engine.buildEffectActivatedEvent('a', 'e', undefined, true)),
+      true,
+    );
+
+    assert.equal(allows(engine.buildEndCastsEvent('a', ['cast'], true)), true);
+
+    for (const event of [
+      engine.buildRestEvent('a', 'long', new Map()),
+      engine.buildEffectActivatedEvent('a', 'e'),
+      engine.buildEndCastsEvent('a', ['cast']),
+      engine.buildEffectActionEvent('a', 'e'),
+      { ...engine.buildOwnEffectActionEvent('a', 'e'), selfOnly: true },
+      { ...engine.buildAttackRollEvent('a', ['b'], 'normal'), selfOnly: true },
+      { ...engine.buildSpellCastEvent('a', true), selfOnly: true },
+      { type: 'rest', selfOnly: true },
+      null,
+      'rest',
+    ]) {
+      assert.equal(allows(event), false);
+    }
+  });
+
+  it('конец концентрации отдыхом у чужих срабатываний не будит', async () => {
+    const system = new engine.Dnd5eVttSystem();
+
+    const cursed = createEffect('Проклятие', {
+      castId: 'cast_curse',
+      sourceActorId: 'caster',
+      triggers: [
+        trigger(
+          [{ type: 'damage', parts: [{ formula: '1к8', type: 'necrotic' }] }],
+          { event: 'castEnd' },
+        ),
+      ],
+    });
+
+    const caster = { ...hero([]), id: 'caster' };
+
+    /** Снимает каст с жертвы — как ядро: следующей микрозадачей. */
+    async function endCurse(onRest) {
+      const victim = withHp(createCreature, 30, {
+        id: 'victim',
+        activeEffects: [cursed],
+      });
+
+      system.handleClientEvent(
+        engine.buildEndCastsEvent('caster', ['cast_curse'], onRest),
+        {
+          getEntity: () => caster,
+          canControl: () => true,
+          endCasts: (casterId, castIds) => {
+            queueMicrotask(() => {
+              withRandom([FIVE_OF_EIGHT], () =>
+                system.removeCastEffects(
+                  victim,
+                  casterId,
+                  new Set(castIds),
+                  {},
+                ),
+              );
+            });
+          },
+        },
+      );
+
+      await settled();
+
+      return victim;
+    }
+
+    const quiet = await endCurse(true);
+
+    assert.deepEqual(quiet.activeEffects, []);
+    assert.equal(engine.resolveEntityCurrentHp(quiet), 30);
+
+    // Обычный конец каста — по правилам, и отметка прошлого не осталась
+    assert.equal(engine.resolveEntityCurrentHp(await endCurse(false)), 25);
   });
 });
 
@@ -1176,7 +1396,10 @@ describe('хиты существа по формуле', () => {
 
     const { rollEngineFormula } = await loadClientModules(
       `export * from '${COMPOSABLES}/serverDice.ts';`,
-      { './serverRolls': rolls.exports },
+      {
+        './serverRolls': rolls.exports,
+        './rollRepeatOffer': { remindWaitingRolls: () => {} },
+      },
     );
 
     const roll = await loadHandler(
@@ -1477,7 +1700,10 @@ describe('кости движка на сервере', () => {
 
     const { rollPercentOnServer } = await loadClientModules(
       `export * from '${COMPOSABLES}/serverDice.ts';`,
-      { './serverRolls': rolls.exports },
+      {
+        './serverRolls': rolls.exports,
+        './rollRepeatOffer': { remindWaitingRolls: () => {} },
+      },
     );
 
     for (const face of faces) {

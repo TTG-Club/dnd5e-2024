@@ -109,6 +109,8 @@ const bundle = await build({
           const exports = {
             '@nuxt/ui/composables':
               'import { refusals } from "test:host"; export const useToast = () => ({ add: (toast) => refusals.push(toast) });',
+            '@/stores/actionPromptStore':
+              'export const useActionPromptStore = () => ({ addPrompt: () => {}, removePrompt: () => {} });',
             '@/stores/targetStore':
               'export const useTargetStore = () => ({ targetTokenId: null });',
             '@/stores/systemSettingsStore':
@@ -865,6 +867,7 @@ it('closing an obsolete cast window preserves the new Bless session and removes 
 
   const session = {
     hasProjectiles: true,
+    isCurrentProjectileCast,
     template: undefined,
     state: { applied: false },
   };
@@ -872,7 +875,6 @@ it('closing an obsolete cast window preserves the new Bless session and removes 
   const handleUnload = await loadHandler(FLOW_PATH, 'handleUnload', {
     abandonSpellCast,
     session,
-    isCurrentProjectileCast,
   });
 
   const removed = [];

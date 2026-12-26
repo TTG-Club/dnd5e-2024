@@ -3480,6 +3480,39 @@ export const PAUSE_LOCK_LABELS = {
   description: 'Мастер поставил игру на паузу — действие подождёт.',
 } as const;
 
+/**
+ * Плашка стола об оплаченном броске, которому сервер отказал: повторить его
+ * или отказаться от остатка действия
+ */
+export const ROLL_REPEAT_PROMPT = {
+  id: 'dnd5e-roll-repeat',
+  title: 'Кубики не брошены — действие ждёт',
+  icon: 'tabler:cube-off',
+  color: 'amber',
+  repeat: {
+    label: 'Бросить ещё раз',
+    icon: 'tabler:refresh',
+    color: 'primary',
+  },
+  giveUp: {
+    label: 'Отказаться',
+    icon: 'tabler:x',
+    color: 'neutral',
+    variant: 'ghost',
+  },
+} as const;
+
+/** Напоминание: кубики этого действия уже ждут ответа на плашке стола */
+export const ROLL_WAITING_TOAST = {
+  // Повторные щелчки не копят уведомлений
+  id: 'dnd5e-roll-waiting',
+  title: 'Кубики ещё ждут',
+  description:
+    'Ответьте на плашку «Кубики не брошены»: бросить ещё раз или отказаться.',
+  icon: 'tabler:cube-off',
+  color: 'warning',
+} as const;
+
 export const ACTOR_SHEET_LABELS = {
   confirmSave: 'Сохранить изменения перед закрытием?',
   /** Итог передачи предмета с другого листа — тот же жест, что у существа */
@@ -4357,6 +4390,8 @@ export const SPELL_SUMMARY_LABELS = {
   bonusDamagePrefix: 'Бонус-урон: ',
   /** Пометка броска атаки одного снаряда из серии: «Снаряд 2/3» */
   projectile: 'Снаряд',
+  /** Бонус-часть серии атак катается заново на каждое попадание */
+  perHitSuffix: ' за каждое попадание',
   /** Пометка части урона от наложенного эффекта */
   effectDamageSuffix: ' (эффект)',
   /** Значок и название блока наложенных эффектов без урона */
@@ -4463,6 +4498,8 @@ export const PROJECTILE_PROMPT_LABELS = {
    * галочку с нулём снарядов и не понимает, почему ничего не произошло.
    */
   targetingHint: 'Выберите цели — щёлкайте по фишкам на карте',
+  /** Отказ броска: снаряды ни в кого не летят */
+  noTargets: 'Снарядам не назначены цели — щёлкайте по фишкам на карте.',
 } as const;
 
 /**

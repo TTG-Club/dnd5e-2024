@@ -23,7 +23,6 @@ import { useChatStore } from '@/stores/chatStore';
 import { isActorEntity } from '@vtt/shared';
 import {
   activateEffectOnEntity,
-  buildEffectActivatedEvent,
   buildEffectToggleChoice,
   canSwitchOnEffect,
   collectEffectToggleGroup,
@@ -43,15 +42,18 @@ import { useSystemToastStore } from '../stores/systemToastStore';
 import { EFFECT_USE_LABELS, ITEM_TOGGLE_LABELS } from '../ui/effect/constants';
 import { recordEntityActionSpend, warnActionCostBlocked } from './actionSpend';
 import {
+  buildActivationEvent,
+  refuseActivationWhilePaused,
+} from './effectActivationPause';
+import {
   emitActedEntity,
   runWithEffectPay,
   sendSelfTriggerReport,
 } from './effectPayChoice';
 import { runWithEffectVariants } from './effectVariantChoice';
 import { resolveCombatRound } from './encounterTurn';
-import { changeEntityCombatState } from './entityCombatWrite';
+import { changeEntityCombatState, writeOwnState } from './entityCombatWrite';
 import { changeEntitySheet } from './entitySheetWrite';
-import { refuseWhilePaused } from './pauseLock';
 import { resolveClientSceneSight } from './sceneSightFacts';
 import { isRepeatedPress } from './serverDice';
 import { refuseWhileSheetEditing } from './sheetEditLock';
@@ -176,12 +178,14 @@ export function toggleEntityEffect(entityId: string, effectId: string): void {
   );
 
   if (switchedOnIds.size > 0) {
-    changeEntityCombatState(entityId, (current) => ({
-      ...current,
-      activeEffects: (current.activeEffects ?? []).map((entry) =>
-        switchedOnIds.has(entry.id) ? switchOffEffect(entry) : entry,
-      ),
-    }));
+    writeOwnState(() => {
+      changeEntityCombatState(entityId, (current) => ({
+        ...current,
+        activeEffects: (current.activeEffects ?? []).map((entry) =>
+          switchedOnIds.has(entry.id) ? switchOffEffect(entry) : entry,
+        ),
+      }));
+    });
 
     return;
   }
@@ -242,8 +246,8 @@ function switchOffEffect(effect: ActiveEffect): ActiveEffect {
  * измениться.
  *
  * Срабатывания, которым нужны кости, выполняет сервер — по событию, уже после
- * записи включения. На паузе он событий не принимает, поэтому такое включение
- * ждёт её конца.
+ * записи включения. На паузе включение идёт, пока касается одного носителя
+ * (`refuseActivationWhilePaused`).
  *
  * @param entityId - сущность
  * @param effectId - включаемый эффект
@@ -258,11 +262,11 @@ function switchOnEntityEffect(entityId: string, effectId: string): void {
     return;
   }
 
-  const rollsDice = effectActivationRollsDice(effect);
-
-  if (rollsDice && refuseWhilePaused()) {
+  if (refuseActivationWhilePaused(entity, effect)) {
     return;
   }
+
+  const rollsDice = effectActivationRollsDice(effect);
 
   // Включение дойдёт до стора только с ответом сервера: второй щелчок подряд
   // включил бы эффект ещё раз — с новой ценой и новыми костями
@@ -307,13 +311,15 @@ function switchOnEntityEffect(entityId: string, effectId: string): void {
       },
     );
 
-    emitActedEntity(paidEntity, activated);
+    writeOwnState(() => {
+      emitActedEntity(paidEntity, activated);
 
-    // Включение состоялось — трата хода в счёт («Замедление»)
-    recordEntityActionSpend(entityId, effect.activation?.cost);
+      // Включение состоялось — трата хода в счёт («Замедление»)
+      recordEntityActionSpend(entityId, effect.activation?.cost);
+    });
 
     if (rollsDice) {
-      emitSystemClientEvent(buildEffectActivatedEvent(entityId, effectId));
+      emitSystemClientEvent(buildActivationEvent(entity, effect));
 
       return;
     }

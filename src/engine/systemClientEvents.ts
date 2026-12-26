@@ -33,6 +33,12 @@ const EventKeySchema = z.string().min(1).max(MAX_EVENT_KEY_LENGTH);
 /** Выбранные варианты цены */
 const PayPicksSchema = z.array(EventKeySchema).max(MAX_EVENT_PAY_PICKS);
 
+/**
+ * Срабатывания остаются на самом носителе: сервер выполнит их, не давая
+ * дотянуться до других и до карты. Только такое событие идёт на паузе
+ */
+const SelfOnlySchema = z.literal(true).optional();
+
 /** Сколько кастов заканчивает одно событие */
 const MAX_EVENT_CAST_IDS = 16;
 
@@ -47,6 +53,16 @@ const EndCastsEventSchema = z.object({
     .array(z.string().min(1).max(MAX_CAST_ID_LENGTH))
     .min(1)
     .max(MAX_EVENT_CAST_IDS),
+  /**
+   * Каст кончается отдыхом: сервер снимает эффекты, а срабатывания «когда
+   * заклинание заканчивается» у других не будит — им нечего делать спустя час,
+   * а на паузе они могли бы ранить чужих. Только такое событие идёт на паузе.
+   *
+   * Стоит ли игра на паузе, событию неизвестно, поэтому вне её признак действует
+   * так же: самодельный клиент может закончить СВОЙ каст без последствий его
+   * конца. Сделать чужим что-то сверх обычного конца каста он этим не может
+   */
+  onRest: z.literal(true).optional(),
 });
 
 /** Сколько целей у одного броска атаки */
@@ -127,6 +143,7 @@ const EffectActivatedEventSchema = z.object({
   effectId: z.string().min(1),
   /** Предмет, чей эффект включили; нет — эффект лежит на самой сущности */
   itemId: z.string().min(1).optional(),
+  selfOnly: SelfOnlySchema,
 });
 
 /**
@@ -147,6 +164,7 @@ const RestEventSchema = z.object({
       }),
     )
     .max(MAX_REST_ANSWERS),
+  selfOnly: SelfOnlySchema,
 });
 
 /**
@@ -188,17 +206,50 @@ export function parseSystemClientEvent(
 }
 
 /**
+ * Можно ли выполнить событие на паузе: отдых и включение эффекта, которые
+ * ничего не делают другим. Бросок атаки, каст, кнопка «При действии» и обычный
+ * конец концентрации ждут.
+ *
+ * Отвечает по одному событию — одинаково на сервере и на клиенте. Верить
+ * признакам `selfOnly` и `onRest` можно: их исполняет сам сервер, и событие с
+ * ними до чужих не дотягивается, кто бы его ни прислал.
+ *
+ * @param payload - событие, пришедшее по сети
+ * @returns `true`, если пауза его не держит
+ */
+export function isSystemClientEventAllowedOnPause(payload: unknown): boolean {
+  const event = parseSystemClientEvent(payload);
+
+  switch (event?.type) {
+    case 'rest':
+    case 'effectActivated':
+      return event.selfOnly === true;
+    case 'endCasts':
+      return event.onRest === true;
+    default:
+      return false;
+  }
+}
+
+/**
  * Событие «закончить касты заклинателя».
  *
  * @param casterId - заклинатель
  * @param castIds - касты
+ * @param onRest - касты кончаются отдыхом на паузе
  * @returns событие для `system:client-event`
  */
 export function buildEndCastsEvent(
   casterId: string,
   castIds: readonly string[],
+  onRest = false,
 ): SystemClientEvent {
-  return { type: 'endCasts', casterId, castIds: [...castIds] };
+  return {
+    type: 'endCasts',
+    casterId,
+    castIds: [...castIds],
+    ...(onRest ? { onRest } : {}),
+  };
 }
 
 /** Что ещё известно о броске атаки: для условий срабатываний сервера */
@@ -302,18 +353,21 @@ export function buildOwnEffectActionEvent(
  * @param entityId - носитель
  * @param effectId - включённый эффект
  * @param itemId - предмет, чей эффект включили; нет — эффект самой сущности
+ * @param selfOnly - срабатывания остаются на носителе: событие идёт на паузе
  * @returns событие для `system:client-event`
  */
 export function buildEffectActivatedEvent(
   entityId: string,
   effectId: string,
   itemId?: string,
+  selfOnly = false,
 ): SystemClientEvent {
   return {
     type: 'effectActivated',
     entityId,
     effectId,
     ...(itemId === undefined ? {} : { itemId }),
+    ...(selfOnly ? { selfOnly } : {}),
   };
 }
 
@@ -323,12 +377,14 @@ export function buildEffectActivatedEvent(
  * @param entityId - кто отдохнул
  * @param restType - вид отдыха
  * @param answers - ответы владельца на вопросы срабатываний
+ * @param selfOnly - срабатывания остаются на носителе: событие идёт на паузе
  * @returns событие для `system:client-event`
  */
 export function buildRestEvent(
   entityId: string,
   restType: RestType,
   answers: SelfTriggerAnswers,
+  selfOnly = false,
 ): SystemClientEvent {
   return {
     type: 'rest',
@@ -342,6 +398,7 @@ export function buildRestEvent(
         : { variantId: answer.variantId }),
       ...(answer.missed ? { missed: true } : {}),
     })),
+    ...(selfOnly ? { selfOnly } : {}),
   };
 }
 

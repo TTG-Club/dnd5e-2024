@@ -54,6 +54,7 @@ import {
 } from './actionRechargeRoll';
 import { postRequestAnswerToChat } from './requestAnswerChat';
 import { openRequestedCheckModal } from './requestedCheckRoll';
+import { offerRollRepeat } from './rollRepeatOffer';
 import {
   answerWithSaveOverride,
   spendEntitySaveOverride,
@@ -460,16 +461,20 @@ export function promptRequestedRoll(
   // Запрос без управляющих в сети получают все ведущие: ответил один — у
   // остальных вопрос закрывается, ресурс не тратится
   if (resolveAutoSaves(entity)) {
-    answerWithRolledSave(rollSavingThrow(target), reply, (result) => {
-      answerWithSaveOverride(
-        target,
-        result,
-        (final) => {
-          reply.answer(final);
-        },
-        reply.onCancelled,
-      );
-    });
+    answerWithRolledSave(
+      () => rollSavingThrow(target),
+      reply,
+      (result) => {
+        answerWithSaveOverride(
+          target,
+          result,
+          (final) => {
+            reply.answer(final);
+          },
+          reply.onCancelled,
+        );
+      },
+    );
 
     return true;
   }
@@ -649,25 +654,33 @@ function listBatchSaveCards(batchKey: string): PendingSaveCard[] {
 }
 
 /**
- * Отвечает инициатору итогом автоматического спасброска. Сервер отказал в
- * кубиках — отвечает отказом: без ответа действие инициатора ждало бы до конца
- * срока.
+ * Отвечает инициатору итогом автоматического спасброска. Инициатор за своё
+ * действие уже заплатил, поэтому после отказа сервера бросок можно повторить с
+ * плашки стола. Отказались повторять — уходит отказ: без ответа действие
+ * инициатора ждало бы до конца срока. Запрос сняли — плашка уходит сама.
  *
- * @param rolling - бросок, который идёт на сервере
+ * @param roll - бросок на сервере
  * @param reply - ответ инициатору
  * @param onRolled - что сделать с итогом
  */
 function answerWithRolledSave(
-  rolling: Promise<SavingThrowResult>,
+  roll: () => Promise<SavingThrowResult>,
   reply: RequestedRollReply,
   onRolled: (result: SavingThrowResult) => void,
 ): void {
-  runRollAction(
-    rolling.then(onRolled, (error: unknown) => {
-      reply.answer(SAVING_THROW_DECLINED_ANSWER);
+  const cancelled = new AbortController();
 
-      throw error;
-    }),
+  reply.onCancelled(() => cancelled.abort());
+
+  runRollAction(
+    offerRollRepeat(roll, { signal: cancelled.signal }).then(
+      onRolled,
+      (error: unknown) => {
+        reply.answer(SAVING_THROW_DECLINED_ANSWER);
+
+        throw error;
+      },
+    ),
   );
 }
 
@@ -685,7 +698,7 @@ function rollAllPendingSaves(batchKey: string): void {
 
     entry.settle(() => {
       answerWithRolledSave(
-        rollSavingThrow(entry.target),
+        () => rollSavingThrow(entry.target),
         entry.reply,
         (result) => answerSaveCard(entry, result),
       );

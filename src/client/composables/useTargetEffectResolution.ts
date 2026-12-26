@@ -41,11 +41,11 @@ import {
 import { rollApplyTimeFormulas } from './applyTimeRolls';
 import { rollPaidDamageTypeChoices } from './damageTypeChoice';
 import { resolveCombatRound } from './encounterTurn';
+import { rollPaid } from './rollRepeatOffer';
 import { resolveClientSceneSight } from './sceneSightFacts';
 import {
   pickServerRollIds,
   reportRollFailure,
-  retryRefusedRoll,
   rollOnServer,
 } from './serverRolls';
 import { resolveSpellCastId, resolveSpellCastLevel } from './spellCasts';
@@ -407,7 +407,7 @@ export function useTargetEffectResolution() {
       rollPaidDamageTypeChoices(listPartDamageTypeChoices(segments), label),
       Promise.all(
         segments.map((segment) =>
-          retryRefusedRoll(() => rollOnServer(segment.formula, label)),
+          rollPaid(() => rollOnServer(segment.formula, label)),
         ),
       ),
     ]);

@@ -193,8 +193,10 @@ export async function rollOnServer(
 }
 
 /**
- * Повторяет отказанный бросок сам. Нужен, когда за бросок уже заплачено или
- * попадание уже показано: ячейка потрачена, и урон не должен пропасть молча.
+ * Повторяет отказанный бросок сам, несколько раз с паузой. Годится там, где
+ * потерять нечего: ответ на чужой запрос, перезарядка. Если за бросок уже
+ * заплачено, нужен `rollPaid` (`rollRepeatOffer.ts`): после повторов он
+ * спрашивает человека, а не сдаётся.
  *
  * @param roll - бросок; при повторе зовётся заново
  * @returns что вернул удавшийся бросок
@@ -229,6 +231,12 @@ export interface ResumableRolls {
   start: () => FormulaRoller;
   /** Выпало ли уже хоть что-то: условия броска менять поздно */
   hasResults: () => boolean;
+  /**
+   * Ждёт ответа на всё, что ещё летит. Большой залп уходит несколькими
+   * просьбами, и отказ одной не отменяет остальных: их кубики надо дождаться и
+   * запомнить, иначе повтор бросил бы их заново
+   */
+  settled: () => Promise<void>;
 }
 
 /**
@@ -241,6 +249,7 @@ export interface ResumableRolls {
  */
 export function createResumableRolls(roll: FormulaRoller): ResumableRolls {
   const results = new Map<number, DiceRollData>();
+  const flying = new Set<Promise<DiceRollData>>();
 
   return {
     start: () => {
@@ -251,14 +260,31 @@ export function createResumableRolls(roll: FormulaRoller): ResumableRolls {
 
         nextIndex += 1;
 
-        const result = results.get(index) ?? (await roll(formula));
+        const known = results.get(index);
 
-        results.set(index, result);
+        if (known) {
+          return known;
+        }
 
-        return result;
+        const rolling = roll(formula);
+
+        flying.add(rolling);
+
+        try {
+          const result = await rolling;
+
+          results.set(index, result);
+
+          return result;
+        } finally {
+          flying.delete(rolling);
+        }
       };
     },
     hasResults: () => results.size > 0,
+    settled: async () => {
+      await Promise.allSettled(flying);
+    },
   };
 }
 

@@ -132,16 +132,19 @@ export function resolveSpellCastId(
  *
  * @param casterId - заклинатель
  * @param castIds - касты
+ * @param onRest - касты кончает отдых на паузе: сервер снимет их, не будя
+ *   срабатываний у других
  */
 export function requestEndCasts(
   casterId: string,
   castIds: readonly string[],
+  onRest = false,
 ): void {
   if (castIds.length === 0) {
     return;
   }
 
-  emitSystemClientEvent(buildEndCastsEvent(casterId, castIds));
+  emitSystemClientEvent(buildEndCastsEvent(casterId, castIds, onRest));
 
   // Эффекты этих кастов лежат в сторе до ответа сервера: полная запись
   // листа, ушедшая следом, не должна их вернуть

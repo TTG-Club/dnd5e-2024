@@ -35,7 +35,7 @@ const AURALESS_STATS = {
     'ауры передаются вторым аргументом',
   'src/client/composables/spellResolutionShared.ts':
     'флаги ЦЕЛИ для урона «половина при успехе»: урон цели движок и ядро считают без аур',
-  'src/client/composables/useSpellResolution.ts':
+  'src/client/composables/projectileVolley.ts':
     'КД ЦЕЛИ серии снарядов — как у ядра (`targetStore`), без аур',
   'src/client/composables/useSpellSavingThrows.ts':
     'модификатор спасброска ЦЕЛИ: ауры с условием об источнике добавляются отдельно',

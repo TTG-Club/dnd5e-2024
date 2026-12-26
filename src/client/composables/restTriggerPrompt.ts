@@ -20,7 +20,9 @@ import type {
   LongRestOptions,
   RestTriggerOptions,
   RestType,
+  SelfTriggerAnswers,
   SelfTriggerReport,
+  SystemClientEvent,
   TriggerChanceRoller,
 } from '@vtt/shared/system/dnd.js';
 
@@ -33,6 +35,7 @@ import {
   listRestEndedCastIds,
   resolvePublicEntityName,
   REST_TRIGGER_SUMMARY_LABEL,
+  restTriggersReachOthers,
   restTriggersRollDice,
   triggerChanceHolds,
 } from '@vtt/shared/system/dnd.js';
@@ -42,12 +45,14 @@ import {
   TRIGGER_CHANCE_CHAT_LABELS,
 } from '../ui/effect/constants';
 import { sendSelfTriggerReport } from './effectPayChoice';
-import { refuseWhilePaused } from './pauseLock';
+import { isHeldByPause, refuseEventWhilePaused } from './pauseLock';
+import { rollPaid } from './rollRepeatOffer';
 import { resolveClientSceneSight } from './sceneSightFacts';
 import { rollPercentOnServer } from './serverDice';
-import { pickServerRollIds, retryRefusedRoll } from './serverRolls';
+import { pickServerRollIds } from './serverRolls';
 import { requestEndCasts, waitForCastsEnded } from './spellCasts';
 import { emitSystemClientEvent } from './systemClientEvents';
+import { listAmbientEffects } from './useResolvedStats';
 
 /**
  * Вопрос срабатывания плашкой стола. Закрытая плашка — отказ.
@@ -80,7 +85,13 @@ const askOnTable: EffectPromptAsker = (payload) =>
  * Отдых заканчивает концентрацию отдыхающего (`listRestEndedCastIds`) — тем же
  * путём, что кнопка «Прервать концентрацию»: сервер снимает метку, эффекты
  * каста со всех существ и его зону. Отдых ждёт ответа сервера: лист сохраняет
- * сущность целиком и иначе вернул бы только что снятую метку.
+ * сущность целиком и иначе вернул бы только что снятую метку. Кончается она
+ * после вопросов и бросков на шанс: пока отдых не решён, терять нечего.
+ *
+ * На паузе отдых идёт. Срабатывания без костей выполняет клиент на самом
+ * отдыхающем — до других им не дотянуться. Срабатывания с костями выполняет
+ * сервер: если они могут задеть других (двигают карту, отвечают на урон
+ * отдыхающего ударом по соседям), конца паузы ждёт весь отдых.
  *
  * Сущность перечитывает сам вызывающий: пока человек отвечал, лист мог
  * измениться, а цена списывается с того, что есть на момент применения.
@@ -100,16 +111,32 @@ export async function runRestWithTriggers(
 ): Promise<void> {
   const rollsDice = restTriggersRollDice(entity, restType, options);
 
-  // Срабатывания с костями выполняет сервер, а на паузе он событий не
-  // принимает: отдых ждёт, иначе они молча пропали бы
-  if (rollsDice && refuseWhilePaused()) {
+  /**
+   * Событие «отдых записан»: на паузе — с обещанием, что срабатывания останутся
+   * на отдохнувшем, если это правда так.
+   *
+   * @param answers - ответы владельца
+   * @returns событие правил
+   */
+  const buildEvent = (answers: SelfTriggerAnswers): SystemClientEvent =>
+    buildRestEvent(
+      entity.id,
+      restType,
+      answers,
+      isHeldByPause()
+        && !restTriggersReachOthers(
+          entity,
+          restType,
+          options,
+          listAmbientEffects(entity.id),
+        ),
+    );
+
+  // Срабатывания с костями выполняет сервер: не примет события — отдых ждёт,
+  // иначе они молча пропали бы
+  if (rollsDice && refuseEventWhilePaused(buildEvent(new Map()))) {
     return;
   }
-
-  const endedCastIds = listRestEndedCastIds(entity.activeEffects, restType);
-
-  requestEndCasts(entity.id, endedCastIds);
-  await waitForCastsEnded(entity.id, endedCastIds);
 
   const triggerReport: SelfTriggerReport = { notes: [], results: [] };
   const chanceRolls: ServerFormulaRoll[] = [];
@@ -123,9 +150,12 @@ export async function runRestWithTriggers(
   const rollChance: TriggerChanceRoller = async (source) => {
     const { name } = source.effect;
 
-    // Концентрация уже закончена: отказ сервера не должен бросить отдых на
-    // полпути
-    const chance = await retryRefusedRoll(() => rollPercentOnServer(name));
+    // Кости хитов короткого отдыха уже брошены: отказ сервера не должен
+    // бросить отдых на полпути
+    const chance = await rollPaid(() => rollPercentOnServer(name), {
+      worksOnPause: true,
+    });
+
     const holds = triggerChanceHolds(source.trigger, chance.random);
 
     chanceRolls.push(chance);
@@ -145,6 +175,11 @@ export async function runRestWithTriggers(
     rollChance,
   );
 
+  const endedCastIds = listRestEndedCastIds(entity.activeEffects, restType);
+
+  requestEndCasts(entity.id, endedCastIds, isHeldByPause());
+  await waitForCastsEnded(entity.id, endedCastIds);
+
   const isApplied = apply({
     triggerAnswers,
     triggerReport,
@@ -160,6 +195,6 @@ export async function runRestWithTriggers(
   );
 
   if (isApplied && rollsDice) {
-    emitSystemClientEvent(buildRestEvent(entity.id, restType, triggerAnswers));
+    emitSystemClientEvent(buildEvent(triggerAnswers));
   }
 }

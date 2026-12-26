@@ -26,7 +26,10 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackRollSnapshot } from './attackRollSnapshot';
-import type { RollCommit } from './diceRollWindow';
+import type { CastDice, CastDicePlan } from './castDice';
+import type { RollCommit, RollSlotChoice } from './diceRollWindow';
+import type { DeferredPay } from './effectPayChoice';
+import type { ProjectileAttackSetup } from './projectileVolley';
 import type { SpellCasterSource } from './spellCastCompletion';
 import type {
   SpellEffectTargets,
@@ -34,7 +37,6 @@ import type {
 } from './spellEffectTargeting';
 import type { CastRollContext } from './spellResolutionShared';
 import type {
-  ProjectileAttackContext,
   RolledSpellDamagePart,
   SpellDamagePartInput,
 } from './useSpellResolution';
@@ -70,6 +72,7 @@ import {
   limitCastLevels,
   MAX_SPELL_SLOT_LEVEL,
   needsSpellEffectTargets,
+  resolveCastSlot,
   resolveDamagePartsForCast,
   resolveEntityActionBlocks,
   resolveEntityCreatureType,
@@ -103,10 +106,14 @@ import {
 } from '../ui/actor/constants';
 import { EFFECT_QUESTION_PROMPT_MODAL } from '../ui/effect/constants';
 import { recordEntityActionSpend } from './actionSpend';
-import { completeWithApplyTimeRolls } from './applyTimeRolls';
+import {
+  completeWithApplyTimeRolls,
+  runWithApplyTimeRolls,
+} from './applyTimeRolls';
 import { chooseAreaCastLevel } from './areaCastLevelChoice';
 import { resolveTargetedAttackRoll } from './attackRollMode';
 import { listAttackResolutionEntities } from './attackRollSnapshot';
+import { planCastDice } from './castDice';
 import { runWithCastFailureAndPay } from './castFailure';
 import {
   requestDamageTypeChoiceFor,
@@ -122,6 +129,7 @@ import { runWithEffectVariants } from './effectVariantChoice';
 import { isEntityInCombat } from './encounterTurn';
 import { changeEntitySheet } from './entitySheetWrite';
 import { refuseWhilePaused } from './pauseLock';
+import { planProjectileVolley } from './projectileVolley';
 import {
   buildRollBonusEvaluator,
   collectProjectileRollBonuses,
@@ -141,6 +149,7 @@ import {
   requestProjectileTargets,
   requestSpellEffectTargets,
   settleNoRollSpellTargets,
+  validateProjectileTargets,
 } from './spellEffectTargeting';
 import { rememberCastRoll } from './spellResolutionShared';
 import {
@@ -230,14 +239,22 @@ export function createSpellCasterPort(
       return caster && isDndActor(caster) ? caster : undefined;
     },
     spendSlot: (castLevel, isPactSlot) => {
-      changeEntitySheet(actorId, (caster) =>
-        isDndActor(caster)
+      changeEntitySheet(actorId, (caster) => {
+        const slot = isDndActor(caster)
+          ? findCastSlot(caster, castLevel, isPactSlot)
+          : null;
+
+        return slot && isDndActor(caster)
           ? {
               ...caster,
-              system: withSpentSpellSlot(caster.system, castLevel, isPactSlot),
+              system: withSpentSpellSlot(
+                caster.system,
+                castLevel,
+                slot.isPactSlot,
+              ),
             }
-          : null,
-      );
+          : null;
+      });
     },
     spendUse: (spell) => {
       changeEntitySheet(actorId, (caster) => ({
@@ -257,6 +274,28 @@ export function createSpellCasterPort(
     },
     refuse,
   };
+}
+
+/**
+ * Какой ячейкой заклинатель оплатит каст ({@link resolveCastSlot}). Свои бонусы
+ * к ячейкам считаются от итоговых чисел листа — как на вкладке.
+ *
+ * @param caster - заклинатель сейчас
+ * @param castLevel - круг
+ * @param isPactSlot - просят потратить ячейку договора
+ * @returns ячейка либо `null`
+ */
+function findCastSlot(
+  caster: DnDActor,
+  castLevel: number,
+  isPactSlot: boolean,
+): ReturnType<typeof resolveCastSlot> {
+  return resolveCastSlot(
+    caster,
+    castLevel,
+    isPactSlot,
+    resolveEntityStats(caster).abilityBonusContext,
+  );
 }
 
 /** Где шаблон области каста */
@@ -295,12 +334,14 @@ export interface SpellCastWindowOptions {
   afterHit?: AfterHitCast;
   /** Наложение без ячейки за счёт ресурса листа; нет — ячейкой */
   freeCast?: SpellFreeCast;
+  /** Цена сверх ячейки: списывается вместе с ходом и ячейкой; нет — её нет */
+  pay?: DeferredPay;
 }
 
-/** Чем каст отличается от обычного: «после попадания» и «без ячейки» */
+/** Чем каст отличается от обычного: «после попадания», «без ячейки», цена */
 export type SpellCastExtras = Pick<
   SpellCastWindowOptions,
-  'afterHit' | 'freeCast'
+  'afterHit' | 'freeCast' | 'pay'
 >;
 
 /**
@@ -315,6 +356,8 @@ export interface SpellCastSession {
   plan: SpellCastPlan;
   /** Каст идёт снарядами */
   hasProjectiles: boolean;
+  /** Назначенные сейчас цели снарядов — этого каста; без снарядов — `false` */
+  isCurrentProjectileCast: () => boolean;
   /** Формула одной части с подставленными числами (одиночный путь, снаряды) */
   resolvedDamageFormula: string;
   /** Плоский бонус эффектов к урону заклинаниями */
@@ -336,6 +379,11 @@ export interface SpellCastSession {
     attackLanded: boolean;
     /** Окно применило каст — закрытие уже ничего не убирает */
     applied: boolean;
+    /**
+     * Кубики каста, выпавшие до оплаты: залп снарядов, кости наложения. Нет —
+     * бросать было нечего
+     */
+    dice?: CastDice;
   };
 }
 
@@ -876,7 +924,8 @@ function chooseSpellCastTargets(
 /**
  * Продолжает подтверждённый каст: проверка провала каста, затем цена сверх
  * ячейки («потратьте две Кости Хитов, иначе заклинание провалится»), затем
- * сам каст — уже с потраченным в формулах заклинания и его эффектов.
+ * сам каст — уже с потраченным в формулах заклинания и его эффектов. Списывает
+ * цену бросок окна, вместе с ячейкой: закрытое окно её не берёт.
  *
  * @param sourceSpell - заклинание; цена ещё не оплачена
  * @param port - заклинатель
@@ -909,8 +958,11 @@ export function proceedWithSpellCast(
         : resolveCastableSpellLevels(caster, sourceSpell),
       spendTurn: () => spendSpellCastTurn(sourceSpell, port),
     },
-    (spell, castLevel) => {
-      proceedWithPaidSpellCast(spell, port, castLevel, effectTargets, extras);
+    (spell, castLevel, pay) => {
+      proceedWithPaidSpellCast(spell, port, castLevel, effectTargets, {
+        ...extras,
+        ...(pay ? { pay } : {}),
+      });
     },
   );
 }
@@ -927,29 +979,42 @@ function spendSpellCastTurn(spell: Spell, port: SpellCasterPort): void {
   recordEntityActionSpend(port.casterId, resolveSpellCastCost(spell));
 }
 
+/** Чем каст платит кроме хода, заряда и ячейки */
+type SpellCastPrice = Pick<SpellCastExtras, 'freeCast' | 'pay'>;
+
 /**
- * Каст состоялся — в окне бросили или каст применён сразу: тратится ход и
- * заряд заклинания с откатом (врождённого) — один раз на каст. До этого
- * момента ничего необратимого: окно, которое не открылось или закрыто без
- * броска, ход и заряд не съедает.
+ * Каст состоялся — в окне бросили или каст применён сразу: тратится ход, заряд
+ * заклинания с откатом (врождённого), цена сверх ячейки и сама ячейка — один
+ * раз на каст. До этого момента ничего необратимого: окно, которое не открылось
+ * или закрыто без броска, ничего не съедает.
  *
- * Окно могло простоять долго, а тратить к броску уже не из чего — заряд
- * ушёл, ход занят другим действием: тогда отказ с причиной, и ничего не
- * тратится.
+ * Окно могло простоять долго, а тратить к броску уже не из чего — заряд или
+ * ячейка ушли другим окном, ход занят другим действием: тогда отказ с причиной,
+ * и ничего не тратится.
  *
  * @param spell - заклинание
  * @param port - заклинатель
- * @param freeCast - каст без ячейки: тратится ресурс листа
+ * @param price - ресурс «без ячейки» и цена сверх ячейки
+ * @param slot - ячейка, выбранная в окне; окна нет — её и не тратят
  * @returns `false`, если каста не будет
  */
 function canStartSpellCast(
   spell: Spell,
   port: SpellCasterPort,
-  freeCast?: SpellFreeCast,
+  price: SpellCastPrice,
+  slot?: RollSlotChoice,
 ): boolean {
-  const caster = port.readCaster();
+  const { freeCast, pay } = price;
+  const live = port.readCaster();
 
-  if (!caster) {
+  if (!live) {
+    return false;
+  }
+
+  // Ценой бывает и ячейка: остальное должно найтись в том, что останется
+  const caster = pay ? pay.preview() : live;
+
+  if (!caster || !isDndActor(caster)) {
     return false;
   }
 
@@ -984,21 +1049,41 @@ function canStartSpellCast(
     return false;
   }
 
+  // Последнюю ячейку могло забрать другое окно, пока летели кубики
+  if (
+    slot?.consumeSlot
+    && slot.castLevel > 0
+    && !spell.uses
+    && !freeCast
+    && !findCastSlot(caster, slot.castLevel, slot.isPactSlot)
+  ) {
+    port.refuse(spell, {
+      title: ACTOR_SPELLS_TAB_LABELS.noSlotsTitle,
+      description: `${ACTOR_SPELLS_TAB_LABELS.noSlotsTextPrefix}${slot.castLevel}${ACTOR_SPELLS_TAB_LABELS.noSlotsTextSuffix}`,
+    });
+
+    return false;
+  }
+
   return true;
 }
 
 /**
- * Каст состоялся: ход, заряд заклинания или ресурс «без ячейки».
+ * Каст состоялся: цена сверх ячейки, ход, заряд заклинания или ресурс «без
+ * ячейки». Саму ячейку следом списывает окно.
  *
  * @param spell - заклинание
  * @param port - заклинатель
- * @param freeCast - каст без ячейки
+ * @param price - ресурс «без ячейки» и цена сверх ячейки
  */
 function spendSpellCastStart(
   spell: Spell,
   port: SpellCasterPort,
-  freeCast?: SpellFreeCast,
+  price: SpellCastPrice,
 ): void {
+  const { freeCast, pay } = price;
+
+  pay?.spend();
   spendSpellCastTurn(spell, port);
 
   if (spell.uses && spell.uses.recovery !== 'atWill') {
@@ -1019,28 +1104,29 @@ function spendSpellCastStart(
  *
  * @param spell - заклинание
  * @param port - заклинатель
- * @param freeCast - каст без ячейки
+ * @param price - ресурс «без ячейки» и цена сверх ячейки
  * @returns проверка и расход
  */
 function buildSpellCastCommit(
   spell: Spell,
   port: SpellCasterPort,
-  freeCast?: SpellFreeCast,
+  price: SpellCastPrice,
 ): RollCommit {
   return {
-    check: () => canStartSpellCast(spell, port, freeCast),
-    spend: () => spendSpellCastStart(spell, port, freeCast),
+    check: (slot) => canStartSpellCast(spell, port, price, slot),
+    spend: () => spendSpellCastStart(spell, port, price),
   };
 }
 
 /**
- * Оплаченный каст: шаблон области — и окно; ход и заряд тратит бросок окна.
+ * Каст с выбранной ценой: шаблон области — и окно; ход, заряд и цену тратит
+ * бросок окна.
  *
- * @param spell - заклинание (оплачено)
+ * @param spell - заклинание с потраченным в формулах
  * @param port - заклинатель
  * @param lockedLevel - круг, выбранный до окна
  * @param effectTargets - цели эффекта, выбранные до окна
- * @param extras - каст после попадания и без ячейки
+ * @param extras - каст после попадания, без ячейки, цена сверх неё
  */
 function proceedWithPaidSpellCast(
   spell: Spell,
@@ -1142,14 +1228,65 @@ function finishSpellCast(
     return Promise.resolve();
   }
 
-  return completeWithApplyTimeRolls(session.state.spell, (spell) =>
-    completeSpellCast({
+  return completeWithApplyTimeRolls(
+    session.state.spell,
+    (spell) =>
+      completeSpellCast({
+        spell,
+        caster,
+        source: resolveSpellCasterSource(caster, spell),
+        template,
+        castKey: session.castKey,
+      }),
+    session.state.dice?.casterRolls,
+  );
+}
+
+/**
+ * Кубики каста на момент нажатия «Бросить»: залп снарядов по назначенным целям
+ * и кости наложения эффектов на заклинателе. Окно бросает их до оплаты.
+ *
+ * @param session - каст
+ * @param setup - модификатор атаки, режим, бонусы и укрытие из окна
+ * @returns план бросков
+ */
+export function planSpellCastDice(
+  session: SpellCastSession,
+  setup: ProjectileAttackSetup,
+): CastDicePlan {
+  const { spell } = session.state;
+  const { attackType } = session.plan;
+
+  /**
+   * Залп: бонус-части собираются в момент нажатия. У снарядов без броска атаки
+   * преимущества и помехи нет.
+   *
+   * @returns план залпа; целей не назначено — `null`
+   */
+  const planVolley = (): ReturnType<typeof planProjectileVolley> =>
+    planProjectileVolley({
       spell,
-      caster,
-      source: resolveSpellCasterSource(caster, spell),
-      template,
-      castKey: session.castKey,
-    }),
+      casterId: session.port.casterId,
+      damageFormula: session.resolvedDamageFormula,
+      // Каждый луч — СВОЙ бросок атаки и урона, поэтому плоский бонус получает
+      // каждый. У автопопаданий («Волшебная стрела») он один на каст
+      bonusDamageParts: withFlatDamageBonusPart(
+        session.evaluateSpellBonusParts?.({
+          hasAdvantage: Boolean(attackType) && setup.rollMode === 'advantage',
+          hasDisadvantage:
+            Boolean(attackType) && setup.rollMode === 'disadvantage',
+        }) ?? [],
+        spellIsHealing(spell) ? 0 : session.flatSpellDamageBonus,
+      ),
+      ...(attackType ? { attack: { ...setup, attackType } } : {}),
+    });
+
+  return planCastDice(
+    spell,
+    session.hasProjectiles ? planVolley() : null,
+    (dice) => {
+      session.state.dice = dice;
+    },
   );
 }
 
@@ -1178,11 +1315,16 @@ function claimCastTemplate(
 
 /**
  * Помечает каст применённым: закрытие окна шаблон и снаряды уже не убирает.
+ * Назначенные снарядам цели отпускаются сразу — залп помнит их сам.
  *
  * @param session - каст
  */
 function markSpellCastApplied(session: SpellCastSession): void {
   session.state.applied = true;
+
+  if (session.isCurrentProjectileCast()) {
+    useProjectileStore().stopTargeting();
+  }
 }
 
 /**
@@ -1190,12 +1332,8 @@ function markSpellCastApplied(session: SpellCastSession): void {
  * закрытии окна и при уходе со страницы.
  *
  * @param session - каст
- * @param isCurrentProjectileCast - выбор снарядов ещё этого каста
  */
-export function abandonSpellCast(
-  session: SpellCastSession,
-  isCurrentProjectileCast: () => boolean,
-): void {
+export function abandonSpellCast(session: SpellCastSession): void {
   if (session.state.applied) {
     return;
   }
@@ -1204,7 +1342,7 @@ export function abandonSpellCast(
     useSpellTemplateStore().deleteTemplate(session.template.id);
   }
 
-  if (session.hasProjectiles && isCurrentProjectileCast()) {
+  if (session.isCurrentProjectileCast()) {
     useProjectileStore().stopTargeting();
   }
 }
@@ -1247,7 +1385,7 @@ export function settleSpellRoll(
 
     // Спасброски, автопопадание, снаряды — разбор оркестратором. Эффекты на
     // цель без урона тоже его требуют: спасбросок и наложение при провале.
-    // Снаряды бросает сам разбор, итога окна у них нет
+    // Урон снарядов — в выпавшем залпе, итога окна у них нет
     if (
       plan.needsTargetResolution
       && (damageTotal > 0 || session.hasProjectiles || plan.hasTargetEffects)
@@ -1336,18 +1474,12 @@ function resolveSpellTargets(
     return;
   }
 
-  // Бонус-части снарядов собираются в момент подтверждения: снаряды без
-  // броска атаки — преимущества и помехи нет. Плоский бонус заклинаниям едет
-  // здесь же отдельной частью: она катается один раз на каст
-  const projectileBonusParts = session.hasProjectiles
-    ? withFlatDamageBonusPart(
-        session.evaluateSpellBonusParts?.({
-          hasAdvantage: false,
-          hasDisadvantage: false,
-        }) ?? [],
-        spellIsHealing(spell) ? 0 : session.flatSpellDamageBonus,
-      )
-    : undefined;
+  const volley = session.state.dice?.volley ?? undefined;
+
+  // Снаряды без целей ни в кого не летят: выбранная цель — не их цель
+  if (session.hasProjectiles && !volley) {
+    return;
+  }
 
   runRollAction(
     useSpellResolution().resolveSpellDamage(
@@ -1361,11 +1493,9 @@ function resolveSpellTargets(
         attack,
       },
       {
-        hasProjectiles: session.hasProjectiles,
-        resolvedDamageFormula: session.resolvedDamageFormula,
+        ...(volley ? { volley } : {}),
         scene: useWorldStore().currentScene,
         cachedTemplate: template,
-        bonusDamageParts: projectileBonusParts,
         targetEntities,
       },
     ),
@@ -1461,72 +1591,24 @@ export function settleSpellRollParts(
 }
 
 /**
- * Серия атак снарядов (Мистический заряд, Палящий луч): окно отдаёт контекст
- * броска, разбор катит попадание на каждый снаряд. Бонус-части эффектов
- * собираются с фактическим режимом и катаются на каждое попадание.
+ * Серия атак снарядов (Мистический заряд, Палящий луч): попадания и урон уже
+ * выпали до оплаты ({@link planSpellCastDice}) — здесь каст доводится и залп
+ * применяется.
  *
  * @param session - каст
- * @param rollContext - контекст броска атаки
+ * @param attack - снимок броска атаки серии
  */
 export function settleSpellProjectileAttack(
   session: SpellCastSession,
-  rollContext: Omit<ProjectileAttackContext, 'attackType'>,
+  attack?: AttackRollSnapshot,
 ): void {
-  const { attackType } = session.plan;
-
-  if (!attackType) {
-    return;
-  }
-
   markSpellCastApplied(session);
 
   const roll = rememberCastRoll();
-  const { spell } = session.state;
-
-  // Каждый луч — СВОЙ бросок атаки и урона, поэтому плоский бонус получает
-  // каждый. У автопопаданий (Волшебная стрела) бросок урона один на каст
-  const projectileBonusParts = withFlatDamageBonusPart(
-    session.evaluateSpellBonusParts?.({
-      hasAdvantage: rollContext.rollMode === 'advantage',
-      hasDisadvantage: rollContext.rollMode === 'disadvantage',
-    }) ?? [],
-    spellIsHealing(spell) ? 0 : session.flatSpellDamageBonus,
-  );
 
   // Серия снарядов тоже доводит каст: окно зовёт только этот обработчик
   afterSpellCast(finishSpellCast(session, null), () => {
-    const socket = useChatStore().getSocket();
-    const actors = listAttackResolutionEntities(rollContext.attack);
-
-    if (actors.length === 0 || !socket) {
-      return;
-    }
-
-    runRollAction(
-      useSpellResolution().resolveSpellDamage(
-        {
-          ...targetEffectsSourceOf(session, roll),
-          spell,
-          damageTotal: 0,
-          actors,
-          socket,
-          attack: rollContext.attack,
-        },
-        {
-          hasProjectiles: true,
-          resolvedDamageFormula: session.resolvedDamageFormula,
-          scene: useWorldStore().currentScene,
-          projectileAttack: {
-            attackModifier: rollContext.attackModifier,
-            rollMode: rollContext.rollMode,
-            bonusDiceFormulasByTarget: rollContext.bonusDiceFormulasByTarget,
-            coverChoice: rollContext.coverChoice,
-            attackType,
-          },
-          bonusDamageParts: projectileBonusParts,
-        },
-      ),
-    );
+    resolveSpellTargets(session, 0, null, { roll, attack });
   });
 }
 
@@ -1594,7 +1676,8 @@ export function openSpellCastWindow(
     return null;
   }
 
-  const { template, lockedLevel, effectTargets, afterHit, freeCast } = options;
+  const { template, lockedLevel, effectTargets, afterHit, freeCast, pay } =
+    options;
 
   // Повторный каст того же заклинания заменяет своё прежнее окно. Закрыть
   // его надо до сборки нового: выбор снарядов один на приложение, и прежнее
@@ -1689,11 +1772,25 @@ export function openSpellCastWindow(
         })
       : undefined;
 
+  const projectileStore = useProjectileStore();
+
+  if (hasProjectiles && !projectileStore.isActive) {
+    projectileStore.startTargeting(
+      sourceSpell.projectiles?.targetDistribution ?? null,
+      projectileCount,
+      (tokenId) =>
+        !isSpellTargetBlockedByRange(sourceSpell, caster.id, tokenId),
+    );
+  }
+
+  const isCurrentProjectileCast = createProjectileCastValidator(hasProjectiles);
+
   const session: SpellCastSession = {
     port,
     castKey,
     plan,
     hasProjectiles,
+    isCurrentProjectileCast: () => hasProjectiles && isCurrentProjectileCast(),
     resolvedDamageFormula,
     flatSpellDamageBonus,
     evaluateSpellBonusParts,
@@ -1713,25 +1810,17 @@ export function openSpellCastWindow(
     },
   );
 
-  const projectileStore = useProjectileStore();
-
-  if (hasProjectiles && !projectileStore.isActive) {
-    projectileStore.startTargeting(
-      sourceSpell.projectiles?.targetDistribution ?? null,
-      projectileCount,
-      (tokenId) =>
-        !isSpellTargetBlockedByRange(sourceSpell, caster.id, tokenId),
-    );
-  }
-
-  const isCurrentProjectileCast = createProjectileCastValidator(hasProjectiles);
+  /** Снаряды каста: выбор ещё его и цели назначены; без снарядов — можно */
+  const validateProjectiles = (): boolean =>
+    !hasProjectiles
+    || validateProjectileTargets(sourceSpell, isCurrentProjectileCast);
 
   // Каст «после попадания» ложится только на цель удара: сменили цель, пока
   // окно стояло, — бросок не идёт и объясняет почему
   const validateCastRoll = afterHit
     ? (): boolean => {
         if (useTargetStore().getTargetActor()?.id === afterHit.targetId) {
-          return isCurrentProjectileCast();
+          return validateProjectiles();
         }
 
         port.refuse(sourceSpell, {
@@ -1741,7 +1830,7 @@ export function openSpellCastWindow(
 
         return false;
       }
-    : isCurrentProjectileCast;
+    : validateProjectiles;
 
   // Заголовок окна; у крита «после попадания» — с пометкой: кости удвоятся;
   // без ячейки — с названием ресурса
@@ -1769,27 +1858,42 @@ export function openSpellCastWindow(
     runWithDamageTypeChoices(
       sourceSpell,
       (chosen) => {
-        // Ход и заряд — когда выбор сделан: закрытая плашка ничего не тратит
-        if (!commitRoll(buildSpellCastCommit(sourceSpell, port, freeCast))) {
-          abandonSpellCast(session, isCurrentProjectileCast);
+        // Пока сервер бросает кости наложения, выбрать могли другую цель
+        const targetId = useTargetStore().targetActorId;
 
-          return;
-        }
+        // Кости наложения — до расхода: сервер их не бросил, и тратить нечего
+        runWithApplyTimeRolls(
+          chosen,
+          { key: sourceKey, onAbandon: () => abandonSpellCast(session) },
+          (casterRolls) => {
+            // Ход и заряд — когда выбор сделан: закрытая плашка ничего не
+            // тратит
+            if (
+              !commitRoll(
+                buildSpellCastCommit(sourceSpell, port, { freeCast, pay }),
+              )
+            ) {
+              abandonSpellCast(session);
 
-        session.state.spell = chosen;
-        settleNoRollSpellCast(session);
+              return;
+            }
+
+            session.state.spell = chosen;
+            session.state.dice = { volley: null, casterRolls };
+            settleNoRollSpellCast(session, targetId);
+          },
+        );
       },
       {
         actorId: caster.id,
-        onAbandon: () => abandonSpellCast(session, isCurrentProjectileCast),
+        onAbandon: () => abandonSpellCast(session),
       },
     );
 
     return session;
   }
 
-  const handleUnload = (): void =>
-    abandonSpellCast(session, isCurrentProjectileCast);
+  const handleUnload = (): void => abandonSpellCast(session);
 
   window.addEventListener(PAGE_UNLOAD_EVENT, handleUnload);
 
@@ -1807,8 +1911,17 @@ export function openSpellCastWindow(
 
   const slotProps = buildSpellSlotProps(session, caster, lockedLevel, freeCast);
 
+  // Кубики каста окно бросает вместе со своими — до расхода ячейки
+  const planCastDiceProp = {
+    planCastDice: (setup: ProjectileAttackSetup): CastDicePlan =>
+      planSpellCastDice(session, setup),
+  };
+
   /** Бросок окна состоялся: ход и заряд заклинания */
-  const commitCast = buildSpellCastCommit(sourceSpell, port, freeCast);
+  const commitCast = buildSpellCastCommit(sourceSpell, port, {
+    freeCast,
+    pay,
+  });
 
   if (plan.window === 'confirm') {
     const confirmOpened = openDiceRollWindow(
@@ -1819,6 +1932,7 @@ export function openSpellCastWindow(
         rollButtonText: SPELL_MENU_LABELS.cast,
         skipRoll: true,
         damageTypeChoice,
+        ...planCastDiceProp,
         ...slotProps,
         onRoll: (
           _total: number,
@@ -1912,12 +2026,13 @@ export function openSpellCastWindow(
       damageType: getSpellPrimaryDamageType(sourceSpell),
       skipDamageApplication: plan.needsTargetResolution,
       skipChatMessage: hasProjectiles,
-      // Атакующие снаряды: окно отдаёт контекст, серию бросков катит разбор
+      ...planCastDiceProp,
+      // Атакующие снаряды: попадания выпали в залпе, окно отдаёт снимок броска
       onProjectileAttack:
         hasProjectiles && attackType
-          ? (rollContext: Omit<ProjectileAttackContext, 'attackType'>) => {
+          ? (attack?: AttackRollSnapshot) => {
               releaseUnload();
-              settleSpellProjectileAttack(session, rollContext);
+              settleSpellProjectileAttack(session, attack);
             }
           : undefined,
       damageTypeChoice,
