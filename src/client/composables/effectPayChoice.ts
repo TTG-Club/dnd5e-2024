@@ -18,7 +18,8 @@
  * закрытое окно ничего не стоит. Кости Хитов, чью сумму читают формулы, бросает
  * кнопка окна — первыми среди его кубиков, и сумма подставляется в остальные.
  * До нажатия их не видно, а выпавшие, но не оплаченные помнятся
- * ({@link rollPayHitDice}): закрыть окно ради новых костей нельзя.
+ * (`unpaidHitDice.ts`): ни закрыть окно, ни перезагрузить страницу ради новых
+ * костей нельзя.
  */
 
 import type { ChatSendOptions } from '@vtt/shared';
@@ -78,6 +79,11 @@ import {
 } from './rollVisibility';
 import { rollDiceGroupsOnServer, runWithServerDice } from './serverDice';
 import { pickServerRollIds } from './serverRolls';
+import {
+  forgetPaidHitDice,
+  isHitDiceUnpaid,
+  rollUnpaidHitDice,
+} from './unpaidHitDice';
 import { useWorldEntities } from './useWorldEntities';
 
 /** Что и чем оплачивают */
@@ -250,19 +256,10 @@ export function choosePayOptions(
  * Цена без брошенных костей: их нет или они ещё не выпали, и сумма не важна —
  * считается только то, что списывают
  */
-const NO_PAID_HIT_DICE: ServerDiceGroups = { createRandom: () => () => 0 };
-
-/**
- * Кости цены, которые бросили, но ещё не оплатили. Действие могло не состояться:
- * сервер отказал следующим кубикам, окно закрыли, началась пауза. То же действие
- * с той же ценой получит эти же кости — иначе неудачный бросок отменяли бы
- * закрытием окна.
- *
- * Память — вкладки: перезагрузка страницы после отказа сервера её стирает, и
- * кости бросятся заново. Это допустимый остаток — суммы человек к тому времени
- * не видел, а непоказанный бросок сервер назовёт мастеру.
- */
-const unpaidHitDice = new Map<string, Promise<ServerDiceGroups>>();
+const NO_PAID_HIT_DICE: ServerDiceGroups = {
+  values: [],
+  createRandom: () => () => 0,
+};
 
 /**
  * Ключ костей цены: кто платит, за что, чем и какими костями.
@@ -287,7 +284,7 @@ function payHitDiceKey(
 
 /**
  * Бросает Кости Хитов цены на сервере. Уже выпавшие и не оплаченные не
- * перебрасываются ({@link unpaidHitDice}).
+ * перебрасываются (`unpaidHitDice.ts`).
  *
  * @param key - ключ костей
  * @param request - что и чем оплачивают
@@ -300,21 +297,9 @@ function rollPayHitDice(
   request: EffectPayRequest,
   hitDice: readonly DiceFormulaTerm[],
 ): Promise<ServerDiceGroups> {
-  const known = unpaidHitDice.get(key);
-
-  if (known) {
-    return known;
-  }
-
-  const rolling = rollDiceGroupsOnServer(hitDice, request.sourceName);
-
-  unpaidHitDice.set(key, rolling);
-
-  rolling.catch(() => {
-    unpaidHitDice.delete(key);
-  });
-
-  return rolling;
+  return rollUnpaidHitDice(key, hitDice, () =>
+    rollDiceGroupsOnServer(hitDice, request.sourceName),
+  );
 }
 
 /**
@@ -424,7 +409,7 @@ function deferPay(
    * @returns `true`, если ими можно платить или они ещё не брошены
    */
   const keepsOwnDice = (): boolean => {
-    if (!takenRoll || unpaidHitDice.get(diceKey) === takenRoll) {
+    if (!takenRoll || isHitDiceUnpaid(diceKey, takenRoll)) {
       return true;
     }
 
@@ -482,7 +467,7 @@ function deferPay(
       const settled = settleLive();
 
       if (settled) {
-        unpaidHitDice.delete(diceKey);
+        forgetPaidHitDice(diceKey);
 
         commitPaySettlement(
           { ...request, payer: settled.payer },
@@ -571,7 +556,7 @@ export function runWithEffectPay(
         return;
       }
 
-      unpaidHitDice.delete(diceKey);
+      forgetPaidHitDice(diceKey);
 
       const settlement = settleEffectPay(
         pay.payer,

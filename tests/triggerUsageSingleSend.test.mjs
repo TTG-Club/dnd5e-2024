@@ -225,7 +225,7 @@ describe('журнал срабатываний уходит один раз н�
       listPayHitDiceRolls: engine.listPayHitDiceRolls,
       // Кости Хитов здесь только тратятся: их суммы никто не читает
       NO_PAID_HIT_DICE: { createRandom: () => () => 0 },
-      unpaidHitDice: new Map(),
+      forgetPaidHitDice: () => {},
       payNeedsChoice: engine.payNeedsChoice,
       defaultPayPicks: engine.defaultPayPicks,
       withSheetResources: engine.withSheetResources,

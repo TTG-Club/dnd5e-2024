@@ -127,6 +127,8 @@ export interface DiceGroupRequest {
 
 /** Выпавшие группы костей */
 export interface ServerDiceGroups {
+  /** Выпавшее числами в [0, 1), в порядке костей */
+  values: readonly number[];
   /**
    * Источник случайности движка: каждый раз с первой кости — считать исход по
    * одним и тем же костям можно сколько угодно
@@ -134,6 +136,24 @@ export interface ServerDiceGroups {
   createRandom: () => () => number;
   /** Отметки серверных бросков */
   serverRollIds?: string[];
+}
+
+/**
+ * Собирает группы костей из уже выпавшего.
+ *
+ * @param values - выпавшее числами в [0, 1), в порядке костей
+ * @param serverRollIds - отметки серверных бросков
+ * @returns источник случайности и отметки бросков
+ */
+export function createDiceGroups(
+  values: readonly number[],
+  serverRollIds?: string[],
+): ServerDiceGroups {
+  return {
+    values,
+    createRandom: () => createRandomSequence(values),
+    ...(serverRollIds ? { serverRollIds } : {}),
+  };
 }
 
 /**
@@ -158,10 +178,7 @@ export async function rollDiceGroupsOnServer(
     ),
   );
 
-  return {
-    createRandom: () => createRandomSequence(values),
-    ...pickServerRollIds(rolls),
-  };
+  return createDiceGroups(values, pickServerRollIds(rolls).serverRollIds);
 }
 
 /** Действия, чьи кости сейчас бросает сервер */
