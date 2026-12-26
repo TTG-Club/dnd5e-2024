@@ -315,13 +315,13 @@ const SERVER_ACTION_RECIPIENTS: readonly EffectTriggerRecipient[] = [
 ];
 
 /**
- * Выполняет ли срабатывание «При действии» сервер: его действия достаются
- * другим — всем в радиусе, тем, кого накрыл шаблон, или наложившему. Действия
- * самому носителю выполняет клиент.
+ * Достаются ли действия срабатывания «При действии» другим — всем в радиусе,
+ * тем, кого накрыл шаблон, или наложившему. Им нужны сцена и спасброски
+ * владельцев; действия самому носителю идут раньше и отдельно.
  *
  * @param trigger - срабатывание
  * @param trigger.recipient - кому достаются действия
- * @returns `true`, если срабатывание уходит на сервер
+ * @returns `true`, если срабатывание задевает других
  */
 export function isServerActiveAction(trigger: {
   recipient?: EffectTriggerRecipient;
@@ -574,6 +574,18 @@ export function triggerChanceHolds(
   }
 
   return random() * 100 < percent;
+}
+
+/**
+ * Срабатывание, чей шанс уже брошен: второй раз кость не решает.
+ *
+ * @param trigger - срабатывание
+ * @returns срабатывание без шанса
+ */
+export function withoutTriggerChance(trigger: EffectTrigger): EffectTrigger {
+  const { chancePercent: _chancePercent, ...settled } = trigger;
+
+  return settled;
 }
 
 /** Режимы спасброска срабатывания сверх флагов бросающего */
@@ -1270,10 +1282,10 @@ export const DEFAULT_TRIGGER_VARIANT_LABEL = 'Вариант';
 export const MAX_TRIGGER_VARIANT_LABEL_LENGTH = 100;
 
 /**
- * События, на которых варианты не работают: «При действии» выполняет клиент
- * по нажатию кнопки — там вопрос не задаётся, а выбор одного из эффектов-
- * кнопок уже даёт группа вариантов эффекта; «носитель накладывает
- * заклинание» вопросов не задаёт вовсе (сервер о касте не узнаёт).
+ * События, на которых варианты не работают: «При действии» идёт по нажатию
+ * кнопки — там вопрос не задаётся, а выбор одного из эффектов-кнопок уже даёт
+ * группа вариантов эффекта; «носитель накладывает заклинание» вопросов не
+ * задаёт вовсе.
  */
 export const VARIANT_UNSUPPORTED_TRIGGER_EVENTS: readonly EffectTriggerEvent[] =
   ['activate', 'spellCast'];

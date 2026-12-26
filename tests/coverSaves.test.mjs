@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
 import { loadEngineBundle } from './helpers/engineBundle.mjs';
+import {
+  loadProjectileSeries,
+  PUBLIC_VISIBILITY,
+} from './helpers/projectileSeries.mjs';
 import { loadHandler } from './helpers/sourceHandler.mjs';
 import {
   allCreaturesAura,
@@ -565,47 +569,47 @@ describe('серия снарядов', () => {
       },
     );
 
-    const castSeries = await loadHandler(
-      'src/client/composables/useSpellResolution.ts',
-      'resolveProjectileAttackSeries',
-      {
-        ...engine,
-        settleCoverChoice,
-        useProjectileStore: () => ({
-          isActive: true,
-          assignedTargets: new Map([['one', 1]]),
-          assignedProjectilesCount: 1,
-          stopTargeting() {},
+    const castSeries = await loadProjectileSeries({
+      ...engine,
+      settleCoverChoice,
+      useProjectileStore: () => ({
+        isActive: true,
+        assignedTargets: new Map([['one', 1]]),
+        assignedProjectilesCount: 1,
+        stopTargeting() {},
+      }),
+      useDiceRollerStore: () => ({
+        parseAndRoll: (formula) => ({
+          formula,
+          total: armorClass,
+          details: '',
+          dice: [{ sides: 20, values: [10], dropped: [] }],
         }),
-        useDiceRollerStore: () => ({
-          parseAndRoll: (formula) => ({
-            formula,
-            total: armorClass,
-            details: '',
-            dice: [{ sides: 20, values: [10], dropped: [] }],
-          }),
-          animateRoll() {},
-        }),
-        resolveClientSceneCover: () => ({}),
-        resolveAttackCover: () => ({ degree, ignored: false }),
-        isDndSceneEntity: () => true,
-        resolveActorStats: () => ({ armorClass, activeFlags: new Set() }),
-        evaluateDefensiveACBonus: () => 0,
-        collectActiveEffects: () => [],
-        buildCombatChatOptions: () => ({}),
-        SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
-        SPELL_NO_TARGETS_LABELS: { noTarget: 'none' },
-        chatStore: {
-          sendMessage: (_formula, _kind, roll) => blocks.push(roll.block),
-        },
-        resolveEntityCurrentHp: () => 10,
-        processTarget: (entity) => ({ actorName: entity.name }),
-        sendAoeSummary() {},
+        animateRoll() {},
+      }),
+      resolveClientSceneCover: () => ({}),
+      resolveAttackCover: () => ({ degree, ignored: false }),
+      isDndSceneEntity: () => true,
+      resolveActorStats: () => ({ armorClass, activeFlags: new Set() }),
+      evaluateDefensiveACBonus: () => 0,
+      collectActiveEffects: () => [],
+      buildCombatChatOptions: () => ({}),
+      SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
+      SPELL_NO_TARGETS_LABELS: { noTarget: 'none' },
+      chatStore: {
+        sendMessage: (_formula, _kind, roll) => blocks.push(roll.block),
       },
-    );
+      resolveEntityCurrentHp: () => 10,
+      applyPreparedTarget: ({ entity }) => ({ actorName: entity.name }),
+      sendAoeSummary() {},
+    });
 
     await castSeries(
-      { spell: { name: 'Луч' }, actors: [{ id: 'goblin', name: 'Гоблин' }] },
+      {
+        spell: { name: 'Луч' },
+        actors: [{ id: 'goblin', name: 'Гоблин' }],
+        visibility: PUBLIC_VISIBILITY,
+      },
       {
         attack: {
           attackModifier: 5,

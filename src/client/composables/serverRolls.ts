@@ -11,6 +11,8 @@
 
 import type { DiceRollData } from '@vtt/shared';
 
+import { promiseTimeout } from '@vueuse/core';
+
 import { useDiceRollerStore } from '@/stores/diceRollerStore';
 
 import { useSystemToastStore } from '../stores/systemToastStore';
@@ -21,12 +23,54 @@ const FORMULAS_PER_REQUEST = 20;
 /** Наибольшая длина подписи броска, которую принимает приложение */
 const ROLL_LABEL_MAX_LENGTH = 120;
 
+/** Чем разделены подписи бросков, ушедших одной просьбой */
+const ROLL_LABEL_SEPARATOR = '; ';
+
+/**
+ * Сколько отметок бросков приложение принимает в одной карточке: лишняя
+ * отметка — и карточка не подтверждает ни одного броска
+ */
+const ROLL_IDS_PER_CARD = 100;
+
+/** Между формулой и итогом в строках чата: «1к6 + 4 = 7» */
+export const ROLL_TOTAL_SEPARATOR = ' = ';
+
+/** Строка чата с отметками, не вошедшими в карточку: «Град: кубики» */
+const ROLL_IDS_CARD_SUFFIX = ': кубики';
+
 /** Уведомление о том, что сервер бросать отказался */
 const ROLL_REFUSED_TOAST = {
   title: 'Бросок не состоялся',
-  icon: 'tabler:dice-off',
+  icon: 'tabler:cube-off',
   color: 'warning',
 } as const;
+
+/** Уведомление о том, что отказанный бросок повторится сам */
+const ROLL_RETRY_TOAST = {
+  // Пачка бросков повторяется вместе — уведомление одно
+  id: 'dnd5e-roll-retry',
+  title: 'Повторяем бросок',
+  description: 'Действие не потеряно: кубики бросим ещё раз через пару секунд.',
+  icon: 'tabler:refresh',
+  color: 'warning',
+} as const;
+
+/** Пояснение в окне броска, которому сервер отказал */
+export const ROLL_REFUSED_WINDOW_LABELS = {
+  title: 'Кубики не брошены',
+  icon: 'tabler:cube-off',
+  /** Ничего ещё не выпало: всё в окне можно поменять */
+  startOver: 'Ничего не применено. Нажмите кнопку броска ещё раз.',
+  /** Попадание уже выпало: меняться условиям броска поздно */
+  resume:
+    'Часть кубиков уже выпала. Нажмите кнопку ещё раз — бросок продолжится с того же места.',
+} as const;
+
+/** Сколько раз повторяется отказанный бросок, прежде чем действие сдаётся */
+const ROLL_RETRY_LIMIT = 4;
+
+/** Пауза перед повтором, мс: предел частоты у приложения — за десять секунд */
+const ROLL_RETRY_DELAY_MS = 3000;
 
 /** Начало строки консоли о сорванном действии с броском */
 const ROLL_ACTION_LOG_PREFIX = '[serverRolls] действие с броском сорвалось:';
@@ -48,14 +92,32 @@ interface PendingRoll {
 let pendingRolls: PendingRoll[] = [];
 
 /**
- * Просит сервер бросить пачку формул с одной подписью.
+ * Подпись просьбы: подписи её бросков без повторов. Её увидит мастер, если
+ * карточки так и не будет.
+ *
+ * @param batch - броски просьбы
+ * @returns подпись; `undefined` — ни у одного броска её нет
+ */
+function buildBatchLabel(batch: readonly PendingRoll[]): string | undefined {
+  const labels = new Set(
+    batch.flatMap((entry) => (entry.label ? [entry.label] : [])),
+  );
+
+  return (
+    [...labels].join(ROLL_LABEL_SEPARATOR).slice(0, ROLL_LABEL_MAX_LENGTH)
+    || undefined
+  );
+}
+
+/**
+ * Просит сервер бросить пачку формул.
  *
  * @param batch - броски пачки, не больше {@link FORMULAS_PER_REQUEST}
  */
 async function sendBatch(batch: readonly PendingRoll[]): Promise<void> {
   const answer = await useDiceRollerStore().requestRolls(
     batch.map((entry) => entry.formula),
-    batch[0]?.label || undefined,
+    buildBatchLabel(batch),
   );
 
   for (const [index, entry] of batch.entries()) {
@@ -76,25 +138,18 @@ async function sendBatch(batch: readonly PendingRoll[]): Promise<void> {
   }
 }
 
-/** Отправляет броски, накопленные за тик: по просьбе на подпись. */
+/**
+ * Отправляет броски, накопленные за тик, — вместе, какие бы подписи у них ни
+ * были: у спасбросков области подпись называет цель, и просьба на подпись
+ * упиралась бы в предел частоты.
+ */
 function flushPendingRolls(): void {
   const rolls = pendingRolls;
 
   pendingRolls = [];
 
-  const byLabel = new Map<string, PendingRoll[]>();
-
-  for (const entry of rolls) {
-    const batch = byLabel.get(entry.label) ?? [];
-
-    batch.push(entry);
-    byLabel.set(entry.label, batch);
-  }
-
-  for (const batch of byLabel.values()) {
-    for (let start = 0; start < batch.length; start += FORMULAS_PER_REQUEST) {
-      void sendBatch(batch.slice(start, start + FORMULAS_PER_REQUEST));
-    }
+  for (let start = 0; start < rolls.length; start += FORMULAS_PER_REQUEST) {
+    void sendBatch(rolls.slice(start, start + FORMULAS_PER_REQUEST));
   }
 }
 
@@ -130,27 +185,97 @@ export async function rollOnServer(
 
     pendingRolls.push({
       formula,
-      label: label.trim().slice(0, ROLL_LABEL_MAX_LENGTH),
+      label: label.trim(),
       resolve,
       reject,
     });
   });
 }
 
+/**
+ * Повторяет отказанный бросок сам. Нужен, когда за бросок уже заплачено или
+ * попадание уже показано: ячейка потрачена, и урон не должен пропасть молча.
+ *
+ * @param roll - бросок; при повторе зовётся заново
+ * @returns что вернул удавшийся бросок
+ * @throws RollRefusedError - сервер отказал и после всех повторов
+ */
+export async function retryRefusedRoll<Result>(
+  roll: () => Promise<Result>,
+): Promise<Result> {
+  for (let attempt = 1; attempt < ROLL_RETRY_LIMIT; attempt++) {
+    try {
+      return await roll();
+    } catch (error) {
+      if (!(error instanceof RollRefusedError)) {
+        throw error;
+      }
+
+      useSystemToastStore().add(ROLL_RETRY_TOAST);
+
+      await promiseTimeout(ROLL_RETRY_DELAY_MS);
+    }
+  }
+
+  return roll();
+}
+
+/** Бросок формулы на сервере */
+export type FormulaRoller = (formula: string) => Promise<DiceRollData>;
+
+/** Броски одного нажатия, которые после отказа продолжаются, а не начинаются */
+export interface ResumableRolls {
+  /** Начинает проход: уже выпавшее отдаётся по порядку, остальное бросается */
+  start: () => FormulaRoller;
+  /** Выпало ли уже хоть что-то: условия броска менять поздно */
+  hasResults: () => boolean;
+}
+
+/**
+ * Запоминает выпавшее в многошаговом броске (попадание, затем урон). Сервер
+ * отказал на полпути — следующий проход берёт прежние кубики: перебросить
+ * неудачное попадание отказом нельзя.
+ *
+ * @param roll - бросок формулы
+ * @returns броски с памятью
+ */
+export function createResumableRolls(roll: FormulaRoller): ResumableRolls {
+  const results = new Map<number, DiceRollData>();
+
+  return {
+    start: () => {
+      let nextIndex = 0;
+
+      return async (formula) => {
+        const index = nextIndex;
+
+        nextIndex += 1;
+
+        const result = results.get(index) ?? (await roll(formula));
+
+        results.set(index, result);
+
+        return result;
+      };
+    },
+    hasResults: () => results.size > 0,
+  };
+}
+
 /** То, что несёт отметки серверных бросков: бросок, часть урона, итог цели */
-interface ServerRollCarrier {
+export interface ServerRollCarrier {
   serverRollIds?: readonly string[];
 }
 
 /**
- * Собирает отметки бросков, вошедших в одну карточку.
+ * Отметки бросков без повторов.
  *
  * @param carriers - броски, части урона, итоги целей
- * @returns поле `serverRollIds` для карточки; пусто — серверных бросков нет
+ * @returns отметки по порядку
  */
-export function pickServerRollIds(
+function listServerRollIds(
   carriers: Iterable<ServerRollCarrier | undefined>,
-): { serverRollIds?: string[] } {
+): string[] {
   const ids = new Set<string>();
 
   for (const carrier of carriers) {
@@ -159,7 +284,48 @@ export function pickServerRollIds(
     }
   }
 
-  return ids.size > 0 ? { serverRollIds: [...ids] } : {};
+  return [...ids];
+}
+
+/**
+ * Собирает отметки бросков, вошедших в одну карточку. Не вошедшие —
+ * {@link sendExtraRollCards}.
+ *
+ * @param carriers - броски, части урона, итоги целей
+ * @returns поле `serverRollIds` для карточки; пусто — серверных бросков нет
+ */
+export function pickServerRollIds(
+  carriers: Iterable<ServerRollCarrier | undefined>,
+): { serverRollIds?: string[] } {
+  const ids = listServerRollIds(carriers).slice(0, ROLL_IDS_PER_CARD);
+
+  return ids.length > 0 ? { serverRollIds: ids } : {};
+}
+
+/**
+ * Досылает отметки, не вошедшие в карточку итога, отдельными строками: иначе
+ * мастер увидел бы честные броски большого залпа как не показанные.
+ *
+ * @param title - чем действовали
+ * @param carriers - те же, что у карточки итога
+ * @param send - отправка строки в чат с отметками
+ */
+export function sendExtraRollCards(
+  title: string,
+  carriers: Iterable<ServerRollCarrier | undefined>,
+  send: (content: string, marks: { serverRollIds: string[] }) => void,
+): void {
+  const ids = listServerRollIds(carriers);
+
+  for (
+    let start = ROLL_IDS_PER_CARD;
+    start < ids.length;
+    start += ROLL_IDS_PER_CARD
+  ) {
+    send(`${title}${ROLL_IDS_CARD_SUFFIX}`, {
+      serverRollIds: ids.slice(start, start + ROLL_IDS_PER_CARD),
+    });
+  }
 }
 
 /**

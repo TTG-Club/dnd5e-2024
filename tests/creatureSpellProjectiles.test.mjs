@@ -236,7 +236,9 @@ describe('снаряды заклинаний существа', () => {
 
     // Бросок окна: проверка выбора снарядов и расход хода с применением
     assert.equal(options.validateRoll(), true);
-    assert.equal(options.commit(), true);
+    assert.equal(options.commit.check(), true);
+    assert.deepEqual(log.slice(2), [], 'до кубиков ничего не потрачено');
+    options.commit.spend();
     assert.deepEqual(log.slice(2), ['turn', 'use']);
 
     props.onRoll(7);

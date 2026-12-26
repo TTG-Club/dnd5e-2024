@@ -391,6 +391,62 @@ export function rollDamageFormula(formula: string): {
   return { total, values, dice, details: detailParts.join('') };
 }
 
+/** Середина деления кости: округление не уводит к соседней грани */
+const DIE_FACE_MIDDLE = 0.5;
+
+/**
+ * Число в [0, 1), по которому функция движка с источником случайности получит
+ * ровно выпавшую грань: кость бросил сервер, движку остаётся прийти к ней же.
+ *
+ * @param rolled - что выпало
+ * @param sides - грани кости
+ * @returns значение источника случайности
+ */
+export function toRandomValue(rolled: number, sides: number): number {
+  return (rolled - DIE_FACE_MIDDLE) / sides;
+}
+
+/**
+ * Формула для чужого роллера: только то, что посчитал бы бросок движка.
+ * Арифметика без костей свёрнута в число, непонятое слагаемое выпало — бросок
+ * движка его тоже пропускает, а роллер приложения счёл бы ошибкой.
+ *
+ * @param formula - формула без `@`-токенов
+ * @returns формула с костями либо `null`, если бросать нечего
+ */
+export function toRollableFormula(formula: string): string | null {
+  let hasDice = false;
+
+  const terms = splitFormulaTerms(formula).flatMap((term) => {
+    const diceTerm = parseDiceTerm(term.body);
+
+    if (diceTerm) {
+      if (diceTerm.count <= 0 || diceTerm.sides <= 0) {
+        return [];
+      }
+
+      hasDice = true;
+
+      return [
+        `${term.sign < 0 ? '-' : '+'}${diceTerm.count}к${diceTerm.sides}`,
+      ];
+    }
+
+    const flat = term.sign * (evaluateFlatTerm(term.body) ?? 0);
+
+    return flat === 0 ? [] : [`${flat < 0 ? '-' : '+'}${Math.abs(flat)}`];
+  });
+
+  if (!hasDice) {
+    return null;
+  }
+
+  // Ведущий минус роллер принимает не везде — вычитаем из нуля
+  const joined = terms.join('');
+
+  return joined.startsWith('-') ? `0${joined}` : joined.slice(1);
+}
+
 /**
  * Кости по-русски в строке, которую уже собрали для показа: «1d8 + 1d6» →
  * «1к8 + 1к6». Всё остальное остаётся нетронутым — пробелы как в записи мира,

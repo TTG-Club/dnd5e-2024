@@ -12,6 +12,7 @@ import {
   engine,
   GRID,
   PLAYER_ID,
+  runOwnEffectAction,
   withHp,
 } from './_fixtures.mjs';
 
@@ -368,7 +369,7 @@ describe('каталог: вопросы человеку', () => {
 
     assert.equal(engine.hasEffectActiveAction(sphere), true);
 
-    const acted = engine.runEffectActiveAction(caster, sphere.id);
+    const acted = runOwnEffectAction(caster, sphere.id);
 
     assert.equal(
       engine.resolveEntityCurrentHp(acted),

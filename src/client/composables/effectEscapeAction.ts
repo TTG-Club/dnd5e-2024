@@ -47,6 +47,7 @@ import {
   resolveEscapeRollMode,
   resolvePublicEntityName,
   snapSceneDistanceToRulesFoot,
+  stripDamageTypeTokens,
   toReachDistance,
   toSceneFeetLimit,
 } from '@vtt/shared/system/dnd.js';
@@ -68,6 +69,12 @@ import { refuseWhilePaused } from './pauseLock';
 import { chooseOne } from './questionChoice';
 import { formatRulesFeetOnScene } from './sceneDistanceLabel';
 import { createSceneLevelMeasure } from './sceneLevelMeasure';
+import { rollEngineFormula } from './serverDice';
+import {
+  pickServerRollIds,
+  retryRefusedRoll,
+  runRollAction,
+} from './serverRolls';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { openSkillCheckModal } from './skillCheckRoll';
 import { resolveEntityStats } from './useResolvedStats';
@@ -293,11 +300,39 @@ function settleEscape(
     return;
   }
 
-  const parts = effect.escape?.onFailDamage ?? [];
+  if ((effect.escape?.onFailDamage ?? []).length > 0) {
+    runRollAction(dealEscapeFailDamage(carrierId, effect));
+  }
+}
 
-  if (parts.length === 0) {
+/**
+ * Наносит носителю урон «при провале»: сперва все кости на сервере, затем
+ * запись одним шагом.
+ *
+ * @param carrierId - носитель
+ * @param effect - эффект, из которого не вырвались
+ */
+export async function dealEscapeFailDamage(
+  carrierId: string,
+  effect: ActiveEffect,
+): Promise<void> {
+  // Носителя уже нет — и бросать незачем
+  if (!useWorldEntities().findCurrentDndEntity(carrierId)) {
     return;
   }
+
+  // Провал уже показан: отказ сервера не должен избавить от урона
+  const rolls = await Promise.all(
+    (effect.escape?.onFailDamage ?? []).map(async (part) => ({
+      ...(await retryRefusedRoll(() =>
+        rollEngineFormula(
+          stripDamageTypeTokens(part.formula),
+          formatEffectEscapeLabel(effect),
+        ),
+      )),
+      type: part.type,
+    })),
+  );
 
   let dealt = 0;
 
@@ -305,7 +340,7 @@ function settleEscape(
   // сервер, и там сработают события урона. В чат идёт снятое на деле — после
   // защит цели и вместе с временными хитами
   const hurt = changeEntityCombatState(carrierId, (carrier) => {
-    const result = applyDamagePartsToCopy(carrier, parts);
+    const result = applyDamagePartsToCopy(carrier, rolls);
 
     dealt = result.dealt;
 
@@ -321,7 +356,7 @@ function settleEscape(
     'text',
     undefined,
     undefined,
-    DAMAGE_CHAT_OPTIONS,
+    { ...DAMAGE_CHAT_OPTIONS, ...pickServerRollIds(rolls) },
   );
 }
 

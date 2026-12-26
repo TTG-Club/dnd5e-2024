@@ -7,17 +7,23 @@
  * списание и строка в чат → продолжение с потраченным (`@paid.*`). Закрытая
  * плашка и отказ ничего не списывают.
  *
+ * Кости Хитов, чью сумму читает эффект, бросает сервер — до списания: оплата
+ * идёт одним шагом по уже выпавшему.
+ *
  * Ресурсы листа боевой канал не несёт, поэтому оплата сохраняется обычным
  * сохранением сущности — и ДО наложения эффектов: полное сохранение, пришедшее
  * вторым, вернуло бы эффекты прежними.
  */
 
+import type { ChatSendOptions } from '@vtt/shared';
 import type {
+  DiceFormulaTerm,
   DnDSceneEntity,
   EffectPaid,
   EffectPay,
   PaidSource,
   PayContext,
+  PayOption,
   PayPlan,
   PaySettlement,
   SelfTriggerReport,
@@ -31,6 +37,7 @@ import {
   collectSourcePay,
   defaultPayPicks,
   formatSelfTriggerReport,
+  listPayHitDiceRolls,
   payNeedsChoice,
   payUsesCastLevel,
   planEffectPay,
@@ -54,6 +61,7 @@ import {
   sendTriggerUsageSpend,
 } from './entityCombatWrite';
 import { changeEntitySheet } from './entitySheetWrite';
+import { rollDiceGroupsOnServer, runWithServerDice } from './serverDice';
 import { useWorldEntities } from './useWorldEntities';
 
 /** Что и чем оплачивают */
@@ -73,6 +81,9 @@ export interface EffectPayRequest {
    */
   commit?: (paidPayer: DnDSceneEntity) => void;
 }
+
+/** Отметки серверных бросков для строки чата */
+type ServerRollMarks = Pick<ChatSendOptions, 'serverRollIds'>;
 
 /** Источник с эффектами и собственным уроном: заклинание, применение */
 export interface PayableSource extends PaidSource {
@@ -103,10 +114,12 @@ export function warnPayShortfall(sourceName: string, shortfall: string): void {
  *
  * @param request - что и чем оплачивают
  * @param settlement - итог оплаты
+ * @param rollMarks - отметки серверных бросков, чьи числа названы в строке
  */
 function commitPaySettlement(
   request: EffectPayRequest,
   settlement: PaySettlement,
+  rollMarks: ServerRollMarks,
 ): void {
   if (request.commit) {
     request.commit(settlement.entity);
@@ -124,6 +137,9 @@ function commitPaySettlement(
     useChatStore().sendMessage(
       `${resolvePublicEntityName(request.payer)}${EFFECT_PAY_PROMPT_LABELS.chatMiddle}${request.sourceName}${EFFECT_PAY_PROMPT_LABELS.chatSuffix}${settlement.notes.join(EFFECT_PAY_PROMPT_LABELS.chatJoiner)}`,
       'text',
+      undefined,
+      undefined,
+      rollMarks,
     );
   }
 }
@@ -161,6 +177,63 @@ export function choosePayOptions(
   });
 }
 
+/** Выпавшие Кости Хитов цены: источник случайности и отметки бросков */
+interface PaidHitDice {
+  random: () => number;
+  serverRollIds?: string[];
+}
+
+/** Цена без броска костей: источника случайности у неё не спросят */
+const NO_PAID_HIT_DICE: PaidHitDice = { random: () => 0 };
+
+/** Разбор цены по свежему листу платящего */
+interface LivePay {
+  payer: DnDSceneEntity;
+  plan: PayPlan;
+  /** Выбранные варианты — по одному на платёж */
+  picks: PayOption[];
+  /** Кости Хитов, которые надо бросить */
+  hitDice: DiceFormulaTerm[];
+}
+
+/**
+ * Разбирает цену заново по актуальному листу: пока человек выбирал, а сервер
+ * бросал, ресурс могли потратить.
+ *
+ * @param request - что и чем оплачивают
+ * @param optionIds - выбранные варианты
+ * @returns разбор; платить уже нечем — `null`, предупреждение показано
+ */
+function resolveLivePay(
+  request: EffectPayRequest,
+  optionIds: ReadonlySet<string>,
+): LivePay | null {
+  const payer =
+    useWorldEntities().findCurrentDndEntity(request.payer.id) ?? request.payer;
+
+  const plan = planEffectPay(payer, request.pay, request.context);
+
+  const picks = plan.prices.flatMap((entry) =>
+    entry.options.filter((option) => optionIds.has(option.id)).slice(0, 1),
+  );
+
+  if (plan.shortfall !== null || picks.length < plan.prices.length) {
+    warnPayShortfall(
+      request.sourceName,
+      plan.shortfall ?? EFFECT_PAY_PROMPT_LABELS.shortfallTitle,
+    );
+
+    return null;
+  }
+
+  return {
+    payer,
+    plan,
+    picks,
+    hitDice: listPayHitDiceRolls(payer, plan, picks, request.context),
+  };
+}
+
 /**
  * Оплачивает цену и продолжает действие с потраченным. Не хватает ресурса —
  * предупреждение, действие не продолжается.
@@ -181,30 +254,68 @@ export function runWithEffectPay(
   }
 
   choosePayOptions(plan, request.sourceName, (optionIds) => {
-    // Платящий перечитывается: пока выбирали, лист мог измениться
-    const payer =
-      useWorldEntities().findCurrentDndEntity(request.payer.id)
-      ?? request.payer;
+    const live = resolveLivePay(request, optionIds);
 
-    const livePlan = planEffectPay(payer, request.pay, request.context);
+    if (!live) {
+      return;
+    }
 
-    const picks = livePlan.prices.flatMap((entry) =>
-      entry.options.filter((option) => optionIds.has(option.id)).slice(0, 1),
-    );
-
-    if (livePlan.shortfall !== null || picks.length < livePlan.prices.length) {
-      warnPayShortfall(
-        request.sourceName,
-        livePlan.shortfall ?? EFFECT_PAY_PROMPT_LABELS.shortfallTitle,
+    /**
+     * Списывает цену и продолжает действие — одним синхронным шагом.
+     *
+     * @param pay - разбор цены по свежему листу
+     * @param dice - источник случайности и отметки бросков
+     */
+    const settle = (pay: LivePay, dice: PaidHitDice): void => {
+      const settlement = settleEffectPay(
+        pay.payer,
+        pay.plan,
+        pay.picks,
+        request.context,
+        dice.random,
       );
+
+      commitPaySettlement(
+        { ...request, payer: pay.payer },
+        settlement,
+        dice.serverRollIds ? { serverRollIds: dice.serverRollIds } : {},
+      );
+
+      proceed(settlement.paid, settlement.entity);
+    };
+
+    if (live.hitDice.length === 0) {
+      settle(live, NO_PAID_HIT_DICE);
 
       return;
     }
 
-    const settlement = settleEffectPay(payer, livePlan, picks, request.context);
+    runWithServerDice(
+      `${EFFECT_PAY_MODAL_KEY_PREFIX}|${request.payer.id}|${request.sourceName}`,
+      () => rollDiceGroupsOnServer(live.hitDice, request.sourceName),
+      (dice) => {
+        // Лист перечитывается: пока сервер бросал, он мог измениться
+        const rolledPay = resolveLivePay(request, optionIds);
 
-    commitPaySettlement({ ...request, payer }, settlement);
-    proceed(settlement.paid, settlement.entity);
+        if (!rolledPay) {
+          return;
+        }
+
+        // Бросали не те кости — черта или запас сменились: платить этим нельзя
+        if (
+          JSON.stringify(rolledPay.hitDice) !== JSON.stringify(live.hitDice)
+        ) {
+          warnPayShortfall(
+            request.sourceName,
+            EFFECT_PAY_PROMPT_LABELS.shortfallTitle,
+          );
+
+          return;
+        }
+
+        settle(rolledPay, dice);
+      },
+    );
   });
 }
 
@@ -351,11 +462,13 @@ export function runWithSpellCastPay<Source extends PayableSource>(
  *   (`resolvePublicEntityName`): сводку читают все
  * @param report - что собрали срабатывания
  * @param whenLabel - подпись момента; нет — «действие»
+ * @param rollMarks - отметки серверных бросков, названных в сводке
  */
 export function sendSelfTriggerReport(
   entityName: string,
   report: SelfTriggerReport,
   whenLabel?: string,
+  rollMarks: ServerRollMarks = {},
 ): void {
   const summary = formatSelfTriggerReport(entityName, report, whenLabel);
 
@@ -368,13 +481,10 @@ export function sendSelfTriggerReport(
     Boolean(result.damageOutcome),
   );
 
-  useChatStore().sendMessage(
-    summary,
-    'text',
-    undefined,
-    undefined,
-    dealsDamage ? DAMAGE_CHAT_OPTIONS : undefined,
-  );
+  useChatStore().sendMessage(summary, 'text', undefined, undefined, {
+    ...(dealsDamage ? DAMAGE_CHAT_OPTIONS : {}),
+    ...rollMarks,
+  });
 }
 
 /**

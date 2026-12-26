@@ -1,40 +1,36 @@
 /**
  * Кнопка «При действии» действующего эффекта — на листе и без него.
  *
- * Срабатывания «При действии» выполняет клиент: цена ресурсом спрашивается
- * плашкой, хиты и эффекты уходят боевым каналом, ресурсы листа — обычным
- * сохранением, а сводка (урон, лечение, строки «Сообщить», списанная цена) — в
- * чат. Сервер такую сводку собирает сам, клиенту её приходится писать руками.
+ * Срабатывания «При действии» выполняет сервер: он бросает кости урона,
+ * лечения, спасброска и шанса, списывает цену и пишет сводку в чат. Клиент
+ * проверяет, что действовать можно, спрашивает выбор цены и отдаёт событие
+ * правил: сперва срабатывания на самом носителе, затем — достающиеся другим.
  */
 
 import {
   bindLivePaid,
   buildEffectActionEvent,
+  buildOwnEffectActionEvent,
   listEffectActiveActions,
   listEffectSelfActions,
   listEffectServerActions,
   planEffectPay,
   resolveEffectActionTemplate,
-  resolvePublicEntityName,
-  runEffectActiveAction,
   toUseAreaOfEffect,
   usesPaidHitDiceRoll,
 } from '@vtt/shared/system/dnd.js';
 
 import { recordEntityActionSpend } from './actionSpend';
 import { placeAreaTemplate } from './areaTemplateTargets';
-import {
-  choosePayOptions,
-  emitActedEntity,
-  sendSelfTriggerReport,
-  warnPayShortfall,
-} from './effectPayChoice';
-import { resolveCombatRound } from './encounterTurn';
+import { choosePayOptions, warnPayShortfall } from './effectPayChoice';
 import { refuseWhilePaused } from './pauseLock';
-import { resolveClientSceneSight } from './sceneSightFacts';
+import { isRepeatedPress } from './serverDice';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { emitSystemClientEvent } from './systemClientEvents';
 import { useWorldEntities } from './useWorldEntities';
+
+/** Приставка ключа нажатия кнопки «При действии» */
+const ACTION_PRESS_KEY = 'effect-action';
 
 /**
  * Запускает действие действующего эффекта сущности мира: цена срабатывания,
@@ -68,12 +64,17 @@ export function runEntityEffectAction(
     return;
   }
 
+  // Ответа сервера клиент не ждёт: второй щелчок подряд — не второе действие
+  if (isRepeatedPress(`${ACTION_PRESS_KEY}|${entityId}|${effectId}`)) {
+    return;
+  }
+
   // Цена считается по формулам с потраченным при включении — как и действия
   const boundEffect = bindLivePaid(effect);
   const [action] = listEffectActiveActions(boundEffect);
 
-  // Действия другим (всем в радиусе, под шаблоном, наложившему) выполняет
-  // сервер: он знает сцену и просит спасброски у владельцев. О цене таких
+  // Действия другим (всем в радиусе, под шаблоном, наложившему) сервер
+  // выполняет по сцене и просит спасброски у владельцев. О цене таких
   // срабатываний он спрашивает сам
   const hasServerActions = listEffectServerActions(boundEffect).length > 0;
   const actions = listEffectSelfActions(boundEffect);
@@ -124,31 +125,20 @@ export function runEntityEffectAction(
    * @param payPickIds - выбранные варианты цены; нет — цены с выбором нет
    */
   const run = (payPickIds?: ReadonlySet<string>): void => {
-    // Носитель перечитывается: пока выбирали, лист мог измениться
-    const current = worldEntities.findCurrentDndEntity(entityId);
-
-    if (!current) {
+    // Носителя могли удалить, пока выбирали цену
+    if (!worldEntities.findCurrentDndEntity(entityId)) {
       return;
     }
 
+    // Трата хода — раньше события: боевой снимок несёт хиты числом, и
+    // ушедший вторым вернул бы те, что были до срабатываний
     recordEntityActionSpend(entityId, action?.cost);
 
-    const report = { notes: [], results: [] };
-
-    const acted = runEffectActiveAction(
-      current,
-      effectId,
-      resolveCombatRound(),
-      {
-        ...(payPickIds ? { payPickIds } : {}),
-        report,
-        sight: resolveClientSceneSight(),
-      },
-    );
-
-    emitActedEntity(current, acted);
-
-    sendSelfTriggerReport(resolvePublicEntityName(current), report);
+    if (actions.length > 0) {
+      emitSystemClientEvent(
+        buildOwnEffectActionEvent(entityId, effectId, payPickIds),
+      );
+    }
 
     runServerActions();
   };

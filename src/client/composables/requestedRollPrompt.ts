@@ -1040,7 +1040,11 @@ function promptSaveOverride(
     onAction: (optionId) => {
       settle(() => {
         if (optionId === SAVE_OVERRIDE_ACCEPT) {
-          spendEntitySaveOverride(entity, available);
+          spendEntitySaveOverride(
+            entity,
+            available,
+            payload.hidden ? { gmOnly: true } : {},
+          );
         }
 
         reply.answer({ optionId });

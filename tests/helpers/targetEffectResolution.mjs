@@ -26,7 +26,7 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
     // Числа наложившего в фикстуре уже подставлены
     bindTargetEffectsToCaster: (effects) => [...effects],
     // У фикстур нет урона при наложении — бросать нечего
-    rollEffectDamage: () =>
+    rollTargetEffectDamage: () =>
       Promise.resolve({ damage: 0, outcome: 'normal', lines: [] }),
     stampEffectOnApply: (effect) => effect,
     // Сцены у фикстур нет — укрываться не за чем
@@ -91,6 +91,8 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
     listLandingEffectsWithOwnSave,
   });
 
+  const rollTargetEffects = await load('rollTargetEffects', shared);
+
   return {
     listLandingEffectsWithOwnSave,
     resolveEffectSaves: await load('resolveEffectSaves', {
@@ -102,6 +104,13 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
       listEffectSaveRolls,
     }),
     targetEffectsCanLand: await load('targetEffectsCanLand', shared),
-    collectTargetEffects: await load('collectTargetEffects', shared),
+    collectTargetEffects: await load('collectTargetEffects', {
+      rollTargetEffects,
+      TARGET_EFFECTS_LOG_PREFIX: '[test]',
+      // Сбой разбора не глотается: тест обязан упасть
+      reportRollFailure: (error) => {
+        throw error;
+      },
+    }),
   };
 }

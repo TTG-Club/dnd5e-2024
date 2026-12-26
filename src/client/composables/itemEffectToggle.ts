@@ -11,6 +11,7 @@
  */
 
 import type {
+  ActiveEffect,
   DnDGameItem,
   DnDSceneEntity,
   EffectPaid,
@@ -18,6 +19,8 @@ import type {
 
 import {
   activateItemEffectOnEntity,
+  buildEffectActivatedEvent,
+  effectActivationRollsDice,
   isDnDEffect,
   isToggleActivatedEffect,
   resolvePublicEntityName,
@@ -35,9 +38,15 @@ import {
 } from './effectPayChoice';
 import { resolveCombatRound } from './encounterTurn';
 import { changeEntitySheet } from './entitySheetWrite';
+import { refuseWhilePaused } from './pauseLock';
 import { resolveClientSceneSight } from './sceneSightFacts';
+import { isRepeatedPress } from './serverDice';
 import { refuseWhileSheetEditing } from './sheetEditLock';
+import { emitSystemClientEvent } from './systemClientEvents';
 import { useWorldEntities } from './useWorldEntities';
+
+/** Приставка ключа нажатия переключателя предмета с костями */
+const ITEM_ACTIVATION_PRESS_KEY = 'item-activation';
 
 /**
  * Сущность с переключённым эффектом предмета.
@@ -91,32 +100,46 @@ function commitItemToggleOff(
 /**
  * Включает эффект предмета и выполняет его срабатывания «При включении»:
  * инвентарь и потраченное — сохранением листа, хиты и эффекты, изменённые
- * срабатываниями, — боевым каналом (`emitActedEntity`), сводка — в чат.
+ * срабатываниями, — боевым каналом (`emitActedEntity`), трата — в счёт хода,
+ * сводка — в чат. Срабатывания с костями выполняет сервер — по событию, после
+ * записи включения и траты: боевой снимок, ушедший вторым, вернул бы хиты,
+ * какими они были до срабатываний.
  *
  * @param before - владелец предмета до включения (до оплаты цены)
  * @param paidEntity - владелец с уже оплаченной ценой
  * @param item - предмет
- * @param effectId - переключатель
+ * @param effect - переключатель
  * @param paid - потраченное ценой при включении
  */
 function commitItemToggleOn(
   before: DnDSceneEntity,
   paidEntity: DnDSceneEntity,
   item: DnDGameItem,
-  effectId: string,
+  effect: ActiveEffect,
   paid?: EffectPaid,
 ): void {
   const report = { notes: [], results: [] };
+  const rollsDice = effectActivationRollsDice(effect);
 
   const activated = activateItemEffectOnEntity(
-    withItemToggle(paidEntity, item, effectId, true, paid),
+    withItemToggle(paidEntity, item, effect.id, true, paid),
     item.id,
-    effectId,
+    effect.id,
     resolveCombatRound(),
-    { report, sight: resolveClientSceneSight() },
+    { report, sight: resolveClientSceneSight(), deferTriggers: rollsDice },
   );
 
   emitActedEntity(before, activated);
+  recordEntityActionSpend(before.id, effect.activation?.cost);
+
+  if (rollsDice) {
+    emitSystemClientEvent(
+      buildEffectActivatedEvent(before.id, effect.id, item.id),
+    );
+
+    return;
+  }
+
   sendSelfTriggerReport(resolvePublicEntityName(before), report);
 }
 
@@ -155,21 +178,36 @@ export function toggleEntityItemEffect(
     return;
   }
 
-  const cost = effect.activation?.cost;
+  // Срабатывания с костями выполняет сервер, а на паузе он событий не принимает
+  const rollsDice = effectActivationRollsDice(effect);
+
+  if (rollsDice && refuseWhilePaused()) {
+    return;
+  }
 
   if (
     warnActionCostBlocked(
       entity,
-      cost,
+      effect.activation?.cost,
       `${ITEM_TOGGLE_LABELS.blockedTitle}: ${effect.name}`,
     )
   ) {
     return;
   }
 
+  // Второй щелчок подряд — не новое нажатие: он погасил бы только что
+  // включённое, пока сервер бросает кости
+  if (
+    rollsDice
+    && isRepeatedPress(
+      `${ITEM_ACTIVATION_PRESS_KEY}|${entityId}|${itemId}|${effectId}`,
+    )
+  ) {
+    return;
+  }
+
   if (!effect.pay) {
-    commitItemToggleOn(entity, entity, item, effectId);
-    recordEntityActionSpend(entityId, cost);
+    commitItemToggleOn(entity, entity, item, effect);
 
     return;
   }
@@ -188,8 +226,7 @@ export function toggleEntityItemEffect(
       },
     },
     (paid) => {
-      commitItemToggleOn(entity, paidEntity, item, effectId, paid);
-      recordEntityActionSpend(entityId, cost);
+      commitItemToggleOn(entity, paidEntity, item, effect, paid);
     },
   );
 }

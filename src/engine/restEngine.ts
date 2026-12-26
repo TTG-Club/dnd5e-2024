@@ -17,6 +17,7 @@
 
 import type { ActiveEffect, EffectFlagKey } from './activeEffectTypes.js';
 import type { ActorClassEntry } from './classTypes.js';
+import type { TriggerChanceRoller } from './deferredEffectSaves.js';
 import type {
   DnDActor,
   DnDCreature,
@@ -71,7 +72,13 @@ import {
   getHitDiceGroups,
   recoverHitDice,
 } from './hitDiceUtils.js';
-import { resolveEntityCurrentHp, resolveEntityMaxHp } from './hitPoints.js';
+import {
+  resolveEntityCurrentHp,
+  resolveEntityMaxHp,
+  resolveEntityTempHp,
+  writeEntityHitPoints,
+} from './hitPoints.js';
+import { selfTriggerRollsDice } from './triggerDice.js';
 
 /** Тип отдыха */
 export type RestType = 'short' | 'long';
@@ -91,6 +98,13 @@ export interface RestTriggerOptions {
    * темноте». Без поля фактов нет, и такие части условия НЕ выполняются.
    */
   sight?: SceneSight;
+  /** Идёт ли у отдыхающего бой: от этого зависит лимит хода и раунда */
+  inCombat?: boolean;
+  /**
+   * Срабатывания отдыха выполнит сервер ({@link restTriggersRollDice}): отдых
+   * возвращает своё, а они идут следом по записанной сущности
+   */
+  deferTriggers?: boolean;
 }
 
 /** Параметры продолжительного отдыха */
@@ -367,19 +381,74 @@ function settleRestTriggers<Entity extends DnDSceneEntity>(
   restType: RestType,
   options: RestTriggerOptions,
 ): Entity | null {
-  if (listRestTriggerSources(entity, restType).length === 0) {
+  if (
+    options.deferTriggers
+    || listRestTriggerSources(entity, restType).length === 0
+  ) {
     return null;
   }
 
   const rested = cloneEntityData(entity);
 
-  settleSelfTriggerSources(rested, listRestTriggerSources(rested, restType), {
+  runRestTriggerSources(rested, restType, options);
+
+  return rested;
+}
+
+/**
+ * Выполняет срабатывания «после отдыха» на самой сущности.
+ *
+ * @param entity - отдохнувшая сущность (меняется)
+ * @param restType - совершённый отдых
+ * @param options - ответы владельца и сбор сводки
+ */
+function runRestTriggerSources(
+  entity: DnDSceneEntity,
+  restType: RestType,
+  options: RestTriggerOptions,
+): void {
+  settleSelfTriggerSources(entity, listRestTriggerSources(entity, restType), {
     answers: options.triggerAnswers ?? NO_REST_TRIGGER_ANSWERS,
     ...(options.triggerReport ? { report: options.triggerReport } : {}),
     ...(options.sight ? { sight: options.sight } : {}),
+    ...(options.inCombat === undefined ? {} : { inCombat: options.inCombat }),
   });
+}
 
-  return rested;
+/**
+ * Срабатывания «после отдыха» на сервере: отдых уже записан, сущность — в
+ * том состоянии, в котором он её оставил. Хиты продолжительного отдыха
+ * поднимаются ещё раз, если срабатывание сняло то, что их держало, — тем же
+ * правилом, что и на клиенте.
+ *
+ * @param entity - отдохнувшая сущность (меняется)
+ * @param restType - совершённый отдых
+ * @param options - ответы владельца и сбор сводки
+ */
+export function settleRestTriggersInPlace(
+  entity: DnDSceneEntity,
+  restType: RestType,
+  options: RestTriggerOptions,
+): void {
+  if (listRestTriggerSources(entity, restType).length === 0) {
+    return;
+  }
+
+  const recovered = cloneEntityData(entity);
+
+  runRestTriggerSources(entity, restType, options);
+
+  // Отдых без пользы хитов не поднимал — поднимать нечего и после срабатываний
+  const raisesHitPoints =
+    restType === 'long'
+    && (isCreatureEntity(recovered) || !isRestBlocked(recovered, restType));
+
+  if (raisesHitPoints) {
+    writeEntityHitPoints(entity, {
+      current: resolveRestedHitPoints(recovered, entity),
+      temp: resolveEntityTempHp(entity),
+    });
+  }
 }
 
 /**
@@ -387,8 +456,10 @@ function settleRestTriggers<Entity extends DnDSceneEntity>(
  *
  * Отдых поднял хиты до срабатываний, поэтому срабатывание, снявшее то, что их
  * держало (уменьшение максимума, запрет лечения), поднимает их ещё раз — до
- * нового потолка. Хиты, которые срабатывание изменило само (урон, лечение),
- * остаются как есть: это уже то, что случилось после отдыха.
+ * нового потолка. Ничего такого не сняли — хиты остаются как есть: сервер
+ * считает срабатывания отдельным событием, и раненому после отдыха оно полного
+ * запаса не вернёт. Хиты, которые срабатывание изменило само (урон, лечение),
+ * тоже не трогаются: это уже то, что случилось после отдыха.
  *
  * @param recovered - сущность после возврата отдыха, до срабатываний
  * @param rested - сущность после срабатываний
@@ -399,18 +470,21 @@ function resolveRestedHitPoints(
   rested: DnDSceneEntity,
 ): number {
   const current = resolveEntityCurrentHp(rested);
-
-  if (
-    current !== resolveEntityCurrentHp(recovered)
-    || !canEntityRegainHitPoints(rested)
-  ) {
-    return current;
-  }
-
   const restedMax = resolveEntityMaxHp(rested);
 
   // Нуль — запаса в записи нет (текстовые хиты существа): оставляем что есть
-  return restedMax > 0 ? restedMax : current;
+  const released =
+    restedMax > 0
+    && canEntityRegainHitPoints(rested)
+    && (restedMax > resolveEntityMaxHp(recovered)
+      || !canEntityRegainHitPoints(recovered));
+
+  if (released && current === resolveEntityCurrentHp(recovered)) {
+    return restedMax;
+  }
+
+  // Срабатывание могло и опустить максимум: выше него хитов не бывает
+  return restedMax > 0 ? Math.min(current, restedMax) : current;
 }
 
 /** Флаги «отдых не приносит пользы» по виду отдыха */
@@ -563,6 +637,7 @@ function recoverRestEntity(
  * @param restType - тип отдыха
  * @param ask - кто задаёт вопрос человеку (плашка стола)
  * @param options - параметры долгого отдыха: от них зависит, что вернётся
+ * @param rollChance - бросок на шанс срабатывания; нет — бросает движок
  * @returns ответы владельца; пусто — спрашивать было не о чем или отказ
  */
 export function askRestTriggers(
@@ -570,6 +645,7 @@ export function askRestTriggers(
   restType: RestType,
   ask: EffectPromptAsker,
   options: LongRestOptions = {},
+  rollChance?: TriggerChanceRoller,
 ): Promise<SelfTriggerAnswers> {
   const recovered = recoverRestEntity(entity, restType, options);
 
@@ -577,7 +653,28 @@ export function askRestTriggers(
     recovered,
     listRestTriggerSources(recovered, restType),
     ask,
+    rollChance,
   );
+}
+
+/**
+ * Бросают ли кости срабатывания «после отдыха». Кости бросает сервер, поэтому
+ * такие срабатывания уходят ему событием правил — после записи отдыха.
+ *
+ * @param entity - персонаж или существо до отдыха
+ * @param restType - тип отдыха
+ * @param options - параметры долгого отдыха: от них зависит, что вернётся
+ * @returns `true`, если срабатывания выполняет сервер
+ */
+export function restTriggersRollDice(
+  entity: DnDActor | DnDCreature,
+  restType: RestType,
+  options: LongRestOptions = {},
+): boolean {
+  return listRestTriggerSources(
+    recoverRestEntity(entity, restType, options),
+    restType,
+  ).some(({ trigger, effect }) => selfTriggerRollsDice(trigger, effect));
 }
 
 /**

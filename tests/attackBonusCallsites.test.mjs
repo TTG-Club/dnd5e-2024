@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 
 import { it } from 'vitest';
 
+import { confirmRoll } from './helpers/diceRollWindow.mjs';
 import { loadEngineBundle } from './helpers/engineBundle.mjs';
+import {
+  loadProjectileSeries,
+  PUBLIC_VISIBILITY,
+} from './helpers/projectileSeries.mjs';
 import { loadHandler } from './helpers/sourceHandler.mjs';
 
 const engine = await loadEngineBundle(
@@ -27,7 +32,6 @@ const buildCreatureRollVariants = await loadHandler(
   },
 );
 
-const resolverPath = 'src/client/composables/useSpellResolution.ts';
 const normalContext = { hasAdvantage: false, hasDisadvantage: false };
 
 /** Окраска карточки броска атаки: ею выделяется и промах */
@@ -315,13 +319,15 @@ it('actual weapon attack shoots the ammunition and spends it when the roll goes'
 
   assert.deepEqual(committed, [], 'открытие окна боеприпас не тратит');
   assert.equal(ports.rollConfig.value.beforeRoll(), true);
+  assert.deepEqual(committed, [], 'до кубиков боеприпас цел');
+  assert.equal(ports.rollConfig.value.commitRoll(), true);
   assert.deepEqual(committed, [['quiver', 'spent:arrows']]);
 
   shot = { weapon };
   handler(weapon);
 
   // Бросок пошёл — трата хода пишется всегда, а боеприпаса без учёта нет
-  assert.equal(ports.rollConfig.value.beforeRoll(), true);
+  assert.equal(confirmRoll(ports.rollConfig.value), true);
 
   assert.deepEqual(
     committed,
@@ -733,45 +739,45 @@ it('actual projectile series rolls attack bonus per beam and preserves natural c
     animateRoll() {},
   };
 
-  const handler = await loadHandler(
-    resolverPath,
-    'resolveProjectileAttackSeries',
-    {
-      ...engine,
-      useProjectileStore: () => projectileStore,
-      useDiceRollerStore: () => diceStore,
-      isDndSceneEntity: () => true,
-      resolveActorStats: (entity) => ({
-        armorClass: entity.armorClass,
-        activeFlags: new Set(),
-      }),
-      evaluateDefensiveACBonus: () => 0,
-      // Сцены для лучей у фикстуры нет — укрытия тоже
-      resolveClientSceneCover: () => undefined,
-      resolveAttackCover: () => ({ degree: undefined, ignored: false }),
-      getCoverBonus: () => 0,
-      collectActiveEffects: () => [],
-      buildCombatChatOptions: () => ATTACK_CARD_OPTIONS,
-      SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
-      chatStore: {
-        sendMessage: (_formula, _kind, roll, _cardData, options) => {
-          chatRolls.push(roll);
-          chatOptions.push(options);
-        },
+  const handler = await loadProjectileSeries({
+    ...engine,
+    useProjectileStore: () => projectileStore,
+    useDiceRollerStore: () => diceStore,
+    isDndSceneEntity: () => true,
+    resolveActorStats: (entity) => ({
+      armorClass: entity.armorClass,
+      activeFlags: new Set(),
+    }),
+    evaluateDefensiveACBonus: () => 0,
+    // Сцены для лучей у фикстуры нет — укрытия тоже
+    resolveClientSceneCover: () => undefined,
+    resolveAttackCover: () => ({ degree: undefined, ignored: false }),
+    getCoverBonus: () => 0,
+    collectActiveEffects: () => [],
+    buildCombatChatOptions: () => ATTACK_CARD_OPTIONS,
+    SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
+    chatStore: {
+      sendMessage: (_formula, _kind, roll, _cardData, options) => {
+        chatRolls.push(roll);
+        chatOptions.push(options);
       },
-      resolveEntityCurrentHp: () => 100,
-      processTarget: (entity, context) => {
-        applied.push({ entityId: entity.id, damage: context.damageTotal });
-
-        return { actorName: entity.name, damageApplied: context.damageTotal };
-      },
-      sendAoeSummary() {},
-      SPELL_NO_TARGETS_LABELS: { noTarget: 'none' },
     },
-  );
+    resolveEntityCurrentHp: () => 100,
+    applyPreparedTarget: ({ entity, context }) => {
+      applied.push({ entityId: entity.id, damage: context.damageTotal });
+
+      return { actorName: entity.name, damageApplied: context.damageTotal };
+    },
+    sendAoeSummary() {},
+    SPELL_NO_TARGETS_LABELS: { noTarget: 'none' },
+  });
 
   await handler(
-    { spell: { name: 'Rays' }, actors: [first, second] },
+    {
+      spell: { name: 'Rays' },
+      actors: [first, second],
+      visibility: PUBLIC_VISIBILITY,
+    },
     {
       attack: {
         attackModifier: 5,
@@ -1057,46 +1063,46 @@ it('projectile attack bonuses follow each assigned target instead of the unrelat
 
   const formulas = [];
 
-  const handler = await loadHandler(
-    resolverPath,
-    'resolveProjectileAttackSeries',
-    {
-      ...engine,
-      useProjectileStore: () => projectileStore,
-      useDiceRollerStore: () => ({
-        parseAndRoll(formula) {
-          formulas.push(formula);
+  const handler = await loadProjectileSeries({
+    ...engine,
+    useProjectileStore: () => projectileStore,
+    useDiceRollerStore: () => ({
+      parseAndRoll(formula) {
+        formulas.push(formula);
 
-          return {
-            formula,
-            total: 6,
-            details: '',
-            dice: [{ sides: 20, values: [1], dropped: [] }],
-          };
-        },
-      }),
-      isDndSceneEntity: () => true,
-      resolveActorStats: (entity) => ({
-        armorClass: entity.armorClass,
-        activeFlags: new Set(),
-      }),
-      collectActiveEffects: () => [],
-      evaluateDefensiveACBonus: () => 0,
-      // Сцены для лучей у фикстуры нет — укрытия тоже
-      resolveClientSceneCover: () => undefined,
-      resolveAttackCover: () => ({ degree: undefined, ignored: false }),
-      getCoverBonus: () => 0,
-      buildCombatChatOptions: () => ATTACK_CARD_OPTIONS,
-      SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
-      chatStore: { sendMessage() {} },
-      resolveEntityCurrentHp: () => 10,
-      sendAoeSummary() {},
-      SPELL_NO_TARGETS_LABELS: { noTarget: 'none' },
-    },
-  );
+        return {
+          formula,
+          total: 6,
+          details: '',
+          dice: [{ sides: 20, values: [1], dropped: [] }],
+        };
+      },
+    }),
+    isDndSceneEntity: () => true,
+    resolveActorStats: (entity) => ({
+      armorClass: entity.armorClass,
+      activeFlags: new Set(),
+    }),
+    collectActiveEffects: () => [],
+    evaluateDefensiveACBonus: () => 0,
+    // Сцены для лучей у фикстуры нет — укрытия тоже
+    resolveClientSceneCover: () => undefined,
+    resolveAttackCover: () => ({ degree: undefined, ignored: false }),
+    getCoverBonus: () => 0,
+    buildCombatChatOptions: () => ATTACK_CARD_OPTIONS,
+    SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
+    chatStore: { sendMessage() {} },
+    resolveEntityCurrentHp: () => 10,
+    sendAoeSummary() {},
+    SPELL_NO_TARGETS_LABELS: { noTarget: 'none' },
+  });
 
   await handler(
-    { spell: { name: 'Rays' }, actors: [first, second] },
+    {
+      spell: { name: 'Rays' },
+      actors: [first, second],
+      visibility: PUBLIC_VISIBILITY,
+    },
     {
       attack: {
         attackModifier: 5,

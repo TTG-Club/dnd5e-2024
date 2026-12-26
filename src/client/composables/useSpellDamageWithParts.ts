@@ -19,6 +19,8 @@ import type {
 } from './spellResolutionShared';
 import type {
   EffectDamageLine,
+  EffectSaveResults,
+  TargetEffectsInput,
   TargetEffectsResult,
 } from './useTargetEffectResolution';
 
@@ -65,8 +67,8 @@ import {
   SPELL_NO_TARGETS_LABELS,
   SPELL_SUMMARY_LABELS,
 } from '../ui/actor/constants';
+import { refuseBrowserRoll } from './applyTimeRolls';
 import { chooseAreaTargets } from './areaTargetChoice';
-import { resolveSelectedAttackTarget } from './attackRollSnapshot';
 import { resolvePublicTargetName, toChatTarget } from './chatTargetNames';
 import {
   buildAttackDamageChatOptions,
@@ -74,7 +76,11 @@ import {
   buildSpeakerChatOptions,
 } from './damageChatMessage';
 import { changeEntityCombatState } from './entityCombatWrite';
-import { pickServerRollIds } from './serverRolls';
+import {
+  buildTextVisibilityOptions,
+  withContextVisibility,
+} from './rollVisibility';
+import { pickServerRollIds, sendExtraRollCards } from './serverRolls';
 import {
   buildSaveDamageDefense,
   createSpellSaveCover,
@@ -83,6 +89,7 @@ import {
   isSaveAbility,
   partPassesTargetGate,
   resolveAttackerIgnoredResistances,
+  resolveContextTarget,
   withPartTargetPayload,
   withSpellActionId,
 } from './spellResolutionShared';
@@ -100,7 +107,9 @@ export function useSpellDamageWithParts() {
   const { openModal } = useModalManager();
 
   const { resolveSavingThrowsForTargets } = useSpellSavingThrows();
-  const { resolveTargetEffects } = useTargetEffectResolution();
+
+  const { collectTargetEffects, resolveEffectSaves } =
+    useTargetEffectResolution();
 
   /**
    * Записывает чистое изменение HP сущности ОДНИМ апдейтом.
@@ -206,11 +215,10 @@ export function useSpellDamageWithParts() {
         // Один и тот же статус не стакается (5e 2024): действует самый сильный
         // по кругу каста, при равной силе — самый недавний; разные складываются.
         const instantiated = effectsToApply.map((effect): ActiveEffect =>
-          withInitializedDuration({
-            ...effect,
-            id: generateId('effect'),
-            origin: 'spell',
-          }),
+          withInitializedDuration(
+            { ...effect, id: generateId('effect'), origin: 'spell' },
+            refuseBrowserRoll,
+          ),
         );
 
         updatedEntity.activeEffects = mergeAppliedEffects(
@@ -359,16 +367,19 @@ export function useSpellDamageWithParts() {
     // эффектами источника
     const { scene, cachedTemplate } = options;
 
-    const context: SpellResolutionContext = {
-      ...withSpellActionId(withPartTargetPayload(rawContext, parts)),
-      // Спасброски области укрываются от её точки начала
-      areaTemplate: cachedTemplate ?? rawContext.areaTemplate,
-    };
+    const context = withContextVisibility(
+      {
+        ...withSpellActionId(withPartTargetPayload(rawContext, parts)),
+        // Спасброски области укрываются от её точки начала
+        areaTemplate: cachedTemplate ?? rawContext.areaTemplate,
+      },
+      chatStore,
+    );
 
     const { spell, spellSaveDC, actors } = context;
 
     // 1. Целевые сущности: заранее выбранные цели, AoE-шаблон или одиночная
-    // цель (`resolveSelectedAttackTarget`)
+    // цель (`resolveContextTarget`)
     const targetEntities: SceneEntity[] = [];
 
     if (options.targetEntities) {
@@ -390,9 +401,7 @@ export function useSpellDamageWithParts() {
         })),
       );
     } else {
-      // Выбранная цель — из сущностей разбора: с эффектами, которые
-      // израсходовал бросок этой атаки
-      const targetEntity = resolveSelectedAttackTarget(actors);
+      const targetEntity = resolveContextTarget(context);
 
       if (targetEntity?.system?.abilities) {
         targetEntities.push(targetEntity);
@@ -517,6 +526,7 @@ export function useSpellDamageWithParts() {
           sourceName: spell.name,
           ...describeSpellSaveSource(spell),
           cover: saveCover(entity.id, saveAbility),
+          visibility: context.visibility,
         })),
       );
 
@@ -853,35 +863,56 @@ export function useSpellDamageWithParts() {
     // 5a. Эффекты целей разбираем ДО первой записи HP: у эффекта бывает свой
     // спасбросок с окном, и его отмена обязана свернуть действие целиком —
     // а уже применённый другим целям урон обратно не отыграть.
-    const targetEffectResults = new Map<string, TargetEffectsResult>();
+    const effectTargets: {
+      input: TargetEffectsInput;
+      save?: SavingThrowResult;
+      effectSaves: EffectSaveResults;
+    }[] = [];
 
-    for (const accumulator of accumulators.values()) {
+    for (const accumulator of [...accumulators.values()]) {
       if (!accumulator.isTarget) {
         continue;
       }
 
-      const targetResult = await resolveTargetEffects(
-        {
-          spell,
-          entity: accumulator.entity,
-          spellSaveDC,
-          casterId: context.casterId,
-          areaTemplate: context.areaTemplate,
-          // Тот же гейт `requiresDamage`, что и у частей самого заклинания
-          damageDealt: gateOpen,
-        },
-        accumulator.save,
-      );
+      const input: TargetEffectsInput = {
+        spell,
+        entity: accumulator.entity,
+        spellSaveDC,
+        casterId: context.casterId,
+        areaTemplate: context.areaTemplate,
+        visibility: context.visibility,
+        // Тот же гейт `requiresDamage`, что и у частей самого заклинания
+        damageDealt: gateOpen,
+      };
+
+      // По очереди: окна спасбросков не открываются пачкой одно поверх другого
+      const effectSaves = await resolveEffectSaves(input);
 
       // Отказ от спасброска эффекта этой цели — цель выбывает целиком
-      if (targetResult === null) {
+      if (effectSaves === null) {
         accumulators.delete(accumulator.entity.id);
 
         continue;
       }
 
-      targetEffectResults.set(accumulator.entity.id, targetResult);
+      effectTargets.push({ input, save: accumulator.save, effectSaves });
     }
+
+    // Урон эффектов всех целей — одной просьбой
+    const targetEffectResults = new Map(
+      await Promise.all(
+        effectTargets.map(
+          async ({
+            input,
+            save,
+            effectSaves,
+          }): Promise<[string, TargetEffectsResult]> => [
+            input.entity.id,
+            await collectTargetEffects(input, save, effectSaves),
+          ],
+        ),
+      ),
+    );
 
     // 6. Применяем по сущности ОДНИМ апдейтом
     const results: SpellTargetResult[] = [];
@@ -1382,11 +1413,24 @@ export function useSpellDamageWithParts() {
           detailedBlocks,
         );
 
-    // Кости частей и урона эффектов: по ним сервер узнаёт в карточке свои
-    const serverRollIds = pickServerRollIds([
+    // Кости частей, урона эффектов и того, что эффекты считают при наложении:
+    // по ним сервер узнаёт в карточке свои
+    const rollCarriers = [
       ...parts,
       ...[...effectDamageByEntity.values()].flat(),
-    ]);
+      ...targetEffectResults.values(),
+    ];
+
+    const serverRollIds = pickServerRollIds(rollCarriers);
+    const visibility = buildTextVisibilityOptions(context.visibility);
+
+    sendExtraRollCards(spell.name, rollCarriers, (content, marks) => {
+      chatStore.sendMessage(content, 'text', undefined, undefined, {
+        ...buildSpeakerChatOptions(context.casterId),
+        ...visibility,
+        ...marks,
+      });
+    });
 
     const chatOptions = dealsDamage
       ? buildCombatChatOptions(context.casterId, standaloneBlocks)
@@ -1416,6 +1460,7 @@ export function useSpellDamageWithParts() {
 
     chatStore.sendMessage(summary, 'text', undefined, undefined, {
       ...chatOptions,
+      ...visibility,
       ...serverRollIds,
     });
   }

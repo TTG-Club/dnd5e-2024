@@ -121,6 +121,7 @@ import { advanceEffectStage, formatEffectStageLabel } from './effectStages.js';
 import {
   isClientAttackRollTrigger,
   isLegacyTrigger,
+  isPlainCarrierTrigger,
   listEffectEventTriggers,
   listEffectListTriggers,
   listTriggerTags,
@@ -144,6 +145,7 @@ import {
   triggerAsksPermission,
   triggerChanceHolds,
   triggerHasVariants,
+  withoutTriggerChance,
 } from './effectTriggerTypes.js';
 import {
   buildTriggerUsageScope,
@@ -185,6 +187,7 @@ import {
   withCombatRound,
   withSceneSight,
 } from './triggerConditions.js';
+import { triggerRollsDice } from './triggerDice.js';
 import { TRIGGER_ASK_CHAT_NOTES } from './triggerPrompt.js';
 import {
   applyDamageToEntity,
@@ -259,6 +262,9 @@ export interface DeferredTurnTrigger extends EffectTriggerSource {
  * @param hold - только проверить лимит и заряд, не тратя их
  * @param collectNote - куда писать, почему срабатывание пропущено; нет —
  *   сообщать некому
+ * @param costRecorded - трата хода уже записана, а запрет на неё проверен до
+ *   записи: сверять его второй раз нельзя — действие запретило бы само себя.
+ *   Реакция раунда при этом считается как обычно: её ведёт лимит, а не запись
  * @returns `true`, если срабатывание выполняется
  */
 export function admitTrigger(
@@ -268,6 +274,7 @@ export function admitTrigger(
   inCombat?: boolean,
   hold = false,
   collectNote?: (note: string) => void,
+  costRecorded = false,
 ): boolean {
   // Порядок проверок — от самой дешёвой отмены к самой дорогой: невыполненное
   // условие не должно тратить ни «раз в ход», ни заряд эффекта
@@ -279,8 +286,9 @@ export function admitTrigger(
     && triggerChanceHolds(source.trigger)
     // Реакцию и бонусное действие под запретом не тратят: срабатывание не
     // выполняется и лимит не расходует
-    && resolveActionCostBlock(entity, source.trigger.cost, [], inCombat)
-      === null;
+    && (costRecorded
+      || resolveActionCostBlock(entity, source.trigger.cost, [], inCombat)
+        === null);
 
   if (!passes) {
     return false;
@@ -3333,6 +3341,8 @@ export interface SelfTriggerAnswer {
   pickIds: ReadonlySet<string>;
   /** Выбранный вариант срабатывания «на выбор» */
   variantId?: string;
+  /** Бросок на шанс не удался: владельца не спрашивали, срабатывания нет */
+  missed?: true;
 }
 
 /**
@@ -3468,6 +3478,13 @@ export interface SelfTriggerOptions {
   answers?: SelfTriggerAnswers;
   /** Куда складывать исходы и строки сводки; нет — они не нужны */
   report?: SelfTriggerReport;
+  /** Трата хода уже записана вызывающим (`costRecorded` у `admitTrigger`) */
+  costRecorded?: boolean;
+  /**
+   * Идёт ли у сущности бой: лимит хода и раунда (и реакция) вне боя не
+   * ограничивает. Нет поля — считается, что идёт
+   */
+  inCombat?: boolean;
 }
 
 /**
@@ -3494,6 +3511,13 @@ export function settleSelfTriggerSources(
     const answered =
       answers !== undefined && triggerAsksPermission(source.trigger);
 
+    const answer = answered ? answers.get(selfTriggerKey(source)) : undefined;
+
+    // Шанс брошен до вопроса и не удался — срабатывания не было вовсе
+    if (answer?.missed) {
+      continue;
+    }
+
     // Вариант выбирает только человек: без вопроса выполнять нечего
     if (!answered && triggerHasVariants(source.trigger)) {
       continue;
@@ -3506,11 +3530,15 @@ export function settleSelfTriggerSources(
     if (
       !admitTrigger(
         entity,
-        source,
+        // Шанс отвеченного решён до вопроса: второй бросок резал бы его вдвое
+        answered
+          ? { ...source, trigger: withoutTriggerChance(source.trigger) }
+          : source,
         withSceneSight(withCombatRound({}, options.combatRound), options.sight),
-        undefined,
+        options.inCombat,
         holds,
         report ? (note) => report.notes.push(note) : undefined,
+        options.costRecorded,
       )
     ) {
       continue;
@@ -3519,11 +3547,7 @@ export function settleSelfTriggerSources(
     let prepared: PreparedTriggerSource | null;
 
     if (answered) {
-      const settled = settleAnsweredTriggerPay(
-        entity,
-        source,
-        answers.get(selfTriggerKey(source)),
-      );
+      const settled = settleAnsweredTriggerPay(entity, source, answer);
 
       // Отменённое срабатывание видно в сводке: молча оно не пропадает
       if (typeof settled === 'string') {
@@ -3539,7 +3563,10 @@ export function settleSelfTriggerSources(
         : settleUnaskedTriggerPay(entity, source);
     }
 
-    if (!prepared || (holds && !takeTriggerAdmission(entity, source))) {
+    if (
+      !prepared
+      || (holds && !takeTriggerAdmission(entity, source, options.inCombat))
+    ) {
       continue;
     }
 
@@ -3695,7 +3722,7 @@ export function listAttackRollSources(
     listEffectEventTriggers(effect, 'attackRoll').filter(
       (trigger) =>
         (trigger.role ?? DEFAULT_TRIGGER_ATTACK_ROLE) === role
-        && isClientAttackRollTrigger(trigger) === (place === 'client'),
+        && isClientAttackRollTrigger(trigger, effect) === (place === 'client'),
     ),
   );
 }
@@ -3737,7 +3764,7 @@ export function runAttackRollTriggers(
     options.sight,
   );
 
-  return runClientCarrierTriggers(
+  return runPlainCarrierTriggers(
     entity,
     listAttackRollSources(entity, role, 'client'),
     eventData,
@@ -3746,18 +3773,18 @@ export function runAttackRollTriggers(
 }
 
 /**
- * Выполняет на клиенте срабатывания поступка носителя: снятие и наложения на
- * нём самом. Общая часть броска атаки и каста. Мутирует сущность.
+ * Выполняет простые срабатывания поступка носителя: снятие и наложения на нём
+ * самом. Общая часть броска атаки и каста. Мутирует сущность.
  *
  * @param entity - носитель
- * @param sources - срабатывания события, которые выполняет клиент
+ * @param sources - срабатывания события
  * @param eventData - что известно о событии
  * @param options - бой и чей ход
  * @param options.inCombat - носитель участвует в идущем бою
  * @param options.activeTurnActorId - чей сейчас ход
  * @returns что изменилось
  */
-function runClientCarrierTriggers(
+function runPlainCarrierTriggers(
   entity: DnDSceneEntity,
   sources: readonly EffectTriggerSource[],
   eventData: TriggerEventData,
@@ -3805,22 +3832,27 @@ export interface SpellCastTriggerOptions extends Pick<
 }
 
 /**
- * Срабатывания «носитель накладывает заклинание», которые выполняет клиент
- * того, кто колдует: снятие и наложения на нём самом. Засада кончается
- * заклинанием с вербальным компонентом, «Невидимость» 2024 — любым.
+ * Срабатывания «носитель накладывает заклинание»: снятие и наложения на нём
+ * самом. Засада кончается заклинанием с вербальным компонентом, «Невидимость»
+ * 2024 — любым. Без случайности их выполняет клиент того, кто колдует; с
+ * шансом или костями — сервер, по событию каста.
  *
  * Срабатывание с уроном, спасброском, вопросом или действиями другим на этом
- * событии не выполняется: сервер о касте не узнаёт.
+ * событии не выполняется.
  *
  * @param entity - заклинатель
- * @returns срабатывания события, которые выполняет клиент
+ * @param place - где выполняется срабатывание
+ * @returns срабатывания события
  */
 export function listSpellCastSources(
   entity: DnDSceneEntity,
+  place: AttackRollTriggerPlace = 'client',
 ): EffectTriggerSource[] {
   return listCarrierEventSources(entity, (effect) =>
     listEffectEventTriggers(effect, 'spellCast').filter(
-      isClientAttackRollTrigger,
+      (trigger) =>
+        isPlainCarrierTrigger(trigger)
+        && triggerRollsDice(trigger, effect) === (place === 'server'),
     ),
   );
 }
@@ -3830,15 +3862,17 @@ export function listSpellCastSources(
  *
  * @param entity - заклинатель
  * @param options - заклинание, бой и чей ход
+ * @param place - где выполняется срабатывание
  * @returns что изменилось
  */
 export function runSpellCastTriggers(
   entity: DnDSceneEntity,
   options: SpellCastTriggerOptions,
+  place: AttackRollTriggerPlace = 'client',
 ): AttackRollTriggersResult {
-  return runClientCarrierTriggers(
+  return runPlainCarrierTriggers(
     entity,
-    listSpellCastSources(entity),
+    listSpellCastSources(entity, place),
     withActiveTurn(
       withCombatRound({ spell: options.spell }, options.combatRound),
       options.activeTurnActorId,

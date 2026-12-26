@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import { describe, it } from 'vitest';
 
+import { loadClientModules } from './helpers/clientModules.mjs';
 import {
   createActor,
   createCreature,
@@ -235,5 +236,82 @@ describe('провал в успех: броски сервера', () => {
     );
 
     assert.equal(engine.shouldRequestEffectSave(creature, undefined), false);
+  });
+});
+
+describe('провал в успех: видимость строки', () => {
+  const HIDDEN = { isGmOnlyRoll: true, isPrivateRoll: false };
+  const PUBLIC = { isGmOnlyRoll: false, isPrivateRoll: false };
+
+  /**
+   * Предлагает превратить провал босса в успех; на вопрос отвечают «да».
+   *
+   * @param {object} visibility - кому виден каст
+   * @param {boolean} controls - управляет ли боссом нажавший
+   * @returns {Promise<object>} сообщения чата и запросы ведущему
+   */
+  async function offer(visibility, controls) {
+    const messages = [];
+    const requests = [];
+
+    const { offerSaveOverride } = await loadClientModules(
+      "export * from './src/client/composables/saveOverrideOffer.ts';",
+      {
+        '/stores/chatStore': {
+          useChatStore: () => ({
+            sendMessage: (_text, _type, _rollData, _cardData, options) =>
+              messages.push(options),
+          }),
+        },
+        'useModalManager': {
+          useModalManager: () => ({
+            openModal: (_name, props) => {
+              props.onAnswer(engine.SAVE_OVERRIDE_ACCEPT);
+
+              return 'modal';
+            },
+          }),
+        },
+        'rollRequestService': {
+          getRollRequestService: () => ({
+            request: ({ payload }) => {
+              requests.push(payload);
+
+              return Promise.resolve({ status: 'declined' });
+            },
+          }),
+        },
+        './entityCombatWrite': { changeEntityCombatState: () => {} },
+        './entitySheetWrite': { changeEntitySheet: () => {} },
+        './gmApprovalRequest': {
+          controlsEntityAsUser: () => controls,
+          isGameMasterUser: () => true,
+        },
+      },
+    );
+
+    await offerSaveOverride(
+      { entity: boss(), ability: 'wisdom', visibility },
+      { passed: false, total: 5 },
+    );
+
+    return { messages, requests };
+  }
+
+  it('у скрытого каста строку видят только мастера, у открытого — все', async () => {
+    assert.deepEqual((await offer(HIDDEN, true)).messages, [{ gmOnly: true }]);
+    assert.deepEqual((await offer(PUBLIC, true)).messages, [{}]);
+  });
+
+  it('ведущего просят скрыть строку: ресурс списывает и пишет в чат он', async () => {
+    const [hidden] = (await offer(HIDDEN, false)).requests;
+    const [open] = (await offer(PUBLIC, false)).requests;
+
+    assert.equal(engine.parseSaveOverrideRequestPayload(hidden).hidden, true);
+
+    assert.equal(
+      engine.parseSaveOverrideRequestPayload(open).hidden,
+      undefined,
+    );
   });
 });

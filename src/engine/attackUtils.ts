@@ -632,7 +632,7 @@ export interface PerformAttackResult {
  * @param attackRoll - бросок попадания
  * @returns исход попадания
  */
-function resolveTwoStageAttackResult(
+export function resolveTwoStageAttackResult(
   params: PerformAttackParams,
   attackRoll: DiceRollData,
 ): AttackResult {

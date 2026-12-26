@@ -1,11 +1,14 @@
 /**
  * События правил, которые случаются на клиенте и уходят на сервер ядром
- * (`system:client-event`): «прервать концентрацию», бросок атаки, кнопка «При
- * действии» с действиями другим. Форма одна
- * на клиент и сервер; сервер проверяет её Zod-ом — событие пришло по сети.
+ * (`system:client-event`): «прервать концентрацию», бросок атаки, каст, кнопка
+ * «При действии», включение эффекта и отдых, чьи срабатывания бросают кости.
+ * Форма одна на клиент и сервер; сервер проверяет её Zod-ом — событие пришло
+ * по сети.
  */
 
 import type { AttackRollMode } from './attackUtils.js';
+import type { SelfTriggerAnswers } from './effectTriggerRunner.js';
+import type { RestType } from './restEngine.js';
 import type { TriggerAttackKind } from './triggerConditions.js';
 import type { AbilityType } from './types.js';
 
@@ -14,6 +17,21 @@ import { z } from 'zod';
 import { ATTACK_ROLL_MODES } from './attackUtils.js';
 import { isAbilityType } from './consts.js';
 import { TRIGGER_ATTACK_KINDS } from './triggerConditions.js';
+
+/** Самый длинный ключ внутри события: срабатывание, вариант, платёж */
+const MAX_EVENT_KEY_LENGTH = 300;
+
+/** Сколько вариантов цены выбирают за один раз */
+const MAX_EVENT_PAY_PICKS = 32;
+
+/** Сколько ответов владельца несёт одно событие отдыха */
+const MAX_REST_ANSWERS = 64;
+
+/** Ключ внутри события */
+const EventKeySchema = z.string().min(1).max(MAX_EVENT_KEY_LENGTH);
+
+/** Выбранные варианты цены */
+const PayPicksSchema = z.array(EventKeySchema).max(MAX_EVENT_PAY_PICKS);
 
 /** Сколько кастов заканчивает одно событие */
 const MAX_EVENT_CAST_IDS = 16;
@@ -79,7 +97,7 @@ const MAX_ACTION_TARGETS = 64;
 
 /**
  * Zod-схема события «нажата кнопка „При действии“»: сервер выполнит её
- * срабатывания, чьи действия достаются другим.
+ * срабатывания — на самом носителе либо те, чьи действия достаются другим.
  */
 const EffectActionEventSchema = z.object({
   type: z.literal('effectAction'),
@@ -90,6 +108,56 @@ const EffectActionEventSchema = z.object({
    * нет, и получатели считаются по радиусу от фишки носителя
    */
   targetIds: z.array(z.string().min(1)).max(MAX_ACTION_TARGETS).optional(),
+  /**
+   * Срабатывания на самом носителе. Уходят отдельным событием раньше
+   * остальных: шаблон для других ещё ставят, а своё уже случилось
+   */
+  own: z.literal(true).optional(),
+  /** Чем владелец платит за срабатывание на себе; нет — выбора не было */
+  payPickIds: PayPicksSchema.optional(),
+});
+
+/**
+ * Zod-схема события «эффект включили»: сервер бросит кости его срабатываний
+ * «при включении». Само включение к этому времени уже записано.
+ */
+const EffectActivatedEventSchema = z.object({
+  type: z.literal('effectActivated'),
+  entityId: z.string().min(1),
+  effectId: z.string().min(1),
+  /** Предмет, чей эффект включили; нет — эффект лежит на самой сущности */
+  itemId: z.string().min(1).optional(),
+});
+
+/**
+ * Zod-схема события «отдых записан»: сервер бросит кости срабатываний «после
+ * отдыха». Согласие и выбор цены владелец дал заранее.
+ */
+const RestEventSchema = z.object({
+  type: z.literal('rest'),
+  entityId: z.string().min(1),
+  restType: z.enum(['short', 'long']),
+  answers: z
+    .array(
+      z.object({
+        key: EventKeySchema,
+        pickIds: PayPicksSchema,
+        variantId: EventKeySchema.optional(),
+        missed: z.literal(true).optional(),
+      }),
+    )
+    .max(MAX_REST_ANSWERS),
+});
+
+/**
+ * Zod-схема события «носитель наложил заклинание»: сервер выполнит его
+ * срабатывания каста с шансом и костями.
+ */
+const SpellCastEventSchema = z.object({
+  type: z.literal('spellCast'),
+  casterId: z.string().min(1),
+  /** У заклинания был вербальный компонент */
+  verbal: z.boolean(),
 });
 
 /** Zod-схема события правил от клиента */
@@ -97,6 +165,9 @@ const SystemClientEventSchema = z.discriminatedUnion('type', [
   EndCastsEventSchema,
   AttackRollEventSchema,
   EffectActionEventSchema,
+  EffectActivatedEventSchema,
+  RestEventSchema,
+  SpellCastEventSchema,
 ]);
 
 /** Событие правил от клиента */
@@ -200,4 +271,91 @@ export function buildEffectActionEvent(
     effectId,
     ...(targetIds ? { targetIds: [...targetIds] } : {}),
   };
+}
+
+/**
+ * Событие «нажата кнопка „При действии“» для срабатываний на самом носителе:
+ * кости урона, лечения, спасброска и шанса бросает сервер.
+ *
+ * @param entityId - носитель эффекта
+ * @param effectId - эффект с кнопкой
+ * @param payPickIds - выбранные варианты цены; нет — выбора не было
+ * @returns событие для `system:client-event`
+ */
+export function buildOwnEffectActionEvent(
+  entityId: string,
+  effectId: string,
+  payPickIds?: ReadonlySet<string>,
+): SystemClientEvent {
+  return {
+    type: 'effectAction',
+    entityId,
+    effectId,
+    own: true,
+    ...(payPickIds ? { payPickIds: [...payPickIds] } : {}),
+  };
+}
+
+/**
+ * Событие «эффект включили»: сервер выполнит его срабатывания «при включении».
+ *
+ * @param entityId - носитель
+ * @param effectId - включённый эффект
+ * @param itemId - предмет, чей эффект включили; нет — эффект самой сущности
+ * @returns событие для `system:client-event`
+ */
+export function buildEffectActivatedEvent(
+  entityId: string,
+  effectId: string,
+  itemId?: string,
+): SystemClientEvent {
+  return {
+    type: 'effectActivated',
+    entityId,
+    effectId,
+    ...(itemId === undefined ? {} : { itemId }),
+  };
+}
+
+/**
+ * Событие «отдых записан»: сервер выполнит срабатывания «после отдыха».
+ *
+ * @param entityId - кто отдохнул
+ * @param restType - вид отдыха
+ * @param answers - ответы владельца на вопросы срабатываний
+ * @returns событие для `system:client-event`
+ */
+export function buildRestEvent(
+  entityId: string,
+  restType: RestType,
+  answers: SelfTriggerAnswers,
+): SystemClientEvent {
+  return {
+    type: 'rest',
+    entityId,
+    restType,
+    answers: [...answers].map(([key, answer]) => ({
+      key,
+      pickIds: [...answer.pickIds],
+      ...(answer.variantId === undefined
+        ? {}
+        : { variantId: answer.variantId }),
+      ...(answer.missed ? { missed: true } : {}),
+    })),
+  };
+}
+
+/**
+ * Событие «носитель наложил заклинание»: сервер выполнит срабатывания каста с
+ * шансом и костями.
+ *
+ * @param casterId - заклинатель
+ * @param verbal - был ли вербальный компонент
+ * @returns событие для `system:client-event`
+ */
+export function buildSpellCastEvent(
+  casterId: string,
+  verbal: boolean,
+): SystemClientEvent {
+  return { type: 'spellCast', casterId, verbal };
 }

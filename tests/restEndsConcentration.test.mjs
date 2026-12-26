@@ -101,6 +101,8 @@ describe('отдых листа', () => {
       resolvePublicEntityName: (entity) => entity.name,
       resolveClientSceneSight: () => undefined,
       REST_TRIGGER_SUMMARY_LABEL: '',
+      // Срабатываний с костями у фикстур нет
+      restTriggersRollDice: () => false,
     });
 
     return { runRest, steps };

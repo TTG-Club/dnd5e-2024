@@ -78,6 +78,7 @@ export const AURA_CONDITION_DROPPED_FIELDS = [
   'activation',
   'pay',
   'paid',
+  'activationSettled',
   'castId',
   'castLevel',
   'conditionLocked',

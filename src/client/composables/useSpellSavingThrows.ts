@@ -17,6 +17,7 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { CheckRollResult } from '../ui/actor/diceRollTypes';
+import type { RollVisibilitySwitches } from './rollVisibility';
 import type { SaveRequestMissReason } from './saveRequestMiss';
 import type { SaveWindowOrigin } from './saveWindowClose';
 import type { ActorSaveInfo } from './spellResolutionShared';
@@ -54,14 +55,23 @@ import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
 import { openDiceRollWindow } from './diceRollWindow';
 import { isGameMasterUser } from './gmApprovalRequest';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
-import { readRollVisibility, withRollVisibility } from './rollVisibility';
+import {
+  buildTextVisibilityOptions,
+  readRollVisibility,
+  toRollVisibilityChoice,
+  withRollVisibility,
+} from './rollVisibility';
 import { offerSaveOverride } from './saveOverrideOffer';
 import {
   formatSaveMissLine,
   resolveSaveRequestOutcomeStep,
 } from './saveRequestMiss';
 import { resolveSaveWindowCloseMeaning } from './saveWindowClose';
-import { rollOnServer } from './serverRolls';
+import {
+  reportRollFailure,
+  retryRefusedRoll,
+  rollOnServer,
+} from './serverRolls';
 import {
   determineRollMode,
   formatForcedSaveLine,
@@ -131,6 +141,11 @@ export interface SavingThrowTarget extends SaveSourceTraits {
    * инициатор — он знает точку, откуда бьют; в запросе едет готовым
    */
   cover?: GrantedCover;
+  /**
+   * Кому виден каст, навязавший спасбросок: свой бросок цели и строки о ней
+   * видны тем же. Нет — как стоят переключатели чата
+   */
+  visibility?: RollVisibilitySwitches;
 }
 
 /**
@@ -513,6 +528,9 @@ export function useSpellSavingThrows() {
         autoFail: info.autoFail,
         allowWilling: target.allowWilling === true,
         targetDc: target.dc,
+        ...(target.visibility
+          ? { initialRollVisibility: toRollVisibilityChoice(target.visibility) }
+          : {}),
         evaluateBonusRollFormulas: info.evaluateBonusRollFormulas,
         onCheckRoll: (result: CheckRollResult) => {
           if (result.forced) {
@@ -551,18 +569,20 @@ export function useSpellSavingThrows() {
   }
 
   /**
-   * Бросает спасбросок за цель автоматически и пишет бросок в чат. Видимость
-   * броска — та, что была при вызове: кубики бросает сервер, и за это время
-   * переключатели чата могли вернуться на место.
+   * Бросает спасбросок за цель автоматически и пишет бросок в чат. Видимость —
+   * как у каста, навязавшего спасбросок, а без неё та, что была при вызове:
+   * кубики бросает сервер, и за это время переключатели чата могли вернуться
+   * на место. Отказанный бросок повторяется сам: за действие уже заплачено.
    *
    * @param target - цель спасброска
    * @returns результат спасброска
+   * @throws RollRefusedError - сервер отказал и после повторов
    */
   async function rollSavingThrow(
     target: SavingThrowTarget,
   ): Promise<SavingThrowResult> {
     const info = resolveTargetSaveInfo(target);
-    const visibility = readRollVisibility(chatStore);
+    const visibility = target.visibility ?? readRollVisibility(chatStore);
 
     if (info.autoFail) {
       return {
@@ -574,7 +594,11 @@ export function useSpellSavingThrows() {
     }
 
     const formula = buildSavingThrowFormula(info);
-    const rollData = await rollOnServer(formula, formatTargetRollLabel(target));
+
+    const rollData = await retryRefusedRoll(() =>
+      rollOnServer(formula, formatTargetRollLabel(target)),
+    );
+
     const total = rollData.total;
 
     const result = buildSavingThrowResult(
@@ -598,6 +622,26 @@ export function useSpellSavingThrows() {
   }
 
   /**
+   * То же, но сбой броска — исход одной цели, а не всей пачки: цель выпадает
+   * из урона и эффектов, и чат говорит почему.
+   *
+   * @param target - цель спасброска
+   * @returns результат либо `null`, если бросить не вышло
+   */
+  async function rollSavingThrowOrMiss(
+    target: SavingThrowTarget,
+  ): Promise<SavingThrowResult | null> {
+    try {
+      return await rollSavingThrow(target);
+    } catch (error) {
+      reportRollFailure(error, SAVING_THROW_LOG_PREFIX);
+      postSaveMissed(target, 'rejected');
+
+      return null;
+    }
+  }
+
+  /**
    * Запрашивает ручной бросок спасброска через DiceRollModal У СЕБЯ.
    *
    * Окно можно закрыть, не бросив, — тогда промис отдаёт `null`. Это НЕ провал
@@ -613,7 +657,7 @@ export function useSpellSavingThrows() {
     return new Promise((resolve) => {
       /** Отказ от спасброска этой цели: строка в чат, цепочка по ней — нет */
       const decline = (): void => {
-        postSaveDeclined(target.entity);
+        postSaveDeclined(target);
         resolve(null);
       };
 
@@ -630,12 +674,28 @@ export function useSpellSavingThrows() {
    * Пишет в чат строку об отказе от спасброска цели — одну на цель. Имя —
    * публичное: скрытое имя существа в чат не уходит.
    *
-   * @param entity - цель, от спасброска которой отказались
+   * @param target - цель, от спасброска которой отказались
    */
-  function postSaveDeclined(entity: SceneEntity): void {
+  function postSaveDeclined(target: SavingThrowTarget): void {
+    postTargetLine(
+      target,
+      formatSaveDeclinedLine(resolvePublicEntityName(target.entity)),
+    );
+  }
+
+  /**
+   * Пишет в чат строку о цели — тем, кому виден сам каст.
+   *
+   * @param target - цель спасброска
+   * @param line - строка
+   */
+  function postTargetLine(target: SavingThrowTarget, line: string): void {
     chatStore.sendMessage(
-      formatSaveDeclinedLine(resolvePublicEntityName(entity)),
+      line,
       'text',
+      undefined,
+      undefined,
+      target.visibility ? buildTextVisibilityOptions(target.visibility) : {},
     );
   }
 
@@ -649,7 +709,7 @@ export function useSpellSavingThrows() {
     target: SavingThrowTarget,
   ): Promise<SavingThrowResult | null> {
     const result = resolveAutoSaves(target.entity)
-      ? await rollSavingThrow(target)
+      ? await rollSavingThrowOrMiss(target)
       : await requestManualSavingThrow(target);
 
     // Провал можно превратить в успех («Легендарное сопротивление») — до того,
@@ -693,16 +753,16 @@ export function useSpellSavingThrows() {
    * цель, с публичным именем. Цепочка по цели прерывается (ни урона, ни
    * эффектов), и чат говорит почему.
    *
-   * @param entity - цель
+   * @param target - цель
    * @param reason - почему результата нет
    */
   function postSaveMissed(
-    entity: SceneEntity,
+    target: SavingThrowTarget,
     reason: SaveRequestMissReason,
   ): void {
-    chatStore.sendMessage(
-      formatSaveMissLine(resolvePublicEntityName(entity), reason),
-      'text',
+    postTargetLine(
+      target,
+      formatSaveMissLine(resolvePublicEntityName(target.entity), reason),
     );
   }
 
@@ -743,7 +803,7 @@ export function useSpellSavingThrows() {
     }
 
     if (next.step === 'miss') {
-      postSaveMissed(target.entity, next.reason);
+      postSaveMissed(target, next.reason);
 
       return Promise.resolve(null);
     }
@@ -751,7 +811,7 @@ export function useSpellSavingThrows() {
     // Адресат отказался от спасброска этой цели: с ней ничего не
     // происходит, строка об отказе — своя; остальные цели — своим чередом
     if (isSavingThrowDeclinedAnswer(next.answer)) {
-      postSaveDeclined(target.entity);
+      postSaveDeclined(target);
 
       return Promise.resolve(null);
     }
@@ -766,7 +826,7 @@ export function useSpellSavingThrows() {
         next.answer,
       );
 
-      postSaveMissed(target.entity, 'unreadable');
+      postSaveMissed(target, 'unreadable');
     }
 
     return Promise.resolve(result);
@@ -803,7 +863,8 @@ export function useSpellSavingThrows() {
    * уходит в чат сразу), затем окна по одному.
    *
    * @param targets - цели спасброска (по одной записи на сущность)
-   * @returns карта «id сущности → результат»; `null` — бросок отменили
+   * @returns карта «id сущности → результат»; `null` — бросок отменили или
+   *   сервер его не бросил: у каждой цели свой исход
    */
   async function resolveSavingThrowsForTargets(
     targets: readonly SavingThrowTarget[],
@@ -854,13 +915,15 @@ export function useSpellSavingThrows() {
     // Авто-броски уходят на сервер одной просьбой; вопросы о «Легендарном
     // сопротивлении» после них — по одному
     const autoResults = await Promise.all(
-      autoTargets.map((target) => rollSavingThrow(target)),
+      autoTargets.map((target) => rollSavingThrowOrMiss(target)),
     );
 
     for (const [index, target] of autoTargets.entries()) {
+      const result = autoResults[index];
+
       results.set(
         target.entity.id,
-        await offerSaveOverride(target, autoResults[index]),
+        result ? await offerSaveOverride(target, result) : null,
       );
     }
 
@@ -889,6 +952,7 @@ export function useSpellSavingThrows() {
     postSaveDeclined,
     openSavingThrowModal,
     rollSavingThrow,
+    rollSavingThrowOrMiss,
     resolveSavingThrowForTarget,
     resolveSavingThrowsForTargets,
   };

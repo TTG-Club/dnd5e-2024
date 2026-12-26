@@ -44,6 +44,7 @@ import {
   readRequestedCheckAnswer,
   rollRequestedCheck,
 } from './requestedCheckRoll';
+import { reportRollFailure } from './serverRolls';
 import { resolveCheckRollSetup } from './skillCheckRoll';
 import { useSpellSavingThrows } from './useSpellSavingThrows';
 import { useWorldEntities } from './useWorldEntities';
@@ -128,14 +129,21 @@ function formatRequestTitle(input: GmRollRequestInput): string {
  *
  * @param entity - кто бросает
  * @param payload - что проверяют
- * @returns результат или `null`, если окно закрыли, не бросив
+ * @returns результат или `null`, если окно закрыли, не бросив, либо сервер
+ *   бросать отказался: отказ по одному не срывает ответы остальных
  */
-function resolveCheckLocally(
+async function resolveCheckLocally(
   entity: DnDSceneEntity,
   payload: AbilityCheckRequestPayload,
 ): Promise<SavingThrowResult | null> {
   if (isCreatureEntity(entity)) {
-    return rollRequestedCheck(entity, payload);
+    try {
+      return await rollRequestedCheck(entity, payload);
+    } catch (error) {
+      reportRollFailure(error, GM_ROLL_REQUEST_LOG_PREFIX);
+
+      return null;
+    }
   }
 
   return new Promise((resolve) => {
@@ -223,6 +231,8 @@ function resolveCheckOutcome(
 /**
  * Разрешает проверку у всех выбранных сущностей. Запросы игрокам уходят одной
  * пачкой до своих бросков: игроки бросают, пока мастер занят своими окнами.
+ * Существа мастера бросают разом — одной просьбой к серверу, — окна
+ * персонажей открываются по одному.
  *
  * @param entities - кто бросает (без повторов)
  * @param payload - что проверяют
@@ -248,8 +258,20 @@ async function resolveChecks(
         )
       : null;
 
+  const creatures = ownEntities.filter(isCreatureEntity);
+
+  const creatureResults = await Promise.all(
+    creatures.map((entity) => resolveCheckLocally(entity, payload)),
+  );
+
+  for (const [index, entity] of creatures.entries()) {
+    results.set(entity.id, creatureResults[index]);
+  }
+
   for (const entity of ownEntities) {
-    results.set(entity.id, await resolveCheckLocally(entity, payload));
+    if (!results.has(entity.id)) {
+      results.set(entity.id, await resolveCheckLocally(entity, payload));
+    }
   }
 
   if (foreignOutcomes) {

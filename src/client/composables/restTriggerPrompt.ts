@@ -7,6 +7,10 @@
  * списание → действия. Вопрос задаёт плашка стола: отдыхает тот, кто нажал
  * кнопку на своём листе. Что срабатывания сделали и какие из них отменены
  * (отказ, цена не по карману) — уходит строкой в чат.
+ *
+ * Кости бросает сервер. Шанс срабатывания с вопросом клиент просит бросить до
+ * вопроса, а сами срабатывания с костями сервер выполняет по событию «отдых
+ * записан» — с ответами владельца.
  */
 
 import type {
@@ -17,20 +21,33 @@ import type {
   RestTriggerOptions,
   RestType,
   SelfTriggerReport,
+  TriggerChanceRoller,
 } from '@vtt/shared/system/dnd.js';
+
+import type { ServerFormulaRoll } from './serverDice';
 
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
 import {
   askRestTriggers,
+  buildRestEvent,
   listRestEndedCastIds,
   resolvePublicEntityName,
   REST_TRIGGER_SUMMARY_LABEL,
+  restTriggersRollDice,
+  triggerChanceHolds,
 } from '@vtt/shared/system/dnd.js';
 
-import { EFFECT_QUESTION_PROMPT_MODAL } from '../ui/effect/constants';
+import {
+  EFFECT_QUESTION_PROMPT_MODAL,
+  TRIGGER_CHANCE_CHAT_LABELS,
+} from '../ui/effect/constants';
 import { sendSelfTriggerReport } from './effectPayChoice';
+import { refuseWhilePaused } from './pauseLock';
 import { resolveClientSceneSight } from './sceneSightFacts';
+import { rollPercentOnServer } from './serverDice';
+import { pickServerRollIds, retryRefusedRoll } from './serverRolls';
 import { requestEndCasts, waitForCastsEnded } from './spellCasts';
+import { emitSystemClientEvent } from './systemClientEvents';
 
 /**
  * Вопрос срабатывания плашкой стола. Закрытая плашка — отказ.
@@ -72,33 +89,77 @@ const askOnTable: EffectPromptAsker = (payload) =>
  *   хитов короткого отдыха)
  * @param restType - тип отдыха
  * @param options - параметры долгого отдыха: от них зависит, что вернётся
- * @param apply - применение отдыха с ответами и сбором сводки
+ * @param apply - применение отдыха с ответами и сбором сводки; отвечает,
+ *   записан ли отдых: лист могли закрыть, пока владелец отвечал
  */
 export async function runRestWithTriggers(
   entity: DnDActor | DnDCreature,
   restType: RestType,
   options: LongRestOptions,
-  apply: (triggerOptions: RestTriggerOptions) => void,
+  apply: (triggerOptions: RestTriggerOptions) => boolean,
 ): Promise<void> {
+  const rollsDice = restTriggersRollDice(entity, restType, options);
+
+  // Срабатывания с костями выполняет сервер, а на паузе он событий не
+  // принимает: отдых ждёт, иначе они молча пропали бы
+  if (rollsDice && refuseWhilePaused()) {
+    return;
+  }
+
   const endedCastIds = listRestEndedCastIds(entity.activeEffects, restType);
 
   requestEndCasts(entity.id, endedCastIds);
   await waitForCastsEnded(entity.id, endedCastIds);
+
+  const triggerReport: SelfTriggerReport = { notes: [], results: [] };
+  const chanceRolls: ServerFormulaRoll[] = [];
+
+  /**
+   * Бросок на шанс: исход пишется в сводку, каким бы он ни был.
+   *
+   * @param source - срабатывание с источником
+   * @returns `true`, если срабатывание состоится
+   */
+  const rollChance: TriggerChanceRoller = async (source) => {
+    const { name } = source.effect;
+
+    // Концентрация уже закончена: отказ сервера не должен бросить отдых на
+    // полпути
+    const chance = await retryRefusedRoll(() => rollPercentOnServer(name));
+    const holds = triggerChanceHolds(source.trigger, chance.random);
+
+    chanceRolls.push(chance);
+
+    triggerReport.notes.push(
+      `${name}${TRIGGER_CHANCE_CHAT_LABELS.prefix}${source.trigger.chancePercent ?? 0}${TRIGGER_CHANCE_CHAT_LABELS.middle}${chance.total}${holds ? TRIGGER_CHANCE_CHAT_LABELS.holds : TRIGGER_CHANCE_CHAT_LABELS.missed}`,
+    );
+
+    return holds;
+  };
 
   const triggerAnswers = await askRestTriggers(
     entity,
     restType,
     askOnTable,
     options,
+    rollChance,
   );
 
-  const triggerReport: SelfTriggerReport = { notes: [], results: [] };
-
-  apply({ triggerAnswers, triggerReport, sight: resolveClientSceneSight() });
+  const isApplied = apply({
+    triggerAnswers,
+    triggerReport,
+    sight: resolveClientSceneSight(),
+    deferTriggers: rollsDice,
+  });
 
   sendSelfTriggerReport(
     resolvePublicEntityName(entity),
     triggerReport,
     REST_TRIGGER_SUMMARY_LABEL,
+    pickServerRollIds(chanceRolls),
   );
+
+  if (isApplied && rollsDice) {
+    emitSystemClientEvent(buildRestEvent(entity.id, restType, triggerAnswers));
+  }
 }

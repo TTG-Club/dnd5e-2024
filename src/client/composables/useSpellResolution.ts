@@ -33,6 +33,7 @@ import type {
 
 import type { CoverChoice } from '../ui/actor/diceRollTypes';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
+import type { ServerRollCarrier } from './serverRolls';
 import type {
   AoeContext,
   RolledSpellDamagePart,
@@ -40,7 +41,10 @@ import type {
   SpellResolutionContext,
   SpellTargetResult,
 } from './spellResolutionShared';
-import type { EffectSaveResults } from './useTargetEffectResolution';
+import type {
+  EffectSaveResults,
+  TargetEffectsResult,
+} from './useTargetEffectResolution';
 
 import { useChatStore } from '@/stores/chatStore';
 import { useDiceRollerStore } from '@/stores/diceRollerStore';
@@ -74,6 +78,7 @@ import {
   isEntityHpShownToPlayers,
   isSpellRoll,
   limitEntityHealing,
+  listPartDamageTypeChoices,
   mergeAppliedEffects,
   pickLandedEffects,
   pickRowTarget,
@@ -102,19 +107,30 @@ import {
   SPELL_NO_TARGETS_LABELS,
   SPELL_SUMMARY_LABELS,
 } from '../ui/actor/constants';
+import { refuseBrowserRoll } from './applyTimeRolls';
 import { resolveAreaTargets } from './areaTargetChoice';
-import {
-  resolveSelectedAttackTarget,
-  withAttackHeldEffects,
-} from './attackRollSnapshot';
+import { withAttackHeldEffects } from './attackRollSnapshot';
 import { resolvePublicTargetName, toChatTarget } from './chatTargetNames';
 import {
   buildCombatChatOptions,
   buildSpeakerChatOptions,
 } from './damageChatMessage';
+import { rollPaidDamageTypeChoices } from './damageTypeChoice';
 import { changeEntityCombatState } from './entityCombatWrite';
+import {
+  buildTextVisibilityOptions,
+  withContextVisibility,
+  withRollVisibility,
+} from './rollVisibility';
 import { resolveAttackCover, resolveClientSceneCover } from './sceneCover';
-import { pickServerRollIds, rollOnServer, runRollAction } from './serverRolls';
+import {
+  pickServerRollIds,
+  reportRollFailure,
+  retryRefusedRoll,
+  rollOnServer,
+  runRollAction,
+  sendExtraRollCards,
+} from './serverRolls';
 import {
   buildSaveDamageDefense,
   createSpellSaveCover,
@@ -124,6 +140,7 @@ import {
   isSaveAbility,
   partPassesTargetGate,
   resolveAttackerIgnoredResistances,
+  resolveContextTarget,
   withSpellActionId,
 } from './spellResolutionShared';
 import { settleCoverChoice } from './useAttackCover';
@@ -276,6 +293,47 @@ function spellSummaryChatOptions(
       };
 }
 
+/** Лог-префикс разбора целей */
+const RESOLUTION_LOG_PREFIX = '[SpellResolution] Ошибка обработки цели:';
+
+/** Контекст разбора с запомненной видимостью каста */
+type ResolutionContext = ReturnType<
+  typeof withContextVisibility<SpellResolutionContext>
+>;
+
+/** Цель, чьи кубики уже брошены: осталось только применить */
+interface PreparedTarget {
+  entity: DnDSceneEntity;
+  context: ResolutionContext;
+  /** Урон или лечение после спасброска цели */
+  amount: number;
+  saveResult?: SavingThrowResult;
+  /** Эффекты «на цель» и их урон */
+  targetEffects: TargetEffectsResult;
+  /** Бонус-части урона от эффектов заклинателя (снарядный путь) */
+  bonusParts: RolledSpellDamagePart[];
+  /** По цели попали критом (снарядный путь) */
+  critical: boolean;
+}
+
+/** Что показать в сводке, кроме итогов целей */
+interface SummaryDetails {
+  /** Строки разбивки бонус-частей урона от эффектов */
+  bonusPartLines?: string[];
+  /** Чем объяснить пустой результат */
+  emptyReason?: string;
+  /** Броски каста, которых нет в итогах целей: урон снарядов */
+  rolls?: readonly (DiceRollData | undefined)[];
+}
+
+/** Ничего на цель не легло */
+const NO_TARGET_EFFECTS: TargetEffectsResult = {
+  effects: [],
+  bonusDamage: 0,
+  defenseOutcome: 'normal',
+  damageLines: [],
+};
+
 /** Луч серии атак до броска: чем и против чего */
 interface SeriesBeam {
   attackFormula: string;
@@ -296,6 +354,95 @@ interface SeriesHit {
 }
 
 /**
+ * Бросает бонус-части урона от эффектов. Тип на выбор здесь не спросить (окно
+ * уже закрыто) — он выпадает, но часть не остаётся без типа.
+ *
+ * @param parts - бонус-части
+ * @param label - чем действуют
+ * @returns части с решённым типом и кости типов
+ */
+async function settleBonusPartTypes(
+  parts: readonly SpellDamagePartInput[],
+  label: string,
+): Promise<{ parts: SpellDamagePartInput[]; rolls: DiceRollData[] }> {
+  const types = await rollPaidDamageTypeChoices(
+    listPartDamageTypeChoices(parts),
+    label,
+  );
+
+  return {
+    parts: settleDamageTypeChoices(parts, types.picks),
+    rolls: types.rolls,
+  };
+}
+
+/**
+ * Брошенная бонус-часть урона для применения к цели.
+ *
+ * @param part - бонус-часть с решённым типом
+ * @param formula - брошенная формула
+ * @param rollData - бросок
+ * @returns брошенная часть
+ */
+function buildRolledBonusPart(
+  part: SpellDamagePartInput,
+  formula: string,
+  rollData: DiceRollData,
+): RolledSpellDamagePart {
+  return {
+    amount: rollData.total,
+    formula,
+    values: rollData.dice.flatMap((group) => group.values),
+    type: part.type,
+    isHealing: false,
+    target: 'selected',
+    requiresDamage: false,
+    targetGate: part.targetGate,
+    targetTypeGate: part.targetTypeGate,
+    targetStatusGate: part.targetStatusGate,
+  };
+}
+
+/**
+ * Бросок каста после расхода ячейки: отказ сервера его не теряет.
+ *
+ * @param formula - формула
+ * @param label - чем действуют
+ * @returns бросок
+ */
+function rollPaidFormula(
+  formula: string,
+  label: string,
+): Promise<DiceRollData> {
+  return retryRefusedRoll(() => rollOnServer(formula, label));
+}
+
+/**
+ * Показывает кубики урона всех снарядов одной общей 3D-анимацией.
+ *
+ * @param label - чем действуют
+ * @param formula - формула одного снаряда
+ * @param rolls - броски урона снарядов и бонус-частей
+ */
+function animateProjectileDamage(
+  label: string,
+  formula: string,
+  rolls: readonly DiceRollData[],
+): void {
+  const dice: DiceGroupResult[] = rolls.flatMap((roll) => roll.dice);
+
+  if (dice.length > 0) {
+    useDiceRollerStore().animateRoll({
+      formula,
+      total: rolls.reduce((sum, roll) => sum + roll.total, 0),
+      dice,
+      details: '',
+      label,
+    });
+  }
+}
+
+/**
  * Композабл для обработки результатов заклинания.
  *
  * Использование:
@@ -308,8 +455,11 @@ interface SeriesHit {
 export function useSpellResolution() {
   const chatStore = useChatStore();
 
-  const { isRemoteRollTarget, resolveSavingThrowsForTargets, rollSavingThrow } =
-    useSpellSavingThrows();
+  const {
+    isRemoteRollTarget,
+    resolveSavingThrowsForTargets,
+    rollSavingThrowOrMiss,
+  } = useSpellSavingThrows();
 
   const { resolveSpellDamageWithParts } = useSpellDamageWithParts();
 
@@ -445,11 +595,10 @@ export function useSpellResolution() {
         // Один и тот же статус не стакается (5e 2024): действует самый сильный
         // по кругу каста, при равной силе — самый недавний; разные складываются.
         const instantiated = effectsToApply.map((effect): ActiveEffect =>
-          withInitializedDuration({
-            ...effect,
-            id: generateId('effect'),
-            origin: 'spell',
-          }),
+          withInitializedDuration(
+            { ...effect, id: generateId('effect'), origin: 'spell' },
+            refuseBrowserRoll,
+          ),
         );
 
         updatedEntity.activeEffects = mergeAppliedEffects(
@@ -503,7 +652,9 @@ export function useSpellResolution() {
   }
 
   /**
-   * Обрабатывает одну цель: спасбросок + применение урона, без окон.
+   * Бросает всё, что нужно одной цели: спасбросок заклинания и эффектов, урон
+   * эффектов и то, что они считают при наложении. Цель не меняется — применяет
+   * {@link applyPreparedTarget}, когда брошены кубики всех целей.
    *
    * @param entity - сущность-цель
    * @param context - контекст заклинания
@@ -515,28 +666,28 @@ export function useSpellResolution() {
    * @param options.effectSaves - уже разрешённые спасброски эффектов со своим
    *   `applySave`. Без них они катаются здесь же, автоматически
    * @param options.critical - по цели попали критом (снарядный путь)
-   * @returns результат обработки цели
+   * @returns цель, готовая к применению; `null` — спасбросок бросить не вышло,
+   *   и цель выпадает
    */
-  async function processTarget(
+  async function prepareTarget(
     entity: DnDSceneEntity,
-    context: SpellResolutionContext,
+    context: ResolutionContext,
     options: {
       bonusParts?: RolledSpellDamagePart[];
       saveResult?: SavingThrowResult;
       effectSaves?: EffectSaveResults;
       critical?: boolean;
     } = {},
-  ): Promise<SpellTargetResult> {
+  ): Promise<PreparedTarget | null> {
     const { spell, damageTotal, spellSaveDC } = context;
-    const bonusParts = options.bonusParts ?? [];
 
-    let finalDamage = damageTotal;
-    let saveResult = options.saveResult;
+    let amount = damageTotal;
+    let saveResult = options.saveResult ?? null;
 
     // Спасбросок (проверка `!== 'none'` сужает saveType до AbilityType). Цель,
     // которой каст ничего не несёт, его не бросает
     if (spell.saveType !== 'none' && targetNeedsSpellSave(entity, context)) {
-      saveResult ??= await rollSavingThrow({
+      saveResult ??= await rollSavingThrowOrMiss({
         entity,
         ability: spell.saveType,
         dc: spellSaveDC,
@@ -546,19 +697,20 @@ export function useSpellResolution() {
         sourceName: spell.name,
         ...describeSpellSaveSource(spell),
         cover: createSpellSaveCover(context)(entity.id, spell.saveType),
+        visibility: context.visibility,
       });
 
-      finalDamage = scaleSaveDamage(
+      if (!saveResult) {
+        return null;
+      }
+
+      amount = scaleSaveDamage(
         damageTotal,
         spell.saveEffect,
         saveResult.passed,
         buildSaveDamageDefense(entity, spell),
       );
     }
-
-    // Применяем урон (overrideDamageType для заклинаний с выбором стихии)
-    const resolvedDamageType =
-      context.overrideDamageType ?? getSpellPrimaryDamageType(spell);
 
     // Эффекты на цель — тем же разбором, что и многочастный путь: свой
     // спасбросок эффекта, его урон, иммунитет и Сл источника
@@ -568,20 +720,43 @@ export function useSpellResolution() {
       spellSaveDC,
       casterId: context.casterId,
       areaTemplate: context.areaTemplate,
+      visibility: context.visibility,
       // Гейт `requiresDamage` у частей эффекта: добивающая часть катается
       // только по цели, которой урон действительно достался
-      damageDealt: finalDamage > 0,
+      damageDealt: amount > 0,
     };
 
-    const targetEffects = await collectTargetEffects(
-      effectInput,
-      saveResult,
-      options.effectSaves ?? (await rollEffectSaves(effectInput)),
-    );
+    const effectSaves =
+      options.effectSaves ?? (await rollEffectSaves(effectInput));
 
-    const effectsToApply =
-      targetEffects.effects.length > 0 ? targetEffects.effects : undefined;
+    return {
+      entity,
+      context,
+      amount,
+      ...(saveResult ? { saveResult } : {}),
+      // Спасброски эффектов не брошены — эффекты не ложатся, а урон остаётся
+      targetEffects: effectSaves
+        ? await collectTargetEffects(
+            effectInput,
+            saveResult ?? undefined,
+            effectSaves,
+          )
+        : NO_TARGET_EFFECTS,
+      bonusParts: options.bonusParts ?? [],
+      critical: options.critical ?? false,
+    };
+  }
 
+  /**
+   * Применяет урон, лечение и эффекты к цели. Синхронно: все кубики каста уже
+   * брошены.
+   *
+   * @param prepared - цель с выпавшим
+   * @returns результат обработки цели
+   */
+  function applyPreparedTarget(prepared: PreparedTarget): SpellTargetResult {
+    const { entity, context, saveResult, targetEffects } = prepared;
+    const { spell } = context;
     const isHealingSpell = spellIsHealing(spell);
 
     // @heal.temp в базовой части: лечение временными ХП (правило «большее»)
@@ -593,7 +768,7 @@ export function useSpellResolution() {
       ? 0
       : computeBonusDamageForEntity(
           entity,
-          bonusParts,
+          prepared.bonusParts,
           saveResult,
           spell,
           context,
@@ -601,15 +776,16 @@ export function useSpellResolution() {
 
     const damageResult = applyResultsToEntity(
       entity,
-      finalDamage,
-      resolvedDamageType,
+      prepared.amount,
+      // `overrideDamageType` — у заклинаний с выбором стихии
+      context.overrideDamageType ?? getSpellPrimaryDamageType(spell),
       isHealingSpell,
-      effectsToApply,
+      targetEffects.effects.length > 0 ? targetEffects.effects : undefined,
       {
         extraDamageAfterDefenses: bonusDamage,
         healTemp: healsTempHp,
         hit: {
-          critical: options.critical ?? false,
+          critical: prepared.critical,
           sourceId: context.casterId,
           ...(context.actionId ? { actionId: context.actionId } : {}),
         },
@@ -630,7 +806,7 @@ export function useSpellResolution() {
       tempHpGained: healsTempHp ? damageResult.tempHpGained : undefined,
       defenseOutcome: damageResult.defenseOutcome,
       appliedEffects: damageResult.appliedEffects,
-      ...pickServerRollIds(targetEffects.damageLines),
+      ...pickServerRollIds([...targetEffects.damageLines, targetEffects]),
     };
   }
 
@@ -682,15 +858,6 @@ export function useSpellResolution() {
         });
   }
 
-  /**
-   * Отправляет сводку результатов AoE заклинания в чат.
-   *
-   * @param spellName - название заклинания
-   * @param results - массив результатов по каждой цели
-   * @param isHealing - является ли лечением
-   * @param bonusPartLines - строки разбивки бонус-частей урона от эффектов
-   *   (снарядный путь), показываются перед итогами по целям
-   */
   /**
    * Строит структурированное сообщение для сводки заклинания в чате.
    *
@@ -867,105 +1034,159 @@ export function useSpellResolution() {
   }
 
   /**
+   * Пишет строку итога каста — тем, кому виден сам каст. Отметки, не вошедшие
+   * в одну карточку (залп по толпе), досылаются следом.
+   *
+   * @param context - контекст каста
+   * @param message - текст
+   * @param blocks - оформление блоками
+   * @param carriers - броски, вошедшие в итог
+   */
+  function sendSpellCard(
+    context: ResolutionContext,
+    message: string,
+    blocks: ChatBlock[],
+    carriers: readonly (ServerRollCarrier | undefined)[],
+  ): void {
+    const { spell, casterId } = context;
+    const visibility = buildTextVisibilityOptions(context.visibility);
+
+    chatStore.sendMessage(message, 'text', undefined, undefined, {
+      ...spellSummaryChatOptions(spell, casterId, blocks),
+      ...visibility,
+      ...pickServerRollIds(carriers),
+    });
+
+    sendExtraRollCards(spell.name, carriers, (content, marks) => {
+      chatStore.sendMessage(content, 'text', undefined, undefined, {
+        ...buildSpeakerChatOptions(casterId),
+        ...visibility,
+        ...marks,
+      });
+    });
+  }
+
+  /**
    * Отправляет сводку по целям (AoE-путь или несколько снарядов).
    *
    * Пустой результат называет причину: у площади это промах шаблоном мимо всех,
    * у снарядов — нераспределённые цели, и одинаковое «нет целей» на оба случая
    * читалось бы как поломка заклинания.
    *
-   * @param spell - заклинание
+   * @param context - контекст каста
    * @param results - массив результатов по каждой цели
-   * @param bonusPartLines - строки разбивки бонус-частей урона от эффектов
-   * @param emptyReason - чем объяснить пустой результат
-   * @param casterId - заклинатель: им подписывается сводка
-   * @param rolls - броски каста, которых нет в итогах целей: урон снарядов
+   * @param details - бонус-части, причина пустого итога и броски снарядов
    */
   function sendAoeSummary(
-    spell: Spell,
+    context: ResolutionContext,
     results: SpellTargetResult[],
-    bonusPartLines: string[] = [],
-    emptyReason: string = SPELL_NO_TARGETS_LABELS.emptyArea,
-    casterId?: string,
-    rolls: readonly DiceRollData[] = [],
+    details: SummaryDetails = {},
   ): void {
+    const { spell } = context;
+
     if (results.length === 0) {
-      // Урон «в пустоту» — тоже исход заклинания с уроном: окраска та же
-      chatStore.sendMessage(
+      const emptyReason =
+        details.emptyReason ?? SPELL_NO_TARGETS_LABELS.emptyArea;
+
+      // Причина — всё, что есть в этой карточке: её не убрать, как шум
+      sendSpellCard(
+        context,
         `${spell.name} — ${emptyReason}`,
-        'text',
-        undefined,
-        undefined,
-        // Причина — всё, что есть в этой карточке: её не убрать, как шум
-        spellSummaryChatOptions(spell, casterId, [
-          { icon: SPELL_CHAT_ICON, title: spell.name, note: emptyReason },
-        ]),
+        [{ icon: SPELL_CHAT_ICON, title: spell.name, note: emptyReason }],
+        details.rolls ?? [],
       );
 
       return;
     }
 
-    const message = buildSpellSummaryMessage(spell, results, bonusPartLines);
-
-    chatStore.sendMessage(message, 'text', undefined, undefined, {
-      ...spellSummaryChatOptions(
-        spell,
-        casterId,
-        buildSpellSummaryBlocks(spell, results, bonusPartLines),
-      ),
-      ...pickServerRollIds([...rolls, ...results]),
-    });
+    sendSpellCard(
+      context,
+      buildSpellSummaryMessage(spell, results, details.bonusPartLines),
+      buildSpellSummaryBlocks(spell, results, details.bonusPartLines),
+      [...(details.rolls ?? []), ...results],
+    );
   }
 
   /**
    * Отправляет итог для single-target заклинания.
    *
-   * @param spell - заклинание
+   * @param context - контекст каста
    * @param result - результат цели
-   * @param casterId - заклинатель: им подписывается сводка
    */
   function sendSingleTargetSummary(
-    spell: Spell,
+    context: ResolutionContext,
     result: SpellTargetResult,
-    casterId?: string,
   ): void {
-    const message = buildSpellSummaryMessage(spell, [result]);
+    sendSpellCard(
+      context,
+      buildSpellSummaryMessage(context.spell, [result]),
+      buildSpellSummaryBlocks(context.spell, [result]),
+      [result],
+    );
+  }
 
-    chatStore.sendMessage(message, 'text', undefined, undefined, {
-      ...spellSummaryChatOptions(
-        spell,
-        casterId,
-        buildSpellSummaryBlocks(spell, [result]),
-      ),
-      ...pickServerRollIds([result]),
+  /**
+   * Бросает кубики всех целей разом — одной просьбой, — и только потом
+   * применяет: ответ сервера об одной цели не вклинивается между остальными.
+   * Сбой одной цели не срывает остальные.
+   *
+   * @param targets - цели
+   * @param prepare - кубики одной цели
+   * @returns цели, готовые к применению, по местам; `null` — цель выпала
+   */
+  async function prepareTargetsTogether<Target>(
+    targets: readonly Target[],
+    prepare: (target: Target) => Promise<PreparedTarget | null>,
+  ): Promise<(PreparedTarget | null)[]> {
+    const settled = await Promise.allSettled(targets.map(prepare));
+
+    return settled.map((outcome) => {
+      if (outcome.status === 'fulfilled') {
+        return outcome.value;
+      }
+
+      reportRollFailure(outcome.reason, RESOLUTION_LOG_PREFIX);
+
+      return null;
     });
   }
 
   /**
-   * Обрабатывает цели разом: их броски уходят на сервер одной просьбой. Сбой
-   * одной цели не срывает остальные.
+   * Применяет брошенное к цели; сбой записи — исход одной цели, а не всех.
+   *
+   * @param prepared - цель с выпавшим; `null` — цель выпала
+   * @returns итог цели либо `null`
+   */
+  function settlePreparedTarget(
+    prepared: PreparedTarget | null,
+  ): SpellTargetResult | null {
+    if (!prepared) {
+      return null;
+    }
+
+    try {
+      return applyPreparedTarget(prepared);
+    } catch (error) {
+      reportRollFailure(error, RESOLUTION_LOG_PREFIX);
+
+      return null;
+    }
+  }
+
+  /**
+   * Бросает кубики целей и применяет выпавшее одним шагом.
    *
    * @param targets - цели
-   * @param settle - обработка одной цели
+   * @param prepare - кубики одной цели
    * @returns итоги удавшихся целей в порядке целей
    */
   async function processTargetsTogether(
     targets: readonly DnDSceneEntity[],
-    settle: (entity: DnDSceneEntity) => Promise<SpellTargetResult>,
+    prepare: (entity: DnDSceneEntity) => Promise<PreparedTarget | null>,
   ): Promise<SpellTargetResult[]> {
-    const settled = await Promise.allSettled(targets.map(settle));
+    const prepared = await prepareTargetsTogether(targets, prepare);
 
-    return settled.flatMap((outcome, index) => {
-      if (outcome.status === 'fulfilled') {
-        return [outcome.value];
-      }
-
-      console.error(
-        `[SpellResolution] Ошибка обработки цели "${targets[index].name}":`,
-        outcome.reason,
-      );
-
-      return [];
-    });
+    return prepared.flatMap((target) => settlePreparedTarget(target) ?? []);
   }
 
   /**
@@ -990,7 +1211,7 @@ export function useSpellResolution() {
    */
   async function processTargetsWithResolvedSaves(
     targets: DnDSceneEntity[],
-    context: SpellResolutionContext,
+    context: ResolutionContext,
     sendSummaryAfter: boolean,
   ): Promise<SpellTargetResult[]> {
     const { spell, spellSaveDC } = context;
@@ -1019,6 +1240,7 @@ export function useSpellResolution() {
             sourceName: spell.name,
             ...describeSpellSaveSource(spell),
             cover: saveCover(entity.id, saveAbility),
+            visibility: context.visibility,
           })),
         )
       : null;
@@ -1050,6 +1272,7 @@ export function useSpellResolution() {
         spellSaveDC,
         casterId: context.casterId,
         areaTemplate: context.areaTemplate,
+        visibility: context.visibility,
       });
 
       if (!effectSaves) {
@@ -1068,7 +1291,7 @@ export function useSpellResolution() {
     const results = await processTargetsTogether(
       targets.filter((entity) => !declinedIds.has(entity.id)),
       (entity) =>
-        processTarget(entity, context, {
+        prepareTarget(entity, context, {
           saveResult: resolvedSaves.get(entity.id),
           effectSaves: resolvedEffectSaves.get(entity.id),
         }),
@@ -1076,9 +1299,9 @@ export function useSpellResolution() {
 
     // Единственная цель (single-target) — одиночная сводка вместо общей
     if (targets.length === 1 && results.length === 1) {
-      sendSingleTargetSummary(spell, results[0], context.casterId);
+      sendSingleTargetSummary(context, results[0]);
     } else if (sendSummaryAfter && results.length > 0) {
-      sendAoeSummary(spell, results, [], undefined, context.casterId);
+      sendAoeSummary(context, results);
     }
 
     return results;
@@ -1105,9 +1328,12 @@ export function useSpellResolution() {
     aoeContext?: AoeContext,
     chosenTargets?: readonly SceneEntity[],
   ): Promise<void> {
-    const context: SpellResolutionContext = aoeContext
-      ? { ...rawContext, areaTemplate: aoeContext.template }
-      : rawContext;
+    const context = withContextVisibility(
+      aoeContext
+        ? { ...rawContext, areaTemplate: aoeContext.template }
+        : rawContext,
+      chatStore,
+    );
 
     const { spell, actors } = context;
 
@@ -1144,9 +1370,13 @@ export function useSpellResolution() {
         return;
       }
 
-      const result = await processTarget(targetEntity, context);
+      const [result] = await processTargetsTogether([targetEntity], (entity) =>
+        prepareTarget(entity, context),
+      );
 
-      sendSingleTargetSummary(spell, result, context.casterId);
+      if (result) {
+        sendSingleTargetSummary(context, result);
+      }
     };
 
     /**
@@ -1190,12 +1420,12 @@ export function useSpellResolution() {
       if (localAutoTargets.length > 0) {
         const results = await processTargetsTogether(
           localAutoTargets,
-          (entity) => processTarget(entity, context),
+          (entity) => prepareTarget(entity, context),
         );
 
         // Пусто — сервер не бросил ни одной цели: причину человек уже видел
         if (results.length > 0) {
-          sendAoeSummary(spell, results, [], undefined, context.casterId);
+          sendAoeSummary(context, results);
         }
       }
     };
@@ -1227,8 +1457,8 @@ export function useSpellResolution() {
         await settleTargetGroup(validTargets);
       }
     } else {
-      // Single-target: выбранная цель — из сущностей разбора
-      const targetEntity = resolveSelectedAttackTarget(actors);
+      // Single-target: цель каста — из сущностей разбора
+      const targetEntity = resolveContextTarget(context);
 
       if (targetEntity) {
         // Пропускаем сущности без корректных данных системы
@@ -1266,7 +1496,7 @@ export function useSpellResolution() {
    * @param options.bonusDamageParts - бонус-части урона от эффектов (за каждое попадание)
    */
   async function resolveProjectileAttackSeries(
-    context: SpellResolutionContext,
+    context: ResolutionContext,
     options: {
       attack: ProjectileAttackContext;
       resolvedDamageFormula: string;
@@ -1289,17 +1519,6 @@ export function useSpellResolution() {
 
       return;
     }
-
-    const diceStore = useDiceRollerStore();
-    const results: SpellTargetResult[] = [];
-
-    // Кубики урона всех снарядов — одной общей 3D-анимацией
-    // (броски атаки анимируются своими roll-сообщениями в чате)
-    const damageDiceGroups: DiceGroupResult[] = [];
-
-    let damageGrandTotal = 0;
-
-    const bonusPartInputs = options.bonusDamageParts ?? [];
 
     // Стены и фишки готовятся один раз на всю серию
     const sceneCover = resolveClientSceneCover();
@@ -1380,9 +1599,14 @@ export function useSpellResolution() {
     // ожидание сервера, и завершение позже оборвало бы уже следующий каст
     projectileStore.stopTargeting();
 
-    const attackRolls = await Promise.all(
-      beams.map((beam) => rollOnServer(beam.attackFormula, spell.name)),
-    );
+    const [bonusTypes, attackRolls] = await Promise.all([
+      settleBonusPartTypes(options.bonusDamageParts ?? [], spell.name),
+      Promise.all(
+        beams.map((beam) => rollPaidFormula(beam.attackFormula, spell.name)),
+      ),
+    ]);
+
+    const bonusPartInputs = bonusTypes.parts;
 
     const hits = beams.map((beam, index): SeriesHit => {
       const attackRoll = attackRolls[index];
@@ -1416,156 +1640,159 @@ export function useSpellResolution() {
     });
 
     // Урон всех попаданий — одной просьбой
-    const damageRolls = await Promise.all(
-      hits.map((hit) =>
-        hit.damageFormula
-          ? rollOnServer(hit.damageFormula, spell.name)
-          : undefined,
+    const [damageRolls, bonusRolls] = await Promise.all([
+      Promise.all(
+        hits.map((hit) =>
+          hit.damageFormula
+            ? rollPaidFormula(hit.damageFormula, spell.name)
+            : undefined,
+        ),
       ),
-    );
-
-    const bonusRolls = await Promise.all(
-      hits.map((hit) =>
-        Promise.all(
-          hit.bonusFormulas.map((formula) =>
-            rollOnServer(toRollerFormula(formula), spell.name),
+      Promise.all(
+        hits.map((hit) =>
+          Promise.all(
+            hit.bonusFormulas.map((formula) =>
+              rollPaidFormula(toRollerFormula(formula), spell.name),
+            ),
           ),
         ),
       ),
-    );
+    ]);
 
     let projectileNumber = 0;
 
-    for (const { targetEntity, beams: targetBeams } of seriesTargets) {
-      const projectiles: ProjectileOutcome[] = [];
-      const rolledBonusParts: RolledSpellDamagePart[] = [];
+    const seriesHits = seriesTargets.map(
+      ({ targetEntity, beams: targetBeams }) => {
+        const projectiles: ProjectileOutcome[] = [];
+        const bonusParts: RolledSpellDamagePart[] = [];
 
-      let targetDamage = 0;
-      let hasHit = false;
-      let criticalHit = false;
+        let damage = 0;
+        let critical = false;
 
-      for (const { attackFormula, cover } of targetBeams) {
-        const { attackRoll, attackResult, damageFormula, bonusFormulas } =
-          hits[projectileNumber];
+        for (const { attackFormula, cover } of targetBeams) {
+          const { attackRoll, attackResult, damageFormula, bonusFormulas } =
+            hits[projectileNumber];
 
-        const damageRoll = damageRolls[projectileNumber];
-        const beamBonusRolls = bonusRolls[projectileNumber];
+          const damageRoll = damageRolls[projectileNumber];
+          const beamBonusRolls = bonusRolls[projectileNumber];
 
-        projectileNumber += 1;
+          projectileNumber += 1;
 
-        attackRoll.label = buildAttackLabel({
-          weaponName:
-            totalProjectiles > 1
-              ? `${spell.name} (снаряд ${projectileNumber}/${totalProjectiles})`
-              : spell.name,
-          // Подпись получают все — скрытое имя цели в неё не идёт
-          targetName: resolvePublicEntityName(targetEntity),
-          result: attackResult,
-        });
+          attackRoll.label = buildAttackLabel({
+            weaponName:
+              totalProjectiles > 1
+                ? `${spell.name} (снаряд ${projectileNumber}/${totalProjectiles})`
+                : spell.name,
+            // Подпись получают все — скрытое имя цели в неё не идёт
+            targetName: resolvePublicEntityName(targetEntity),
+            result: attackResult,
+          });
 
-        attackRoll.block = buildAttackChatBlock({
-          name: spell.name,
-          targetName: targetEntity.name,
-          targetEntityId: targetEntity.id,
-          result: attackResult,
-          attackKind: 'spell',
-          cover,
-          ...(totalProjectiles > 1
-            ? {
-                note: `${SPELL_SUMMARY_LABELS.projectile} ${projectileNumber}/${totalProjectiles}`,
-              }
-            : {}),
-        });
+          attackRoll.block = buildAttackChatBlock({
+            name: spell.name,
+            targetName: targetEntity.name,
+            targetEntityId: targetEntity.id,
+            result: attackResult,
+            attackKind: 'spell',
+            cover,
+            ...(totalProjectiles > 1
+              ? {
+                  note: `${SPELL_SUMMARY_LABELS.projectile} ${projectileNumber}/${totalProjectiles}`,
+                }
+              : {}),
+          });
 
-        // Бросок атаки выделяется всегда — и промах, и попадание без урона;
-        // подписывается он заклинателем
-        chatStore.sendMessage(
-          attackFormula,
-          'roll',
-          attackRoll,
-          undefined,
-          buildCombatChatOptions(context.casterId),
-        );
+          // Бросок атаки выделяется всегда — и промах, и попадание без урона;
+          // подписывается он заклинателем
+          withRollVisibility(chatStore, context.visibility, () =>
+            chatStore.sendMessage(
+              attackFormula,
+              'roll',
+              attackRoll,
+              undefined,
+              buildCombatChatOptions(context.casterId),
+            ),
+          );
 
-        if (!attackResult.isHit) {
-          projectiles.push({ number: projectileNumber, damage: null });
+          if (!attackResult.isHit) {
+            projectiles.push({ number: projectileNumber, damage: null });
 
-          continue;
-        }
+            continue;
+          }
 
-        hasHit = true;
-        criticalHit ||= attackResult.isCriticalHit;
+          critical ||= attackResult.isCriticalHit;
+          damage += damageRoll?.total ?? 0;
 
-        if (damageRoll) {
-          targetDamage += damageRoll.total;
-          damageGrandTotal += damageRoll.total;
-          damageDiceGroups.push(...damageRoll.dice);
-        }
+          bonusParts.push(
+            ...beamBonusRolls.map((bonusRoll, bonusIndex) =>
+              buildRolledBonusPart(
+                bonusPartInputs[bonusIndex],
+                bonusFormulas[bonusIndex],
+                bonusRoll,
+              ),
+            ),
+          );
 
-        for (const [bonusIndex, bonusRoll] of beamBonusRolls.entries()) {
-          const bonusPart = bonusPartInputs[bonusIndex];
-
-          damageGrandTotal += bonusRoll.total;
-          damageDiceGroups.push(...bonusRoll.dice);
-
-          rolledBonusParts.push({
-            amount: bonusRoll.total,
-            formula: bonusFormulas[bonusIndex],
-            values: bonusRoll.dice.flatMap((group) => group.values),
-            type: bonusPart.type,
-            isHealing: false,
-            target: 'selected',
-            requiresDamage: false,
-            targetGate: bonusPart.targetGate,
-            targetTypeGate: bonusPart.targetTypeGate,
-            targetStatusGate: bonusPart.targetStatusGate,
+          projectiles.push({
+            number: projectileNumber,
+            damage: damageRoll?.total ?? 0,
+            formula: damageFormula,
+            critical: attackResult.isCriticalHit,
           });
         }
 
-        projectiles.push({
-          number: projectileNumber,
-          damage: damageRoll?.total ?? 0,
-          formula: damageFormula,
-          critical: attackResult.isCriticalHit,
-        });
-      }
+        return { targetEntity, projectiles, bonusParts, damage, critical };
+      },
+    );
 
-      if (!hasHit) {
+    // Спасброски и урон эффектов — по всем целям до первой записи
+    const prepared = await prepareTargetsTogether(seriesHits, (hit) =>
+      hit.projectiles.some((projectile) => projectile.damage !== null)
+        ? prepareTarget(
+            hit.targetEntity,
+            { ...context, damageTotal: hit.damage },
+            { bonusParts: hit.bonusParts, critical: hit.critical },
+          )
+        : Promise.resolve(null),
+    );
+
+    const results = seriesHits.flatMap(
+      ({ targetEntity, projectiles }, index): SpellTargetResult[] => {
+        const result = settlePreparedTarget(prepared[index]);
+
+        // Промахи тоже идут строками: иначе номера снарядов под целью шли бы
+        // с дырами и не сверялись с бросками атаки выше в чате
+        if (result) {
+          return [{ ...result, projectiles }];
+        }
+
+        // Цель выпала: её спасбросок не состоялся, и чат уже сказал об этом
+        if (projectiles.some((projectile) => projectile.damage !== null)) {
+          return [];
+        }
+
         // Все снаряды по цели промахнулись — строка в сводке без записи HP
         const hpCurrent = resolveEntityCurrentHp(targetEntity);
 
-        results.push({
-          actorName: targetEntity.name,
-          actorId: targetEntity.id,
-          damageApplied: 0,
-          hpBefore: hpCurrent,
-          hpAfter: hpCurrent,
-          projectiles,
-        });
+        return [
+          {
+            actorName: targetEntity.name,
+            actorId: targetEntity.id,
+            damageApplied: 0,
+            hpBefore: hpCurrent,
+            hpAfter: hpCurrent,
+            projectiles,
+          },
+        ];
+      },
+    );
 
-        continue;
-      }
+    const summaryRolls = [
+      ...damageRolls.filter((roll) => roll !== undefined),
+      ...bonusRolls.flat(),
+    ];
 
-      const result = await processTarget(
-        targetEntity,
-        { ...context, damageTotal: targetDamage },
-        { bonusParts: rolledBonusParts, critical: criticalHit },
-      );
-
-      // Промахи тоже идут строками: иначе номера снарядов под целью шли бы
-      // с дырами и не сверялись с бросками атаки выше в чате
-      results.push({ ...result, projectiles });
-    }
-
-    if (damageDiceGroups.length > 0) {
-      diceStore.animateRoll({
-        formula: resolvedDamageFormula,
-        total: damageGrandTotal,
-        dice: damageDiceGroups,
-        details: '',
-        label: spell.name,
-      });
-    }
+    animateProjectileDamage(spell.name, resolvedDamageFormula, summaryRolls);
 
     // Бонус-части показываем формулами «за каждое попадание»: значения у
     // каждого попадания свои и уже вошли в итог по целям
@@ -1579,17 +1806,151 @@ export function useSpellResolution() {
         )
       : [];
 
-    sendAoeSummary(
-      spell,
-      results,
+    sendAoeSummary(context, results, {
       bonusPartLines,
-      SPELL_NO_TARGETS_LABELS.noTarget,
-      context.casterId,
-      [
-        ...damageRolls.filter((roll) => roll !== undefined),
-        ...bonusRolls.flat(),
-      ],
+      emptyReason: SPELL_NO_TARGETS_LABELS.noTarget,
+      rolls: [...summaryRolls, ...bonusTypes.rolls],
+    });
+  }
+
+  /**
+   * Автопопадающие снаряды (Волшебная стрела): урон каждого — своим броском.
+   * Бонус-части эффектов катаются ОДИН раз на каст, как в области, и достаются
+   * каждой задетой цели один раз, сколько бы снарядов в неё ни летело.
+   *
+   * @param context - контекст разрешения заклинания
+   * @param options - параметры залпа
+   * @param options.resolvedDamageFormula - формула урона ОДНОГО снаряда
+   * @param options.scene - текущая сцена (для токенов распределения)
+   * @param options.bonusDamageParts - бонус-части урона от эффектов
+   */
+  async function resolveAutoHitProjectiles(
+    context: ResolutionContext,
+    options: {
+      resolvedDamageFormula: string;
+      scene: Scene | null;
+      bonusDamageParts?: SpellDamagePartInput[];
+    },
+  ): Promise<void> {
+    const projectileStore = useProjectileStore();
+    const { spell } = context;
+    const { resolvedDamageFormula, scene } = options;
+
+    if (!projectileStore.isActive) {
+      return;
+    }
+
+    // Распределение читается до ожидания сервера и сразу закрывается:
+    // завершение позже оборвало бы уже следующий каст
+    const assigned = new Map(projectileStore.assignedTargets);
+
+    projectileStore.stopTargeting();
+
+    if (assigned.size === 0 || !scene) {
+      return;
+    }
+
+    const volleys = [...assigned].flatMap(([tokenId, count]) => {
+      const sceneToken = scene.tokens.find((token) => token.id === tokenId);
+
+      const targetActor = context.actors.find(
+        (actorEntry) => actorEntry.id === sceneToken?.actorId,
+      );
+
+      // Цель без данных системы пропускается: считать по ней нечего
+      return targetActor && isDndSceneEntity(targetActor)
+        ? [{ targetActor, count }]
+        : [];
+    });
+
+    // Все кубики залпа — одной просьбой, до первой записи: иначе ответ сервера
+    // о первой цели вклинился бы между уроном остальных. К лечащим заклинаниям
+    // бонус-урон не применяется
+    const bonusInputs = spellIsHealing(spell)
+      ? []
+      : (options.bonusDamageParts ?? []);
+
+    const [bonusTypes, bonusRolls, volleyRolls] = await Promise.all([
+      settleBonusPartTypes(bonusInputs, spell.name),
+      Promise.all(
+        bonusInputs.map((bonusPart) =>
+          rollPaidFormula(toRollerFormula(bonusPart.formula), spell.name),
+        ),
+      ),
+      Promise.all(
+        volleys.map(({ count }) =>
+          Promise.all(
+            Array.from({ length: resolvedDamageFormula ? count : 0 }, () =>
+              rollPaidFormula(resolvedDamageFormula, spell.name),
+            ),
+          ),
+        ),
+      ),
+    ]);
+
+    const rolledBonusParts = bonusTypes.parts.map((bonusPart, index) =>
+      buildRolledBonusPart(bonusPart, bonusPart.formula, bonusRolls[index]),
     );
+
+    const prepared = await prepareTargetsTogether(
+      volleys.map(({ targetActor }, index) => ({
+        targetActor,
+        damage: volleyRolls[index].reduce((sum, roll) => sum + roll.total, 0),
+      })),
+      ({ targetActor, damage }) =>
+        prepareTarget(
+          targetActor,
+          { ...context, damageTotal: damage },
+          { bonusParts: rolledBonusParts },
+        ),
+    );
+
+    // Номер снаряда сквозной по всем целям: «Снаряд 4» у второй цели
+    let projectileNumber = 0;
+
+    const results = prepared.flatMap((target, index): SpellTargetResult[] => {
+      // Урон снарядов — строками под целью: одна сумма на цель не говорила,
+      // сколько нанёс каждый
+      const projectiles = volleyRolls[index].map((roll): ProjectileOutcome => {
+        projectileNumber += 1;
+
+        return {
+          number: projectileNumber,
+          damage: roll.total,
+          formula: resolvedDamageFormula,
+        };
+      });
+
+      const result = settlePreparedTarget(target);
+
+      return result ? [{ ...result, projectiles }] : [];
+    });
+
+    const summaryRolls = [...volleyRolls.flat(), ...bonusRolls];
+
+    animateProjectileDamage(spell.name, resolvedDamageFormula, summaryRolls);
+
+    // Разбивка бонус-частей в сводке (нулевые и не прошедшие гейты
+    // ни у одной цели — не показываем, чтобы не засорять чат)
+    const bonusPartLines = rolledBonusParts
+      .filter(
+        (rolledPart) =>
+          rolledPart.amount > 0
+          && results.some((result) => {
+            const entity = context.actors.find(
+              (actorEntry) => actorEntry.id === result.actorId,
+            );
+
+            return entity && partPassesTargetGate(rolledPart, entity);
+          }),
+      )
+      .map((rolledPart) => formatRolledPartLine(rolledPart));
+
+    sendAoeSummary(context, results, {
+      bonusPartLines,
+      emptyReason: SPELL_NO_TARGETS_LABELS.noTarget,
+      rolls: [...summaryRolls, ...bonusTypes.rolls],
+    });
   }
 
   /**
@@ -1644,8 +2005,10 @@ export function useSpellResolution() {
     },
   ): Promise<void> {
     // Один ключ на все цели этого каста: «нанёс урон» срабатывает один раз
-    const context = withSpellActionId(rawContext);
-    const { spell } = context;
+    const context = withContextVisibility(
+      withSpellActionId(rawContext),
+      chatStore,
+    );
 
     const { hasProjectiles, resolvedDamageFormula, scene, cachedTemplate } =
       options;
@@ -1664,167 +2027,11 @@ export function useSpellResolution() {
 
     // Снаряды: каждый снаряд — отдельный бросок урона (D&D 5e правила)
     if (hasProjectiles) {
-      const projectileStore = useProjectileStore();
-
-      if (!projectileStore.isActive) {
-        return;
-      }
-
-      // Распределение читается до ожидания сервера и сразу закрывается:
-      // завершение позже оборвало бы уже следующий каст
-      const assigned = new Map(projectileStore.assignedTargets);
-
-      projectileStore.stopTargeting();
-
-      if (assigned.size > 0 && scene) {
-        const diceStore = useDiceRollerStore();
-        const results: SpellTargetResult[] = [];
-
-        // Собираем все dice groups для объединённой 3D-анимации
-        const allDiceGroups: DiceGroupResult[] = [];
-
-        // Броски урона снарядов — для отметок в сводке
-        const damageRolls: DiceRollData[] = [];
-
-        let grandTotal = 0;
-
-        // Номер снаряда сквозной по всем целям: «Снаряд 4» у второй цели
-        let projectileNumber = 0;
-
-        // Бонус-части урона от эффектов: катаются ОДИН раз на каст (как в
-        // AoE — все цели получают одно выпавшее значение), применяются
-        // каждой задетой цели один раз, независимо от числа снарядов в ней.
-        // К лечащим заклинаниям бонус-урон не применяется.
-        const rolledBonusParts: RolledSpellDamagePart[] = [];
-
-        // Тип на выбор бонус-урона здесь не спросить (окно уже закрыто) —
-        // он выпадает случайно, но не остаётся без типа
-        const bonusPartInputs = spellIsHealing(spell)
-          ? []
-          : settleDamageTypeChoices(options.bonusDamageParts ?? []);
-
-        const bonusRolls = await Promise.all(
-          bonusPartInputs.map((bonusPart) =>
-            rollOnServer(toRollerFormula(bonusPart.formula), spell.name),
-          ),
-        );
-
-        for (const [bonusIndex, bonusPart] of bonusPartInputs.entries()) {
-          const bonusRoll = bonusRolls[bonusIndex];
-
-          allDiceGroups.push(...bonusRoll.dice);
-
-          rolledBonusParts.push({
-            amount: bonusRoll.total,
-            formula: bonusPart.formula,
-            values: bonusRoll.dice.flatMap((group) => group.values),
-            type: bonusPart.type,
-            isHealing: false,
-            target: 'selected',
-            requiresDamage: false,
-            targetGate: bonusPart.targetGate,
-            targetTypeGate: bonusPart.targetTypeGate,
-            targetStatusGate: bonusPart.targetStatusGate,
-          });
-
-          grandTotal += bonusRoll.total;
-        }
-
-        for (const [tokenId, count] of assigned.entries()) {
-          const sceneToken = scene.tokens.find((token) => token.id === tokenId);
-
-          if (!sceneToken) {
-            continue;
-          }
-
-          const targetActor = context.actors.find(
-            (actorEntry) => actorEntry.id === sceneToken.actorId,
-          );
-
-          // Цель без данных системы пропускается: считать по ней нечего
-          if (!targetActor || !isDndSceneEntity(targetActor)) {
-            continue;
-          }
-
-          const projectiles: ProjectileOutcome[] = [];
-
-          let totalProjectileDamage = 0;
-
-          const targetRolls = resolvedDamageFormula
-            ? await Promise.all(
-                Array.from({ length: count }, () =>
-                  rollOnServer(resolvedDamageFormula, spell.name),
-                ),
-              )
-            : [];
-
-          for (const targetRoll of targetRolls) {
-            projectileNumber += 1;
-
-            projectiles.push({
-              number: projectileNumber,
-              damage: targetRoll.total,
-              formula: resolvedDamageFormula,
-            });
-
-            totalProjectileDamage += targetRoll.total;
-            allDiceGroups.push(...targetRoll.dice);
-          }
-
-          damageRolls.push(...targetRolls);
-
-          grandTotal += totalProjectileDamage;
-
-          const result = await processTarget(
-            targetActor,
-            {
-              ...context,
-              damageTotal: totalProjectileDamage,
-            },
-            { bonusParts: rolledBonusParts },
-          );
-
-          // Урон снарядов — строками под целью: одна сумма на цель не
-          // говорила, сколько нанёс каждый
-          results.push({ ...result, projectiles });
-        }
-
-        // 3D-анимация всех снарядных кубиков одновременно
-        if (allDiceGroups.length > 0) {
-          diceStore.animateRoll({
-            formula: resolvedDamageFormula,
-            total: grandTotal,
-            dice: allDiceGroups,
-            details: '',
-            label: spell.name,
-          });
-        }
-
-        // Разбивка бонус-частей в сводке (нулевые и не прошедшие гейты
-        // ни у одной цели — не показываем, чтобы не засорять чат)
-        const bonusPartLines = rolledBonusParts
-          .filter(
-            (rolledPart) =>
-              rolledPart.amount > 0
-              && results.some((result) => {
-                const entity = context.actors.find(
-                  (actorEntry) => actorEntry.id === result.actorId,
-                );
-
-                return entity && partPassesTargetGate(rolledPart, entity);
-              }),
-          )
-          .map((rolledPart) => formatRolledPartLine(rolledPart));
-
-        sendAoeSummary(
-          spell,
-          results,
-          bonusPartLines,
-          SPELL_NO_TARGETS_LABELS.noTarget,
-          context.casterId,
-          [...damageRolls, ...bonusRolls],
-        );
-      }
+      await resolveAutoHitProjectiles(context, {
+        resolvedDamageFormula,
+        scene,
+        bonusDamageParts: options.bonusDamageParts,
+      });
 
       return;
     }
@@ -1841,7 +2048,7 @@ export function useSpellResolution() {
         scene,
       });
     } else {
-      // Цели, выбранные окном, а без них — цель из targetStore
+      // Цели, выбранные окном, а без них — цель каста
       await resolveSpellTargets(context, undefined, options.targetEntities);
     }
   }
@@ -1850,7 +2057,5 @@ export function useSpellResolution() {
     resolveSpellTargets,
     resolveSpellDamage,
     resolveSpellDamageWithParts,
-    processTarget,
-    sendAoeSummary,
   };
 }

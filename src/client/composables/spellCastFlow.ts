@@ -26,11 +26,13 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackRollSnapshot } from './attackRollSnapshot';
+import type { RollCommit } from './diceRollWindow';
 import type { SpellCasterSource } from './spellCastCompletion';
 import type {
   SpellEffectTargets,
   SpellTargetEffectsSource,
 } from './spellEffectTargeting';
+import type { CastRollContext } from './spellResolutionShared';
 import type {
   ProjectileAttackContext,
   RolledSpellDamagePart,
@@ -101,6 +103,7 @@ import {
 } from '../ui/actor/constants';
 import { EFFECT_QUESTION_PROMPT_MODAL } from '../ui/effect/constants';
 import { recordEntityActionSpend } from './actionSpend';
+import { completeWithApplyTimeRolls } from './applyTimeRolls';
 import { chooseAreaCastLevel } from './areaCastLevelChoice';
 import { resolveTargetedAttackRoll } from './attackRollMode';
 import { listAttackResolutionEntities } from './attackRollSnapshot';
@@ -112,6 +115,7 @@ import {
 import {
   buildRollSourceKey,
   closeRollWindow,
+  commitRoll,
   openDiceRollWindow,
 } from './diceRollWindow';
 import { runWithEffectVariants } from './effectVariantChoice';
@@ -138,6 +142,7 @@ import {
   requestSpellEffectTargets,
   settleNoRollSpellTargets,
 } from './spellEffectTargeting';
+import { rememberCastRoll } from './spellResolutionShared';
 import {
   useBonusDamageParts,
   withFlatDamageBonusPart,
@@ -551,6 +556,7 @@ export function startSpellCast(
         chooseSpellCastTargets(spell, caster, port, availableLevels);
       });
     },
+    caster.id,
   );
 }
 
@@ -735,18 +741,24 @@ export function startSpellDamageRoll(
           attackerId: caster.id,
           // Тем же разбором, что урон оружия: защиты по типу, спасбросок
           // заклинания, одна запись хитов; каст при этом не доводится
-          onRollParts: (parts: RolledSpellDamagePart[]) =>
+          onRollParts: (
+            parts: RolledSpellDamagePart[],
+            _attack?: AttackRollSnapshot,
+            targetId?: string | null,
+          ) =>
             applyWeaponAttackParts(
               caster.id,
               rolledSpell,
               parts,
               resolveSpellCasterSource(caster, rolledSpell).saveDc,
+              { targetId },
             ),
         },
         // Окно урона встаёт на место открытого окна того же заклинания
         { sourceKey: buildRollSourceKey(caster.id, 'spell', spell.id) },
       );
     },
+    caster.id,
   );
 }
 
@@ -930,7 +942,7 @@ function spendSpellCastTurn(spell: Spell, port: SpellCasterPort): void {
  * @param freeCast - каст без ячейки: тратится ресурс листа
  * @returns `false`, если каста не будет
  */
-function commitSpellCastStart(
+function canStartSpellCast(
   spell: Spell,
   port: SpellCasterPort,
   freeCast?: SpellFreeCast,
@@ -972,6 +984,21 @@ function commitSpellCastStart(
     return false;
   }
 
+  return true;
+}
+
+/**
+ * Каст состоялся: ход, заряд заклинания или ресурс «без ячейки».
+ *
+ * @param spell - заклинание
+ * @param port - заклинатель
+ * @param freeCast - каст без ячейки
+ */
+function spendSpellCastStart(
+  spell: Spell,
+  port: SpellCasterPort,
+  freeCast?: SpellFreeCast,
+): void {
   spendSpellCastTurn(spell, port);
 
   if (spell.uses && spell.uses.recovery !== 'atWill') {
@@ -984,9 +1011,26 @@ function commitSpellCastStart(
 
   // Каст состоялся: засада кончается заклинанием с вербальным компонентом,
   // «Невидимость» — любым
-  dispatchSpellCastTriggers(caster.id, isVerbalSpellCast(spell));
+  dispatchSpellCastTriggers(port.casterId, isVerbalSpellCast(spell));
+}
 
-  return true;
+/**
+ * Начало каста для окна броска: проверка до кубиков, расход — после.
+ *
+ * @param spell - заклинание
+ * @param port - заклинатель
+ * @param freeCast - каст без ячейки
+ * @returns проверка и расход
+ */
+function buildSpellCastCommit(
+  spell: Spell,
+  port: SpellCasterPort,
+  freeCast?: SpellFreeCast,
+): RollCommit {
+  return {
+    check: () => canStartSpellCast(spell, port, freeCast),
+    spend: () => spendSpellCastStart(spell, port, freeCast),
+  };
 }
 
 /**
@@ -1061,14 +1105,17 @@ export function resolveSpellCasterSource(
  * заклинателя.
  *
  * @param session - каст
- * @returns заклинатель и Сл
+ * @param roll - цель и видимость броска ({@link rememberCastRoll})
+ * @returns заклинатель, Сл, цель и видимость
  */
 function targetEffectsSourceOf(
   session: SpellCastSession,
+  roll: CastRollContext,
 ): SpellTargetEffectsSource {
   const caster = session.port.readCaster();
 
   return {
+    ...roll,
     casterId: session.port.casterId,
     spellSaveDC: caster
       ? resolveSpellCasterSource(caster, session.state.spell).saveDc
@@ -1095,13 +1142,15 @@ function finishSpellCast(
     return Promise.resolve();
   }
 
-  return completeSpellCast({
-    spell: session.state.spell,
-    caster,
-    source: resolveSpellCasterSource(caster, session.state.spell),
-    template,
-    castKey: session.castKey,
-  });
+  return completeWithApplyTimeRolls(session.state.spell, (spell) =>
+    completeSpellCast({
+      spell,
+      caster,
+      source: resolveSpellCasterSource(caster, spell),
+      template,
+      castKey: session.castKey,
+    }),
+  );
 }
 
 /**
@@ -1169,15 +1218,18 @@ export function abandonSpellCast(
  * @param rolledTotal - итог окна
  * @param chosenDamageType - тип урона, выбранный в окне
  * @param attack - снимок броска атаки, если бросок попадания был
+ * @param targetId - цель, по которой бросало окно
  */
 export function settleSpellRoll(
   session: SpellCastSession,
   rolledTotal: number,
   chosenDamageType?: string,
   attack?: AttackRollSnapshot,
+  targetId?: string | null,
 ): void {
   markSpellCastApplied(session);
 
+  const roll = rememberCastRoll(targetId);
   const damageTotal = resolvePlannedDamageTotal(session.plan, rolledTotal);
   const template = claimCastTemplate(session);
 
@@ -1202,6 +1254,7 @@ export function settleSpellRoll(
     ) {
       resolveSpellTargets(session, damageTotal, template, {
         chosenDamageType,
+        roll,
         attack,
         targetEntities: chosenTargets,
       });
@@ -1216,7 +1269,7 @@ export function settleSpellRoll(
     ) {
       applySpellTargetEffects(
         spell,
-        targetEffectsSourceOf(session),
+        targetEffectsSourceOf(session, roll),
         chosenTargets
           ? createChosenEffectTargets(
               spell,
@@ -1256,6 +1309,7 @@ function claimChosenTargets(
  * @param template - шаблон области
  * @param options - что окно знает о броске
  * @param options.chosenDamageType - тип урона, выбранный в окне
+ * @param options.roll - цель и видимость броска
  * @param options.attack - снимок броска атаки, если бросок попадания был
  * @param options.targetEntities - цели, выбранные окном до каста
  */
@@ -1265,12 +1319,13 @@ function resolveSpellTargets(
   template: MeasurementTemplate | null,
   options: {
     chosenDamageType?: string;
+    roll: CastRollContext;
     attack?: AttackRollSnapshot;
     targetEntities?: readonly DnDSceneEntity[];
   },
 ): void {
   const { spell } = session.state;
-  const { chosenDamageType, attack, targetEntities } = options;
+  const { chosenDamageType, roll, attack, targetEntities } = options;
   const socket = useChatStore().getSocket();
 
   // Цели читаются после ожидания: эффекты прежнего каста уже сняты, а
@@ -1297,13 +1352,12 @@ function resolveSpellTargets(
   runRollAction(
     useSpellResolution().resolveSpellDamage(
       {
+        ...targetEffectsSourceOf(session, roll),
         spell,
         damageTotal,
-        spellSaveDC: targetEffectsSourceOf(session).spellSaveDC,
         actors,
         socket,
         overrideDamageType: chosenDamageType,
-        casterId: session.port.casterId,
         attack,
       },
       {
@@ -1353,14 +1407,17 @@ function afterHitStrikeSnapshot(
  * @param session - каст
  * @param parts - брошенные части
  * @param attack - снимок броска атаки, если бросок попадания был
+ * @param targetId - цель, по которой бросало окно
  */
 export function settleSpellRollParts(
   session: SpellCastSession,
   parts: RolledSpellDamagePart[],
   attack?: AttackRollSnapshot,
+  targetId?: string | null,
 ): void {
   markSpellCastApplied(session);
 
+  const roll = rememberCastRoll(targetId);
   const template = claimCastTemplate(session);
 
   // Урон «после попадания» — урон удара: без своего броска атаки он идёт в
@@ -1382,22 +1439,23 @@ export function settleSpellRollParts(
       return;
     }
 
-    void useSpellResolution().resolveSpellDamageWithParts(
-      {
-        spell: session.state.spell,
-        damageTotal: 0,
-        spellSaveDC: targetEffectsSourceOf(session).spellSaveDC,
-        actors,
-        socket,
-        casterId: session.port.casterId,
-        attack: strike,
-      },
-      parts,
-      {
-        scene: useWorldStore().currentScene,
-        cachedTemplate: template,
-        targetEntities: chosenTargets,
-      },
+    runRollAction(
+      useSpellResolution().resolveSpellDamageWithParts(
+        {
+          ...targetEffectsSourceOf(session, roll),
+          spell: session.state.spell,
+          damageTotal: 0,
+          actors,
+          socket,
+          attack: strike,
+        },
+        parts,
+        {
+          scene: useWorldStore().currentScene,
+          cachedTemplate: template,
+          targetEntities: chosenTargets,
+        },
+      ),
     );
   });
 }
@@ -1422,6 +1480,7 @@ export function settleSpellProjectileAttack(
 
   markSpellCastApplied(session);
 
+  const roll = rememberCastRoll();
   const { spell } = session.state;
 
   // Каждый луч — СВОЙ бросок атаки и урона, поэтому плоский бонус получает
@@ -1446,12 +1505,11 @@ export function settleSpellProjectileAttack(
     runRollAction(
       useSpellResolution().resolveSpellDamage(
         {
+          ...targetEffectsSourceOf(session, roll),
           spell,
           damageTotal: 0,
-          spellSaveDC: targetEffectsSourceOf(session).spellSaveDC,
           actors,
           socket,
-          casterId: session.port.casterId,
           attack: rollContext.attack,
         },
         {
@@ -1477,16 +1535,22 @@ export function settleSpellProjectileAttack(
  * спасбросок без урона бросает цель, без спасброска эффекты ложатся сразу.
  *
  * @param session - каст
+ * @param targetId - цель окна подтверждения; нет — окна не было, и берётся
+ *   выбранная сейчас
  */
-export function settleNoRollSpellCast(session: SpellCastSession): void {
+export function settleNoRollSpellCast(
+  session: SpellCastSession,
+  targetId?: string | null,
+): void {
   markSpellCastApplied(session);
 
+  const roll = rememberCastRoll(targetId);
   const template = claimCastTemplate(session);
 
   afterSpellCast(finishSpellCast(session, template), () => {
     settleNoRollSpellTargets(
       session.state.spell,
-      targetEffectsSourceOf(session),
+      targetEffectsSourceOf(session, roll),
       { effectTargets: session.effectTargets, template },
     );
   });
@@ -1702,17 +1766,24 @@ export function openSpellCastWindow(
   // Каст без окна броска: заговор и врождённое — сразу, уровневое — окном
   // выбора круга
   if (plan.window === 'none') {
-    runWithDamageTypeChoices(sourceSpell, (chosen) => {
-      // Ход и заряд — когда выбор сделан: закрытая плашка ничего не тратит
-      if (!commitSpellCastStart(sourceSpell, port, freeCast)) {
-        abandonSpellCast(session, isCurrentProjectileCast);
+    runWithDamageTypeChoices(
+      sourceSpell,
+      (chosen) => {
+        // Ход и заряд — когда выбор сделан: закрытая плашка ничего не тратит
+        if (!commitRoll(buildSpellCastCommit(sourceSpell, port, freeCast))) {
+          abandonSpellCast(session, isCurrentProjectileCast);
 
-        return;
-      }
+          return;
+        }
 
-      session.state.spell = chosen;
-      settleNoRollSpellCast(session);
-    });
+        session.state.spell = chosen;
+        settleNoRollSpellCast(session);
+      },
+      {
+        actorId: caster.id,
+        onAbandon: () => abandonSpellCast(session, isCurrentProjectileCast),
+      },
+    );
 
     return session;
   }
@@ -1736,9 +1807,8 @@ export function openSpellCastWindow(
 
   const slotProps = buildSpellSlotProps(session, caster, lockedLevel, freeCast);
 
-  /** Бросок окна подтверждён: ход и заряд заклинания */
-  const commitCast = (): boolean =>
-    commitSpellCastStart(sourceSpell, port, freeCast);
+  /** Бросок окна состоялся: ход и заряд заклинания */
+  const commitCast = buildSpellCastCommit(sourceSpell, port, freeCast);
 
   if (plan.window === 'confirm') {
     const confirmOpened = openDiceRollWindow(
@@ -1750,9 +1820,14 @@ export function openSpellCastWindow(
         skipRoll: true,
         damageTypeChoice,
         ...slotProps,
-        onRoll: () => {
+        onRoll: (
+          _total: number,
+          _damageType?: string,
+          _attack?: AttackRollSnapshot,
+          targetId?: string | null,
+        ) => {
           releaseUnload();
-          settleNoRollSpellCast(session);
+          settleNoRollSpellCast(session, targetId);
         },
       },
       {
@@ -1857,9 +1932,13 @@ export function openSpellCastWindow(
           : undefined,
       damageParts: useMultiPart ? resolvedParts : undefined,
       onRollParts: useMultiPart
-        ? (parts: RolledSpellDamagePart[], attack?: AttackRollSnapshot) => {
+        ? (
+            parts: RolledSpellDamagePart[],
+            attack?: AttackRollSnapshot,
+            targetId?: string | null,
+          ) => {
             releaseUnload();
-            settleSpellRollParts(session, parts, attack);
+            settleSpellRollParts(session, parts, attack, targetId);
           }
         : undefined,
       // Снарядам бонус-части катает разбор, а не окно
@@ -1875,9 +1954,17 @@ export function openSpellCastWindow(
         rolledTotal: number,
         chosenDamageType?: string,
         attack?: AttackRollSnapshot,
+        targetId?: string | null,
       ) => {
         releaseUnload();
-        settleSpellRoll(session, rolledTotal, chosenDamageType, attack);
+
+        settleSpellRoll(
+          session,
+          rolledTotal,
+          chosenDamageType,
+          attack,
+          targetId,
+        );
       },
     },
     {

@@ -209,6 +209,12 @@ async function setup(entities) {
       targetId = entityId;
     },
     /**
+     * Цель броска: окно отдаёт её событиям атаки само.
+     *
+     * @returns {string[]} цели
+     */
+    targetIds: () => (targetId ? [targetId] : []),
+    /**
      * Ответ сервера дошёл до стора: эффекты и `system` заменяются, как у хоста.
      *
      * @param {string} entityId - сущность
@@ -263,7 +269,7 @@ describe('одноразовый эффект цели: действует на 
     env.selectTarget('hero');
 
     const attack = env.dispatchAttackRollTriggers('wolf', {
-      projectile: false,
+      targetIds: env.targetIds(),
       rollMode: 'normal',
     });
 
@@ -298,7 +304,7 @@ describe('одноразовый эффект цели: действует на 
       env.selectTarget('hero');
 
       const attack = env.dispatchAttackRollTriggers('wolf', {
-        projectile: false,
+        targetIds: env.targetIds(),
         rollMode: 'normal',
       });
 
@@ -339,7 +345,7 @@ describe('одноразовый эффект цели: действует на 
     env.selectTarget('hero');
 
     env.dispatchAttackRollTriggers('wolf', {
-      projectile: false,
+      targetIds: env.targetIds(),
       rollMode: 'normal',
     });
 
@@ -370,7 +376,7 @@ describe('одноразовый эффект цели: действует на 
     env.selectTarget('hero');
 
     env.dispatchAttackRollTriggers('wolf', {
-      projectile: false,
+      targetIds: env.targetIds(),
       rollMode: 'normal',
     });
 
@@ -385,7 +391,7 @@ describe('одноразовый эффект цели: действует на 
     env.selectTarget('hero');
 
     const first = env.dispatchAttackRollTriggers('wolf', {
-      projectile: false,
+      targetIds: env.targetIds(),
       rollMode: 'normal',
     });
 
@@ -394,7 +400,7 @@ describe('одноразовый эффект цели: действует на 
     env.deliverEcho('hero');
 
     const second = env.dispatchAttackRollTriggers('wolf', {
-      projectile: false,
+      targetIds: env.targetIds(),
       rollMode: 'normal',
     });
 
@@ -408,7 +414,7 @@ describe('одноразовый эффект цели: действует на 
     env.selectTarget('hero');
 
     const attack = env.dispatchAttackRollTriggers('wolf', {
-      projectile: false,
+      targetIds: env.targetIds(),
       rollMode: 'normal',
     });
 
@@ -449,7 +455,7 @@ describe('одноразовый эффект атакующего: действ
       env.selectTarget('hero');
 
       const attack = env.dispatchAttackRollTriggers('wolf', {
-        projectile: false,
+        targetIds: env.targetIds(),
         rollMode: 'normal',
       });
 
@@ -590,20 +596,29 @@ describe('снимок броска доходит до разбора на вс
     const modal = readSource('src/client/ui/actor/DiceRollModal.vue');
 
     assert.match(modal, /attack: projectileAttack,/u);
-    assert.match(modal, /rollOnRollParts\.value\?\.\(rolled, attack\),/u);
 
     assert.match(
       modal,
-      /props\.onRoll\(damageTotal, resolvedDamageType\.value, attackSnapshot\);/u,
+      /snapshot\.onRollParts\?\.\(\s*parts\.map\(\(\{ part \}\) => part\),\s*attack,\s*snapshot\.targetId,\s*\)/u,
     );
 
-    assert.equal((modal.match(/props\.onHit\(attack\);/gu) ?? []).length, 2);
+    assert.match(
+      modal,
+      /props\.onRoll\?\.\(\s*damageTotal,\s*snapshot\.damageType,\s*attackSnapshot,\s*snapshot\.targetId,\s*\);/u,
+    );
+
+    assert.equal(
+      (modal.match(/props\.onHit\(attack, snapshot\.targetId\);/gu) ?? [])
+        .length,
+      2,
+    );
+
     assert.doesNotMatch(modal, /props\.onHit\(\);/u);
 
     // Части после показа броска идут со снимком (и id карточки атаки в чате)
     assert.match(
       modal,
-      /\.then\(\(\) =>\s*rollPartsSequentially\(\s*parts,\s*isCrit,\s*attack\s*\?\s*\{\s*\.\.\.attack,\s*chatMessageId,\s*sneakAttackTurn,[\s\S]*?\}\s*:\s*undefined,\s*\),\s*\)/u,
+      /\.then\(\(\) =>\s*showRolledParts\(\s*snapshot,\s*parts,\s*attack\s*\?\s*\{\s*\.\.\.attack,\s*chatMessageId,\s*sneakAttackTurn,[\s\S]*?\}\s*:\s*undefined,\s*\),\s*\)/u,
     );
   });
 });

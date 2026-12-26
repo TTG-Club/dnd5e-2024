@@ -1034,6 +1034,14 @@ export const EFFECT_VARIANT_PROMPT_LABELS = {
   chatJoiner: ', ',
 } as const;
 
+/** Строка чата о броске на шанс срабатывания, о котором спрашивают владельца */
+export const TRIGGER_CHANCE_CHAT_LABELS = {
+  prefix: ': шанс ',
+  middle: ' %, выпало ',
+  holds: ' — сработало',
+  missed: ' — не сработало',
+} as const;
+
 /** Приставка ключа плашки выбора типа урона (`@dmg.choice(…)`) */
 export const DAMAGE_TYPE_CHOICE_MODAL_KEY_PREFIX = 'damage-type-choice';
 

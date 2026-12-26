@@ -552,8 +552,10 @@ export function runWeaponAttackChoices(
       : {}),
   };
 
-  runWithEffectVariants(gripResolution.chosen, (ready) =>
-    proceed(ready, attackChoice),
+  runWithEffectVariants(
+    gripResolution.chosen,
+    (ready) => proceed(ready, attackChoice),
+    attackerId,
   );
 }
 
@@ -597,7 +599,9 @@ export function runCreatureActionChoices(
     (next) => runCreatureActionChoices(sourceAction, creatureId, proceed, next),
   );
 
-  runWithEffectVariants(kindResolution.chosen, (ready) =>
-    proceed(ready, attackChoice),
+  runWithEffectVariants(
+    kindResolution.chosen,
+    (ready) => proceed(ready, attackChoice),
+    creatureId,
   );
 }

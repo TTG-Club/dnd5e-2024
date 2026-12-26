@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { describe, it } from 'vitest';
 
+import { confirmRoll } from '../helpers/diceRollWindow.mjs';
 import { loadEngineBundle, systemRoot } from '../helpers/engineBundle.mjs';
 import { loadHandler } from '../helpers/sourceHandler.mjs';
 import { loadTargetEffectResolution } from '../helpers/targetEffectResolution.mjs';
@@ -2150,12 +2151,12 @@ describe('кости урона оружия: переброс и наимень
       'без порога — как есть',
     );
 
-    const modal = readFileSync(
-      join(systemRoot, 'src/client/ui/actor/DiceRollModal.vue'),
+    const windowDice = readFileSync(
+      join(systemRoot, 'src/client/composables/windowRollDice.ts'),
       'utf8',
     );
 
-    assert.match(modal, /rerollLowDice\(/u);
+    assert.match(windowDice, /rerollLowDice\(/u);
   });
 });
 
@@ -2488,13 +2489,13 @@ describe('переброс и наименьшее значение костей
       [],
     );
 
-    const modal = readFileSync(
-      join(systemRoot, 'src/client/ui/actor/DiceRollModal.vue'),
+    const windowDice = readFileSync(
+      join(systemRoot, 'src/client/composables/windowRollDice.ts'),
       'utf8',
     );
 
     assert.ok(
-      modal.includes(
+      windowDice.includes(
         'buildDiceNote([...rerolled.adjustments, ...dice.adjustments])',
       ),
     );
@@ -3303,7 +3304,7 @@ async function rollAttackCard(windowProps) {
     Promise.resolve(rollD20(formula)),
   );
 
-  performPartsAttackRoll({ params, rolls }, [], undefined);
+  performPartsAttackRoll({}, { params, rolls }, [], undefined);
 
   return cards[0];
 }
@@ -3729,7 +3730,8 @@ async function loadDecidedStrikePaths(attacker) {
 
   for (const name of [
     'showRefusalInRollWindow',
-    'buildBeforeRoll',
+    'commitRoll',
+    'buildRollGuards',
     'findOpenSourceWindow',
     'closeRollWindow',
     'openDiceRollWindow',
@@ -3789,7 +3791,7 @@ async function loadDecidedStrikePaths(attacker) {
      *
      * @returns {boolean} пошёл ли бросок
      */
-    roll: () => windows.at(-1).beforeRoll(0, false, false),
+    roll: () => confirmRoll(windows.at(-1)),
     /**
      * Меняет бьющего в мире, пока окно стоит.
      *

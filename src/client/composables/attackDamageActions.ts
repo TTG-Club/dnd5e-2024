@@ -131,6 +131,15 @@ interface ReappliedTarget {
   applied: AppliedRecordedDamage;
 }
 
+/** Сколько ждать, пока замена дополнения вернётся в ленту, мс */
+const REPLACEMENT_ECHO_MS = 5000;
+
+/** Заменённые дополнения: каким было прежнее и когда его заменили */
+const replacedFollowUps = new Map<
+  string,
+  { signature: string; replacedAt: number }
+>();
+
 /**
  * Урон одной цели в режимах записи — то, из чего собирается строка карточки:
  * и после переключения режима, и после повторного урона
@@ -246,11 +255,75 @@ function replaceFollowUp(
   context: ChatFollowUpActionContext,
   replacement: ChatFollowUpInput,
 ): void {
-  useChatStore().replaceFollowUp(
+  const isSent = useChatStore().replaceFollowUp(
     context.message.id,
     context.followUp.id,
     replacement,
   );
+
+  if (isSent) {
+    replacedFollowUps.set(context.followUp.id, {
+      signature: signFollowUp(context.followUp),
+      replacedAt: Date.now(),
+    });
+  }
+}
+
+/**
+ * Состояние дополнения одной строкой: вид и запись об уроне. Замена меняет
+ * хотя бы одно из них.
+ *
+ * @param followUp - дополнение карточки
+ * @returns строка для сравнения
+ */
+function signFollowUp(followUp: ChatMessageFollowUp): string {
+  return JSON.stringify([followUp.kind, followUp.payload]);
+}
+
+/**
+ * Работает ли кнопка с нынешним дополнением. Пока сервер бросал кубики, урон
+ * могли отменить или пересчитать другой кнопкой, а сообщение — удалить: урон по
+ * старой записи лёг бы поверх чужого.
+ *
+ * @param context - сообщение и дополнение, под которым нажали кнопку
+ * @returns `true`, если в чате стоит то же дополнение
+ */
+function isFollowUpCurrent(context: ChatFollowUpActionContext): boolean {
+  const message = useChatStore().messages.find(
+    (entry) => entry.id === context.message.id,
+  );
+
+  const current = message?.followUps?.find(
+    (followUp) => followUp.id === context.followUp.id,
+  );
+
+  return (
+    current !== undefined
+    && signFollowUp(current) === signFollowUp(context.followUp)
+  );
+}
+
+/**
+ * Дополнение уже заменено, но ответ сервера до ленты ещё не дошёл: второй
+ * щелчок пришёл бы по прежней записи и вернул бы хиты дважды.
+ *
+ * @param followUp - дополнение, под которым нажали кнопку
+ * @returns `true`, если щелчок надо пропустить
+ */
+function isAwaitingReplacement(followUp: ChatMessageFollowUp): boolean {
+  const replaced = replacedFollowUps.get(followUp.id);
+
+  if (
+    replaced
+    && replaced.signature === signFollowUp(followUp)
+    && Date.now() - replaced.replacedAt < REPLACEMENT_ECHO_MS
+  ) {
+    return true;
+  }
+
+  replacedFollowUps.delete(followUp.id);
+
+  return false;
 }
 
 /**
@@ -390,9 +463,23 @@ function revertTargetDeathSaves(target: AttackDamageTarget): void {
  * остаётся), провалы спасбросков от смерти и метка «Мёртв» у лежавшего на
  * нуле. Состояния от нуля хитов сервер снимает сам, когда хиты возвращаются.
  *
+ * Идёт через общий замок кнопок: пока «Крит» ждёт кубиков, отмена вернула бы
+ * хиты, а следом лёг бы пересчитанный урон.
+ *
  * @param context - сообщение и дополнение с уроном
  */
 export function revertAttackDamage(context: ChatFollowUpActionContext): void {
+  runDamageAction(context, () =>
+    Promise.resolve().then(() => revertRecordedAttack(context)),
+  );
+}
+
+/**
+ * Возвращает целям снятое ударом (см. {@link revertAttackDamage}).
+ *
+ * @param context - сообщение и дополнение с уроном
+ */
+function revertRecordedAttack(context: ChatFollowUpActionContext): void {
   const record = readActionableRecord(context, 'revert');
 
   if (!record) {
@@ -1044,8 +1131,8 @@ function raisePartDice(
 const busyFollowUpIds = new Set<string>();
 
 /**
- * Запускает кнопку урона. Пока сервер бросает кубики, повторный щелчок по тому
- * же дополнению пропускается: иначе урон лёг бы дважды.
+ * Запускает кнопку урона. Пока сервер бросает кубики или меняет карточку,
+ * щелчки по тому же дополнению пропускаются: иначе урон лёг бы дважды.
  *
  * @param context - сообщение и дополнение, под которым нажали кнопку
  * @param action - действие кнопки
@@ -1056,7 +1143,10 @@ function runDamageAction(
 ): void {
   const followUpId = context.followUp.id;
 
-  if (busyFollowUpIds.has(followUpId)) {
+  if (
+    busyFollowUpIds.has(followUpId)
+    || isAwaitingReplacement(context.followUp)
+  ) {
     return;
   }
 
@@ -1104,7 +1194,7 @@ async function changeAttackDamageModes(
     ? await rollMissingCritDice(storedRecord)
     : { record: storedRecord, rolls: [] };
 
-  if (!critical) {
+  if (!critical || !isFollowUpCurrent(context)) {
     return;
   }
 
@@ -1248,6 +1338,10 @@ async function rerollAttackDamage(
       rollOnServer(toRollerFormula(plan.formula), record.label),
     ),
   );
+
+  if (!isFollowUpCurrent(context)) {
+    return;
+  }
 
   const rerolls = plans.map(({ part, plan }, index) => {
     const roll = serverRolls[index];

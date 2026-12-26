@@ -71,6 +71,9 @@ import type { TriggerSourcePreparer } from './effectPay.js';
 import type {
   DeferredTurnTrigger,
   EffectTriggerSourceKind,
+  SelfTriggerAnswers,
+  SelfTriggerOptions,
+  SelfTriggerReport,
 } from './effectTriggerRunner.js';
 import type { EffectTriggerArea } from './effectTriggerTypes.js';
 import type { DndEntityLight } from './entityLight.js';
@@ -196,7 +199,14 @@ import {
   requestTurnTriggerSave,
 } from './deferredEffectSaves.js';
 import { rollDamageFormula as rollDamageFormulaImpl } from './diceFormula.js';
-import { SELF_TRIGGER_SUMMARY_LABEL } from './effectActivation.js';
+import {
+  claimEffectActivation,
+  REST_TRIGGER_SUMMARY_LABEL,
+  SELF_TRIGGER_SUMMARY_LABEL,
+  settleEffectActivation,
+  settleEffectSelfActions,
+  settleItemEffectActivation,
+} from './effectActivation.js';
 import { effectIdentityKey } from './effectAutomation.js';
 import { findEffectChangeValueError } from './effectChangeValue.js';
 import {
@@ -225,6 +235,7 @@ import {
   EFFECT_TRIGGER_SOURCE_KINDS,
   hasSourceTurnTriggers,
   processTurnEffects,
+  runSpellCastTriggers,
 } from './effectTriggerRunner.js';
 import { isLegacyTrigger, listEffectEventTriggers } from './effectTriggers.js';
 import { isDndActor, isDndSceneEntity } from './entityGuards.js';
@@ -270,6 +281,7 @@ import {
   runPresenceTriggerSources,
   syncActorAreaEffects,
 } from './positionalEffects.js';
+import { settleRestTriggersInPlace } from './restEngine.js';
 import { createContextSceneCover, isAutoCoverEnabled } from './sceneCover.js';
 import { getVerticalRangeGap, resolveDndEntityHeight } from './sceneLevels.js';
 import {
@@ -1473,6 +1485,215 @@ function settleEffectActionEvent(
   return [{ entity: subject, ...own }, ...(related ?? [])];
 }
 
+/**
+ * Выполняет на сервере срабатывания самой сущности: «При действии», «при
+ * включении», «после отдыха». Просить их вправе только тот, кто сущностью
+ * управляет; сводка — та же, что у срабатываний без костей на клиенте.
+ *
+ * @param entityId - чьи срабатывания
+ * @param context - возможности ядра и права отправителя
+ * @param label - подпись момента в сводке
+ * @param settle - сами срабатывания: меняют сущность и пополняют сводку
+ * @returns исход по сущности; права нет — пусто
+ */
+function settleSelfTriggerEvent(
+  entityId: string,
+  context: WorldClientEventContext,
+  label: string,
+  settle: (subject: DnDSceneEntity, options: SelfTriggerOptions) => void,
+): SystemRelatedTriggerResult[] {
+  const subject = toDndEntityResolver(context.getEntity)(entityId);
+
+  if (!subject || !context.canControl(subject)) {
+    return [];
+  }
+
+  const hpBefore = resolveEntityCurrentHp(subject);
+  const stateBefore = JSON.stringify(subject);
+  const report: SelfTriggerReport = { notes: [], results: [] };
+
+  settle(subject, {
+    report,
+    combatRound: toCombatRound(context),
+    sight: toSceneSight(context),
+    inCombat: context.isInCombat?.(subject),
+    // Трату хода клиент записал до события, запрет — проверил до неё
+    costRecorded: true,
+  });
+
+  const outcome: AreaEffectsSyncResult = {
+    changed: JSON.stringify(subject) !== stateBefore,
+    damageOutcomes: report.results.flatMap((result) =>
+      result.damageOutcome ? [result.damageOutcome] : [],
+    ),
+    healingOutcomes: report.results.flatMap((result) =>
+      result.healingOutcome ? [result.healingOutcome] : [],
+    ),
+    saveOutcomes: report.results.flatMap((result) =>
+      result.saveOutcome ? [result.saveOutcome] : [],
+    ),
+    deferred: [],
+    notes: report.notes,
+  };
+
+  return [
+    {
+      entity: subject,
+      ...toEntityTriggerResult(subject, outcome, hpBefore, label, context),
+    },
+  ];
+}
+
+/**
+ * Эффект включили на клиенте, а кости его срабатываний «при включении»
+ * бросает сервер — один раз на включение ({@link claimEffectActivation}).
+ *
+ * @param event - событие включения
+ * @param context - возможности ядра и права отправителя
+ * @returns исход по носителю
+ */
+function settleEffectActivatedEvent(
+  event: Extract<SystemClientEvent, { type: 'effectActivated' }>,
+  context: WorldClientEventContext,
+): SystemRelatedTriggerResult[] {
+  const { entityId, effectId, itemId } = event;
+
+  return settleSelfTriggerEvent(
+    entityId,
+    context,
+    SELF_TRIGGER_SUMMARY_LABEL,
+    (subject, options) => {
+      if (itemId !== undefined) {
+        const item = subject.equipment?.find((entry) => entry.id === itemId);
+
+        const itemEffect = (item?.activeEffects ?? [])
+          .filter(isDnDEffect)
+          .find((effect) => effect.id === effectId);
+
+        if (claimEffectActivation(itemEffect)) {
+          settleItemEffectActivation(subject, itemId, effectId, options);
+        }
+
+        return;
+      }
+
+      const ownEffect = subject.activeEffects?.find(
+        (effect) => effect.id === effectId,
+      );
+
+      if (claimEffectActivation(ownEffect)) {
+        settleEffectActivation(subject, effectId, options);
+      }
+    },
+  );
+}
+
+/**
+ * Отдых записан — сервер бросает кости срабатываний «после отдыха».
+ *
+ * @param event - событие отдыха с ответами владельца
+ * @param context - возможности ядра и права отправителя
+ * @returns исход по отдохнувшему
+ */
+function settleRestEvent(
+  event: Extract<SystemClientEvent, { type: 'rest' }>,
+  context: WorldClientEventContext,
+): SystemRelatedTriggerResult[] {
+  const triggerAnswers: SelfTriggerAnswers = new Map(
+    event.answers.map(({ key, pickIds, variantId, missed }) => [
+      key,
+      {
+        pickIds: new Set(pickIds),
+        ...(variantId === undefined ? {} : { variantId }),
+        ...(missed ? { missed } : {}),
+      },
+    ]),
+  );
+
+  return settleSelfTriggerEvent(
+    event.entityId,
+    context,
+    REST_TRIGGER_SUMMARY_LABEL,
+    (subject, { report, sight, inCombat }) => {
+      settleRestTriggersInPlace(subject, event.restType, {
+        triggerAnswers,
+        triggerReport: report,
+        sight,
+        inCombat,
+      });
+    },
+  );
+}
+
+/**
+ * Носитель наложил заклинание: сервер выполняет его срабатывания каста с
+ * шансом и костями. Остальные клиент выполнил сразу.
+ *
+ * @param event - событие каста
+ * @param context - возможности ядра и права отправителя
+ * @returns исход по заклинателю
+ */
+function settleSpellCastEvent(
+  event: Extract<SystemClientEvent, { type: 'spellCast' }>,
+  context: WorldClientEventContext,
+): SystemRelatedTriggerResult[] {
+  const caster = toDndEntityResolver(context.getEntity)(event.casterId);
+
+  if (!caster || !context.canControl(caster)) {
+    return [];
+  }
+
+  const { changed } = runSpellCastTriggers(
+    caster,
+    {
+      spell: { verbal: event.verbal },
+      inCombat: context.isInCombat?.(caster) ?? false,
+      activeTurnActorId: context.getActiveTurnActorId?.() ?? null,
+      combatRound: toCombatRound(context),
+    },
+    'server',
+  );
+
+  return [{ entity: caster, changed, chatSummary: null }];
+}
+
+/**
+ * Событие срабатываний носителя: чем его исполняет сервер.
+ *
+ * @param event - событие кнопки, включения, отдыха или каста
+ * @param context - возможности ядра и права отправителя
+ * @returns исход по каждой задетой сущности
+ */
+function settleOwnTriggersEvent(
+  event: Exclude<SystemClientEvent, { type: 'attackRoll' | 'endCasts' }>,
+  context: WorldClientEventContext,
+): SystemRelatedTriggerResult[] {
+  switch (event.type) {
+    case 'effectActivated':
+      return settleEffectActivatedEvent(event, context);
+    case 'rest':
+      return settleRestEvent(event, context);
+    case 'spellCast':
+      return settleSpellCastEvent(event, context);
+    default:
+      return event.own
+        ? settleSelfTriggerEvent(
+            event.entityId,
+            context,
+            SELF_TRIGGER_SUMMARY_LABEL,
+            (subject, options) => {
+              settleEffectSelfActions(subject, event.effectId, {
+                ...options,
+                ...(event.payPickIds
+                  ? { payPickIds: new Set(event.payPickIds) }
+                  : {}),
+              });
+            },
+          )
+        : settleEffectActionEvent(event, context);
+  }
+}
+
 /** Подпись снятых эффектов закончившегося каста в чате */
 const CAST_ENDED_SUMMARY_PREFIX = 'Каст закончился — сняты: ';
 
@@ -1995,7 +2216,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.2.20';
+  readonly version = '1.2.21';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2570,8 +2791,9 @@ export class Dnd5eVttSystem implements VttSystem {
 
   /**
    * Событие правил от клиента: «прервать концентрацию» — закончить каст может
-   * только тот, кто управляет заклинателем; бросок атаки и кнопка «При
-   * действии» — срабатывания, которые выполняет сервер.
+   * только тот, кто управляет заклинателем; бросок атаки, каст, кнопка «При
+   * действии», включение эффекта и отдых — срабатывания, которые выполняет
+   * сервер.
    */
   handleClientEvent(
     payload: unknown,
@@ -2591,19 +2813,19 @@ export class Dnd5eVttSystem implements VttSystem {
       );
     }
 
-    if (event.type === 'effectAction') {
-      return settleEffectActionEvent(event, context).map((outcome) =>
-        withScenePresence(outcome.entity, context, outcome),
-      );
+    if (event.type === 'endCasts') {
+      const caster = context.getEntity(event.casterId);
+
+      if (caster && context.canControl(caster)) {
+        context.endCasts?.(event.casterId, event.castIds);
+      }
+
+      return [];
     }
 
-    const caster = context.getEntity(event.casterId);
-
-    if (caster && context.canControl(caster)) {
-      context.endCasts?.(event.casterId, event.castIds);
-    }
-
-    return [];
+    return settleOwnTriggersEvent(event, context).map((outcome) =>
+      withScenePresence(outcome.entity, context, outcome),
+    );
   }
 
   /**

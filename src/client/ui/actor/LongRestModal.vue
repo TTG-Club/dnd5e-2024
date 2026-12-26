@@ -13,6 +13,7 @@
 
   import {
     pickServerRollIds,
+    ROLL_TOTAL_SEPARATOR,
     rollOnServer,
     runRollAction,
   } from '../../composables/serverRolls';
@@ -104,7 +105,7 @@
 
     const lines = entries.map(
       (entry, index) =>
-        `${entry.name} ${entry.formula} = ${rolls[index].total}`,
+        `${entry.name} ${entry.formula}${ROLL_TOTAL_SEPARATOR}${rolls[index].total}`,
     );
 
     chatStore.sendMessage(

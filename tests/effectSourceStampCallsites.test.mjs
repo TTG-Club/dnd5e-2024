@@ -14,8 +14,11 @@ import { listClientSources, toSystemPath } from './helpers/clientSources.mjs';
 /** Единственное место, где клиент штампует эффект движком */
 const STAMP_HELPER_FILE = 'src/client/composables/spellResolutionShared.ts';
 
-/** Общий штамп наложения клиента */
-const STAMP_HELPER = 'stampEffectOnApply(';
+/**
+ * Общий штамп наложения клиента: сам или через функцию, которая ставит его
+ * получателю до броска костей наложения
+ */
+const STAMP_HELPER = /\b(?:stampEffectOnApply|stampForRecipient)\(/u;
 
 /** Вызовы наложения эффектов на существо */
 const APPLY_CALL_PATTERN =
@@ -25,7 +28,7 @@ const APPLY_CALL_PATTERN =
 const ENGINE_STAMP_PATTERN = /\b(?:stampTurnDuration|stampAppliedEffect)\b/u;
 
 /** Сколько символов перед вызовом наложения ищется штамп */
-const STAMP_LOOKBEHIND = 600;
+const STAMP_LOOKBEHIND = 900;
 
 it('наложение эффекта с клиента идёт через общий штамп наложившего и хода', () => {
   const unstamped = [];
@@ -49,7 +52,7 @@ it('наложение эффекта с клиента идёт через об
 
       const after = text.slice(match.index, match.index + STAMP_LOOKBEHIND);
 
-      if (!before.includes(STAMP_HELPER) && !after.includes(STAMP_HELPER)) {
+      if (!STAMP_HELPER.test(before) && !STAMP_HELPER.test(after)) {
         unstamped.push(`${toSystemPath(path)}: ${line.trim()}`);
       }
     }

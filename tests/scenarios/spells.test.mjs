@@ -1764,12 +1764,18 @@ describe('каталог: заклинания, меняющие оружие', 
       resistances: ['radiant'],
     };
 
-    const rolled = engine.rollEffectDamageParts(
-      picked.activeEffects[0].recurringDamage.damageParts,
-      engine.resolveActorStats(enemy),
-      enemy,
-      { rollFormula: () => ({ total: 12, values: [] }) },
-    );
+    /** Урон за ход, когда на костях выпало 12 */
+    const settleTurnDamage = (source) =>
+      engine.settleEffectDamage(
+        engine.listEffectDamageSegments(
+          source.activeEffects[0].recurringDamage.damageParts,
+          enemy,
+        ),
+        [{ total: 12, values: [] }],
+        engine.resolveActorStats(enemy),
+      );
+
+    const rolled = settleTurnDamage(picked);
 
     assert.deepEqual(rolled.types, ['necrotic']);
     assert.equal(rolled.total, 12);
@@ -1780,12 +1786,7 @@ describe('каталог: заклинания, меняющие оружие', 
     );
 
     assert.equal(
-      engine.rollEffectDamageParts(
-        radiant.activeEffects[0].recurringDamage.damageParts,
-        engine.resolveActorStats(enemy),
-        enemy,
-        { rollFormula: () => ({ total: 12, values: [] }) },
-      ).total,
+      settleTurnDamage(radiant).total,
       6,
       'излучение — с сопротивлением',
     );

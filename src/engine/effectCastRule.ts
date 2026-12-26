@@ -325,6 +325,7 @@ export function describeCastRule(rule: EffectCastRule): string[] {
 const CAST_FAILURE_MESSAGE_LABELS = {
   middle: ': заклинание «',
   failed: '» не удалось — ',
+  passed: '» получилось — ',
   chancePrefix: ' (к100: ',
   chanceMiddle: ' при шансе провала ',
   chanceSuffix: ' %)',
@@ -377,6 +378,25 @@ export function formatCastFailureMessage(
       ? CAST_FAILURE_MESSAGE_LABELS.losesSlot
       : CAST_FAILURE_MESSAGE_LABELS.keepsSlot
   }`;
+}
+
+/**
+ * Строка чата о пройденном шансе провала: бросок видят и тогда, когда каст
+ * состоялся.
+ *
+ * @param casterName - имя заклинателя
+ * @param spellName - название заклинания
+ * @param check - пройденная проверка
+ * @param roll - что выпало на к100
+ * @returns строка для чата
+ */
+export function formatCastChancePassedMessage(
+  casterName: string,
+  spellName: string,
+  check: CastFailureCheck,
+  roll: number,
+): string {
+  return `${casterName}${CAST_FAILURE_MESSAGE_LABELS.middle}${spellName}${CAST_FAILURE_MESSAGE_LABELS.passed}${check.sourceName}${CAST_FAILURE_MESSAGE_LABELS.chancePrefix}${roll}${CAST_FAILURE_MESSAGE_LABELS.chanceMiddle}${check.chance ?? 0}${CAST_FAILURE_MESSAGE_LABELS.chanceSuffix}.`;
 }
 
 /** Что правило о потерянной ячейке читает у заклинания */

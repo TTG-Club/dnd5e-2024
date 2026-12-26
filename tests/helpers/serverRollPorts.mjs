@@ -4,10 +4,41 @@
  * приложении.
  */
 
-import {
-  readRollVisibility,
-  withRollVisibility,
-} from '../../src/client/composables/rollVisibility.ts';
+import * as rollVisibility from '../../src/client/composables/rollVisibility.ts';
+
+/** Отказ сервера бросать: тест бросает его из роллера сам */
+export class RollRefusedError extends Error {
+  name = 'RollRefusedError';
+}
+
+/**
+ * Память выпавшего в многошаговом броске — как у `createResumableRolls`.
+ *
+ * @param {Function} roll - бросок формулы
+ * @returns {object} броски с памятью
+ */
+function createResumableRolls(roll) {
+  const results = new Map();
+
+  return {
+    start: () => {
+      let nextIndex = 0;
+
+      return async (formula) => {
+        const index = nextIndex;
+
+        nextIndex += 1;
+
+        const result = results.get(index) ?? (await roll(formula));
+
+        results.set(index, result);
+
+        return result;
+      };
+    },
+    hasResults: () => results.size > 0,
+  };
+}
 
 /**
  * Роллер теста: стор окна или композабл.
@@ -50,6 +81,35 @@ export function addServerRollPorts(ports) {
   };
 
   // Видимость броска — настоящая: функции чистые
-  ports.readRollVisibility ??= readRollVisibility;
-  ports.withRollVisibility ??= withRollVisibility;
+  for (const [name, handler] of Object.entries(rollVisibility)) {
+    ports[name] ??= handler;
+  }
+
+  ports.RollRefusedError ??= RollRefusedError;
+  ports.createResumableRolls ??= createResumableRolls;
+
+  // Отказов у фикстур нет — повторять нечего; залп в карточку помещается
+  ports.retryRefusedRoll ??= (roll) => roll();
+
+  ports.sendExtraRollCards ??= () => {};
+
+  // Случайных типов урона у фикстур нет
+  ports.rollPaidDamageTypeChoices ??= () =>
+    Promise.resolve({ picks: new Map(), rolls: [] });
+
+  // Костей при наложении у фикстур нет: эффекты ложатся, а каст доводится сразу
+  ports.rollsOnApply ??= () => false;
+
+  ports.rollApplyTimeFormulas ??= (effects) =>
+    Promise.resolve({ effects: [...effects], rolls: [] });
+
+  ports.completeWithApplyTimeRolls ??= (spell, complete) => complete(spell);
+  ports.refuseBrowserRoll ??= undefined;
+
+  // Цель за время броска у фикстур не меняется
+  ports.rememberCastRoll ??= () => ({});
+  ports.listProjectileTargetIds ??= () => [];
+
+  ports.resolveContextTarget ??= (context) =>
+    ports.resolveSelectedAttackTarget(context.actors);
 }

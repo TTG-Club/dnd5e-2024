@@ -21,6 +21,7 @@
   import type { DamageTypeChoiceRequest } from '../../composables/damageTypeChoice';
   import type { RollWindowRefusal } from '../../composables/diceRollWindow';
   import type { RollBonusEvaluator } from '../../composables/rollBonusEvaluator';
+  import type { ResumableRolls } from '../../composables/serverRolls';
   import type {
     BonusPartsRollContext,
     SneakAttackRollPort,
@@ -34,15 +35,24 @@
     AttackDice,
     CheckRollResult,
     RollDamageVariant,
+    RolledWindowPart,
     RollSwitch,
     RollVisibility,
     SimpleDice,
     WindowDice,
+    WindowRollSnapshot,
   } from './diceRollTypes';
   import type { SneakAttackPanelState } from './sneakAttackPanel';
 
   import { promiseTimeout, useEventListener } from '@vueuse/core';
-  import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
+  import {
+    computed,
+    onBeforeUnmount,
+    ref,
+    shallowRef,
+    useTemplateRef,
+    watch,
+  } from 'vue';
 
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import {
@@ -77,19 +87,11 @@
     listRolledDiceValues,
     performTwoStageAttack,
     pickSneakAttackOptions,
-    previewDamageConsequences,
-    raiseDiceToMinimum,
-    readDamageApplyResult,
-    rerollLowDice,
     resolveAttackLanded,
     resolveCriticalDamageFormula,
-    rollRandomDamageTypeChoices,
-    rollTwoStageAttack,
     SAVE_TYPE_LABELS,
     scaleDamageFormula,
-    settleDamageTypeChoices,
     sumSneakAttackOptionCost,
-    toRollerFormula,
     uniqueDamageTypeChoices,
   } from '@vtt/shared/system/dnd.js';
 
@@ -108,27 +110,30 @@
   } from '../../composables/damageTypeChoice';
   import { buildIncomingAttackContext } from '../../composables/incomingAttack';
   import {
-    readRollVisibility,
+    buildTextVisibilityOptions,
+    toRollVisibilitySwitches,
     withRollVisibility,
   } from '../../composables/rollVisibility';
   import { resolveRollWindowCloseStep } from '../../composables/saveWindowClose';
   import {
-    pickServerRollIds,
+    createResumableRolls,
     reportRollFailure,
+    ROLL_REFUSED_WINDOW_LABELS,
     rollOnServer,
+    RollRefusedError,
     runRollAction,
   } from '../../composables/serverRolls';
-  import {
-    buildDiceNote,
-    resolveAttackerIgnoredResistances,
-  } from '../../composables/spellResolutionShared';
+  import { resolveAttackerIgnoredResistances } from '../../composables/spellResolutionShared';
   import { useAttackCover } from '../../composables/useAttackCover';
   import { isSneakAttackOptionSelectable } from '../../composables/useBonusDamageParts';
   import {
     dispatchAttackRollTriggers,
+    listProjectileTargetIds,
     reportAttackRoll,
   } from '../../composables/useEffectTriggerEvents';
   import { useWorldEntities } from '../../composables/useWorldEntities';
+  import { rollWindowDice } from '../../composables/windowRollDice';
+  import { damageWorldEntity } from '../../composables/worldEntityDamage';
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
     CHECK_OUTCOME_BADGES,
@@ -142,7 +147,6 @@
     ROLL_SWITCH_BUTTON_STYLES,
     ROLL_SWITCH_GRID_CLASSES,
     ROLL_SWITCH_TRIPLE_COUNT,
-    SINGLE_DIE_PREFIX,
     SPELL_LEVEL_SUFFIX,
     WILLING_SAVE_TOTAL,
   } from './constants';
@@ -318,6 +322,7 @@
       damageTotal: number,
       resolvedDamageType?: string,
       attack?: AttackRollSnapshot,
+      targetId?: string | null,
     ) => void;
     /**
      * Почему последний бросок не пошёл (`showRefusalInRollWindow`): окно
@@ -331,6 +336,11 @@
       isPactSlot: boolean,
     ) => boolean;
     /**
+     * Кубики выпали, действие состоялось: ход и ресурсы. `false` — платить уже
+     * нечем, применять нельзя; причину сказал вызывающий
+     */
+    commitRoll?: () => boolean;
+    /**
      * Части урона/лечения (многочастный путь). Если заданы — модалка катает
      * каждую часть, объединяет в один бросок и вызывает `onRollParts` с разбивкой
      * вместо `onRoll`. Применение делегируется наружу (resolveSpellDamageWithParts).
@@ -338,11 +348,13 @@
     damageParts?: SpellDamagePartInput[];
     /**
      * Коллбэк многочастного пути: получает брошенные части и снимок броска
-     * атаки (если бросок попадания был) — по нему разбор считает удар.
+     * атаки (если бросок попадания был) — по нему разбор считает удар. Третьим
+     * идёт цель, по которой бросали: к применению выбранной может стать другая.
      */
     onRollParts?: (
       parts: RolledSpellDamagePart[],
       attack?: AttackRollSnapshot,
+      targetId?: string | null,
     ) => void;
     /**
      * Roll-time сборщик бонус-частей урона от Active Effects (кость-формулы в
@@ -384,7 +396,7 @@
      */
     confirmCancelText?: string;
     /** Коллбэк при попадании атаки (вызывается даже если нет формулы урона). */
-    onHit?: (attack?: AttackRollSnapshot) => void;
+    onHit?: (attack?: AttackRollSnapshot, targetId?: string | null) => void;
     /**
      * Тип урона на выбор у источника броска (`@dmg.choice(…)`): окно
      * показывает поле «Тип урона» и в начале броска отдаёт итог — до урона,
@@ -472,6 +484,7 @@
     onRoll: undefined,
     refusal: undefined,
     beforeRoll: undefined,
+    commitRoll: undefined,
     damageParts: undefined,
     onRollParts: undefined,
     evaluateBonusDamageParts: undefined,
@@ -811,30 +824,34 @@
   }
 
   /**
-   * Решает типы на выбор в начале броска: поля окна — их значение, случайные
-   * списки источника выпадают здесь один раз. Итог уходит в чат и источнику
-   * (`damageTypeChoice.onChoose`) раньше урона, попадания и эффектов, а
-   * части урона этого броска решаются тем же итогом.
+   * Называет решённые типы урона в чате и отдаёт их источнику
+   * (`damageTypeChoice.onChoose`) раньше урона, попадания и эффектов: части
+   * урона этого броска решены тем же итогом. Случайный тип называется, даже
+   * если источник о нём не спрашивал: строка несёт отметку кости.
    *
-   * @returns итог выбора для частей урона
+   * @param snapshot - окно в момент нажатия
+   * @param types - типы, выпавшие на сервере
    */
-  function settleRollDamageTypeChoices(): Map<string, string> {
-    const request = rollDamageTypeChoice.value;
+  function settleRollDamageTypeChoices(
+    snapshot: WindowRollSnapshot,
+    types: WindowDice['types'],
+  ): void {
+    const { typeRequest } = snapshot;
+    const picks = new Map([...types.picks, ...snapshot.chosenTypes]);
 
-    const picks = new Map([
-      ...rollRandomDamageTypeChoices(request?.choices ?? []),
-      ...partTypeChoiceRows.value.map((row): [string, string] => [
-        row.key,
-        row.value,
-      ]),
-    ]);
-
-    if (request) {
-      announceDamageTypeChoices(request.sourceName, request.choices, picks);
-      request.onChoose(picks);
+    if (typeRequest || snapshot.randomTypes.length > 0) {
+      announceDamageTypeChoices(
+        typeRequest?.sourceName ?? props.rollLabel,
+        uniqueDamageTypeChoices([
+          ...(typeRequest?.choices ?? []),
+          ...snapshot.randomTypes,
+        ]),
+        picks,
+        types,
+      );
     }
 
-    return picks;
+    typeRequest?.onChoose(picks);
   }
 
   const { findCurrentDndEntity } = useWorldEntities();
@@ -1290,6 +1307,36 @@
    */
   const hasRolled = ref(false);
 
+  /** Одно нажатие «Бросить»: что было в окне и что уже выпало */
+  interface RollAttempt {
+    snapshot: WindowRollSnapshot;
+    rolls: ResumableRolls;
+  }
+
+  /**
+   * Бросок, на полпути которого сервер отказал: попадание уже выпало, урон —
+   * нет. Следующее нажатие продолжает его, а не начинает заново
+   */
+  const resumableAttempt = shallowRef<RollAttempt | null>(null);
+
+  /** Сервер отказал последнему броску — окно объясняет, что делать */
+  const isRollRefused = ref(false);
+
+  /** Поля окна гаснут, пока идёт бросок и пока его осталось лишь продолжить */
+  const areFieldsLocked = computed(
+    () => hasRolled.value || resumableAttempt.value !== null,
+  );
+
+  /** Пояснение к отказу сервера */
+  const refusedRollHint = computed(() =>
+    resumableAttempt.value
+      ? ROLL_REFUSED_WINDOW_LABELS.resume
+      : ROLL_REFUSED_WINDOW_LABELS.startOver,
+  );
+
+  /** Окно убрано со страницы: оставить его открытым после отказа уже нельзя */
+  let isUnmounted = false;
+
   /** `onCancel` уже отдан — закрытие и размонтирование не должны дублировать его */
   let cancelNotified = false;
 
@@ -1473,6 +1520,8 @@
     (opened, wasOpened) => {
       if (opened) {
         hasRolled.value = false;
+        resumableAttempt.value = null;
+        isRollRefused.value = false;
         isConfirmingCancel.value = false;
         cancelConfirmed = false;
         cancelNotified = false;
@@ -1535,18 +1584,9 @@
   watch(
     () => targetStore.targetTokenId,
     (tokenId, previousTokenId) => {
-      if (
-        !props.open
-        || !props.resolveRollMode
-        || hasRolled.value
-        || tokenId === previousTokenId
-      ) {
-        return;
+      if (props.open && !hasRolled.value && tokenId !== previousTokenId) {
+        refreshRollMode();
       }
-
-      const { mode, reasons } = props.resolveRollMode();
-
-      applyResolvedRollMode(mode, reasons);
     },
   );
 
@@ -1562,6 +1602,15 @@
       }
     },
   );
+
+  /** Считает режим броска и его причины по нынешней цели */
+  function refreshRollMode(): void {
+    if (props.resolveRollMode) {
+      const { mode, reasons } = props.resolveRollMode();
+
+      applyResolvedRollMode(mode, reasons);
+    }
+  }
 
   /**
    * Ставит пересчитанный режим броска. Режим, выбранный игроком руками,
@@ -1582,25 +1631,42 @@
   // (UDraggableModal слушает своё событие). Ждущий результата обязан узнать и
   // об этом, иначе действие снова повиснет.
   onBeforeUnmount(() => {
+    isUnmounted = true;
+
     if (props.open) {
       notifyCancel();
     }
   });
 
   /**
-   * Бросок атаки состоялся: срабатывания «следующей атаки» у атакующего и целей.
+   * Цель снимка списком: событиям атаки нужны все её цели.
    *
+   * @param snapshot - окно в момент нажатия
+   * @returns цель; не выбрана — пусто
+   */
+  function listSnapshotTargets(snapshot: WindowRollSnapshot): string[] {
+    return snapshot.targetId === null ? [] : [snapshot.targetId];
+  }
+
+  /**
+   * Бросок атаки состоялся: срабатывания «следующей атаки» у атакующего и целей.
+   * Цель — из снимка окна: пока сервер бросал, выбрать могли другую.
+   *
+   * @param snapshot - окно в момент нажатия
    * @param projectile - серия снарядов (цели — назначенные цели снарядов)
    * @returns снимок броска: цели и израсходованные эффекты сторон — его
    *   получают обработчики урона; атакующий неизвестен — `undefined`
    */
   function announceAttackRoll(
+    snapshot: WindowRollSnapshot,
     projectile: boolean,
   ): AttackRollSnapshot | undefined {
     return props.attackerId
       ? dispatchAttackRollTriggers(props.attackerId, {
-          projectile,
-          rollMode: attackRollMode.value,
+          targetIds: projectile
+            ? listProjectileTargetIds()
+            : listSnapshotTargets(snapshot),
+          rollMode: snapshot.rollMode,
           attackType: props.incomingAttackType,
           unarmed: props.unarmedAttack,
           ability: props.attackAbility,
@@ -1613,11 +1679,14 @@
    * Бросок атаки и его урон записаны: сервер выполнит срабатывания атаки со
    * спасброском, уроном и действиями другой стороне.
    *
+   * @param snapshot - окно в момент нажатия
    * @param attack - снимок броска; нет — атакующий неизвестен, сообщать не о ком
    * @param landed - попал ли бросок; не задано — здесь это ещё неизвестно
    * @param critical - попадание критическое
+   * @param sneakAttack - в уроне была Скрытая атака
    */
   function finishAttackRoll(
+    snapshot: WindowRollSnapshot,
     attack: AttackRollSnapshot | undefined,
     landed?: boolean,
     critical = false,
@@ -1627,7 +1696,7 @@
       reportAttackRoll(
         attack.attackerId,
         attack.targetIds,
-        attackRollMode.value,
+        snapshot.rollMode,
         landed,
         critical,
         sneakAttack,
@@ -1665,7 +1734,7 @@
   }
 
   /**
-   * Проверка и расход вызывающего перед броском (`beforeRoll`).
+   * Проверка вызывающего перед броском (`beforeRoll`).
    *
    * @returns `false`, если бросать уже нельзя
    */
@@ -1691,135 +1760,265 @@
   }
 
   /**
-   * Бросает ли окно кубики до того, как что-то применить. Самобафф не бросает
-   * вовсе, серию снарядов катит вызывающий, а части урона без броска атаки
-   * бросаются по одной уже при показе. Итог, которого никто не увидит
-   * (автопопадающие снаряды катятся разбором), не бросается: мастеру он пришёл
-   * бы как бросок без карточки.
+   * Части урона броска: свои, бонус-части эффектов по фактическому режиму
+   * (преимущество, хиты цели) и плоский условный бонус у первой урон-части.
+   * Лимит Скрытой атаки берётся на момент нажатия, а не по показу окна: второе
+   * окно того же клиента могло потратить его после открытия.
    *
-   * @returns `true`, если кубики нужны сейчас
+   * @returns части с усилением круга; пусто — урон не частями
    */
-  function needsDiceFirst(): boolean {
-    if (props.skipRoll || props.onProjectileAttack) {
-      return false;
+  function collectRollParts(): SpellDamagePartInput[] {
+    const damageParts = rollDamageParts.value;
+
+    if (!damageParts || damageParts.length === 0) {
+      return [];
     }
 
-    const hasParts = Boolean(rollDamageParts.value?.length);
-    const isDiscarded = props.skipChatMessage && !props.onCheckRoll;
+    const rollContext = buildLiveRollContext();
 
-    return hasAttackRoll.value || (!hasParts && !isDiscarded);
+    const bonusParts = rollEvaluateBonusDamageParts.value?.(rollContext) ?? [];
+
+    // Бонус прокидывают только оружейные пути: заклинания этот проп не передают
+    const flatDamageBonus =
+      props.evaluateConditionalBonuses?.(rollContext).damageBonus ?? 0;
+
+    const parts = [...damageParts, ...bonusParts];
+
+    const flatBonusIndex =
+      flatDamageBonus === 0 ? -1 : parts.findIndex((part) => !part.isHealing);
+
+    const flatBonus = `${flatDamageBonus > 0 ? '+' : ''}${flatDamageBonus}`;
+
+    return parts.map((part, index) => {
+      const formula = scalePartFormula(
+        index === flatBonusIndex
+          ? { ...part, formula: `${part.formula}${flatBonus}` }
+          : part,
+      );
+
+      return { ...part, formula };
+    });
   }
 
   /**
-   * Бросает кубики окна на сервере, ничего не применяя. Всё остальное — расход
-   * эффектов, урон, сообщения — идёт потом одним тиком, как если бы кости
-   * выпали мгновенно: ответ сервера об израсходованных эффектах не успевает
-   * вклиниться между броском и уроном.
+   * Запоминает окно в момент нажатия: цель, поля, формулы и части. Пока сервер
+   * отвечает, всё это может смениться, а бросок применяется таким, каким его
+   * начали.
    *
-   * @param bonusDiceFormulas - бонусы, зафиксированные до расхода эффектов
-   * @returns выпавшие кубики
+   * @returns снимок окна
    */
-  async function rollWindowDice(
-    bonusDiceFormulas: readonly string[],
-  ): Promise<WindowDice> {
-    if (hasAttackRoll.value) {
-      const params = buildAttackParams(bonusDiceFormulas);
+  function takeRollSnapshot(): WindowRollSnapshot {
+    // Самобафф не бросает вовсе, а серию снарядов катит вызывающий
+    const rollsHere = !props.skipRoll && !props.onProjectileAttack;
 
-      return {
-        attack: {
-          params,
-          rolls: await rollTwoStageAttack(params, rollWindowFormula),
-        },
-      };
-    }
+    // Бонусы фиксируются до расхода одноразовых эффектов: они про этот бросок
+    const bonusDiceFormulas = rollsHere ? currentBonusRollFormulas.value : [];
+    const parts = rollsHere ? collectRollParts() : [];
 
-    const formula = buildSimpleRollFormula(bonusDiceFormulas);
+    // Итога никто не увидит (автопопадающие снаряды катятся разбором) — бросок
+    // пришёл бы мастеру как бросок без карточки
+    const isDiscarded = props.skipChatMessage && !props.onCheckRoll;
+
+    const rollsAttack = rollsHere && hasAttackRoll.value;
+
+    const rollsFormula =
+      rollsHere && !rollsAttack && parts.length === 0 && !isDiscarded;
+
+    const typeRequest = rollDamageTypeChoice.value;
+
+    const chosenTypes = new Map(
+      partTypeChoiceRows.value.map((row): [string, string] => [
+        row.key,
+        row.value,
+      ]),
+    );
 
     return {
-      simple: { formula, rollData: await rollWindowFormula(formula) },
+      targetId: targetStore.targetActorId,
+      visibility: toRollVisibilitySwitches(rollType.value),
+      rollMode: attackRollMode.value,
+      castLevel: selectedSpellLevel.value,
+      consumeSlot: consumeSpellSlot.value,
+      isPactSlot: usePactSlot.value && consumeSpellSlot.value,
+      coverChoice: coverChoice.value,
+      attackModifier:
+        (props.attackModifier ?? 0)
+        + bonusValue.value
+        + currentConditionalBonuses.value.attackBonus,
+      projectileBonusDice:
+        (props.onProjectileAttack
+          && props.evaluateProjectileBonusRollFormulas?.(readRollModeFlags()))
+        || new Map<string, readonly string[]>(),
+      ...(rollsAttack ? { attack: buildAttackParams(bonusDiceFormulas) } : {}),
+      ...(rollsFormula
+        ? { formula: buildSimpleRollFormula(bonusDiceFormulas) }
+        : {}),
+      hasFormula: Boolean(rollFormula.value),
+      damageType: resolvedDamageType.value,
+      parts,
+      criticalParts: props.criticalDamage === true,
+      chosenTypes,
+      randomTypes: uniqueDamageTypeChoices([
+        ...(typeRequest?.choices ?? []),
+        ...listPartDamageTypeChoices(parts),
+      ]).filter((choice) => !chosenTypes.has(damageTypeChoiceKey(choice))),
+      typeRequest,
+      damageVariant: activeDamageVariant.value,
+      onRollParts: rollOnRollParts.value,
     };
   }
 
   /**
-   * Выполняет бросок и отправляет результат в чат.
-   * Если задан attackModifier и есть цель — выполняет двухэтапную атаку D&D 5e.
+   * Применяет бросок с видимостью снимка: чат читает её сам, а за время
+   * ожидания она могла смениться. Цель снимка обработчики получают явно.
    *
-   * Кубики бросает сервер. Пока он отвечает, кнопки заняты (`claimRoll`):
-   * второй щелчок не даёт второй атаки.
+   * @param snapshot - окно в момент нажатия
+   * @param action - синхронное применение
    */
-  async function performRoll(): Promise<void> {
-    if (!claimRoll(isRollAllowed)) {
+  function applyWithSnapshot(
+    snapshot: WindowRollSnapshot,
+    action: () => void,
+  ): void {
+    withRollVisibility(chatStore, snapshot.visibility, action);
+  }
+
+  /**
+   * Бросок сорвался. Сервер отказал — окно остаётся открытым, ничего не
+   * применено, и бросок можно повторить; выпавшее попадание при этом остаётся
+   * прежним. Окно уже закрыли или сломалось что-то ещё — ждущий сразу узнаёт об
+   * отмене: сообщения о закрытии он за время броска не получил.
+   *
+   * @param error - что пошло не так
+   * @param attempt - сорванный бросок; `null` — продолжать нечего
+   */
+  function handleFailedRoll(error: unknown, attempt: RollAttempt | null): void {
+    reportRollFailure(error, DICE_ROLL_LOG_PREFIX);
+
+    hasRolled.value = false;
+
+    if (error instanceof RollRefusedError && props.open && !isUnmounted) {
+      isRollRefused.value = true;
+      resumableAttempt.value = attempt?.rolls.hasResults() ? attempt : null;
+
+      // Цель могли сменить, пока бросок шёл: начинать предстоит по новой
+      if (!resumableAttempt.value) {
+        refreshRollMode();
+      }
+
       return;
     }
 
-    // Набор урона «или» и тип урона на выбор решаются первыми: чат и
-    // источник узнают их раньше, чем ляжет урон и эффекты
-    activeDamageVariant.value?.onSelect();
+    // Ждущий мог результат уже получить (упало после коллбэка) — лишняя отмена
+    // безвредна: промис решается один раз
+    notifyCancel();
+    isOpen.value = false;
+  }
 
-    const damageTypePicks = settleRollDamageTypeChoices();
+  /**
+   * Пока сервер бросал, платить стало нечем: ход заняло другое действие, заряд
+   * ушёл. Ничего не применено; окно остаётся с причиной, а выпавшее — при нём:
+   * перебросить отказом нельзя. Окно уже закрыли — ждущий узнаёт об отмене.
+   *
+   * @param attempt - бросок, который не состоялся
+   */
+  function handleRefusedCommit(attempt: RollAttempt): void {
+    hasRolled.value = false;
 
-    const visibility = {
-      isPrivateRoll: rollType.value === 'private',
-      isGmOnlyRoll: rollType.value === 'gm',
-    };
+    if (props.open && !isUnmounted) {
+      resumableAttempt.value = attempt.rolls.hasResults() ? attempt : null;
+
+      return;
+    }
+
+    notifyCancel();
+  }
+
+  /**
+   * Бросает кубики окна на сервере и применяет выпавшее. Пока сервер отвечает,
+   * поля и кнопки погашены: второй щелчок не даёт второй атаки.
+   */
+  async function performRoll(): Promise<void> {
+    let attempt = resumableAttempt.value;
+
+    // Продолжаемый бросок проверку прошёл: выпавшее второй раз не бросается
+    if (!claimRoll(attempt ? undefined : isRollAllowed)) {
+      return;
+    }
+
+    isRollRefused.value = false;
 
     try {
-      // Фиксируем бонус до расхода одноразовых эффектов: он относится к этому броску.
-      const bonusDiceFormulas = props.skipRoll
-        ? []
-        : currentBonusRollFormulas.value;
+      attempt ??= {
+        snapshot: takeRollSnapshot(),
+        rolls: createResumableRolls(rollWindowFormula),
+      };
 
-      const dice = needsDiceFirst()
-        ? await rollWindowDice(bonusDiceFormulas)
-        : {};
+      const { snapshot, rolls } = attempt;
+      const dice = await rollWindowDice(snapshot, rolls.start());
 
-      withRollVisibility(chatStore, visibility, () =>
-        settleWindowRoll(dice, damageTypePicks),
-      );
-    } catch (err) {
-      reportRollFailure(err, DICE_ROLL_LOG_PREFIX);
+      let isCommitted = true;
 
-      // Бросок сорвался — закрытие ниже должно дойти до ждущего как отмена, а
-      // не оставить его висеть. Если результат он всё же получил (упало уже
-      // ПОСЛЕ коллбэка), лишняя отмена безвредна: промис решается один раз.
-      hasRolled.value = false;
-    } finally {
-      isOpen.value = false;
+      applyWithSnapshot(snapshot, () => {
+        // Расход — одним шагом с применением: кубиков нет — не потрачено ничего
+        isCommitted = props.commitRoll?.() ?? true;
+
+        if (isCommitted) {
+          settleWindowRoll(snapshot, dice);
+        }
+      });
+
+      if (!isCommitted) {
+        handleRefusedCommit(attempt);
+
+        return;
+      }
+    } catch (error) {
+      handleFailedRoll(error, attempt);
+
+      return;
     }
+
+    resumableAttempt.value = null;
+    isOpen.value = false;
   }
 
   /**
    * Применяет выпавшее: списывает ячейку, расходует эффекты, наносит урон,
    * пишет в чат и сообщает вызывающему. Целиком синхронно — ради этого кубики
-   * брошены заранее.
+   * брошены заранее: ответ сервера об израсходованных эффектах не успевает
+   * вклиниться между броском и уроном.
    *
+   * @param snapshot - окно в момент нажатия
    * @param dice - выпавшие кубики окна
-   * @param damageTypePicks - типы урона, выбранные в окне
    */
   function settleWindowRoll(
+    snapshot: WindowRollSnapshot,
     dice: WindowDice,
-    damageTypePicks: ReturnType<typeof settleRollDamageTypeChoices>,
   ): void {
-    const bonusDiceFormulasByTarget = props.onProjectileAttack
-      ? (props.evaluateProjectileBonusRollFormulas?.(readRollModeFlags())
-        ?? new Map<string, readonly string[]>())
-      : new Map<string, readonly string[]>();
+    const isHidden =
+      snapshot.visibility.isGmOnlyRoll || snapshot.visibility.isPrivateRoll;
+
+    // Набор урона «или» только называется в чате — строкой, которую видят все:
+    // у скрытого броска её нет
+    if (!isHidden) {
+      snapshot.damageVariant?.onSelect();
+    }
+
+    settleRollDamageTypeChoices(snapshot, dice.types);
 
     // --- Списание ячейки заклинания ---
     if (hasSpellCast.value && props.onSpellSlotConsume) {
       props.onSpellSlotConsume(
-        selectedSpellLevel.value,
-        consumeSpellSlot.value,
-        usePactSlot.value && consumeSpellSlot.value,
+        snapshot.castLevel,
+        snapshot.consumeSlot,
+        snapshot.isPactSlot,
       );
     }
 
     // --- Самобафф без броска: только списание ячейки + onRoll(0) ---
     // (Щит и пр.: окно нужно лишь для выбора круга и подтверждения).
     if (props.skipRoll) {
-      if (props.onRoll) {
-        props.onRoll(0, resolvedDamageType.value);
-      }
+      props.onRoll?.(0, snapshot.damageType, undefined, snapshot.targetId);
 
       return;
     }
@@ -1828,79 +2027,39 @@
     // Цели уже распределены (projectileStore); броски попадания и урон
     // выполняет вызывающий — по броску на каждый снаряд против AC его цели.
     if (props.onProjectileAttack) {
-      // Расход одноразовых эффектов ДО броска: режим (преим./помеха) уже
-      // зафиксирован в attackRollMode. Израсходованное едет в разбор снимком
-      // броска — серия считается с ним
-      const projectileAttack = announceAttackRoll(true);
+      // Израсходованное едет в разбор снимком броска — серия считается с ним
+      const projectileAttack = announceAttackRoll(snapshot, true);
 
       props.onProjectileAttack({
-        attackModifier:
-          (props.attackModifier ?? 0)
-          + bonusValue.value
-          + currentConditionalBonuses.value.attackBonus,
-        rollMode: attackRollMode.value,
-        bonusDiceFormulasByTarget,
-        coverChoice: coverChoice.value,
+        attackModifier: snapshot.attackModifier,
+        rollMode: snapshot.rollMode,
+        bonusDiceFormulasByTarget: snapshot.projectileBonusDice,
+        coverChoice: snapshot.coverChoice,
         attack: projectileAttack,
       });
 
-      finishAttackRoll(projectileAttack);
+      finishAttackRoll(snapshot, projectileAttack);
 
       return;
     }
 
-    // --- Многочастный путь: один общий бросок всех частей ---
-    const damageParts = rollDamageParts.value;
-
-    if (damageParts && damageParts.length > 0) {
-      // Бонус-части урона от Active Effects собираются в момент броска:
-      // условия (преимущество/помеха, HP цели) оцениваются по фактическому
-      // режиму, выбранному в модалке.
-      // Лимит Скрытой атаки перепроверяется сейчас, а не по показу окна:
-      // второе окно того же клиента могло потратить его после открытия
-      const rollContext = buildLiveRollContext();
-
-      const bonusParts =
-        rollEvaluateBonusDamageParts.value?.(rollContext) ?? [];
-
-      // Тип на выбор решается до броска: выбранный в окне, у случайного —
-      // выпавший; дальше часть идёт обычным типом (защиты, чат)
-      const effectiveParts = settleDamageTypeChoices(
-        [...damageParts, ...bonusParts],
-        damageTypePicks,
-      );
-
-      // Плоский условный бонус урона (evaluateConditionalBonuses) в
-      // одночастном пути дописывается к формуле урона — сохраняем паритет,
-      // дописывая его к первой урон-части. Прокидывается только оружейными
-      // путями (заклинания этот проп не передают — их поведение не меняется).
-      const flatDamageBonus =
-        props.evaluateConditionalBonuses?.(rollContext).damageBonus ?? 0;
-
-      if (flatDamageBonus !== 0) {
-        const firstDamageIndex = effectiveParts.findIndex(
-          (part) => !part.isHealing,
-        );
-
-        if (firstDamageIndex !== -1) {
-          const sign = flatDamageBonus > 0 ? '+' : '';
-
-          effectiveParts[firstDamageIndex] = {
-            ...effectiveParts[firstDamageIndex],
-            formula: `${effectiveParts[firstDamageIndex].formula}${sign}${flatDamageBonus}`,
-          };
-        }
-      }
+    // --- Многочастный путь ---
+    if (snapshot.parts.length > 0) {
+      // Второе окно этого клиента могло потратить Скрытую атаку, пока сервер
+      // бросал: её кости в урон уже не идут
+      const parts = props.sneakAttack?.isSpent()
+        ? dice.parts.filter(({ part }) => !part.sneakAttack)
+        : dice.parts;
 
       if (dice.attack) {
-        // Расход одноразовых эффектов: режим уже зафиксирован. Части катаются
-        // после показа броска — удар считается по снимку
-        const partsAttack = announceAttackRoll(false);
-
-        // Атака: бросок попадания → части на попадании
-        performPartsAttackRoll(dice.attack, effectiveParts, partsAttack);
+        performPartsAttackRoll(
+          snapshot,
+          dice.attack,
+          parts,
+          announceAttackRoll(snapshot, false),
+        );
       } else {
-        performPartsRoll(effectiveParts);
+        performPartsRoll(snapshot, parts);
       }
 
       return;
@@ -1913,26 +2072,45 @@
     let attackCritical = false;
 
     if (dice.attack) {
-      // Расход одноразовых эффектов: режим уже зафиксирован. Урон окно
-      // применяет в этом же тике — мир расхода ещё не видел; а обработчик
-      // `onRoll` разбирает цели позже и считает их по снимку
-      attackSnapshot = announceAttackRoll(false);
+      // Урон окно применяет в этом же тике — мир расхода ещё не видел; а
+      // обработчик `onRoll` разбирает цели позже и считает их по снимку
+      attackSnapshot = announceAttackRoll(snapshot, false);
 
-      const attack = performAttackRoll(dice.attack, attackSnapshot);
+      const attack = performAttackRoll(snapshot, dice.attack, attackSnapshot);
 
       damageTotal = attack.total;
       attackLanded = attack.landed;
       attackCritical = attack.critical;
     } else if (dice.simple) {
       // Обычный бросок: лечение, урон без броска атаки или проверка
-      damageTotal = performSimpleRoll(dice.simple);
+      damageTotal = performSimpleRoll(snapshot, dice.simple);
     }
 
-    if (props.onRoll) {
-      props.onRoll(damageTotal, resolvedDamageType.value, attackSnapshot);
-    }
+    props.onRoll?.(
+      damageTotal,
+      snapshot.damageType,
+      attackSnapshot,
+      snapshot.targetId,
+    );
 
-    finishAttackRoll(attackSnapshot, attackLanded, attackCritical);
+    finishAttackRoll(snapshot, attackSnapshot, attackLanded, attackCritical);
+  }
+
+  /**
+   * Пишет в чат строку об исходе без броска — с видимостью, выбранной в окне.
+   *
+   * @param content - строка
+   */
+  function sendWindowText(content: string): void {
+    if (!props.skipChatMessage) {
+      chatStore.sendMessage(
+        content,
+        'text',
+        undefined,
+        undefined,
+        buildTextVisibilityOptions(toRollVisibilitySwitches(rollType.value)),
+      );
+    }
   }
 
   /**
@@ -1948,8 +2126,8 @@
 
     const line = props.forcedChatLine?.(forced);
 
-    if (line && !props.skipChatMessage) {
-      chatStore.sendMessage(line, 'text');
+    if (line) {
+      sendWindowText(line);
     }
 
     props.onCheckRoll?.({ total: 0, natural: 0, modifier: 0, forced });
@@ -1969,12 +2147,7 @@
       return;
     }
 
-    if (!props.skipChatMessage) {
-      chatStore.sendMessage(
-        `${props.rollLabel}${DICE_ROLL_LABELS.outcomeWilling}`,
-        'text',
-      );
-    }
+    sendWindowText(`${props.rollLabel}${DICE_ROLL_LABELS.outcomeWilling}`);
 
     props.onCheckRoll?.({
       total: WILLING_SAVE_TOTAL,
@@ -2109,6 +2282,7 @@
    * Двухэтапная атака: бросок попадания → бросок урона.
    * Делегирует всю логику в performTwoStageAttack из attackUtils.
    *
+   * @param snapshot - окно в момент нажатия
    * @param attackDice - параметры атаки и выпавшие по ней кубики
    * @param attack - снимок броска: его получает обработчик попадания
    * @returns урон броска, попал ли он и критически ли: попадание и крит уходят
@@ -2117,11 +2291,15 @@
    *   неизвестно (`undefined`)
    */
   function performAttackRoll(
+    snapshot: WindowRollSnapshot,
     attackDice: AttackDice,
     attack: AttackRollSnapshot | undefined,
   ): { total: number; landed: boolean | undefined; critical: boolean } {
-    const { attackFormula, damageFormula: finalDamageFormula } =
-      attackDice.params;
+    const {
+      attackFormula,
+      damageFormula: finalDamageFormula,
+      targetActorId: targetId,
+    } = attackDice.params;
 
     /**
      * Что урон снял с цели: по этому кнопка в карточке чата отменит его и
@@ -2140,39 +2318,21 @@
       (damage, isHealing, critical) => {
         const details = buildHitDetails(critical);
 
-        // Цель до удара: по ней запись узнает, что удар изменил помимо хитов
-        // (спасброски от смерти у лежащего на нуле), — отмена вернёт и это
-        const targetBefore = findCurrentDndEntity(targetStore.targetActorId);
+        const outcome = targetId
+          ? damageWorldEntity(
+              targetId,
+              damage,
+              isHealing,
+              snapshot.damageType,
+              details,
+            )
+          : null;
 
-        const consequences =
-          targetBefore && !isHealing
-            ? previewDamageConsequences(
-                targetBefore,
-                damage,
-                resolvedDamageType.value,
-                details,
-              )
-            : {};
-
-        const result = readDamageApplyResult(
-          targetStore.applyToTarget(
-            damage,
-            isHealing,
-            resolvedDamageType.value,
-            details,
-          ),
-        );
-
-        if (result && targetStore.targetActorId) {
-          appliedDamage.push({
-            targetId: targetStore.targetActorId,
-            result,
-            details,
-            consequences,
-          });
+        if (outcome && targetId) {
+          appliedDamage.push({ targetId, details, ...outcome });
         }
 
-        return result;
+        return outcome?.result ?? null;
       },
     );
 
@@ -2188,7 +2348,7 @@
     );
 
     if (isKnownAttackHit(attackOutput.attackResult) && props.onHit) {
-      props.onHit(attack);
+      props.onHit(attack, snapshot.targetId);
     }
 
     // Бросок урона показываем только ПОСЛЕ отображения броска атаки:
@@ -2206,7 +2366,7 @@
         ? buildSingleTargetDamageRecord({
             label: props.rollLabel,
             formula: resultingDamageFormula,
-            damageType: resolvedDamageType.value,
+            damageType: snapshot.damageType,
             ...applied,
             // Бросок по костям: с ним под уроном работают «Половина» и «Крит»
             roll: {
@@ -2217,10 +2377,8 @@
         : null;
 
       // Видимость броска к отложенной отправке урона уже сброшена
-      const visibility = readRollVisibility(chatStore);
-
       void waitForAttackDisplay().then(() => {
-        withRollVisibility(chatStore, visibility, () => {
+        withRollVisibility(chatStore, snapshot.visibility, () => {
           sendDamageToChat(
             chatStore,
             attackMessageId,
@@ -2313,27 +2471,35 @@
   /**
    * Обычный бросок: лечение, урон без броска атаки или проверка.
    *
+   * @param snapshot - окно в момент нажатия
    * @param simpleDice - формула и выпавшее по ней
    * @returns итог броска
    */
-  function performSimpleRoll({ formula, rollData }: SimpleDice): number {
-    if (!props.isHealing && resolvedDamageType.value) {
-      rollData.damageType = resolvedDamageType.value;
+  function performSimpleRoll(
+    snapshot: WindowRollSnapshot,
+    { formula, rollData }: SimpleDice,
+  ): number {
+    const { damageType, hasFormula, targetId } = snapshot;
+
+    if (!props.isHealing && damageType) {
+      rollData.damageType = damageType;
     }
 
     /**
-     * Бросок урона. Формулу окну дают только урон и лечение: проверка и
-     * спасбросок идут без неё
+     * Бросок меняет хиты цели. Проверка и спасбросок формулы не имеют, а у
+     * перезарядки она есть, но сверяется со Сл: выбранной цели он не касается
      */
-    const isDamageRoll = Boolean(rollFormula.value) && !props.isHealing;
+    const affectsTarget = hasFormula && props.targetDc === undefined;
+
+    const isDamageRoll = affectsTarget && !props.isHealing;
 
     /** Что урон снял с цели; нет — урон никому не достался */
     let appliedResult: DamageApplyResult | null = null;
 
     let rollLabel = props.rollLabel;
 
-    if (!props.isHealing && resolvedDamageType.value) {
-      const typeLabel = getShortDamageTypeLabel(resolvedDamageType.value);
+    if (!props.isHealing && damageType) {
+      const typeLabel = getShortDamageTypeLabel(damageType);
 
       if (typeLabel) {
         rollLabel += ` (${typeLabel})`;
@@ -2341,26 +2507,21 @@
     }
 
     // Автоприменение урона/лечения к цели (если не делегировано наружу)
-    if (
-      effectiveFormula.value
-      && targetStore.targetActorId
-      && !props.skipDamageApplication
-    ) {
-      const result = readDamageApplyResult(
-        targetStore.applyToTarget(
-          rollData.total,
-          props.isHealing,
-          resolvedDamageType.value,
-          buildHitDetails(false),
-        ),
-      );
+    if (affectsTarget && targetId && !props.skipDamageApplication) {
+      const result = damageWorldEntity(
+        targetId,
+        rollData.total,
+        props.isHealing,
+        damageType,
+        buildHitDetails(false),
+      )?.result;
 
       if (result && !props.isHealing) {
         const tempAbsorbed = result.tempAbsorbed ?? 0;
 
         const totalDamage = result.hpBefore - result.hpAfter + tempAbsorbed;
 
-        rollLabel += `${DICE_ROLL_LABELS.damageSuffixPrefix}${resolvePublicTargetName(targetStore.targetActorId, result.actorName)} -${totalDamage} HP`;
+        rollLabel += `${DICE_ROLL_LABELS.damageSuffixPrefix}${resolvePublicTargetName(targetId, result.actorName)} -${totalDamage} HP`;
 
         if (tempAbsorbed > 0) {
           rollLabel += `${DICE_ROLL_LABELS.tempAbsorbedPrefix}${tempAbsorbed}${DICE_ROLL_LABELS.tempAbsorbedSuffix}`;
@@ -2377,16 +2538,13 @@
     // которую там даёт бросок атаки, — чем бьют и по кому
     if (isDamageRoll) {
       rollData.block = {
-        ...buildDamageChatBlock(
-          appliedResult,
-          resolvedDamageType.value,
-          rollData.total,
-        ),
+        ...buildDamageChatBlock(appliedResult, damageType, rollData.total),
         ...buildActionChatHeader({
           name: props.rollLabel,
-          targets: appliedResult
-            ? [toChatTarget(targetStore.targetActorId, appliedResult.actorName)]
-            : [],
+          targets:
+            appliedResult && targetId
+              ? [toChatTarget(targetId, appliedResult.actorName)]
+              : [],
         }),
       };
     }
@@ -2427,7 +2585,7 @@
         ) ?? undefined);
 
     // Бонусные кости влияют на итог, но не изменяют натуральную оставленную d20.
-    if (!rollFormula.value && props.onCheckRoll) {
+    if (!hasFormula && props.onCheckRoll) {
       const natural = getNaturalD20Roll(rollData);
 
       props.onCheckRoll({
@@ -2442,52 +2600,31 @@
   }
 
   /**
-   * Перебрасывает на сервере кости, выпавшие не выше порога («Драчун в
-   * таверне»): один раз, новое значение обязательно.
+   * Формула части с усилением высших кругов (ячейка). Усиление получают части
+   * с `applySlotScaling`: первая урон-часть, а у веток по цели — каждая ветка
+   * (к цели применяется только одна, двойного усиления нет).
    *
-   * @param rollData - бросок части
-   * @param rerollAtMost - порог; нет — кости не меняются
-   * @returns кости после переброса и сами броски — для отметок в карточке
+   * @param part - часть урона/лечения
+   * @returns формула части
    */
-  async function rerollLowDiceOnServer(
-    rollData: DiceRollData,
-    rerollAtMost: number | undefined,
-  ): Promise<{
-    dice: ReturnType<typeof rerollLowDice>;
-    rolls: DiceRollData[];
-  }> {
-    const lowDieSides: number[] = [];
-
-    // Первый проход только узнаёт, какие кости перебрасывать
-    rerollLowDice(rollData.total, rollData.dice, rerollAtMost, (sides) => {
-      lowDieSides.push(sides);
-
-      return 0;
-    });
-
-    const rolls = await Promise.all(
-      lowDieSides.map((sides) =>
-        rollWindowFormula(`${SINGLE_DIE_PREFIX}${sides}`),
-      ),
-    );
-
-    const replay = createRollReplay(rolls);
-
-    return {
-      dice: rerollLowDice(
-        rollData.total,
-        rollData.dice,
-        rerollAtMost,
-        (sides) => replay(`${SINGLE_DIE_PREFIX}${sides}`).total,
-      ),
-      rolls,
-    };
+  function scalePartFormula(part: SpellDamagePartInput): string {
+    return part.applySlotScaling
+      && hasSpellCast.value
+      && props.spellScalingDice
+      && props.spellLevel !== undefined
+      && selectedSpellLevel.value > props.spellLevel
+      ? scaleDamageFormula(
+          part.formula,
+          props.spellScalingDice,
+          props.spellLevel,
+          selectedSpellLevel.value,
+        )
+      : part.formula;
   }
 
   /**
-   * Формула, которой бросается часть: с усилением высших кругов и удвоенными
-   * при крите костями. Одна на бросок и показ окна — окно показывает то же,
-   * что бросает.
+   * Формула, которой бросится часть, — для показа в окне: с усилением высших
+   * кругов и удвоенными при крите костями (не у лечения и не у вычета).
    *
    * @param part - часть урона/лечения
    * @param isCrit - крит (удваивает кубики урон-частей)
@@ -2497,60 +2634,32 @@
     part: SpellDamagePartInput,
     isCrit: boolean,
   ): string {
-    // Усиление высших кругов (ячейка) — к частям, помеченным applySlotScaling
-    // (первая урон-часть; у per-target гейт-веток помечена каждая ветка,
-    // к цели применяется только одна — двойного усиления нет).
-    const scaled =
-      part.applySlotScaling
-      && hasSpellCast.value
-      && props.spellScalingDice
-      && props.spellLevel !== undefined
-      && selectedSpellLevel.value > props.spellLevel
-        ? scaleDamageFormula(
-            part.formula,
-            props.spellScalingDice,
-            props.spellLevel,
-            selectedSpellLevel.value,
-          )
-        : part.formula;
-
-    // Крит удваивает кубики урона — не лечения и не вычета из урона
-    return resolveCriticalDamageFormula(scaled, isCrit, part.isHealing);
+    return resolveCriticalDamageFormula(
+      scalePartFormula(part),
+      isCrit,
+      part.isHealing,
+    );
   }
 
   /**
-   * Катает части ПО ОЧЕРЕДИ (каждая — отдельная 3D-анимация фоном), собирает
-   * разбивку и отдаёт её в `onRollParts`. Сам урон в чат не пишет — итоговое
-   * сообщение формирует оркестратор (одно сообщение со всеми частями).
+   * Показывает брошенные части ПО ОЧЕРЕДИ (каждая — отдельная 3D-анимация) и
+   * отдаёт их на применение. Сам урон в чат не пишет — итоговое сообщение
+   * формирует оркестратор (одно со всеми частями).
    *
-   * @param parts - части урона/лечения
-   * @param isCrit - крит (удваивает кубики урон-частей)
+   * @param snapshot - окно в момент нажатия
+   * @param parts - брошенные части
    * @param attack - снимок броска атаки: по нему разбор считает удар; нет —
    *   частям не предшествовал бросок попадания
    */
-  async function rollPartsSequentially(
-    parts: SpellDamagePartInput[],
-    isCrit: boolean,
+  async function showRolledParts(
+    snapshot: WindowRollSnapshot,
+    parts: readonly RolledWindowPart[],
     attack?: AttackRollSnapshot,
   ): Promise<void> {
-    const rolled: RolledSpellDamagePart[] = [];
-
-    // Разбор целей бросает спасброски: им нужна видимость этого броска
-    const visibility = readRollVisibility(chatStore);
-
-    const use3d =
-      diceRollerStore.enable3dDice && diceRollerStore.isDiceBoxReady;
-
-    for (const part of parts) {
-      const formula = resolvePartRollFormula(part, isCrit);
-
-      // Вычет («−1к8 к урону») роллер читает только с нулём впереди
-      const rollData = await rollWindowFormula(toRollerFormula(formula));
-
-      // Анимируем эту часть и ждём её завершения — следующая полетит после
-      if (use3d) {
+    if (diceRollerStore.enable3dDice && diceRollerStore.isDiceBoxReady) {
+      for (const { part, rollData } of parts) {
         diceRollerStore.animateRoll({
-          formula,
+          formula: part.formula,
           total: rollData.total,
           dice: rollData.dice,
           details: '',
@@ -2559,77 +2668,47 @@
 
         await diceRollerStore.waitForNextAnimation();
       }
-
-      // Роллер переброса низких костей не знает — окно перебрасывает само
-      const { dice: rerolled, rolls: rerolls } = await rerollLowDiceOnServer(
-        rollData,
-        part.rerollAtMost,
-      );
-
-      // «1 или 2 считайте за 3»: роллер такой записи не знает — кости
-      // поднимаются после броска, итог растёт на разницу
-      const dice = raiseDiceToMinimum(
-        rerolled.amount,
-        rerolled.values,
-        part.minDie,
-      );
-
-      rolled.push({
-        amount: dice.amount,
-        formula,
-        values: dice.values,
-        type: part.type,
-        types: part.types,
-        isHealing: part.isHealing,
-        healTemp: part.healTemp,
-        target: part.target,
-        requiresDamage: part.requiresDamage,
-        targetGate: part.targetGate,
-        targetTypeGate: part.targetTypeGate,
-        targetStatusGate: part.targetStatusGate,
-        critical: isCrit,
-        ...(part.label ? { label: part.label } : {}),
-        ...(part.sneakAttack ? { sneakAttack: true as const } : {}),
-        ...(part.targetEffects ? { targetEffects: part.targetEffects } : {}),
-        ...(part.attackSave ? { attackSave: part.attackSave } : {}),
-        ...(part.minDie ? { minDie: part.minDie } : {}),
-        // Что окно поменяло после броска — видно в записи броска в чате
-        ...buildDiceNote([...rerolled.adjustments, ...dice.adjustments]),
-        ...pickServerRollIds([rollData, ...rerolls]),
-      });
     }
 
-    withRollVisibility(chatStore, visibility, () =>
-      rollOnRollParts.value?.(rolled, attack),
+    applyWithSnapshot(snapshot, () =>
+      snapshot.onRollParts?.(
+        parts.map(({ part }) => part),
+        attack,
+        snapshot.targetId,
+      ),
     );
   }
 
   /**
    * Многочастный бросок без атаки (спасбросок / автопопадание / лечение):
-   * части катаются по очереди, применение — через `onRollParts`. Кости
-   * удваивает только урон заклинания «после попадания» по критическому удару
-   * (`criticalDamage`).
+   * показ частей, затем применение через `onRollParts`.
    *
-   * @param parts - части урона/лечения (включая бонус-части эффектов)
+   * @param snapshot - окно в момент нажатия
+   * @param parts - брошенные части (включая бонус-части эффектов)
    */
-  function performPartsRoll(parts: SpellDamagePartInput[]): void {
-    runRollAction(rollPartsSequentially(parts, props.criticalDamage === true));
+  function performPartsRoll(
+    snapshot: WindowRollSnapshot,
+    parts: readonly RolledWindowPart[],
+  ): void {
+    runRollAction(showRolledParts(snapshot, parts));
   }
 
   /**
-   * Многочастная атака (заклинание или оружие): бросок попадания → на попадании
-   * части катаются ПО ОЧЕРЕДИ (фоном, с удвоением кубиков на крите). На промахе —
-   * урона нет. Итоговое сообщение со всеми частями формирует оркестратор.
+   * Многочастная атака (заклинание или оружие): карточка попадания, а за ней
+   * показ и применение частей. На промахе урона нет. Итоговое сообщение со
+   * всеми частями формирует оркестратор.
    *
+   * @param snapshot - окно в момент нажатия
    * @param attackDice - параметры атаки и выпавший бросок попадания; цели нет —
-   *   части катятся без применения, исход решает мастер
-   * @param parts - части урона/лечения (включая бонус-части эффектов)
+   *   части идут в чат без применения, исход решает мастер
+   * @param parts - брошенные части (включая бонус-части эффектов)
    * @param attack - снимок броска: цели — для сообщения серверу после урона,
    *   израсходованные эффекты — для разбора частей после показа броска
    */
   function performPartsAttackRoll(
+    snapshot: WindowRollSnapshot,
     attackDice: AttackDice,
-    parts: SpellDamagePartInput[],
+    parts: readonly RolledWindowPart[],
     attack: AttackRollSnapshot | undefined,
   ): void {
     const { attackFormula } = attackDice.params;
@@ -2652,22 +2731,22 @@
       ) ?? undefined;
 
     if (isKnownAttackHit(attackOutput.attackResult) && props.onHit) {
-      props.onHit(attack);
+      props.onHit(attack, snapshot.targetId);
     }
 
     // На промахе урона нет — и Скрытая атака не тратится
     if (!attackOutput.attackResult.isHit) {
-      finishAttackRoll(attack, false);
+      finishAttackRoll(snapshot, attack, false);
 
       return;
     }
 
-    const isCrit = attackOutput.attackResult.isCriticalHit;
+    const landed = resolveAttackLanded(attackOutput.attackResult);
 
     // Кости Скрытой атаки пойдут в урон — лимит хода тратится сейчас, в тике
     // броска: второе окно этого клиента увидит расход до своего броска. Без
     // цели попал ли удар, решает мастер; урон брошен — значит, потрачена
-    const sneakAttackPart = parts.find((part) => part.sneakAttack);
+    const sneakAttackPart = parts.find(({ part }) => part.sneakAttack)?.part;
 
     // Ресурс выбранных приёмов («Раздирание разума») тратится вместе с ней
     const sneakAttackOptionIds = (sneakAttackPart?.targetEffects ?? []).map(
@@ -2684,9 +2763,9 @@
     runRollAction(
       waitForAttackDisplay()
         .then(() =>
-          rollPartsSequentially(
+          showRolledParts(
+            snapshot,
             parts,
-            isCrit,
             attack
               ? {
                   ...attack,
@@ -2694,7 +2773,7 @@
                   sneakAttackTurn,
                   // Попадание известно: после урона по нему предлагается
                   // заклинание «сразу после попадания»
-                  landed: resolveAttackLanded(attackOutput.attackResult),
+                  landed,
                   ...(sneakAttackOptionIds.length > 0
                     ? { sneakAttackOptionIds }
                     : {}),
@@ -2704,9 +2783,10 @@
         )
         .then(() =>
           finishAttackRoll(
+            snapshot,
             attack,
-            resolveAttackLanded(attackOutput.attackResult),
-            isCrit,
+            landed,
+            attackOutput.attackResult.isCriticalHit,
             sneakAttackPart !== undefined,
           ),
         ),
@@ -2767,395 +2847,415 @@
           v-else
           class="space-y-4"
         >
-          <!-- Индикатор автопровала -->
-          <UAlert
-            v-if="autoFail"
-            color="error"
-            variant="soft"
-            icon="tabler:skull"
-            :title="DICE_ROLL_LABELS.autoFail"
-            :description="DICE_ROLL_LABELS.autoFailHint"
-          />
-
-          <!-- Секция каста заклинания -->
-          <div
-            v-if="hasSpellCast"
-            class="space-y-2"
+          <!-- Поля броска: гаснут разом, пока сервер бросает кубики -->
+          <fieldset
+            :disabled="areFieldsLocked"
+            class="min-w-0 space-y-4"
           >
-            <span class="text-xs tracking-wider text-muted uppercase">
-              {{ DICE_ROLL_LABELS.spellLevel }}
-            </span>
-
-            <USelect
-              v-model.number="selectedSpellLevel"
-              :items="spellLevelItems"
-              value-key="value"
-              class="w-full"
-              :disabled="spellLevelLocked"
-              @change="usePactSlot = false"
+            <!-- Индикатор автопровала -->
+            <UAlert
+              v-if="autoFail"
+              color="error"
+              variant="soft"
+              icon="tabler:skull"
+              :title="DICE_ROLL_LABELS.autoFail"
+              :description="DICE_ROLL_LABELS.autoFailHint"
             />
 
-            <p
-              v-if="spellLevelLocked"
-              class="text-xs text-dimmed"
+            <!-- Секция каста заклинания -->
+            <div
+              v-if="hasSpellCast"
+              class="space-y-2"
             >
-              {{ DICE_ROLL_LABELS.spellLevelLocked }}
-            </p>
+              <span class="text-xs tracking-wider text-muted uppercase">
+                {{ DICE_ROLL_LABELS.spellLevel }}
+              </span>
 
-            <!-- Галочка есть только там, где ячейку есть кому списать: у
+              <USelect
+                v-model.number="selectedSpellLevel"
+                :items="spellLevelItems"
+                value-key="value"
+                class="w-full"
+                :disabled="spellLevelLocked"
+                @change="usePactSlot = false"
+              />
+
+              <p
+                v-if="spellLevelLocked"
+                class="text-xs text-dimmed"
+              >
+                {{ DICE_ROLL_LABELS.spellLevelLocked }}
+              </p>
+
+              <!-- Галочка есть только там, где ячейку есть кому списать: у
             существа и у заклинания с зарядами ячеек нет -->
-            <UCheckbox
-              v-if="onSpellSlotConsume"
-              v-model="consumeSpellSlot"
-              :label="DICE_ROLL_LABELS.consumeSlot"
-            />
+              <UCheckbox
+                v-if="onSpellSlotConsume"
+                v-model="consumeSpellSlot"
+                :label="DICE_ROLL_LABELS.consumeSlot"
+              />
 
-            <UCheckbox
-              v-if="canUsePactSlot && consumeSpellSlot"
-              v-model="usePactSlot"
-              :label="DICE_ROLL_LABELS.usePactSlot"
-            />
+              <UCheckbox
+                v-if="canUsePactSlot && consumeSpellSlot"
+                v-model="usePactSlot"
+                :label="DICE_ROLL_LABELS.usePactSlot"
+              />
 
-            <div
-              v-if="
-                spellScalingDice
-                && spellLevel !== undefined
-                && selectedSpellLevel > spellLevel
-              "
-              class="rounded border border-primary/20 bg-primary/10 p-2 text-xs text-primary"
-            >
-              <strong>{{ DICE_ROLL_LABELS.scalingPrefix }}</strong> +{{
-                spellScalingDice
-              }}
-              {{ DICE_ROLL_LABELS.scalingSuffix }}
-            </div>
-          </div>
-
-          <!-- Выбор типа урона (для заклинаний с damageType: 'choice') -->
-          <div
-            v-if="isDamageTypeChoice && damageTypeOptions.length > 0"
-            class="space-y-2"
-          >
-            <span class="text-xs tracking-wider text-muted uppercase">
-              {{ DICE_ROLL_LABELS.damageType }}
-            </span>
-
-            <USelect
-              v-model="selectedChoiceDamageType"
-              :items="damageTypeOptions"
-              value-key="value"
-              class="w-full"
-            />
-          </div>
-
-          <!-- Набор урона «или» у действия существа -->
-          <div
-            v-if="damageVariantItems.length > 0"
-            class="space-y-2"
-          >
-            <span class="text-xs tracking-wider text-muted uppercase">
-              {{ DICE_ROLL_LABELS.damageVariant }}
-            </span>
-
-            <USelect
-              :model-value="selectedDamageVariantIndex"
-              :items="damageVariantItems"
-              value-key="value"
-              class="w-full"
-              @update:model-value="selectDamageVariant"
-            />
-          </div>
-
-          <!-- Тип урона на выбор у частей (`@dmg.choice(…)`) -->
-          <div
-            v-for="row in partTypeChoiceRows"
-            :key="row.key"
-            class="space-y-2"
-          >
-            <span class="text-xs tracking-wider text-muted uppercase">
-              {{ DICE_ROLL_LABELS.damageType }}
-            </span>
-
-            <USelect
-              :model-value="row.value"
-              :items="row.items"
-              value-key="value"
-              class="w-full"
-              @update:model-value="selectPartType(row.key, $event)"
-            />
-          </div>
-
-          <!-- Выбор перед атакой (вид атаки, хват оружия) — над формулой: от
-             него она зависит. Подписи нет: кнопки говорят сами за себя -->
-          <div
-            v-for="rollSwitch in rollSwitchRows"
-            :key="rollSwitch.key"
-            class="space-y-1.5"
-          >
-            <div
-              role="group"
-              :aria-label="rollSwitch.label"
-              class="grid gap-1 rounded-lg bg-elevated p-1"
-              :class="rollSwitch.gridClass"
-            >
-              <UButton
-                v-for="option in rollSwitch.options"
-                :key="option.value"
-                :variant="option.variant"
-                :color="option.color"
-                :disabled="option.disabled"
-                size="md"
-                block
-                @click.left.exact.prevent="
-                  selectRollSwitch(rollSwitch, option.value)
+              <div
+                v-if="
+                  spellScalingDice
+                  && spellLevel !== undefined
+                  && selectedSpellLevel > spellLevel
                 "
+                class="rounded border border-primary/20 bg-primary/10 p-2 text-xs text-primary"
               >
-                {{ option.label }}
-              </UButton>
-            </div>
-
-            <p
-              v-if="rollSwitch.hint"
-              class="text-center text-xs text-muted"
-            >
-              {{ rollSwitch.hint }}
-            </p>
-          </div>
-
-          <!-- Формула (скрыта при skipRoll — самобафф без броска): над ней кто
-             бросает и сложность, чтобы заголовок окна оставался коротким -->
-          <div
-            v-if="!skipRoll"
-            class="rounded-lg bg-elevated/50 p-3 text-center"
-          >
-            <div
-              v-if="hasRollContext"
-              class="mb-2 flex items-center justify-between gap-2 border-b border-default/50 pb-2"
-            >
-              <span
-                v-if="actorName"
-                class="flex min-w-0 items-center gap-1.5 text-sm font-medium text-highlighted"
-              >
-                <UIcon
-                  :name="DICE_ROLL_ACTOR_ICON"
-                  class="size-4 shrink-0 text-muted"
-                />
-
-                <span class="truncate">{{ actorName }}</span>
-              </span>
-
-              <UBadge
-                v-if="targetDc !== undefined"
-                color="primary"
-                variant="soft"
-                size="md"
-                class="ml-auto shrink-0"
-              >
-                {{ DICE_ROLL_LABELS.targetDcPrefix }}{{ targetDc }}
-              </UBadge>
-            </div>
-
-            <span class="text-xs tracking-wider text-muted uppercase">
-              {{ DICE_ROLL_LABELS.formula }}
-            </span>
-
-            <div class="mt-1 font-mono text-lg font-bold text-highlighted">
-              {{ displayFormula }}
-              <span
-                v-if="bonusValue !== 0"
-                class="text-primary"
-              >
-                {{
-                  bonusValue >= 0
-                    ? `+ ${bonusValue}`
-                    : `− ${Math.abs(bonusValue)}`
+                <strong>{{ DICE_ROLL_LABELS.scalingPrefix }}</strong> +{{
+                  spellScalingDice
                 }}
+                {{ DICE_ROLL_LABELS.scalingSuffix }}
+              </div>
+            </div>
+
+            <!-- Выбор типа урона (для заклинаний с damageType: 'choice') -->
+            <div
+              v-if="isDamageTypeChoice && damageTypeOptions.length > 0"
+              class="space-y-2"
+            >
+              <span class="text-xs tracking-wider text-muted uppercase">
+                {{ DICE_ROLL_LABELS.damageType }}
               </span>
+
+              <USelect
+                v-model="selectedChoiceDamageType"
+                :items="damageTypeOptions"
+                value-key="value"
+                class="w-full"
+              />
             </div>
 
-            <p
-              v-if="modifierNote"
-              class="mt-1 text-sm text-muted"
+            <!-- Набор урона «или» у действия существа -->
+            <div
+              v-if="damageVariantItems.length > 0"
+              class="space-y-2"
             >
-              {{ modifierNote }}
-            </p>
-          </div>
+              <span class="text-xs tracking-wider text-muted uppercase">
+                {{ DICE_ROLL_LABELS.damageVariant }}
+              </span>
 
-          <!-- Бонус одной строкой (скрыт при skipRoll — самобафф без броска) -->
-          <div
-            v-if="!skipRoll"
-            class="flex items-center justify-between gap-3"
-          >
-            <span class="text-sm text-toned">{{
-              DICE_ROLL_LABELS.extraBonus
-            }}</span>
-
-            <UInput
-              :model-value="bonusValue"
-              type="number"
-              size="sm"
-              class="w-24 shrink-0"
-              placeholder="0"
-              @update:model-value="bonusValue = Number($event)"
-            />
-          </div>
-
-          <!-- Режим броска (атаки с целью, серия атак снарядов, стандартные d20
-             проверки); при skipRoll броска нет — секцию скрываем -->
-          <div
-            v-if="showRollModeSection"
-            class="space-y-2"
-          >
-            <span class="text-xs tracking-wider text-muted uppercase">
-              {{ DICE_ROLL_LABELS.rollMode }}
-            </span>
-
-            <div class="grid grid-cols-3 gap-2">
-              <UButton
-                variant="soft"
-                :color="attackRollMode === 'normal' ? 'primary' : 'neutral'"
-                size="md"
-                block
-                @click.left.exact.prevent="chooseRollMode('normal')"
-              >
-                {{ DICE_ROLL_LABELS.rollModeNormal }}
-              </UButton>
-
-              <UButton
-                variant="soft"
-                :color="attackRollMode === 'advantage' ? 'success' : 'neutral'"
-                size="md"
-                block
-                @click.left.exact.prevent="chooseRollMode('advantage')"
-              >
-                <UIcon
-                  name="tabler:arrow-big-up-filled"
-                  class="mr-1 h-4 w-4"
-                />
-                {{ DICE_ROLL_LABELS.rollModeAdvantage }}
-              </UButton>
-
-              <UButton
-                variant="soft"
-                :color="attackRollMode === 'disadvantage' ? 'error' : 'neutral'"
-                size="md"
-                block
-                @click.left.exact.prevent="chooseRollMode('disadvantage')"
-              >
-                <UIcon
-                  name="tabler:arrow-big-down-filled"
-                  class="mr-1 h-4 w-4"
-                />
-                {{ DICE_ROLL_LABELS.rollModeDisadvantage }}
-              </UButton>
+              <USelect
+                :model-value="selectedDamageVariantIndex"
+                :items="damageVariantItems"
+                value-key="value"
+                class="w-full"
+                @update:model-value="selectDamageVariant"
+              />
             </div>
 
-            <ul
-              v-if="rollModeReasonLines.length > 0"
-              class="space-y-1 rounded-md bg-elevated px-2.5 py-2"
+            <!-- Тип урона на выбор у частей (`@dmg.choice(…)`) -->
+            <div
+              v-for="row in partTypeChoiceRows"
+              :key="row.key"
+              class="space-y-2"
             >
-              <li
-                v-for="line in rollModeReasonLines"
-                :key="line.kind"
-                class="flex items-start gap-2 text-sm text-toned"
-              >
-                <UIcon
-                  :name="line.icon"
-                  class="mt-0.5 h-4 w-4 shrink-0"
-                  :class="line.tone"
-                />
+              <span class="text-xs tracking-wider text-muted uppercase">
+                {{ DICE_ROLL_LABELS.damageType }}
+              </span>
 
-                <span>
-                  <span
-                    class="font-medium"
-                    :class="line.tone"
-                  >
-                    {{ line.heading }}
-                  </span>
-                  {{ line.text }}
+              <USelect
+                :model-value="row.value"
+                :items="row.items"
+                value-key="value"
+                class="w-full"
+                @update:model-value="selectPartType(row.key, $event)"
+              />
+            </div>
+
+            <!-- Выбор перед атакой (вид атаки, хват оружия) — над формулой: от
+             него она зависит. Подписи нет: кнопки говорят сами за себя -->
+            <div
+              v-for="rollSwitch in rollSwitchRows"
+              :key="rollSwitch.key"
+              class="space-y-1.5"
+            >
+              <div
+                role="group"
+                :aria-label="rollSwitch.label"
+                class="grid gap-1 rounded-lg bg-elevated p-1"
+                :class="rollSwitch.gridClass"
+              >
+                <UButton
+                  v-for="option in rollSwitch.options"
+                  :key="option.value"
+                  :variant="option.variant"
+                  :color="option.color"
+                  :disabled="option.disabled"
+                  size="md"
+                  block
+                  @click.left.exact.prevent="
+                    selectRollSwitch(rollSwitch, option.value)
+                  "
+                >
+                  {{ option.label }}
+                </UButton>
+              </div>
+
+              <p
+                v-if="rollSwitch.hint"
+                class="text-center text-xs text-muted"
+              >
+                {{ rollSwitch.hint }}
+              </p>
+            </div>
+
+            <!-- Формула (скрыта при skipRoll — самобафф без броска): над ней кто
+             бросает и сложность, чтобы заголовок окна оставался коротким -->
+            <div
+              v-if="!skipRoll"
+              class="rounded-lg bg-elevated/50 p-3 text-center"
+            >
+              <div
+                v-if="hasRollContext"
+                class="mb-2 flex items-center justify-between gap-2 border-b border-default/50 pb-2"
+              >
+                <span
+                  v-if="actorName"
+                  class="flex min-w-0 items-center gap-1.5 text-sm font-medium text-highlighted"
+                >
+                  <UIcon
+                    :name="DICE_ROLL_ACTOR_ICON"
+                    class="size-4 shrink-0 text-muted"
+                  />
+
+                  <span class="truncate">{{ actorName }}</span>
                 </span>
-              </li>
-            </ul>
 
-            <!-- Скрытая атака: плашка состояния и приёмы Хитрого удара -->
-            <SneakAttackRollPanel
-              v-if="showSneakAttackPanel"
-              :state="sneakAttackPanelState"
-              :dice-label="sneakAttackDiceLabel"
-              :source-name="sneakAttackSourceName"
-              :double-save-label="sneakAttackDoubleSaveLabel"
-              :options="sneakAttackOptionRows"
-              :cunning-strike-limit="sneakAttackCunningStrikeLimit"
-              @update:applied="setSneakAttackApplied"
-              @toggle-option="toggleSneakAttackOption"
-            />
-          </div>
+                <UBadge
+                  v-if="targetDc !== undefined"
+                  color="primary"
+                  variant="soft"
+                  size="md"
+                  class="ml-auto shrink-0"
+                >
+                  {{ DICE_ROLL_LABELS.targetDcPrefix }}{{ targetDc }}
+                </UBadge>
+              </div>
 
-          <CoverRollPanel
-            v-if="showCoverSection"
-            v-model="coverChoice"
-            :detected-text="coverPanelText"
-          />
+              <span class="text-xs tracking-wider text-muted uppercase">
+                {{ DICE_ROLL_LABELS.formula }}
+              </span>
 
-          <!-- Разделитель -->
-          <div
-            v-if="!skipRoll"
-            class="border-t border-muted"
-          />
+              <div class="mt-1 font-mono text-lg font-bold text-highlighted">
+                {{ displayFormula }}
+                <span
+                  v-if="bonusValue !== 0"
+                  class="text-primary"
+                >
+                  {{
+                    bonusValue >= 0
+                      ? `+ ${bonusValue}`
+                      : `− ${Math.abs(bonusValue)}`
+                  }}
+                </span>
+              </div>
 
-          <!-- Кто увидит (нет броска при skipRoll — секция не нужна) -->
-          <div
-            v-if="!skipRoll"
-            class="space-y-2"
-          >
-            <span class="text-xs tracking-wider text-muted uppercase">
-              {{ DICE_ROLL_LABELS.visibility }}
-            </span>
-
-            <div class="grid grid-cols-3 gap-2">
-              <UButton
-                variant="soft"
-                :color="rollType === 'public' ? 'primary' : 'neutral'"
-                size="md"
-                block
-                @click.left.exact.prevent="rollType = 'public'"
+              <p
+                v-if="modifierNote"
+                class="mt-1 text-sm text-muted"
               >
-                <UIcon
-                  name="tabler:users"
-                  class="mr-1 h-4 w-4"
-                />
-                {{ DICE_ROLL_LABELS.visibilityAll }}
-              </UButton>
-
-              <UButton
-                variant="soft"
-                :color="rollType === 'gm' ? 'primary' : 'neutral'"
-                size="md"
-                block
-                @click.left.exact.prevent="rollType = 'gm'"
-              >
-                <UIcon
-                  name="tabler:shield"
-                  class="mr-1 h-4 w-4"
-                />
-                {{ DICE_ROLL_LABELS.visibilityGm }}
-              </UButton>
-
-              <UButton
-                variant="soft"
-                :color="rollType === 'private' ? 'warning' : 'neutral'"
-                size="md"
-                block
-                @click.left.exact.prevent="rollType = 'private'"
-              >
-                <UIcon
-                  name="tabler:eye-off"
-                  class="mr-1 h-4 w-4"
-                />
-                {{ DICE_ROLL_LABELS.visibilityPrivate }}
-              </UButton>
+                {{ modifierNote }}
+              </p>
             </div>
-          </div>
+
+            <!-- Бонус одной строкой (скрыт при skipRoll — самобафф без броска) -->
+            <div
+              v-if="!skipRoll"
+              class="flex items-center justify-between gap-3"
+            >
+              <span class="text-sm text-toned">{{
+                DICE_ROLL_LABELS.extraBonus
+              }}</span>
+
+              <UInput
+                :model-value="bonusValue"
+                type="number"
+                size="sm"
+                class="w-24 shrink-0"
+                placeholder="0"
+                @update:model-value="bonusValue = Number($event)"
+              />
+            </div>
+
+            <!-- Режим броска (атаки с целью, серия атак снарядов, стандартные d20
+             проверки); при skipRoll броска нет — секцию скрываем -->
+            <div
+              v-if="showRollModeSection"
+              class="space-y-2"
+            >
+              <span class="text-xs tracking-wider text-muted uppercase">
+                {{ DICE_ROLL_LABELS.rollMode }}
+              </span>
+
+              <div class="grid grid-cols-3 gap-2">
+                <UButton
+                  variant="soft"
+                  :color="attackRollMode === 'normal' ? 'primary' : 'neutral'"
+                  size="md"
+                  block
+                  @click.left.exact.prevent="chooseRollMode('normal')"
+                >
+                  {{ DICE_ROLL_LABELS.rollModeNormal }}
+                </UButton>
+
+                <UButton
+                  variant="soft"
+                  :color="
+                    attackRollMode === 'advantage' ? 'success' : 'neutral'
+                  "
+                  size="md"
+                  block
+                  @click.left.exact.prevent="chooseRollMode('advantage')"
+                >
+                  <UIcon
+                    name="tabler:arrow-big-up-filled"
+                    class="mr-1 h-4 w-4"
+                  />
+                  {{ DICE_ROLL_LABELS.rollModeAdvantage }}
+                </UButton>
+
+                <UButton
+                  variant="soft"
+                  :color="
+                    attackRollMode === 'disadvantage' ? 'error' : 'neutral'
+                  "
+                  size="md"
+                  block
+                  @click.left.exact.prevent="chooseRollMode('disadvantage')"
+                >
+                  <UIcon
+                    name="tabler:arrow-big-down-filled"
+                    class="mr-1 h-4 w-4"
+                  />
+                  {{ DICE_ROLL_LABELS.rollModeDisadvantage }}
+                </UButton>
+              </div>
+
+              <ul
+                v-if="rollModeReasonLines.length > 0"
+                class="space-y-1 rounded-md bg-elevated px-2.5 py-2"
+              >
+                <li
+                  v-for="line in rollModeReasonLines"
+                  :key="line.kind"
+                  class="flex items-start gap-2 text-sm text-toned"
+                >
+                  <UIcon
+                    :name="line.icon"
+                    class="mt-0.5 h-4 w-4 shrink-0"
+                    :class="line.tone"
+                  />
+
+                  <span>
+                    <span
+                      class="font-medium"
+                      :class="line.tone"
+                    >
+                      {{ line.heading }}
+                    </span>
+                    {{ line.text }}
+                  </span>
+                </li>
+              </ul>
+
+              <!-- Скрытая атака: плашка состояния и приёмы Хитрого удара -->
+              <SneakAttackRollPanel
+                v-if="showSneakAttackPanel"
+                :state="sneakAttackPanelState"
+                :dice-label="sneakAttackDiceLabel"
+                :source-name="sneakAttackSourceName"
+                :double-save-label="sneakAttackDoubleSaveLabel"
+                :options="sneakAttackOptionRows"
+                :cunning-strike-limit="sneakAttackCunningStrikeLimit"
+                @update:applied="setSneakAttackApplied"
+                @toggle-option="toggleSneakAttackOption"
+              />
+            </div>
+
+            <CoverRollPanel
+              v-if="showCoverSection"
+              v-model="coverChoice"
+              :detected-text="coverPanelText"
+            />
+
+            <!-- Разделитель -->
+            <div
+              v-if="!skipRoll"
+              class="border-t border-muted"
+            />
+
+            <!-- Кто увидит (нет броска при skipRoll — секция не нужна) -->
+            <div
+              v-if="!skipRoll"
+              class="space-y-2"
+            >
+              <span class="text-xs tracking-wider text-muted uppercase">
+                {{ DICE_ROLL_LABELS.visibility }}
+              </span>
+
+              <div class="grid grid-cols-3 gap-2">
+                <UButton
+                  variant="soft"
+                  :color="rollType === 'public' ? 'primary' : 'neutral'"
+                  size="md"
+                  block
+                  @click.left.exact.prevent="rollType = 'public'"
+                >
+                  <UIcon
+                    name="tabler:users"
+                    class="mr-1 h-4 w-4"
+                  />
+                  {{ DICE_ROLL_LABELS.visibilityAll }}
+                </UButton>
+
+                <UButton
+                  variant="soft"
+                  :color="rollType === 'gm' ? 'primary' : 'neutral'"
+                  size="md"
+                  block
+                  @click.left.exact.prevent="rollType = 'gm'"
+                >
+                  <UIcon
+                    name="tabler:shield"
+                    class="mr-1 h-4 w-4"
+                  />
+                  {{ DICE_ROLL_LABELS.visibilityGm }}
+                </UButton>
+
+                <UButton
+                  variant="soft"
+                  :color="rollType === 'private' ? 'warning' : 'neutral'"
+                  size="md"
+                  block
+                  @click.left.exact.prevent="rollType = 'private'"
+                >
+                  <UIcon
+                    name="tabler:eye-off"
+                    class="mr-1 h-4 w-4"
+                  />
+                  {{ DICE_ROLL_LABELS.visibilityPrivate }}
+                </UButton>
+              </div>
+            </div>
+          </fieldset>
+
+          <!-- Сервер отказал в кубиках: что делать дальше -->
+          <UAlert
+            v-if="isRollRefused"
+            color="warning"
+            variant="subtle"
+            :icon="ROLL_REFUSED_WINDOW_LABELS.icon"
+            :title="ROLL_REFUSED_WINDOW_LABELS.title"
+            :description="refusedRollHint"
+          />
 
           <!-- Почему бросок не пошёл: окно осталось открытым, причина — здесь -->
           <UAlert

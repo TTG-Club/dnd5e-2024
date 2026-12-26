@@ -24,10 +24,13 @@ import type {
 
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type { RollBonusEvaluator } from './rollBonusEvaluator';
+import type { RollVisibilitySwitches } from './rollVisibility';
 import type { ActionSaveCover } from './sceneCover';
+import type { ServerRollCarrier } from './serverRolls';
 
 import { useChatStore } from '@/stores/chatStore';
 import { useSpellTemplateStore } from '@/stores/spellTemplateStore';
+import { useTargetStore } from '@/stores/targetStore';
 import { generateId } from '@vtt/shared';
 import {
   CREATURE_TYPE_LABELS,
@@ -51,9 +54,17 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
-import { withAttackHeldEffects } from './attackRollSnapshot';
+import {
+  resolveSelectedAttackTarget,
+  withAttackHeldEffects,
+} from './attackRollSnapshot';
 import { resolveActiveTurnActorId } from './encounterTurn';
+import {
+  buildTextVisibilityOptions,
+  readRollVisibility,
+} from './rollVisibility';
 import { createActionSaveCover } from './sceneCover';
+import { pickServerRollIds } from './serverRolls';
 import { resolveEntityStats } from './useResolvedStats';
 import { useWorldEntities } from './useWorldEntities';
 
@@ -148,6 +159,57 @@ export interface SpellResolutionContext {
    * значка. Карточке броска атаки он не нужен: её шапку рисует бросок
    */
   chatIcon?: string;
+  /**
+   * Кому виден каст: итоги, спасброски и урон целей видны тем же. Нет — разбор
+   * запоминает переключатели чата на входе: пока сервер бросает кубики, окно
+   * возвращает их на место, и скрытый бросок мастера увидели бы игроки
+   */
+  visibility?: RollVisibilitySwitches;
+  /**
+   * Цель, по которой бросали (одиночное заклинание); `null` — её не было. Нет
+   * поля — выбранная на входе разбора. Каст доводится через ожидание, и к
+   * разбору выбранной может стать уже другая цель
+   */
+  targetId?: string | null;
+}
+
+/** По кому бросали и кому это видно: разбор целей идёт после ожиданий */
+export type CastRollContext = Required<
+  Pick<SpellResolutionContext, 'visibility' | 'targetId'>
+>;
+
+/**
+ * Запоминает цель и видимость броска: цели разбираются после доведения каста, а
+ * видимость окно держит на месте, только пока зовёт обработчик.
+ *
+ * @param targetId - цель, по которой бросало окно; нет — выбранная сейчас: у
+ *   каста без окна ждать было нечего, а цели снарядов назначены отдельно
+ * @returns цель и видимость броска
+ */
+export function rememberCastRoll(
+  targetId: string | null = useTargetStore().targetActorId,
+): CastRollContext {
+  return {
+    visibility: readRollVisibility(useChatStore()),
+    targetId,
+  };
+}
+
+/**
+ * Одиночная цель каста — из сущностей разбора: с эффектами, которые
+ * израсходовал бросок этой атаки.
+ *
+ * @param context - контекст разбора
+ * @returns цель; `null` — цели нет
+ */
+export function resolveContextTarget(
+  context: Pick<SpellResolutionContext, 'actors' | 'targetId'>,
+): SceneEntity | null {
+  const { actors, targetId } = context;
+
+  return targetId === undefined
+    ? resolveSelectedAttackTarget(actors)
+    : (actors.find((entity) => entity.id === targetId) ?? null);
 }
 
 /**
@@ -647,7 +709,7 @@ export function formatSpellEffectsMessage(
 }
 
 /**
- * Пишет в чат, что наложено. Мгновенные эффекты (зелье лечит и снимает себя)
+ * Пишет в чат, что наложено, — с видимостью нынешнего броска. Мгновенные эффекты (зелье лечит и снимает себя)
  * в список не входят — их итог пишет исход срабатывания; не осталось ничего —
  * строки нет.
  *
@@ -655,11 +717,13 @@ export function formatSpellEffectsMessage(
  * @param targetNames - имена получивших эффекты для общего текста
  *   (`resolvePublicEntityName`): строку читают все
  * @param effects - наложенные эффекты
+ * @param rolls - броски наложения (срок формулой): их отметки несёт эта строка
  */
 export function postSpellEffectsMessage(
   spellName: string,
   targetNames: readonly string[],
   effects: readonly ActiveEffect[],
+  rolls: readonly ServerRollCarrier[] = [],
 ): void {
   const lasting = effects.filter((effect) => !removesItselfOnApply(effect));
 
@@ -667,9 +731,17 @@ export function postSpellEffectsMessage(
     return;
   }
 
-  useChatStore().sendMessage(
+  const chatStore = useChatStore();
+
+  chatStore.sendMessage(
     formatSpellEffectsMessage(spellName, targetNames, lasting),
     'text',
+    undefined,
+    undefined,
+    {
+      ...buildTextVisibilityOptions(readRollVisibility(chatStore)),
+      ...pickServerRollIds(rolls),
+    },
   );
 }
 
@@ -678,6 +750,8 @@ export function postSpellEffectsMessage(
  * `id` (чтобы повторные касты не конфликтовали) и `origin: 'spell'`. Применяется
  * к эффектам, накладываемым на заклинателя (target-эффекты идут через
  * `targetStore.applyEffectsToTarget`, у которого свой инстанцирующий хелпер).
+ * Кости срока и сохранённого броска к этому времени уже брошены сервером
+ * (`completeWithApplyTimeRolls`): здесь заводится только счётчик.
  *
  * @param effects - исходные эффекты заклинания
  * @returns новые эффекты, готовые к добавлению в `activeEffects`

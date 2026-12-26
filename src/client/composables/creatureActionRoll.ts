@@ -21,6 +21,7 @@ import type { AttackChoiceView } from './attackKindChoice';
 import type { TargetedAttackRoll } from './attackRollMode';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type { CreatureDamageVariant } from './creatureDamageChoice';
+import type { RollCommit } from './diceRollWindow';
 import type { CreatureRollSetup } from './useBonusDamageParts';
 import type { RolledSpellDamagePart } from './useSpellResolution';
 
@@ -75,6 +76,7 @@ import {
 import {
   buildRollSourceKey,
   closeRollWindow,
+  commitRoll,
   openDiceRollWindow,
 } from './diceRollWindow';
 import {
@@ -85,6 +87,7 @@ import {
 import { isEntityInCombat, isEntityOwnTurn } from './encounterTurn';
 import { refuseWhilePaused } from './pauseLock';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
+import { runRollAction } from './serverRolls';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { discardSpellTemplate } from './spellResolutionShared';
 import { useBonusDamageParts } from './useBonusDamageParts';
@@ -319,12 +322,12 @@ export function startCreatureAction(
             }
 
             /**
-             * Действие состоялось: трата хода. Окно могло простоять, пока ход
-             * заняло другое действие, — тогда отказ с причиной.
+             * Можно ли ещё действовать. Окно могло простоять, пока ход заняло
+             * другое действие, — тогда отказ с причиной.
              *
              * @returns `false`, если действия не будет
              */
-            const commitAction = (): boolean => {
+            const checkAction = (): boolean => {
               const actor = readCreature(port.creatureId);
 
               const actionBlock = actor
@@ -337,9 +340,13 @@ export function startCreatureAction(
                 return false;
               }
 
-              spendCreatureActionTurn(port, sourceAction, action);
-
               return true;
+            };
+
+            /** Действие состоялось: трата хода */
+            const commitAction: RollCommit = {
+              check: checkAction,
+              spend: () => spendCreatureActionTurn(port, sourceAction, action),
             };
 
             // Ход тратит бросок окна: отказ по дистанции, неоткрывшееся и
@@ -439,7 +446,7 @@ export interface CreatureActionRollOptions {
    * Действие состоялось: вызывающий тратит ход; `false` — действия не будет.
    * У действия с окном зовётся броском окна, у действия без урона — сразу
    */
-  commitAction?: () => boolean;
+  commitAction?: RollCommit;
   /**
    * Только урон: броска попадания и эффектов на самом существе нет, урон по
    * выбранной цели ложится как попадание
@@ -521,12 +528,14 @@ export function openCreatureActionRoll(
    * @param actionSpell - его псевдо-заклинание
    * @param parts - брошенные части; у действия без урона — пусто
    * @param attack - снимок броска атаки, если бросок попадания был
+   * @param targetId - цель, по которой бросало окно
    */
   const applyParts = (
     chosenAction: CreatureAction,
     actionSpell: Spell,
     parts: RolledSpellDamagePart[],
     attack?: AttackRollSnapshot,
+    targetId?: string | null,
   ): void =>
     applyCreatureActionParts(
       creature.id,
@@ -536,6 +545,7 @@ export function openCreatureActionRoll(
       templateId,
       attack,
       !damageOnly,
+      targetId,
     );
 
   // У каждого набора урона «или» свои части, тип урона на выбор и применение
@@ -557,6 +567,13 @@ export function openCreatureActionRoll(
     return false;
   }
 
+  /** Действия не будет: шаблон с карты убирается */
+  const discardTemplate = (): void => {
+    if (templateId) {
+      discardSpellTemplate(templateId);
+    }
+  };
+
   // Спасбросок или область без урона: бросать существу нечего — цели
   // спасаются сами, эффекты ложатся по исходу
   if (
@@ -564,12 +581,20 @@ export function openCreatureActionRoll(
       action,
       rollVariants,
       (chosenAction) => buildSetup(chosenAction).pseudoSpell,
-      applyParts,
+      (chosenAction, actionSpell, parts) => {
+        // Окна нет: ход тратится вместе с применением. Тип урона мог бросать
+        // сервер — за это время ход заняло бы другое действие
+        if (commitAction && !commitRoll(commitAction)) {
+          discardTemplate();
+
+          return;
+        }
+
+        applyParts(chosenAction, actionSpell, parts);
+      },
+      { actorId: creature.id, onAbandon: discardTemplate },
     )
   ) {
-    // Окна нет: действие применено сразу — и ход потрачен сразу
-    commitAction?.();
-
     return true;
   }
 
@@ -666,6 +691,8 @@ export function openCreatureActionRoll(
  *   которые бросок израсходовал
  * @param withSelfEffects - накладывать эффекты действия на самом существе;
  *   у броска «только урон» их нет — действие не совершалось
+ * @param targetId - цель, по которой бросало окно; нет — окна не было, и
+ *   берётся выбранная сейчас
  */
 export function applyCreatureActionParts(
   creatureId: string,
@@ -675,6 +702,7 @@ export function applyCreatureActionParts(
   templateId: string | undefined,
   attack?: AttackRollSnapshot,
   withSelfEffects = true,
+  targetId?: string | null,
 ): void {
   const socket = useChatStore().getSocket();
   const actors = listAttackResolutionEntities(attack);
@@ -689,18 +717,21 @@ export function applyCreatureActionParts(
   }
 
   if (actors.length > 0 && socket) {
-    void useSpellResolution().resolveSpellDamageWithParts(
-      {
-        spell: pseudoSpell,
-        damageTotal: 0,
-        spellSaveDC: resolveCreatureActionSaveDc(action),
-        actors,
-        socket,
-        casterId: creatureId,
-        attack,
-      },
-      parts,
-      { scene: useWorldStore().currentScene, cachedTemplate },
+    runRollAction(
+      useSpellResolution().resolveSpellDamageWithParts(
+        {
+          spell: pseudoSpell,
+          damageTotal: 0,
+          spellSaveDC: resolveCreatureActionSaveDc(action),
+          actors,
+          socket,
+          casterId: creatureId,
+          attack,
+          targetId,
+        },
+        parts,
+        { scene: useWorldStore().currentScene, cachedTemplate },
+      ),
     );
   }
 

@@ -41,7 +41,7 @@ import {
   hasPlayerOwner,
   isGameMasterUser,
 } from './gmApprovalRequest';
-import { rollOnServer, runRollAction } from './serverRolls';
+import { retryRefusedRoll, rollOnServer, runRollAction } from './serverRolls';
 
 /** Шаг очереди автоматического броска между адресатами, мс */
 const AUTO_ROLL_QUEUE_STEP_MS = 1500;
@@ -128,14 +128,14 @@ export function openActionRechargeModal(
  * @param entity - существо
  * @param payload - нагрузка запроса
  * @returns ответ инициатору
+ * @throws RollRefusedError - сервер отказал и после повторов
  */
 export async function rollActionRecharge(
   entity: DnDSceneEntity,
   payload: ActionRechargeRequestPayload,
 ): Promise<ActionRechargeAnswer> {
-  const rollData = await rollOnServer(
-    RECHARGE_ROLL_FORMULA,
-    payload.actionName,
+  const rollData = await retryRefusedRoll(() =>
+    rollOnServer(RECHARGE_ROLL_FORMULA, payload.actionName),
   );
 
   const outcome = formatRechargeOutcome(
@@ -185,7 +185,9 @@ function resolveAutoRollQueuePlace(entity: DnDSceneEntity): number {
 
 /**
  * Автоматический бросок по запросу — в свою очередь: первый адресат бросает
- * сразу, остальные ждут и бросают, только если запрос никто не снял.
+ * сразу, остальные ждут и бросают, только если запрос никто не снял. Сервер
+ * отказал в кубиках — инициатор получает отказ: без ответа начало хода ждало
+ * бы до конца срока.
  *
  * @param entity - существо
  * @param payload - нагрузка запроса
@@ -206,9 +208,16 @@ export function answerActionRechargeInTurn(
     () => {
       if (!isCancelled) {
         runRollAction(
-          rollActionRecharge(entity, payload).then((answer) => {
-            reply.answer(answer);
-          }),
+          rollActionRecharge(entity, payload).then(
+            (answer) => {
+              reply.answer(answer);
+            },
+            (error: unknown) => {
+              reply.decline();
+
+              throw error;
+            },
+          ),
         );
       }
     },

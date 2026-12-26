@@ -1,3 +1,4 @@
+import type { ChatSendOptions } from '@vtt/shared';
 import type {
   ActiveEffect,
   EffectVariantChoices,
@@ -21,7 +22,13 @@ import {
   EFFECT_VARIANT_PROMPT_LABELS,
   EFFECT_VARIANT_PROMPT_MODAL,
 } from '../ui/effect/constants';
+import {
+  buildTextVisibilityOptions,
+  readRollVisibility,
+} from './rollVisibility';
 import { formatRulesFeetOnScene } from './sceneDistanceLabel';
+import { rollDiceGroupsOnServer, runWithServerDice } from './serverDice';
+import { pickServerRollIds } from './serverRolls';
 
 /** Что бросают: заклинание, действие существа, оружие, предмет */
 export interface EffectVariantSource {
@@ -106,9 +113,10 @@ function runWithMoveChoices<Source extends EffectVariantSource>(
 
 /**
  * Выполняет действие с выбранными вариантами эффектов: из каждой группы
- * альтернатив остаётся один эффект. Случайные группы бросаются сразу, в
- * остальных выбирает бросающий плашкой. Без групп действие идёт сразу и
- * синхронно; закрытая без выбора плашка отменяет действие.
+ * альтернатив остаётся один эффект. В обычных группах выбирает бросающий
+ * плашкой, случайные следом решает кость сервера. Без групп действие идёт сразу
+ * и синхронно; закрытая без выбора плашка отменяет действие — и кость не
+ * бросается.
  *
  * В чат уходит только выпавшее случайно: без строки не понять, что выпало.
  * Выбор человека чат не повторяет — у варианта своё имя эффекта, и итог
@@ -120,10 +128,12 @@ function runWithMoveChoices<Source extends EffectVariantSource>(
  *
  * @param source - заклинание, действие, оружие или предмет
  * @param proceedWithVariants - продолжение с выбранными эффектами
+ * @param actorId - кто действует; нет — действующий неизвестен (новый лист)
  */
 export function runWithEffectVariants<Source extends EffectVariantSource>(
   source: Source,
   proceedWithVariants: (chosen: Source) => void,
+  actorId: string | undefined,
 ): void {
   const effects = source.activeEffects ?? [];
   const groups = listEffectVariantGroups(effects);
@@ -143,23 +153,67 @@ export function runWithEffectVariants<Source extends EffectVariantSource>(
     return;
   }
 
-  const rolled = rollRandomEffectVariants(groups);
-  const rolledMessage = formatVariantChoices(source.name, rolled);
+  const chooseGroups = groups.filter((group) => group.pick !== 'random');
 
-  const finish = (choices: EffectVariantChoices): void => {
-    const allChoices = { ...rolled, ...choices };
+  // Скрытое действие и строку о выпавшем игрокам не показывает; пока сервер
+  // бросает, переключатели могли бы смениться
+  const visibility = readRollVisibility(useChatStore());
+
+  const randomGroups = groups.filter(
+    (group) => group.pick === 'random' && group.labels.length > 0,
+  );
+
+  /**
+   * Продолжает со всеми вариантами: выбранными человеком и выпавшими.
+   *
+   * @param choices - выбор человека
+   * @param random - источник случайности для случайных групп
+   * @param rollMarks - отметки брошенных костей
+   */
+  const applyVariants = (
+    choices: EffectVariantChoices,
+    random: () => number,
+    rollMarks: Pick<ChatSendOptions, 'serverRollIds'>,
+  ): void => {
+    const rolled = rollRandomEffectVariants(randomGroups, random);
+    const rolledMessage = formatVariantChoices(source.name, rolled);
 
     if (rolledMessage) {
-      useChatStore().sendMessage(rolledMessage, 'text');
+      useChatStore().sendMessage(rolledMessage, 'text', undefined, undefined, {
+        ...buildTextVisibilityOptions(visibility),
+        ...rollMarks,
+      });
     }
 
     proceed({
       ...source,
-      activeEffects: pickEffectVariants(effects, allChoices),
+      activeEffects: pickEffectVariants(effects, { ...rolled, ...choices }),
     });
   };
 
-  const chooseGroups = groups.filter((group) => group.pick !== 'random');
+  const finish = (choices: EffectVariantChoices): void => {
+    // Из одного варианта выпадать нечему — кость не нужна
+    if (randomGroups.every((group) => group.labels.length === 1)) {
+      applyVariants(choices, () => 0, {});
+
+      return;
+    }
+
+    runWithServerDice(
+      `${EFFECT_VARIANT_MODAL_KEY_PREFIX}|${actorId ?? ''}|${source.name}`,
+      () =>
+        rollDiceGroupsOnServer(
+          randomGroups.map((group) => ({
+            count: 1,
+            sides: group.labels.length,
+          })),
+          source.name,
+        ),
+      (dice) => {
+        applyVariants(choices, dice.random, pickServerRollIds([dice]));
+      },
+    );
+  };
 
   if (chooseGroups.length === 0) {
     finish({});

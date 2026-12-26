@@ -138,7 +138,7 @@ describe('отказ не уходит в общий чат', () => {
   it('отказы по дальности, боеприпасам и выбранным целям идут помощником, а не в чат', () => {
     const REFUSING = {
       'src/client/composables/useSceneRangeCheck.ts': 2,
-      'src/client/composables/effectActivationUse.ts': 2,
+      'src/client/composables/effectActivationUse.ts': 3,
       'src/client/composables/spellEffectTargeting.ts': 2,
     };
 

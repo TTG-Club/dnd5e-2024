@@ -13,6 +13,7 @@ import {
   engine,
   GRID,
   MAX_ROLL,
+  runOwnEffectAction,
   withHp,
   withRandom,
 } from './_fixtures.mjs';
@@ -260,7 +261,7 @@ describe('каталог: применение — область, предме�
     const carrier = withHp(createActor, 20, { activeEffects: [breath] });
 
     assert.deepEqual(
-      engine.runEffectActiveAction(carrier, breath.id).system.hitPoints,
+      runOwnEffectAction(carrier, breath.id).system.hitPoints,
       carrier.system.hitPoints,
     );
 

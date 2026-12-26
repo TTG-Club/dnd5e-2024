@@ -312,10 +312,10 @@ it('actual save modal reports natural d20 and complete bonus without adding d4 t
   const roll = async () => {
     const formula = buildFormula(['1d4']);
 
-    return performSimpleRoll({
-      formula,
-      rollData: await ports.rollOnServer(formula),
-    });
+    return performSimpleRoll(
+      { target: null, hasFormula: Boolean(ports.rollFormula.value) },
+      { formula, rollData: await ports.rollOnServer(formula) },
+    );
   };
 
   assert.equal(await roll(), 25);
@@ -359,7 +359,6 @@ it('actual cast snapshots attack dice before consumeOn and forwards them to proj
     bonusValue: { value: 0 },
     currentConditionalBonuses: { value: { attackBonus: 0, damageBonus: 0 } },
     currentBonusRollFormulas: bonuses,
-    settleRollDamageTypeChoices: () => new Map(),
     activeDamageVariant: { value: undefined },
     isOpen: { value: true },
     chatStore: { isPrivateRoll: false, isGmOnlyRoll: false },

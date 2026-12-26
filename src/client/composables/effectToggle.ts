@@ -23,9 +23,11 @@ import { useChatStore } from '@/stores/chatStore';
 import { isActorEntity } from '@vtt/shared';
 import {
   activateEffectOnEntity,
+  buildEffectActivatedEvent,
   buildEffectToggleChoice,
   canSwitchOnEffect,
   collectEffectToggleGroup,
+  effectActivationRollsDice,
   findBurningActivationPeer,
   needsActivationPayment,
   payActivation,
@@ -33,6 +35,7 @@ import {
   resolvePublicEntityName,
   stampEffectPaid,
   usesPaidHitDiceRoll,
+  withoutActivationTraces,
   withSheetResources,
 } from '@vtt/shared/system/dnd.js';
 
@@ -48,10 +51,16 @@ import { runWithEffectVariants } from './effectVariantChoice';
 import { resolveCombatRound } from './encounterTurn';
 import { changeEntityCombatState } from './entityCombatWrite';
 import { changeEntitySheet } from './entitySheetWrite';
+import { refuseWhilePaused } from './pauseLock';
 import { resolveClientSceneSight } from './sceneSightFacts';
+import { isRepeatedPress } from './serverDice';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { stampEffectOnApply } from './spellResolutionShared';
+import { emitSystemClientEvent } from './systemClientEvents';
 import { useWorldEntities } from './useWorldEntities';
+
+/** Приставка ключа нажатия переключателя, чьи кости бросает сервер */
+const ACTIVATION_PRESS_KEY = 'effect-activation';
 
 /**
  * Ресурсы листа, которые тратит включение. У существа их нет.
@@ -202,13 +211,17 @@ export function toggleEntityEffect(entityId: string, effectId: string): void {
     return;
   }
 
-  runWithEffectVariants(buildEffectToggleChoice(group), (chosen) => {
-    const [picked] = chosen.activeEffects;
+  runWithEffectVariants(
+    buildEffectToggleChoice(group),
+    (chosen) => {
+      const [picked] = chosen.activeEffects;
 
-    if (picked) {
-      switchOnEntityEffect(entityId, picked.id);
-    }
-  });
+      if (picked) {
+        switchOnEntityEffect(entityId, picked.id);
+      }
+    },
+    entityId,
+  );
 }
 
 /**
@@ -219,9 +232,7 @@ export function toggleEntityEffect(entityId: string, effectId: string): void {
  * @returns выключенный эффект
  */
 function switchOffEffect(effect: ActiveEffect): ActiveEffect {
-  const { paid: _paid, ...switchedOff } = effect;
-
-  return { ...switchedOff, disabled: true };
+  return { ...withoutActivationTraces(effect), disabled: true };
 }
 
 /**
@@ -229,6 +240,10 @@ function switchOffEffect(effect: ActiveEffect): ActiveEffect {
  * срабатывания «при включении».
  * Сущность перечитывается — между нажатием и выбором варианта она могла
  * измениться.
+ *
+ * Срабатывания, которым нужны кости, выполняет сервер — по событию, уже после
+ * записи включения. На паузе он событий не принимает, поэтому такое включение
+ * ждёт её конца.
  *
  * @param entityId - сущность
  * @param effectId - включаемый эффект
@@ -240,6 +255,21 @@ function switchOnEntityEffect(entityId: string, effectId: string): void {
   const effect = effects.find((entry) => entry.id === effectId);
 
   if (!socket || !entity || !effect) {
+    return;
+  }
+
+  const rollsDice = effectActivationRollsDice(effect);
+
+  if (rollsDice && refuseWhilePaused()) {
+    return;
+  }
+
+  // Включение дойдёт до стора только с ответом сервера: второй щелчок подряд
+  // включил бы эффект ещё раз — с новой ценой и новыми костями
+  if (
+    rollsDice
+    && isRepeatedPress(`${ACTIVATION_PRESS_KEY}|${entityId}|${effectId}`)
+  ) {
     return;
   }
 
@@ -270,13 +300,23 @@ function switchOnEntityEffect(entityId: string, effectId: string): void {
           { carrierId: entity.id, sourceId: entity.id },
         ),
       resolveCombatRound(),
-      { report, sight: resolveClientSceneSight() },
+      {
+        report,
+        sight: resolveClientSceneSight(),
+        deferTriggers: rollsDice,
+      },
     );
 
     emitActedEntity(paidEntity, activated);
 
     // Включение состоялось — трата хода в счёт («Замедление»)
     recordEntityActionSpend(entityId, effect.activation?.cost);
+
+    if (rollsDice) {
+      emitSystemClientEvent(buildEffectActivatedEvent(entityId, effectId));
+
+      return;
+    }
 
     sendSelfTriggerReport(resolvePublicEntityName(entity), report);
   };

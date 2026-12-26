@@ -488,11 +488,13 @@ describe('фиксация: разовое срабатывание при вх�
 
     const rollClientEffectDamage = await loadHandler(
       'src/client/composables/useTargetEffectResolution.ts',
-      'rollEffectDamage',
+      'rollTargetEffectDamage',
       {
         isDndSceneEntity: () => true,
         resolveActorStats: engine.resolveActorStats,
-        planEffectDamage: engine.planEffectDamage,
+        listEffectDamageSegments: engine.listEffectDamageSegments,
+        listPartDamageTypeChoices: engine.listPartDamageTypeChoices,
+        settleDamageTypeChoices: engine.settleDamageTypeChoices,
         settleEffectDamage: engine.settleEffectDamage,
         getPartKindLabel: () => '',
         diceRollerStore: {
@@ -505,6 +507,8 @@ describe('фиксация: разовое срабатывание при вх�
       woundedHero(),
       venom.damageParts,
       0.5,
+      true,
+      venom.name,
     );
 
     assert.equal(clientRoll.damage, 3);

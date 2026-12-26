@@ -12,15 +12,20 @@
  * и уровня класса (`classEffectScope`), только с костью.
  *
  * Точка вызова одна — `withInitializedDuration` (turnEffects): её зовут все
- * пути наложения.
+ * пути наложения. Клиент бросает кости на сервере, поэтому считает эффект
+ * раньше ({@link listApplyTimeFormulas}, затем {@link stampApplyTimeFormulas} с
+ * готовыми числами) — посчитанный эффект здесь уже не перебрасывается.
  *
  * @module system/dnd/applyTimeFormulas
  */
 
 import type { ActiveEffect } from './activeEffectTypes.js';
 
-import { rollDamageFormula } from './diceFormula.js';
+import { formulaHasDice, rollDamageFormula } from './diceFormula.js';
 import { formatFormulaNumber } from './formulaParser.js';
+
+/** Бросок формулы, которую эффект считает один раз: отдаёт итог */
+export type ApplyTimeRoller = (formula: string) => number;
 
 /** Токен сохранённого броска в формулах эффекта */
 const SAVED_ROLL_TOKEN = '@roll';
@@ -110,6 +115,67 @@ function withSavedRoll(effect: ActiveEffect, value: number): ActiveEffect {
 }
 
 /**
+ * Формула срока, которую ещё предстоит посчитать.
+ *
+ * @param effect - эффект
+ * @returns формула либо `undefined`, если считать нечего
+ */
+function findPendingDuration(effect: ActiveEffect): string | undefined {
+  const formula = effect.durationFormula;
+
+  return formula !== undefined
+    && isRollable(formula)
+    && typeof effect.duration.value !== 'number'
+    ? formula
+    : undefined;
+}
+
+/**
+ * Формула сохранённого броска, которую ещё предстоит посчитать. Бросок уже
+ * сохранён — повторная подготовка не перебрасывает.
+ *
+ * @param effect - эффект
+ * @returns формула либо `undefined`, если считать нечего
+ */
+function findPendingSavedRoll(effect: ActiveEffect): string | undefined {
+  const { savedRoll } = effect;
+
+  return savedRoll !== undefined
+    && effect.savedRollValue === undefined
+    && isRollable(savedRoll)
+    && usesSavedRoll(effect)
+    ? savedRoll
+    : undefined;
+}
+
+/**
+ * Формулы с костями, которые эффект бросит при наложении, — по порядку, в
+ * каком их попросит {@link stampApplyTimeFormulas}.
+ *
+ * @param effect - накладываемый эффект
+ * @returns формулы; пусто — костей нет
+ */
+export function listApplyTimeFormulas(effect: ActiveEffect): string[] {
+  return [findPendingDuration(effect), findPendingSavedRoll(effect)].flatMap(
+    (formula) =>
+      formula !== undefined && formulaHasDice(formula) ? [formula] : [],
+  );
+}
+
+/**
+ * Считает формулу: с костями — роллером, числа — на месте.
+ *
+ * @param formula - формула
+ * @param roll - чем бросать кости
+ * @returns итог
+ */
+function rollApplyTimeFormula(formula: string, roll: ApplyTimeRoller): number {
+  return formulaHasDice(formula)
+    ? roll(formula)
+    : rollDamageFormula(formula).total;
+}
+
+/**
  * Копия эффекта со сроком, посчитанным из формулы.
  *
  * Срок формулой нужен «Замешательству» (1к4 раунда) и умениям, чей срок зависит
@@ -121,20 +187,20 @@ function withSavedRoll(effect: ActiveEffect, value: number): ActiveEffect {
  * её результат, и повторная подготовка кость не перебрасывает.
  *
  * @param effect - эффект
+ * @param roll - чем бросать кости
  * @returns копия эффекта либо он сам, если считать нечего
  */
-function withRolledDuration(effect: ActiveEffect): ActiveEffect {
-  const formula = effect.durationFormula;
+function withRolledDuration(
+  effect: ActiveEffect,
+  roll: ApplyTimeRoller,
+): ActiveEffect {
+  const formula = findPendingDuration(effect);
 
-  if (
-    formula === undefined
-    || !isRollable(formula)
-    || typeof effect.duration.value === 'number'
-  ) {
+  if (formula === undefined) {
     return effect;
   }
 
-  const rolled = Math.max(0, Math.round(rollDamageFormula(formula).total));
+  const rolled = Math.max(0, Math.round(rollApplyTimeFormula(formula, roll)));
 
   return { ...effect, duration: { ...effect.duration, value: rolled } };
 }
@@ -143,22 +209,18 @@ function withRolledDuration(effect: ActiveEffect): ActiveEffect {
  * Считает формулы эффекта, которые бросают один раз — при наложении.
  *
  * @param effect - накладываемый эффект
+ * @param roll - чем бросать кости; по умолчанию — генератор движка (клиент
+ *   отдаёт выпавшее на сервере)
  * @returns эффект с посчитанными числами либо он сам, если считать нечего
  */
-export function stampApplyTimeFormulas(effect: ActiveEffect): ActiveEffect {
-  const withDuration = withRolledDuration(effect);
+export function stampApplyTimeFormulas(
+  effect: ActiveEffect,
+  roll: ApplyTimeRoller = (formula) => rollDamageFormula(formula).total,
+): ActiveEffect {
+  const withDuration = withRolledDuration(effect, roll);
+  const savedRoll = findPendingSavedRoll(withDuration);
 
-  const savedRoll = withDuration.savedRoll;
-
-  // Бросок уже сохранён: повторная подготовка не перебрасывает
-  if (
-    savedRoll === undefined
-    || withDuration.savedRollValue !== undefined
-    || !isRollable(savedRoll)
-    || !usesSavedRoll(withDuration)
-  ) {
-    return withDuration;
-  }
-
-  return withSavedRoll(withDuration, rollDamageFormula(savedRoll).total);
+  return savedRoll === undefined
+    ? withDuration
+    : withSavedRoll(withDuration, rollApplyTimeFormula(savedRoll, roll));
 }

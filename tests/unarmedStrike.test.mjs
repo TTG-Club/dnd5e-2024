@@ -215,14 +215,14 @@ describe('безоружный удар: вид атаки событий', () =
     );
 
     dispatch(hero.id, {
-      projectile: false,
+      targetIds: [],
       rollMode: 'normal',
       attackType: 'melee',
       unarmed: true,
     });
 
     dispatch(hero.id, {
-      projectile: false,
+      targetIds: [],
       rollMode: 'normal',
       attackType: 'melee',
     });

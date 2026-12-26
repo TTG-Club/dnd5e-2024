@@ -201,7 +201,7 @@ describe('общий спасбросок эффектов', () => {
     let rolls = 0;
 
     const { rollEffectSaves } = await loadTargetEffectResolution(engine, {
-      rollSavingThrow: () => {
+      rollSavingThrowOrMiss: () => {
         rolls += 1;
 
         return failed(7);

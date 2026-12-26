@@ -5,6 +5,7 @@ import { describe, it } from 'vitest';
 
 import { listClientSources, toSystemPath } from './helpers/clientSources.mjs';
 import { loadEntityWrites } from './helpers/combatWrite.mjs';
+import { confirmRoll } from './helpers/diceRollWindow.mjs';
 import { loadEngineBundle } from './helpers/engineBundle.mjs';
 import { loadHandler } from './helpers/sourceHandler.mjs';
 import {
@@ -139,7 +140,9 @@ const FLOW_FUNCTIONS = [
   'proceedWithSpellCast',
   'spendSpellCastTurn',
   'findSpellTurnRefusal',
-  'commitSpellCastStart',
+  'canStartSpellCast',
+  'spendSpellCastStart',
+  'buildSpellCastCommit',
   'proceedWithPaidSpellCast',
   'resolveSpellCasterSource',
   'targetEffectsSourceOf',
@@ -523,8 +526,8 @@ async function playWindows(env, cell) {
 
   const { props } = rollWindow;
 
-  // Бросок окна: проверка и расход хода и заряда — первым делом, как в окне
-  if (props.beforeRoll && !props.beforeRoll(cell.spell.level, true, false)) {
+  // Бросок окна: проверка до кубиков, расход хода и заряда — после них
+  if (!confirmRoll(props, cell.spell.level, true)) {
     return;
   }
 

@@ -20,6 +20,10 @@
     spendHitDice,
   } from '@vtt/shared/system/dnd.js';
 
+  import {
+    readRollVisibility,
+    withRollVisibility,
+  } from '../../composables/rollVisibility';
   import { rollOnServer, runRollAction } from '../../composables/serverRolls';
   import {
     DICE_ROLL_LABELS,
@@ -70,6 +74,9 @@
     get: () => props.open,
     set: (value) => emit('update:open', value),
   });
+
+  /** Сервер ещё бросает: второй щелчок потратил бы кости дважды */
+  const isRolling = ref(false);
 
   /** Сколько костей каждого размера игрок собирается потратить в этот отдых */
   const pending = reactive<Record<number, number>>({});
@@ -161,6 +168,11 @@
 
   /** Изменяет количество костей к трате, не выходя за доступные */
   function adjustPending(die: number, delta: number) {
+    // Кости уже брошены по прежнему выбору — потратиться должны они
+    if (isRolling.value) {
+      return;
+    }
+
     const group = hitDiceGroups.value.find((item) => item.die === die);
 
     if (!group) {
@@ -177,11 +189,15 @@
    * завершает короткий отдых (восстановление ресурсов делается выше по дереву).
    */
   async function finishRest(): Promise<void> {
+    // Тратятся ровно брошенные кости, какой бы выбор ни стоял в окне потом
+    const picks = pendingPicks.value;
+    const { freeDie, lowAsThree } = props.hitDiceRules;
+    const visibility = readRollVisibility(chatStore);
+
     // Кости — до чтения хитов: пока сервер бросает, они могли измениться
-    const rollData =
-      totalPending.value > 0 && rollFormula.value
-        ? await rollOnServer(rollFormula.value, REST_LABELS.short)
-        : null;
+    const rollData = rollFormula.value
+      ? await rollOnServer(rollFormula.value, REST_LABELS.short)
+      : null;
 
     let updatedClasses: ActorClassEntry[] = props.classes;
     let updatedManualHitDice: ManualHitDieGroup[] = props.manualHitDice;
@@ -190,7 +206,7 @@
     if (rollData) {
       // «1 и 2 считаются как 3»: роллер приложения этого правила не знает —
       // сумма поправляется по выпавшим значениям
-      const lowBonus = props.hitDiceRules.lowAsThree
+      const lowBonus = lowAsThree
         ? lowHitDiceBonus(rollData.dice.flatMap((group) => group.values))
         : 0;
 
@@ -205,14 +221,13 @@
         newCurrent - props.currentHitPoints
       }${SHORT_REST_LABELS.rollTitleSuffix}`;
 
-      chatStore.sendMessage(rollData.formula, 'roll', rollData);
+      withRollVisibility(chatStore, visibility, () =>
+        chatStore.sendMessage(rollData.formula, 'roll', rollData),
+      );
 
       // «Первая кость после отдыха не тратится»: одна из костей этого отдыха
       // даёт лечение, но не списывается
-      const charges = listHitDiceCharges(
-        pendingPicks.value,
-        props.hitDiceRules.freeDie,
-      );
+      const charges = listHitDiceCharges(picks, freeDie);
 
       // Иммутабельно списываем кости каждого размера по очереди
       for (const charge of charges) {
@@ -236,9 +251,6 @@
 
     isOpen.value = false;
   }
-
-  /** Сервер ещё бросает: второй щелчок потратил бы кости дважды */
-  const isRolling = ref(false);
 
   /**
    * Щелчок по кнопке отдыха. Сервер отказал в кубиках — окно остаётся
@@ -337,7 +349,7 @@
                 color="neutral"
                 variant="soft"
                 icon="tabler:minus"
-                :disabled="(pending[group.die] ?? 0) === 0"
+                :disabled="isRolling || (pending[group.die] ?? 0) === 0"
                 @click.left.exact.prevent="adjustPending(group.die, -1)"
               />
 
@@ -350,7 +362,9 @@
                 color="neutral"
                 variant="soft"
                 icon="tabler:plus"
-                :disabled="(pending[group.die] ?? 0) >= group.available"
+                :disabled="
+                  isRolling || (pending[group.die] ?? 0) >= group.available
+                "
                 @click.left.exact.prevent="adjustPending(group.die, 1)"
               />
             </div>

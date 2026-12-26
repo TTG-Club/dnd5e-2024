@@ -672,6 +672,8 @@ export const CREATURE_COMBAT_LABELS = {
   hitPointsOpen: 'Настроить здоровье',
   hoverBadge: '(зависание)',
   generateHitPoints: 'Сгенерировать здоровье по формуле',
+  /** Строка чата для мастера: дальше формула и итог */
+  hitPointsRolled: 'Хиты существа по формуле: ',
   formulaPrefix: 'Формула:',
   /** Приставка среднего по формуле — дальше идёт само число */
   averagePrefix: 'Среднее:',

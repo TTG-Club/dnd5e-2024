@@ -190,12 +190,19 @@ const SHEET_ENTRIES = [
   { path: LEFT_PANEL_PATH, name: 'rollDeathSave' },
 ];
 
+/** Запись отдыха: проверка повторяется после вопросов и бросков */
+const LATE_REST_REASON =
+  'запись отдыха после вопросов владельцу: за это время лист мог уйти в правку';
+
 /**
  * Функции листов, которые зовут проверку правки не первой инструкцией, — с
  * причиной. Новая функция интерфейса с проверкой обязана быть либо входом
  * ({@link SHEET_ENTRIES}), либо строкой здесь.
  */
 const SHEET_LATE_CHECKS = {
+  [`${ACTOR_SHEET_PATH}:finishLongRest`]: LATE_REST_REASON,
+  [`${ACTOR_SHEET_PATH}:finishShortRest`]: LATE_REST_REASON,
+  [`${CREATURE_SHEET_PATH}:finishRest`]: LATE_REST_REASON,
   [`${ACTOR_SHEET_PATH}:handleItemTransferDrop`]:
     'сначала узнаёт, что бросили именно передачу предмета: иная нагрузка идёт дальше по цепочке',
   [`${CREATURE_SHEET_PATH}:handleItemTransferDrop`]:
@@ -236,9 +243,12 @@ const UNGUARDED_REASONS = {
     'только спрашивает ведущего и ничего не пишет; handleRest проверяет лист и до вопроса, и после ответа',
   buildRollBonusEvaluator:
     'сборщик бонусов окна: сам ничего не пишет, расход Скрытой атаки — бросок окна, открытого охраняемым входом',
+  listProjectileTargetIds: 'ничего не пишет: только читает назначенные цели',
   dispatchAttackRollTriggers:
     'бросок окна, открытого охраняемым входом; цель в правке не действует',
   reportAttackRoll:
+    'бросок окна, открытого охраняемым входом; цель в правке не действует',
+  damageWorldEntity:
     'бросок окна, открытого охраняемым входом; цель в правке не действует',
   removeEntityCondition:
     'плитка состояния: в мир пишет только лист в просмотре, в правке меняется черновик (тест ниже)',

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { loadEntityWrites } from '../helpers/combatWrite.mjs';
+import { loadPerformRoll } from '../helpers/diceRollWindow.mjs';
 import { loadEngineBundle } from '../helpers/engineBundle.mjs';
 import { loadHandler } from '../helpers/sourceHandler.mjs';
 import {
@@ -530,7 +531,9 @@ async function loadClientEnvironment(paladin, target) {
     'proceedWithSpellCast',
     'spendSpellCastTurn',
     'findSpellTurnRefusal',
-    'commitSpellCastStart',
+    'canStartSpellCast',
+    'spendSpellCastStart',
+    'buildSpellCastCommit',
     'proceedWithPaidSpellCast',
     'resolveSpellCasterSource',
     'afterHitStrikeSnapshot',
@@ -630,16 +633,10 @@ async function rollCastWindow(env, level) {
 
   const { props } = window;
 
-  if (props.beforeRoll && !props.beforeRoll(level, true, false)) {
-    return [];
-  }
-
-  // Без ячейки окну списывать нечего: обработчика нет
-  props.onSpellSlotConsume?.(level, true, false);
-
   const rolled = [];
 
-  const modalPorts = {
+  const performRoll = await loadPerformRoll({
+    console,
     props,
     diceRollerStore: {
       enable3dDice: false,
@@ -652,44 +649,14 @@ async function rollCastWindow(env, level) {
     },
     hasSpellCast: { value: true },
     selectedSpellLevel: { value: level },
-    scaleDamageFormula: engine.scaleDamageFormula,
-    resolveCriticalDamageFormula: engine.resolveCriticalDamageFormula,
-    toRollerFormula: engine.toRollerFormula,
-    raiseDiceToMinimum: engine.raiseDiceToMinimum,
-    rerollLowDice: engine.rerollLowDice,
-    createRollReplay: engine.createRollReplay,
+    consumeSpellSlot: { value: true },
     chatStore: { isPrivateRoll: false, isGmOnlyRoll: false },
-    buildDiceNote: () => ({}),
-    rollOnRollParts: { value: props.onRollParts },
-  };
+    DICE_ROLL_LOG_PREFIX: 'test-cast',
+  });
 
-  modalPorts.resolvePartRollFormula = await loadHandler(
-    MODAL_PATH,
-    'resolvePartRollFormula',
-    modalPorts,
-  );
+  await performRoll();
 
-  modalPorts.rerollLowDiceOnServer = await loadHandler(
-    MODAL_PATH,
-    'rerollLowDiceOnServer',
-    modalPorts,
-  );
-
-  modalPorts.rollPartsSequentially = await loadHandler(
-    MODAL_PATH,
-    'rollPartsSequentially',
-    modalPorts,
-  );
-
-  const performPartsRoll = await loadHandler(
-    MODAL_PATH,
-    'performPartsRoll',
-    modalPorts,
-  );
-
-  performPartsRoll(props.damageParts);
-
-  // Части катаются по очереди, затем доводится каст и разбираются цели
+  // Части показаны — доводится каст и разбираются цели
   for (let i = 0; i < 40; i++) {
     await Promise.resolve();
   }
@@ -1768,11 +1735,9 @@ async function shownFormula(
     buildAttackFormula: engine.buildAttackFormula,
   };
 
-  ports.resolvePartRollFormula = await loadHandler(
-    MODAL_PATH,
-    'resolvePartRollFormula',
-    ports,
-  );
+  for (const name of ['scalePartFormula', 'resolvePartRollFormula']) {
+    ports[name] = await loadHandler(MODAL_PATH, name, ports);
+  }
 
   ports.partsDisplayFormula = await loadHandler(
     MODAL_PATH,
@@ -2241,7 +2206,8 @@ describe('отметки траты хода вне боя', () => {
 
     for (const name of [
       'showRefusalInRollWindow',
-      'buildBeforeRoll',
+      'commitRoll',
+      'buildRollGuards',
       'findOpenSourceWindow',
       'closeRollWindow',
       'openDiceRollWindow',
@@ -2265,10 +2231,13 @@ describe('отметки траты хода вне боя', () => {
     ports.openDiceRollWindow(
       { title: 'Сотворение: Божественная кара' },
       {
-        commit: () => {
-          ports.refuseSpellCast({ name: 'Божественная кара' }, refusal);
+        commit: {
+          check: () => {
+            ports.refuseSpellCast({ name: 'Божественная кара' }, refusal);
 
-          return false;
+            return false;
+          },
+          spend: () => assert.fail('тратить нечего'),
         },
       },
     );
@@ -2412,7 +2381,8 @@ async function loadPartsResolution(world, followUps) {
     resolvePublicTargetName: (_entityId, name) => name,
     toChatTarget: (entityId, name) => ({ name, entityId }),
     serializeChatDamageRecord: (record) => JSON.stringify(record),
-    resolveTargetEffects: () =>
+    resolveEffectSaves: () => Promise.resolve(new Map()),
+    collectTargetEffects: () =>
       Promise.resolve({
         effects: [],
         bonusDamage: 0,

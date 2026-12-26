@@ -233,6 +233,8 @@ const saveOverrideRequestPayloadSchema = z.object({
   ability: z.custom<AbilityType>(isAbilityType),
   /** Что бросали: «Огненный шар» — для заголовка окна */
   sourceName: z.string().max(MAX_SAVE_OVERRIDE_TEXT_LENGTH).optional(),
+  /** Каст скрыт: строку о замене провала игрокам не показывают */
+  hidden: z.literal(true).optional(),
 });
 
 /** Нагрузка вопроса «преуспеть вместо провала?» */

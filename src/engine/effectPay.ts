@@ -25,6 +25,7 @@
  */
 
 import type { ActiveEffect, EffectFlagKey } from './activeEffectTypes.js';
+import type { DiceFormulaTerm } from './diceFormula.js';
 import type { DnDActor, DnDGameItem, DnDSceneEntity } from './dndEntities.js';
 import type {
   EffectPaid,
@@ -971,6 +972,42 @@ export function settleEffectPay(
   }
 
   return { entity, paid, notes };
+}
+
+/**
+ * Кости Хитов, которые бросит оплата ({@link settleEffectPay}), — по порядку
+ * платежей. Их бросают заранее, а выпавшее отдают оплате источником
+ * случайности.
+ *
+ * @param payer - кто платит
+ * @param plan - разбор цены
+ * @param picks - выбранные варианты — по одному на платёж
+ * @param context - нужен ли бросок костей
+ * @returns кости по платежам; пусто — бросать нечего
+ */
+export function listPayHitDiceRolls(
+  payer: DnDSceneEntity,
+  plan: PayPlan,
+  picks: readonly PayOption[],
+  context: PayContext = {},
+): DiceFormulaTerm[] {
+  // Черта берёт максимум — кости не бросаются
+  if (
+    context.rollHitDice === false
+    || resolveActorStats(payer).activeFlags.has(HIT_DICE_MAXIMIZE_FLAG)
+  ) {
+    return [];
+  }
+
+  const pickedIds = new Set(picks.map((pick) => pick.id));
+
+  return plan.prices.flatMap(({ price, options }) => {
+    const option = options.find((candidate) => pickedIds.has(candidate.id));
+
+    return price.kind === 'hitDice' && option?.die && option.amount > 0
+      ? [{ count: option.amount, sides: option.die }]
+      : [];
+  });
 }
 
 /**

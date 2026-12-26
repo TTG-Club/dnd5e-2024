@@ -23,6 +23,7 @@ import type { CompendiumFeat } from '../feat/featApply';
 
 import { computed, ref, watch } from 'vue';
 
+import { generateId } from '@vtt/shared';
 import {
   appendGrantedSpells,
   applyFeatChoiceSelections,
@@ -1157,7 +1158,7 @@ export function useSpeciesWizard(
       }
 
       newFeatures.push({
-        id: Math.random().toString(36).substring(2, 11),
+        id: generateId('feature'),
         name: featureName,
         description,
         grantedBy,

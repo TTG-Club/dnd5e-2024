@@ -43,6 +43,7 @@ import {
   TURN_TRIGGER_EVENTS,
 } from './effectTriggerTypes.js';
 import { resolveHalfDamageScale } from './saveDamage.js';
+import { triggerRollsDice } from './triggerDice.js';
 
 /** Приставка id нового срабатывания */
 const TRIGGER_ID_PREFIX = 'trigger';
@@ -633,17 +634,14 @@ const SERVER_TRIGGER_ACTIONS: ReadonlySet<EffectTriggerAction['type']> =
   ]);
 
 /**
- * Выполняется ли срабатывание броска атаки на клиенте до броска: без
- * спасброска, вопроса человеку, урона, конца каста и действий другой стороне —
- * только снятие и наложения на субъекте, и условие не про Скрытую атаку. Такое
- * снятие должно опередить урон атаки, иначе два
- * снимка сущности гонятся. Остальное выполняет сервер после броска
- * (`settleAttackRollTriggers`).
+ * Простое срабатывание поступка носителя (бросок атаки, каст): без спасброска,
+ * вопроса человеку, урона, конца каста и действий другой стороне — только
+ * снятие и наложения на субъекте, и условие не про Скрытую атаку.
  *
- * @param trigger - срабатывание броска атаки
- * @returns `true`, если срабатывание выполняет клиент
+ * @param trigger - срабатывание
+ * @returns `true`, если это только снятие и наложения на субъекте
  */
-export function isClientAttackRollTrigger(trigger: EffectTrigger): boolean {
+export function isPlainCarrierTrigger(trigger: EffectTrigger): boolean {
   return (
     !trigger.save
     // «Нанёс урон Скрытой атакой» известно только после урона — сервер
@@ -655,6 +653,23 @@ export function isClientAttackRollTrigger(trigger: EffectTrigger): boolean {
       (action) => !SERVER_TRIGGER_ACTIONS.has(action.type),
     )
   );
+}
+
+/**
+ * Выполняется ли срабатывание броска атаки на клиенте до броска: простое
+ * ({@link isPlainCarrierTrigger}) и без случайности. Такое снятие должно
+ * опередить урон атаки, иначе два снимка сущности гонятся. Остальное — и
+ * шанс, и кости — выполняет сервер после броска (`settleAttackRollTriggers`).
+ *
+ * @param trigger - срабатывание броска атаки
+ * @param effect - эффект, который его несёт
+ * @returns `true`, если срабатывание выполняет клиент
+ */
+export function isClientAttackRollTrigger(
+  trigger: EffectTrigger,
+  effect: ActiveEffect,
+): boolean {
+  return isPlainCarrierTrigger(trigger) && !triggerRollsDice(trigger, effect);
 }
 
 /**

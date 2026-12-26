@@ -3438,6 +3438,13 @@ export interface ActiveEffect extends BaseActiveEffect {
   paid?: EffectPaid;
 
   /**
+   * Сервер уже выполнил срабатывания «при включении» этого включения: повтор
+   * события второй раз их не будит. Новое включение и выключение отметку
+   * снимают.
+   */
+  activationSettled?: true;
+
+  /**
    * Каст заклинания, к которому относится эффект: общий у эффектов заклинателя,
    * целей и зоны одного каста. Конец каста снимает их все.
    */
@@ -4970,6 +4977,7 @@ export const ActiveEffectSchema = z.object({
   activation: EffectActivationSchema.optional().catch(undefined),
   pay: EffectPaySchema,
   paid: EffectPaidSchema,
+  activationSettled: z.literal(true).optional().catch(undefined),
   rollCondition: z.string().trim().min(1).optional().catch(undefined),
   castId: z.string().min(1).max(MAX_CAST_ID_LENGTH).optional().catch(undefined),
   castLevel: z.preprocess(

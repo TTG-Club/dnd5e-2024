@@ -29,7 +29,7 @@ import type {
   EffectTriggerUsageLedger,
   TriggerUsageChanges,
 } from './effectTriggerUsage.js';
-import type { DamagePart, DefensibleDamageType } from './types.js';
+import type { DefensibleDamageType } from './types.js';
 
 import { generateId, isRecord } from '@vtt/shared';
 
@@ -57,7 +57,6 @@ import {
   withoutIgnoredResistances,
 } from './damageUtils.js';
 import { cloneEntityData } from './dataClone.js';
-import { rollDamageFormula } from './diceFormula.js';
 import {
   isEffectBlockedByImmunity,
   mergeAppliedEffects,
@@ -77,7 +76,6 @@ import {
   TriggerUsageChangesSchema,
   writeTriggerUsage,
 } from './effectTriggerUsage.js';
-import { stripDamageTypeTokens } from './formulaTokens.js';
 import { limitEntityHealing } from './healingLimits.js';
 import {
   isEntityHpShownToPlayers,
@@ -695,25 +693,32 @@ export interface DamagedEntityCopy<Entity extends DnDSceneEntity> {
   dealt: number;
 }
 
+/** Часть урона, чьи кости уже брошены */
+export interface RolledDamagePart {
+  /** Что выпало */
+  total: number;
+  /** Тип урона: защиты цели считаются по нему */
+  type?: string;
+}
+
 /**
- * Бросает части урона и наносит их КОПИИ сущности: исходная не меняется.
- * Нужна клиенту, которому нельзя править сущность мира на месте («урон за
- * неудачную попытку вырваться»): копию увозит боевой снимок.
+ * Наносит уже брошенный урон КОПИИ сущности: исходная не меняется. Нужна
+ * клиенту, которому нельзя править сущность мира на месте («урон за неудачную
+ * попытку вырваться»): копию увозит боевой снимок. Кости здесь не бросаются —
+ * их бросил сервер до записи.
  *
  * @param entity - кто получает урон
- * @param parts - части урона
+ * @param parts - брошенные части урона
  * @returns копия с уроном и снятые хиты
  */
 export function applyDamagePartsToCopy<Entity extends DnDSceneEntity>(
   entity: Entity,
-  parts: readonly DamagePart[],
+  parts: readonly RolledDamagePart[],
 ): DamagedEntityCopy<Entity> {
   const hurt = cloneEntityData(entity);
 
   for (const part of parts) {
-    const rolled = rollDamageFormula(stripDamageTypeTokens(part.formula));
-
-    applyTargetDamage(hurt, Math.max(0, rolled.total), false, part.type);
+    applyTargetDamage(hurt, Math.max(0, part.total), false, part.type);
   }
 
   return {

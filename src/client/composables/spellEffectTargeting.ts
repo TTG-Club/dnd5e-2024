@@ -1,13 +1,18 @@
 import type { MeasurementTemplate } from '@vtt/shared';
-import type { DnDSceneEntity, Spell } from '@vtt/shared/system/dnd.js';
+import type {
+  ActiveEffect,
+  DnDSceneEntity,
+  Spell,
+} from '@vtt/shared/system/dnd.js';
 
 import type { SpellEffectTargetProblem } from '../ui/actor/constants';
+import type { StampedEffects } from './applyTimeRolls';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
+import type { RollVisibilitySwitches } from './rollVisibility';
 
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
 import { useChatStore } from '@/stores/chatStore';
 import { useProjectileStore } from '@/stores/projectileStore';
-import { useTargetStore } from '@/stores/targetStore';
 import { useWorldStore } from '@/stores/worldStore';
 import { generateId, isEntityOwner, isRecord } from '@vtt/shared';
 import {
@@ -30,13 +35,16 @@ import {
   SPELL_TARGETS_MODAL_KEY_PREFIX,
 } from '../ui/actor/constants';
 import { refuseAction } from './actionRefusal';
+import { rollApplyTimeFormulas, rollsOnApply } from './applyTimeRolls';
 import { listAttackResolutionEntities } from './attackRollSnapshot';
 import { changeEntityCombatState } from './entityCombatWrite';
+import { readRollVisibility, withRollVisibility } from './rollVisibility';
 import { runRollAction } from './serverRolls';
 import { resolveSpellCastId, resolveSpellCastLevel } from './spellCasts';
 import {
   getTargetSpellEffects,
   postSpellEffectsMessage,
+  resolveContextTarget,
   stampEffectOnApply,
 } from './spellResolutionShared';
 import { bindTargetEffectsToCaster } from './targetEffectSourceBinding';
@@ -88,8 +96,8 @@ export interface SpellEffectTargets {
     consumeSlot?: boolean,
     isPactSlot?: boolean,
   ) => boolean;
-  /** Накладывает эффекты выбранным целям напрямую */
-  apply: () => void;
+  /** Накладывает эффекты выбранным целям напрямую — с видимостью каста */
+  apply: (visibility?: RollVisibilitySwitches) => void;
   /**
    * Забирает выбранные цели для разбора оркестратором: проверяет выбор и
    * помечает каст применённым.
@@ -99,22 +107,94 @@ export interface SpellEffectTargets {
   claimEntities: () => DnDSceneEntity[] | null;
 }
 
+/** Получатель эффектов и то, что на него ложится */
+interface EffectRecipient {
+  entity: DnDSceneEntity;
+  effects: readonly ActiveEffect[];
+}
+
 /**
- * Накладывает эффекты «на цель» каждой сущности боевым каналом ядра и пишет
- * в чат, кому что легло.
+ * Накладывает готовые эффекты и пишет в чат, кому что легло.
+ *
+ * @param spell - заклинание или псевдо-заклинание применения
+ * @param recipients - получатели
+ * @param effects - накладываемые эффекты: по ним строка чата
+ * @param rolls - броски наложения: их отметки несёт та же строка
+ */
+function landTargetEffects(
+  spell: Spell,
+  recipients: readonly EffectRecipient[],
+  effects: readonly ActiveEffect[],
+  rolls: StampedEffects['rolls'] = [],
+): void {
+  for (const recipient of recipients) {
+    // Цель перечитывается в момент записи, а снимок несёт разницу: эффекты
+    // прежнего каста, снятые сервером после выбора целей, не возвращаются
+    changeEntityCombatState(recipient.entity.id, (current) => ({
+      ...current,
+      activeEffects: applyEffectsToEntity(
+        current,
+        [...recipient.effects],
+        'spell',
+      ),
+    }));
+  }
+
+  postSpellEffectsMessage(
+    spell.name,
+    // Строку о наложенном читают все: скрытое имя существа в неё не идёт
+    recipients.map(({ entity }) => resolvePublicEntityName(entity)),
+    effects,
+    rolls,
+  );
+}
+
+/**
+ * Эффекты с наложившим, ходом и кастом для одной цели.
+ *
+ * @param effects - эффекты с числами наложившего
+ * @param entity - получатель
+ * @param spell - заклинание
+ * @param casterId - кто накладывает
+ * @returns получатель и его копии эффектов
+ */
+function stampForRecipient(
+  effects: readonly ActiveEffect[],
+  entity: DnDSceneEntity,
+  spell: Spell,
+  casterId: string,
+): EffectRecipient {
+  return {
+    entity,
+    effects: effects.map((effect) =>
+      stampEffectOnApply(effect, {
+        carrierId: entity.id,
+        sourceId: casterId,
+        castId: resolveSpellCastId(casterId, spell),
+        castLevel: resolveSpellCastLevel(casterId, spell),
+      }),
+    ),
+  };
+}
+
+/**
+ * Накладывает эффекты «на цель» каждой сущности боевым каналом ядра. Срок
+ * формулой и «Сохранённый бросок» у каждой цели свой: кости всех целей бросает
+ * сервер до первой записи. Костей нет — эффекты ложатся сразу.
  *
  * @param spell - заклинание или псевдо-заклинание применения
  * @param casterId - кто накладывает
  * @param entities - получатели
+ * @param visibility - кому виден каст; нет — как стоят переключатели чата
  */
 function applyTargetEffectsToEntities(
   spell: Spell,
   casterId: string,
   entities: readonly DnDSceneEntity[],
+  visibility?: RollVisibilitySwitches,
 ): void {
-  if (!useChatStore().getSocket()) {
-    return;
-  }
+  const chatStore = useChatStore();
+  const castVisibility = visibility ?? readRollVisibility(chatStore);
 
   const effects = bindTargetEffectsToCaster(
     getTargetSpellEffects(spell),
@@ -122,30 +202,39 @@ function applyTargetEffectsToEntities(
     casterId,
   );
 
-  const names: string[] = [];
-
-  for (const entity of entities) {
-    const targetEffects = effects.map((effect) =>
-      stampEffectOnApply(effect, {
-        carrierId: entity.id,
-        sourceId: casterId,
-        castId: resolveSpellCastId(casterId, spell),
-        castLevel: resolveSpellCastLevel(casterId, spell),
-      }),
-    );
-
-    // Цель перечитывается в момент записи, а снимок несёт разницу: эффекты
-    // прежнего каста, снятые сервером после выбора целей, не возвращаются
-    changeEntityCombatState(entity.id, (current) => ({
-      ...current,
-      activeEffects: applyEffectsToEntity(current, targetEffects, 'spell'),
-    }));
-
-    // Строку о наложенном читают все: скрытое имя существа в неё не идёт
-    names.push(resolvePublicEntityName(entity));
+  if (effects.length === 0 || !chatStore.getSocket()) {
+    return;
   }
 
-  postSpellEffectsMessage(spell.name, names, effects);
+  const recipients = entities.map((entity) =>
+    stampForRecipient(effects, entity, spell, casterId),
+  );
+
+  if (!effects.some(rollsOnApply)) {
+    withRollVisibility(chatStore, castVisibility, () =>
+      landTargetEffects(spell, recipients, effects),
+    );
+
+    return;
+  }
+
+  runRollAction(
+    Promise.all(
+      recipients.map((recipient) => rollApplyTimeFormulas(recipient.effects)),
+    ).then((stamped) => {
+      withRollVisibility(chatStore, castVisibility, () =>
+        landTargetEffects(
+          spell,
+          recipients.map(({ entity }, index) => ({
+            entity,
+            effects: stamped[index].effects,
+          })),
+          effects,
+          stamped.flatMap(({ rolls }) => rolls),
+        ),
+      );
+    }),
+  );
 }
 
 /**
@@ -189,12 +278,16 @@ export function createChosenEffectTargets(
       .filter((entity): entity is DnDSceneEntity => entity !== undefined);
   }
 
-  /** Накладывает эффекты выбранным напрямую */
-  function apply(): void {
+  /**
+   * Накладывает эффекты выбранным напрямую.
+   *
+   * @param visibility - кому виден каст
+   */
+  function apply(visibility?: RollVisibilitySwitches): void {
     const entities = claimEntities();
 
     if (entities) {
-      applyTargetEffectsToEntities(spell, casterId, entities);
+      applyTargetEffectsToEntities(spell, casterId, entities, visibility);
     }
   }
 
@@ -207,6 +300,13 @@ export interface SpellTargetEffectsSource {
   casterId: string;
   /** Сл спасброска заклинателя — ею заменяется Сл 0 эффекта */
   spellSaveDC: number;
+  /** Кому виден каст; нет — как стоят переключатели чата */
+  visibility?: RollVisibilitySwitches;
+  /**
+   * Цель, по которой бросали; `null` — её не было. Нет поля — выбранная
+   * сейчас: каст доводится через ожидание, и выбранной может стать другая
+   */
+  targetId?: string | null;
 }
 
 /**
@@ -571,12 +671,16 @@ export function requestSpellEffectTargets(
         .filter((entity): entity is DnDSceneEntity => entity !== undefined);
     }
 
-    /** Накладывает эффект каждой выбранной сущности боевым каналом ядра. */
-    function apply(): void {
+    /**
+     * Накладывает эффект каждой выбранной сущности боевым каналом ядра.
+     *
+     * @param visibility - кому виден каст
+     */
+    function apply(visibility?: RollVisibilitySwitches): void {
       const entities = claimEntities();
 
       if (entities) {
-        applyTargetEffectsToEntities(spell, casterId, entities);
+        applyTargetEffectsToEntities(spell, casterId, entities, visibility);
       }
     }
 
@@ -630,30 +734,34 @@ function resolveSpellTargetEffects(
 
   const { resolveSpellDamageWithParts } = useSpellDamageWithParts();
 
-  void resolveSpellDamageWithParts(
-    {
-      spell,
-      damageTotal: 0,
-      spellSaveDC: source.spellSaveDC,
-      actors: listAttackResolutionEntities(attack),
-      socket,
-      casterId: source.casterId,
-      attack,
-    },
-    [],
-    {
-      scene: useWorldStore().currentScene,
-      cachedTemplate: null,
-      targetEntities,
-    },
+  runRollAction(
+    resolveSpellDamageWithParts(
+      {
+        spell,
+        damageTotal: 0,
+        spellSaveDC: source.spellSaveDC,
+        actors: listAttackResolutionEntities(attack),
+        socket,
+        casterId: source.casterId,
+        attack,
+        visibility: source.visibility,
+        targetId: source.targetId,
+      },
+      [],
+      {
+        scene: useWorldStore().currentScene,
+        cachedTemplate: null,
+        targetEntities,
+      },
+    ),
   );
 }
 
 /**
  * Накладывает эффекты заклинания, предназначенные цели. Цели, выбранные для
- * этого каста, получают их сами; без них эффекты ложатся на выбранную цель
- * через общий `targetStore.applyEffectsToTarget`. Для безуронных заклинаний
- * строка в чате — единственный отклик, поэтому она пишется всегда.
+ * этого каста, получают их сами; без них эффекты ложатся на цель каста. Для
+ * безуронных заклинаний строка в чате — единственный отклик, поэтому она
+ * пишется всегда.
  *
  * Эффекты со своим спасброском, уроном или Сл 0 повторного спасброска напрямую
  * не накладываются — их разбирает оркестратор (`resolveSpellTargetEffects`).
@@ -677,41 +785,22 @@ export function applySpellTargetEffects(
   }
 
   if (effectTargets) {
-    effectTargets.apply();
+    effectTargets.apply(source.visibility);
 
     return;
   }
 
-  const targetEffects = bindTargetEffectsToCaster(
-    getTargetSpellEffects(spell),
-    spell,
-    source.casterId,
-  );
+  const target = resolveContextTarget({
+    actors: listAttackResolutionEntities(attack),
+    targetId: source.targetId,
+  });
 
-  const targetStore = useTargetStore();
-  const target = targetStore.getTargetActor();
-
-  if (targetEffects.length === 0 || !target) {
-    return;
-  }
-
-  const targetName = targetStore.applyEffectsToTarget(
-    targetEffects.map((effect) =>
-      stampEffectOnApply(effect, {
-        carrierId: target.id,
-        sourceId: source.casterId,
-        castId: resolveSpellCastId(source.casterId, spell),
-        castLevel: resolveSpellCastLevel(source.casterId, spell),
-      }),
-    ),
-    'spell',
-  );
-
-  if (targetName) {
-    postSpellEffectsMessage(
-      spell.name,
-      [resolvePublicEntityName(target)],
-      targetEffects,
+  if (target && isDndSceneEntity(target)) {
+    applyTargetEffectsToEntities(
+      spell,
+      source.casterId,
+      [target],
+      source.visibility,
     );
   }
 }
@@ -771,6 +860,8 @@ export function settleNoRollSpellTargets(
         actors,
         socket,
         casterId: source.casterId,
+        visibility: source.visibility,
+        targetId: source.targetId,
       },
       {
         hasProjectiles: false,

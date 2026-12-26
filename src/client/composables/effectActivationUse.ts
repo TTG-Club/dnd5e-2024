@@ -49,6 +49,7 @@ import {
 import { EFFECT_USE_LABELS } from '../ui/effect/constants';
 import { refuseAction } from './actionRefusal';
 import { recordEntityActionSpend, warnActionCostBlocked } from './actionSpend';
+import { completeWithApplyTimeRolls } from './applyTimeRolls';
 import { placeAreaTemplate } from './areaTemplateTargets';
 import {
   buildAmmunitionPool,
@@ -66,6 +67,7 @@ import { chooseUseTarget } from './effectUseTargetChoice';
 import { runWithEffectVariants } from './effectVariantChoice';
 import { changeEntityEquipment, changeEntitySheet } from './entitySheetWrite';
 import { refuseWhilePaused } from './pauseLock';
+import { runRollAction } from './serverRolls';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { openSkillCheckModal } from './skillCheckRoll';
 import {
@@ -115,6 +117,11 @@ export interface EffectSourceSpend {
    * @returns применивший после расхода
    */
   spendOn?: (paidUser: DnDSceneEntity, itemUsesPaid: boolean) => DnDSceneEntity;
+  /**
+   * Есть ли ещё чем заплатить: пока выбирали цель и сервер бросал тип урона,
+   * заряд или ресурс могло забрать другое применение. Отказ объясняет сам
+   */
+  canSpend?: () => boolean;
   /**
    * Трата хода на применение: запрещённая («нет бонусных действий») применение
    * не пускает, сделанная — пишется в счёт хода
@@ -219,145 +226,175 @@ export function applyEffectSource(
     return;
   }
 
-  runWithEffectVariants(spell, (variant) => {
-    // Область — у выбранного варианта: «луч» шаблона «вспышки» не требует
-    runWithDamageTypeChoices(settleUseSpellArea(variant), (chosen) => {
-      // Сл спасброска не из чего посчитать — бросок против нуля прошёл бы
-      // любой. Останавливаемся до выбора цели и оплаты: ничего не потрачено
-      const unresolved = findUnresolvedTargetSaveDc(chosen, user.id, saveDc);
+  runWithEffectVariants(
+    spell,
+    (variant) => {
+      // Область — у выбранного варианта: «луч» шаблона «вспышки» не требует
+      runWithDamageTypeChoices(
+        settleUseSpellArea(variant),
+        (chosen) => {
+          // Сл спасброска не из чего посчитать — бросок против нуля прошёл бы
+          // любой. Останавливаемся до выбора цели и оплаты: ничего не потрачено
+          const unresolved = findUnresolvedTargetSaveDc(
+            chosen,
+            user.id,
+            saveDc,
+          );
 
-      if (unresolved) {
-        warnUnresolvedSaveDc(
-          chosen.name,
-          unresolved.problem,
-          UNRESOLVED_SAVE_DC_LABELS.notAppliedSuffix,
-        );
+          if (unresolved) {
+            warnUnresolvedSaveDc(
+              chosen.name,
+              unresolved.problem,
+              UNRESOLVED_SAVE_DC_LABELS.notAppliedSuffix,
+            );
 
-        return;
-      }
+            return;
+          }
 
-      /**
-       * Оплата, расход и наложение источника с уже известной Сл.
-       *
-       * @param source - источник после проверки навыка
-       * @param targetIds - получатели эффектов «на цели»; пусто — их нет
-       * @param template - шаблон области применения: на его месте — зона
-       */
-      const settleChecked = (
-        source: Spell,
-        targetIds: readonly string[],
-        template?: MeasurementTemplate,
-      ): void => {
-        const itemUsesPaid = hasItemUsesPrice(
-          collectSourcePay(source.activeEffects),
-        );
-
-        runWithSourcePay(
-          source,
-          user,
-          {
-            ...(withPay.itemId === undefined ? {} : { itemId: withPay.itemId }),
-            commit: (paidUser) => {
-              const spent =
-                withPay.spendOn?.(paidUser, itemUsesPaid) ?? paidUser;
-
-              // Оплата прошла через вопросы человеку: ресурсы переносятся на
-              // свежую сущность, хиты и эффекты остаются её
-              changeEntitySheet(user.id, (current) =>
-                withSheetResources(current, spent),
-              );
-            },
-          },
-          (paidSource, paid) => {
-            // Расход с ценой уже ушёл одним сохранением вместе с оплатой
-            if (!paid || !withPay.spendOn) {
-              spend();
+          /**
+           * Оплата, расход и наложение источника с уже известной Сл.
+           *
+           * @param source - источник после проверки навыка
+           * @param targetIds - получатели эффектов «на цели»; пусто — их нет
+           * @param template - шаблон области применения: на его месте — зона
+           */
+          const settleChecked = (
+            source: Spell,
+            targetIds: readonly string[],
+            template?: MeasurementTemplate,
+          ): void => {
+            if (withPay.canSpend && !withPay.canSpend()) {
+              return;
             }
 
-            // Применение точно идёт — трата хода в счёт («Замедление»)
-            recordEntityActionSpend(user.id, withPay.cost);
+            const itemUsesPaid = hasItemUsesPrice(
+              collectSourcePay(source.activeEffects),
+            );
 
-            // Применение с концентрацией — свой каст: прежняя концентрация
-            // кончается, новая метка ляжет вместе с эффектами применившего
-            if (paidSource.concentration) {
-              beginSpellCast(
-                user.id,
-                paidSource,
-                generateId(SPELL_CAST_KEY_PREFIX),
-              );
-            }
+            runWithSourcePay(
+              source,
+              user,
+              {
+                ...(withPay.itemId === undefined
+                  ? {}
+                  : { itemId: withPay.itemId }),
+                commit: (paidUser) => {
+                  const spent =
+                    withPay.spendOn?.(paidUser, itemUsesPaid) ?? paidUser;
 
-            // Тот же финал, что у каста заклинания: конец прежней
-            // концентрации, эффекты применившего, зона на месте шаблона
-            // («Масло» горит два раунда) — затем цели, когда эффекты прежнего
-            // каста сняты. Что сделало применение, пишут список наложенного,
-            // разбор цели и исход срабатываний — отдельная строка «применяет»
-            // их бы только повторяла
-            afterSpellCast(
-              completeSpellCast({
-                spell: paidSource,
-                caster: user,
-                source: { saveDc },
-                template,
-              }),
-              () => {
-                if (targetIds.length > 0) {
-                  applySpellTargetEffects(
+                  // Оплата прошла через вопросы человеку: ресурсы переносятся на
+                  // свежую сущность, хиты и эффекты остаются её
+                  changeEntitySheet(user.id, (current) =>
+                    withSheetResources(current, spent),
+                  );
+                },
+              },
+              (paidSource, paid) => {
+                // Расход с ценой уже ушёл одним сохранением вместе с оплатой
+                if (!paid || !withPay.spendOn) {
+                  spend();
+                }
+
+                // Применение точно идёт — трата хода в счёт («Замедление»)
+                recordEntityActionSpend(user.id, withPay.cost);
+
+                // Применение с концентрацией — свой каст: прежняя концентрация
+                // кончается, новая метка ляжет вместе с эффектами применившего
+                if (paidSource.concentration) {
+                  beginSpellCast(
+                    user.id,
                     paidSource,
-                    { casterId: user.id, spellSaveDC: saveDc },
-                    createChosenEffectTargets(paidSource, user.id, targetIds),
+                    generateId(SPELL_CAST_KEY_PREFIX),
                   );
                 }
+
+                // Тот же финал, что у каста заклинания: конец прежней
+                // концентрации, эффекты применившего, зона на месте шаблона
+                // («Масло» горит два раунда) — затем цели, когда эффекты прежнего
+                // каста сняты. Что сделало применение, пишут список наложенного,
+                // разбор цели и исход срабатываний — отдельная строка «применяет»
+                // их бы только повторяла
+                afterSpellCast(
+                  // Срок и сохранённый бросок эффектов на себя бросает сервер
+                  completeWithApplyTimeRolls(paidSource, (rolledSource) =>
+                    completeSpellCast({
+                      spell: rolledSource,
+                      caster: user,
+                      source: { saveDc },
+                      template,
+                    }),
+                  ),
+                  () => {
+                    if (targetIds.length > 0) {
+                      applySpellTargetEffects(
+                        paidSource,
+                        { casterId: user.id, spellSaveDC: saveDc },
+                        createChosenEffectTargets(
+                          paidSource,
+                          user.id,
+                          targetIds,
+                        ),
+                      );
+                    }
+                  },
+                );
               },
             );
-          },
-        );
-      };
+          };
 
-      /**
-       * Оплата, расход и наложение — когда цель уже известна: отказ от выбора
-       * цели ничего не тратит.
-       *
-       * @param targetIds - получатели эффектов «на цели»; пусто — их нет
-       * @param template - шаблон области применения
-       */
-      const settle = (
-        targetIds: readonly string[],
-        template?: MeasurementTemplate,
-      ): void => {
-        // Сл от проверки навыка применившего — до оплаты: закрытое окно
-        // проверки ничего не тратит
-        runWithSkillCheckDc(chosen, user, targetIds.length > 0, (checked) => {
-          settleChecked(checked, targetIds, template);
-        });
-      };
+          /**
+           * Оплата, расход и наложение — когда цель уже известна: отказ от выбора
+           * цели ничего не тратит.
+           *
+           * @param targetIds - получатели эффектов «на цели»; пусто — их нет
+           * @param template - шаблон области применения
+           */
+          const settle = (
+            targetIds: readonly string[],
+            template?: MeasurementTemplate,
+          ): void => {
+            // Сл от проверки навыка применившего — до оплаты: закрытое окно
+            // проверки ничего не тратит
+            runWithSkillCheckDc(
+              chosen,
+              user,
+              targetIds.length > 0,
+              (checked) => {
+                settleChecked(checked, targetIds, template);
+              },
+            );
+          };
 
-      // Область: шаблон на карте вместо выбора одной цели
-      if (chosen.areaOfEffect) {
-        placeAreaTemplate(
-          chosen.areaOfEffect,
-          user.id,
-          getSpellMaxRangeOnScene(chosen),
-          chosen,
-          settle,
-        );
+          // Область: шаблон на карте вместо выбора одной цели
+          if (chosen.areaOfEffect) {
+            placeAreaTemplate(
+              chosen.areaOfEffect,
+              user.id,
+              getSpellMaxRangeOnScene(chosen),
+              chosen,
+              settle,
+            );
 
-        return;
-      }
+            return;
+          }
 
-      if (getTargetSpellEffects(chosen).length === 0) {
-        settle([]);
+          if (getTargetSpellEffects(chosen).length === 0) {
+            settle([]);
 
-        return;
-      }
+            return;
+          }
 
-      // Получателя выбирают на карте — себя или другого: «Зелье лечения» с
-      // доставкой «На цели при применении» и пьют, и вливают одним эффектом
-      chooseUseTarget(chosen, user, (targetId) => {
-        settle(targetId === undefined ? [] : [targetId]);
-      });
-    });
-  });
+          // Получателя выбирают на карте — себя или другого: «Зелье лечения» с
+          // доставкой «На цели при применении» и пьют, и вливают одним эффектом
+          chooseUseTarget(chosen, user, (targetId) => {
+            settle(targetId === undefined ? [] : [targetId]);
+          });
+        },
+        { actorId: user.id },
+      );
+    },
+    user.id,
+  );
 }
 
 /**
@@ -424,7 +461,8 @@ export function applyActionUseEffects(
  * Накладывает на существо эффекты «на себя» его действия («Полтергейст»
  * становится невидимым, «Блуждающий огонёк» гасит свет) — после броска или
  * сразу, если бросать нечего. Существо берётся из мира в момент наложения:
- * урон того же действия мог уже изменить его хиты.
+ * урон того же действия мог уже изменить его хиты. Кости срока и сохранённого
+ * броска эффекта бросает сервер — до наложения.
  *
  * @param action - действие существа
  * @param creatureId - существо
@@ -433,25 +471,29 @@ export function applyActionSelfEffects(
   action: Pick<CreatureAction, 'name' | 'activeEffects' | 'saveDC'>,
   creatureId: string,
 ): void {
-  const creature = useWorldEntities().findCurrentDndEntity(creatureId);
-
-  if (!creature) {
-    return;
-  }
-
   if (!hasActionSelfEffects(action)) {
     return;
   }
 
-  applyCasterSpellEffectsToEntity(
-    buildUseSpell({
-      id: `${creatureId}-${action.name}`,
-      name: action.name,
-      effects: action.activeEffects ?? [],
-      rollSource: 'creatureAction',
+  const source = buildUseSpell({
+    id: `${creatureId}-${action.name}`,
+    name: action.name,
+    effects: action.activeEffects ?? [],
+    rollSource: 'creatureAction',
+  });
+
+  runRollAction(
+    completeWithApplyTimeRolls(source, (rolledSource) => {
+      const creature = useWorldEntities().findCurrentDndEntity(creatureId);
+
+      if (creature) {
+        applyCasterSpellEffectsToEntity(rolledSource, creature, {
+          saveDc: action.saveDC ?? 0,
+        });
+      }
+
+      return Promise.resolve();
     }),
-    creature,
-    { saveDc: action.saveDC ?? 0 },
   );
 }
 
@@ -554,14 +596,29 @@ export function applyEntityEffectUse(entityId: string, effectId: string): void {
     return;
   }
 
-  const counterKey = effect.activation?.counter;
+  /**
+   * Хватает ли ресурса — по сущности мира на этот миг.
+   *
+   * @returns `false`, если платить нечем: предупреждение показано
+   */
+  const canSpend = (): boolean => {
+    const counterKey = effect.activation?.counter;
+    const current = worldEntities.findCurrentDndEntity(entityId);
 
-  if (
-    counterKey
-    && !canPayActivation(readEntityCounters(entity), effect.activation)
-  ) {
+    if (
+      !counterKey
+      || (current
+        && canPayActivation(readEntityCounters(current), effect.activation))
+    ) {
+      return true;
+    }
+
     warnNoCounter(counterKey);
 
+    return false;
+  };
+
+  if (!canSpend()) {
     return;
   }
 
@@ -578,6 +635,7 @@ export function applyEntityEffectUse(entityId: string, effectId: string): void {
     },
     {
       spendOn: (paidUser) => payEntityActivation(paidUser, effect),
+      canSpend,
       cost: resolveEffectUseCost(group),
     },
   );
@@ -618,7 +676,24 @@ export function applyEntityItemUse(entityId: string, itemId: string): void {
       changeEntityEquipment(entityId, (equipment) =>
         spendItemUse(equipment, itemId),
       ),
-    buildItemUseSpend(itemId, resolveEffectUseCost(item.activeEffects)),
+    {
+      ...buildItemUseSpend(itemId, resolveEffectUseCost(item.activeEffects)),
+      canSpend: () => {
+        const owner = useWorldEntities().findCurrentDndEntity(entityId);
+
+        const current = owner?.equipment?.find(
+          (candidate) => candidate.id === itemId,
+        );
+
+        if (current && canUseItem(current)) {
+          return true;
+        }
+
+        refuseAction(item.name, EFFECT_USE_LABELS.depleted);
+
+        return false;
+      },
+    },
   );
 }
 

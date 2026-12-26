@@ -16,6 +16,11 @@
   import { useChatStore } from '@/stores/chatStore';
 
   import {
+    readRollVisibility,
+    withRollVisibility,
+  } from '../../../../composables/rollVisibility';
+  import {
+    ROLL_TOTAL_SEPARATOR,
     rollOnServer,
     runRollAction,
   } from '../../../../composables/serverRolls';
@@ -102,7 +107,10 @@
       `${CLASS_WIZARD_LABELS.hitPointsRollPrefix}${props.classDefinition.name}, ${props.nextLevel}${LEVEL_BADGE_SUFFIX}${CLASS_WIZARD_LABELS.parenSuffix}`,
   );
 
-  /** Бросает кость хитов на сервере */
+  /**
+   * Бросает кость хитов на сервере. Формула и подпись запоминаются до ожидания:
+   * мастер мог перейти к другому классу или уровню, а бросок — про прежний.
+   */
   async function rollHitDie(): Promise<void> {
     if (isRolling.value) {
       return;
@@ -110,9 +118,15 @@
 
     isRolling.value = true;
 
+    const formula = hitDieFormula.value;
+    const title = hitDieRollTitle.value;
+    const visibility = readRollVisibility(chatStore);
+
     try {
-      showHitDieRoll(
-        await rollOnServer(hitDieFormula.value, hitDieRollTitle.value),
+      const rollData = await rollOnServer(formula, title);
+
+      withRollVisibility(chatStore, visibility, () =>
+        showHitDieRoll(title, formula, rollData),
       );
     } finally {
       isRolling.value = false;
@@ -122,11 +136,17 @@
   /**
    * Пишет бросок кости хитов в чат и подставляет его в поле.
    *
+   * @param title - что бросали
+   * @param formula - брошенная кость
    * @param rollData - бросок
    */
-  function showHitDieRoll(rollData: DiceRollData): void {
+  function showHitDieRoll(
+    title: string,
+    formula: string,
+    rollData: DiceRollData,
+  ): void {
     chatStore.sendMessage(
-      `${hitDieRollTitle.value}: ${hitDieFormula.value} = ${rollData.total}`,
+      `${title}: ${formula}${ROLL_TOTAL_SEPARATOR}${rollData.total}`,
       'roll',
       rollData,
     );
@@ -181,6 +201,7 @@
         size="md"
         :color="hitPointMethod === 'average' ? 'primary' : 'neutral'"
         :variant="hitPointMethod === 'average' ? 'solid' : 'outline'"
+        :disabled="isRolling"
         @click.left.exact.prevent="setAverageHp"
       >
         {{ averageButtonLabel }}
@@ -190,6 +211,7 @@
         size="md"
         :color="hitPointMethod === 'max' ? 'primary' : 'neutral'"
         :variant="hitPointMethod === 'max' ? 'solid' : 'outline'"
+        :disabled="isRolling"
         @click.left.exact.prevent="setMaxHp"
       >
         {{ maxButtonLabel }}
@@ -199,6 +221,7 @@
         :model-value="String(hitPointValue)"
         size="md"
         class="w-16 text-center"
+        :disabled="isRolling"
         @update:model-value="handleHitPointInput"
       />
 

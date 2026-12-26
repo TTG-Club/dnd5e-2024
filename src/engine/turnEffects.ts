@@ -23,6 +23,7 @@ import type {
   EffectSaveTiming,
   ResolvedActorStats,
 } from './activeEffectTypes.js';
+import type { ApplyTimeRoller } from './applyTimeFormulas.js';
 import type { ConditionRef } from './conditionKeys.js';
 import type { GrantedCover } from './cover.js';
 import type { CreatureCategory } from './creatureTypes.js';
@@ -490,12 +491,17 @@ export function decrementActorEffectDurations(entity: DnDSceneEntity): boolean {
  * «Щит веры на 10 минут» висел бы до ручного снятия.
  *
  * @param original - накладываемый эффект
+ * @param roll - чем бросать кости срока и сохранённого броска; нет — генератор
+ *   движка
  * @returns эффект с инициализированным `remaining` (или исходный)
  */
-export function withInitializedDuration(original: ActiveEffect): ActiveEffect {
+export function withInitializedDuration(
+  original: ActiveEffect,
+  roll?: ApplyTimeRoller,
+): ActiveEffect {
   // Кость сохранённого броска и срока бросается здесь: это единственная точка,
   // через которую проходят все пути наложения
-  const effect = stampApplyTimeFormulas(original);
+  const effect = stampApplyTimeFormulas(original, roll);
   const duration = effect.duration;
   const perUnit = roundsPerUnit(duration);
 
@@ -1319,15 +1325,15 @@ export function applyDamageToEntity(
 }
 
 /**
- * Бросок формулы урона: итог и выпавшие кости. Кости по граням и детали даёт
+ * Брошенная формула урона: итог и выпавшие кости. Кости по граням и детали даёт
  * бросок движка — они уходят кубиками в чат; клиент катает свои кубики сам.
  */
-export type DamageFormulaRoller = (formula: string) => {
+export interface RolledDamageFormula {
   total: number;
   values: number[];
   dice?: RolledDiceGroup[];
   details?: string;
-};
+}
 
 /**
  * Брошенная формула для кубиков в чате; без костей показывать нечего.
@@ -1338,7 +1344,7 @@ export type DamageFormulaRoller = (formula: string) => {
  */
 function listDiceRolls(
   formula: string,
-  roll: ReturnType<DamageFormulaRoller>,
+  roll: RolledDamageFormula,
 ): RolledFormula[] {
   return roll.dice && roll.dice.length > 0
     ? [
@@ -1356,8 +1362,6 @@ function listDiceRolls(
 export interface EffectDamageRollOptions {
   /** Доля урона по исходу спасброска: 1 — полный, 0.5 — половина */
   scale?: number;
-  /** Чем катать кости; по умолчанию — генератор движка (клиент даёт свои кубики) */
-  rollFormula?: DamageFormulaRoller;
   /**
    * Нанесён ли уже урон источником, доставившим эффект: гейт `requiresDamage`
    * у части. Без урона такая часть не катается («боеприпас убийства» добивает
@@ -1515,9 +1519,10 @@ type EffectDamagePlanOptions = Pick<
 
 /**
  * Какие формулы бросить за урон эффекта: части, которым цель подходит, с
- * числами получателя и костями крита. Клиент бросает их на сервере и отдаёт
- * выпавшее в {@link settleEffectDamage}; {@link rollEffectDamageParts} делает
- * то же одним вызовом.
+ * числами получателя и костями крита. Тип на выбор у части ещё не решён
+ * (`typeChoice`): клиент бросает случайный тип на сервере вместе с уроном,
+ * решает части ({@link settleDamageTypeChoices}) и отдаёт выпавшее в
+ * {@link settleEffectDamage}.
  *
  * @param damageParts - части урона эффекта
  * @param entity - сущность-цель (нужна для гейтов условных веток)
@@ -1525,7 +1530,7 @@ type EffectDamagePlanOptions = Pick<
  *   пропущенном
  * @returns части с готовыми формулами
  */
-export function planEffectDamage(
+export function listEffectDamageSegments(
   damageParts: DamagePart[],
   entity: DnDSceneEntity,
   options: EffectDamagePlanOptions = {},
@@ -1536,15 +1541,11 @@ export function planEffectDamage(
     (part) => damageDealt === true || part.requiresDamage !== true,
   );
 
-  // Число костей выражением (`(2 + 1)к6`) бросок не понимает — считаем заранее.
-  // Тип на выбор, не решённый наложившим (эффект без источника), здесь
-  // спросить некого — он выпадает случайно
-  const damaging = settleDamageTypeChoices(
-    expandDamageParts(
-      gated.map((part) => bindRecipientTokens(part, entity)),
-      undefined,
-      resolveDiceCountExpressions,
-    ),
+  // Число костей выражением (`(2 + 1)к6`) бросок не понимает — считаем заранее
+  const damaging = expandDamageParts(
+    gated.map((part) => bindRecipientTokens(part, entity)),
+    undefined,
+    resolveDiceCountExpressions,
   ).filter((segment) => !segment.isHealing);
 
   if (reportSkipped) {
@@ -1568,6 +1569,27 @@ export function planEffectDamage(
           ? { ...segment, formula: doubleDiceInFormula(segment.formula) }
           : segment,
       )
+  );
+}
+
+/**
+ * То же, что {@link listEffectDamageSegments}, но с решённым типом: тип на
+ * выбор, не решённый наложившим (эффект без источника), здесь спросить
+ * некого — он выпадает случайно.
+ *
+ * @param damageParts - части урона эффекта
+ * @param entity - сущность-цель (нужна для гейтов условных веток)
+ * @param options - нанесён ли урон источником, крит, куда сообщить о
+ *   пропущенном
+ * @returns части с готовыми формулами и типами
+ */
+function planEffectDamage(
+  damageParts: DamagePart[],
+  entity: DnDSceneEntity,
+  options: EffectDamagePlanOptions,
+): ResolvedDamagePartInput[] {
+  return settleDamageTypeChoices(
+    listEffectDamageSegments(damageParts, entity, options),
   );
 }
 
@@ -1600,18 +1622,18 @@ export function rollEffectDamageParts(
   entity: DnDSceneEntity,
   options: EffectDamageRollOptions = {},
 ): EffectDamageRoll {
-  const { scale = 1, rollFormula = rollDamageFormula } = options;
   const segments = planEffectDamage(damageParts, entity, options);
-  const rolls = segments.map((segment) => rollFormula(segment.formula));
 
-  return settleEffectDamage(segments, rolls, stats, scale);
+  const rolls = segments.map((segment) => rollDamageFormula(segment.formula));
+
+  return settleEffectDamage(segments, rolls, stats, options.scale);
 }
 
 /**
  * Урон эффекта по уже брошенным формулам: доля спасброска от суммы частей,
  * затем защиты цели по типу.
  *
- * @param segments - части из {@link planEffectDamage}
+ * @param segments - части из {@link listEffectDamageSegments} с решённым типом
  * @param rolls - что выпало по каждой, в том же порядке
  * @param stats - resolved-статы цели (нужны защиты от урона)
  * @param scale - доля урона по исходу спасброска
@@ -1619,7 +1641,7 @@ export function rollEffectDamageParts(
  */
 export function settleEffectDamage(
   segments: readonly ResolvedDamagePartInput[],
-  rolls: ReadonlyArray<ReturnType<DamageFormulaRoller>>,
+  rolls: readonly RolledDamageFormula[],
   stats: ResolvedActorStats,
   scale = 1,
 ): EffectDamageRoll {

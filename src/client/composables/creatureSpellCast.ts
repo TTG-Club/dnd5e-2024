@@ -22,6 +22,7 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackRollSnapshot } from './attackRollSnapshot';
+import type { RollCommit } from './diceRollWindow';
 import type { RollBonusEvaluator } from './rollBonusEvaluator';
 import type { SpellCasterSource } from './spellCastCompletion';
 import type { SpellCastRefusal } from './spellCastFlow';
@@ -76,6 +77,7 @@ import {
 import { ACTOR_SPELLS_TAB_LABELS } from '../ui/actor/constants';
 import { CREATURE_ACTIONS_BLOCK_LABELS } from '../ui/creature/constants';
 import { recordEntityActionSpend } from './actionSpend';
+import { completeWithApplyTimeRolls } from './applyTimeRolls';
 import { resolveTargetedAttackRoll } from './attackRollMode';
 import { listAttackResolutionEntities } from './attackRollSnapshot';
 import { runWithCastFailure } from './castFailure';
@@ -91,6 +93,7 @@ import {
 import {
   buildRollSourceKey,
   closeRollWindow,
+  commitRoll,
   openDiceRollWindow,
 } from './diceRollWindow';
 import { runWithEffectVariants } from './effectVariantChoice';
@@ -115,7 +118,10 @@ import {
   requestProjectileTargets,
   requestSpellEffectTargets,
 } from './spellEffectTargeting';
-import { discardSpellTemplate } from './spellResolutionShared';
+import {
+  discardSpellTemplate,
+  rememberCastRoll,
+} from './spellResolutionShared';
 import { useBonusDamageParts } from './useBonusDamageParts';
 import { dispatchSpellCastTriggers } from './useEffectTriggerEvents';
 import { listAmbientEffects } from './useResolvedStats';
@@ -315,14 +321,14 @@ export function startCreatureSpellCast(
         recordEntityActionSpend(creature.id, resolveSpellCastCost(spell));
 
       /**
-       * Каст состоялся: ход и применение. Окно могло простоять долго, а
+       * Есть ли ещё чем заплатить за каст. Окно могло простоять долго, а
        * тратить к броску уже не из чего — заряд общего счётчика ушёл другим
        * заклинанием группы, ход занят другим действием: тогда отказ с
-       * причиной, и ничего не тратится.
+       * причиной.
        *
        * @returns `false`, если каста не будет
        */
-      const commitCastStart = (): boolean => {
+      const checkCastStart = (): boolean => {
         const caster = readCreature(port.creatureId);
 
         if (!caster) {
@@ -368,20 +374,23 @@ export function startCreatureSpellCast(
           return false;
         }
 
+        return true;
+      };
+
+      /** Каст состоялся: ход и применение */
+      const spendCastStart = (): void => {
         spendTurn();
         spendUse();
 
         // Каст состоялся: засада кончается заклинанием с вербальным
         // компонентом — если группа статблока его не опускает
         dispatchSpellCastTriggers(
-          caster.id,
+          creature.id,
           isVerbalSpellCast(
             spell,
             placement?.block.ignoredComponents?.verbal === true,
           ),
         );
-
-        return true;
       };
 
       /**
@@ -408,7 +417,7 @@ export function startCreatureSpellCast(
             templateId,
             placement,
             sourceKey,
-            commitCastStart,
+            { check: checkCastStart, spend: spendCastStart },
             effectTargets,
           )
           && templateId
@@ -486,6 +495,7 @@ export function startCreatureSpellCast(
 
       castWithFailureCheck();
     },
+    creature.id,
   );
 }
 
@@ -574,7 +584,11 @@ export function startCreatureSpellDamageRoll(
               }),
           attackerId: creature.id,
           // Сл — блока статблока; своя Сл заклинания (жезл, свиток) главнее
-          onRollParts: (parts: RolledSpellDamagePart[]) =>
+          onRollParts: (
+            parts: RolledSpellDamagePart[],
+            _attack?: AttackRollSnapshot,
+            targetId?: string | null,
+          ) =>
             applyWeaponAttackParts(
               creature.id,
               rolledSpell,
@@ -584,12 +598,14 @@ export function startCreatureSpellDamageRoll(
                 calculateCreatureSpellBlockNumbers(creature, placement?.block)
                   .saveDC,
               ),
+              { targetId },
             ),
         },
         // Окно урона встаёт на место открытого окна того же заклинания
         { sourceKey: buildRollSourceKey(creature.id, 'spell', spell.id) },
       );
     },
+    creature.id,
   );
 }
 
@@ -619,7 +635,7 @@ export function openCreatureSpellRoll(
   templateId: string | undefined,
   placement: CreatureSpellPlacement | undefined,
   sourceKey?: string,
-  commitCastStart?: () => boolean,
+  commitCastStart?: RollCommit,
   effectTargets?: SpellEffectTargets,
 ): boolean {
   // Существо не атакует заклинанием со спасброском или областью
@@ -691,28 +707,37 @@ export function openCreatureSpellRoll(
   // Ни урона, ни атаки — окну броска катить нечего: каст применяется сразу,
   // тип урона на выбор спросит плашка
   if (plan.window !== 'roll') {
-    runWithDamageTypeChoices(setup.pseudoSpell, (chosen) => {
-      // Ресурсы каста — когда выбор сделан (закрытая плашка ничего не
-      // тратит) и до доведения каста (правило `completeSpellCast`)
-      if (commitCastStart && !commitCastStart()) {
-        if (templateId) {
-          discardSpellTemplate(templateId);
+    /** Каста не будет: шаблон с карты убирается */
+    const discardTemplate = (): void => {
+      if (templateId) {
+        discardSpellTemplate(templateId);
+      }
+    };
+
+    runWithDamageTypeChoices(
+      setup.pseudoSpell,
+      (chosen) => {
+        // Ресурсы каста — когда выбор сделан (закрытая плашка ничего не
+        // тратит) и до доведения каста (правило `completeSpellCast`)
+        if (commitCastStart && !commitRoll(commitCastStart)) {
+          discardTemplate();
+
+          return;
         }
 
-        return;
-      }
-
-      applyCreatureSpellParts(
-        creature.id,
-        chosen,
-        [],
-        templateId,
-        casterSource,
-        castKey,
-        undefined,
-        effectTargets,
-      );
-    });
+        applyCreatureSpellParts(
+          creature.id,
+          chosen,
+          [],
+          templateId,
+          casterSource,
+          castKey,
+          undefined,
+          effectTargets,
+        );
+      },
+      { actorId: creature.id, onAbandon: discardTemplate },
+    );
 
     return true;
   }
@@ -745,10 +770,12 @@ export function openCreatureSpellRoll(
    *
    * @param parts - части урона
    * @param attack - снимок броска атаки, если бросок попадания был
+   * @param targetId - цель, по которой бросало окно
    */
   const applyParts = (
     parts: RolledSpellDamagePart[],
     attack?: AttackRollSnapshot,
+    targetId?: string | null,
   ): void =>
     applyCreatureSpellParts(
       creature.id,
@@ -759,6 +786,7 @@ export function openCreatureSpellRoll(
       castKey,
       attack,
       effectTargets,
+      targetId,
     );
 
   const evaluateAttackBonusRollFormulas = usesAttack
@@ -821,7 +849,8 @@ export function openCreatureSpellRoll(
       // попадании разбирает тот же оркестратор с пустым набором частей
       onHit:
         usesAttack && !plan.hasDamage && setup.pseudoSpell.activeEffects
-          ? (attack?: AttackRollSnapshot) => applyParts([], attack)
+          ? (attack?: AttackRollSnapshot, targetId?: string | null) =>
+              applyParts([], attack, targetId)
           : undefined,
       // Отмена окна обязана убрать шаблон: он размещается ДО броска
       onCancel: templateId ? () => discardSpellTemplate(templateId) : undefined,
@@ -862,7 +891,7 @@ interface CreatureProjectileRollInput {
   /** Источник действия: окно встаёт на место прежнего окна */
   sourceKey: string | undefined;
   /** Каст состоялся: ход и применение */
-  commitCastStart: (() => boolean) | undefined;
+  commitCastStart: RollCommit | undefined;
 }
 
 /**
@@ -963,6 +992,7 @@ function applyCreatureSpellProjectiles(
   }
 
   const spell = input.readCastSpell();
+  const roll = rememberCastRoll();
 
   const bonusDamageParts = input.evaluateBonusDamageParts({
     hasAdvantage: projectileAttack?.rollMode === 'advantage',
@@ -970,13 +1000,15 @@ function applyCreatureSpellProjectiles(
   });
 
   afterSpellCast(
-    completeSpellCast({
-      spell,
-      caster: creature,
-      source: input.casterSource,
-      template: null,
-      castKey: input.castKey,
-    }),
+    completeWithApplyTimeRolls(spell, (rolledSpell) =>
+      completeSpellCast({
+        spell: rolledSpell,
+        caster: creature,
+        source: input.casterSource,
+        template: null,
+        castKey: input.castKey,
+      }),
+    ),
     () => {
       const socket = useChatStore().getSocket();
       const actors = listAttackResolutionEntities(projectileAttack?.attack);
@@ -988,6 +1020,7 @@ function applyCreatureSpellProjectiles(
       runRollAction(
         useSpellResolution().resolveSpellDamage(
           {
+            ...roll,
             spell,
             damageTotal: 0,
             spellSaveDC: input.casterSource.saveDc,
@@ -1023,8 +1056,10 @@ function applyCreatureSpellProjectiles(
  * @param castKey - ключ каста: окно зовёт применение и по попаданию, и по частям
  * @param attack - снимок броска атаки: стороны удара считаются с эффектами,
  *   которые бросок израсходовал
- * @param effectTargets - цели, выбранные окном до каста; без них — выбранная
- *   цель или шаблон
+ * @param effectTargets - цели, выбранные окном до каста; без них — цель броска
+ *   или шаблон
+ * @param targetId - цель, по которой бросало окно; нет — окна не было, и
+ *   берётся выбранная сейчас
  */
 export function applyCreatureSpellParts(
   creatureId: string,
@@ -1035,6 +1070,7 @@ export function applyCreatureSpellParts(
   castKey: string,
   attack?: AttackRollSnapshot,
   effectTargets?: SpellEffectTargets,
+  targetId?: string | null,
 ): void {
   const templateStore = useSpellTemplateStore();
 
@@ -1055,14 +1091,18 @@ export function applyCreatureSpellParts(
     return;
   }
 
+  const roll = rememberCastRoll(targetId);
+
   afterSpellCast(
-    completeSpellCast({
-      spell: pseudoSpell,
-      caster: creature,
-      source: casterSource,
-      template: cachedTemplate,
-      castKey,
-    }),
+    completeWithApplyTimeRolls(pseudoSpell, (rolledSpell) =>
+      completeSpellCast({
+        spell: rolledSpell,
+        caster: creature,
+        source: casterSource,
+        template: cachedTemplate,
+        castKey,
+      }),
+    ),
     () => {
       const socket = useChatStore().getSocket();
 
@@ -1088,18 +1128,25 @@ export function applyCreatureSpellParts(
         return;
       }
 
-      void useSpellResolution().resolveSpellDamageWithParts(
-        {
-          spell: pseudoSpell,
-          damageTotal: 0,
-          spellSaveDC: casterSource.saveDc,
-          actors,
-          socket,
-          casterId: creatureId,
-          attack,
-        },
-        parts,
-        { scene: useWorldStore().currentScene, cachedTemplate, targetEntities },
+      runRollAction(
+        useSpellResolution().resolveSpellDamageWithParts(
+          {
+            ...roll,
+            spell: pseudoSpell,
+            damageTotal: 0,
+            spellSaveDC: casterSource.saveDc,
+            actors,
+            socket,
+            casterId: creatureId,
+            attack,
+          },
+          parts,
+          {
+            scene: useWorldStore().currentScene,
+            cachedTemplate,
+            targetEntities,
+          },
+        ),
       );
     },
   );

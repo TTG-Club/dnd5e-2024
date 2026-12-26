@@ -389,6 +389,23 @@ export function withRandom(values, action) {
 }
 
 /**
+ * Нажимает кнопку «При действии»: срабатывания на самом носителе идут на его
+ * копии — теми же правилами, что на сервере.
+ *
+ * @param {object} entity - носитель (не меняется)
+ * @param {string} effectId - эффект с кнопкой
+ * @param {object} options - раунд боя, выбор цены, сбор сводки
+ * @returns {object} носитель после действия
+ */
+export function runOwnEffectAction(entity, effectId, options = {}) {
+  const acted = engine.cloneEntityData(entity);
+
+  engine.settleEffectSelfActions(acted, effectId, options);
+
+  return acted;
+}
+
+/**
  * Уже известный исход спасброска эффекта.
  *
  * @param {boolean} passed - прошла ли цель

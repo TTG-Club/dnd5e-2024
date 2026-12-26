@@ -6,9 +6,11 @@
  * когда каст уже точно идёт и действие потрачено: «Замедление» с шансом 25 %
  * у заклинаний с соматическим компонентом, «Слово силы: Боль» со спасброском
  * Телосложения. Провал — строка в чат и конец каста; ячейку списывают, только
- * если так велит правило.
+ * если так велит правило. Кость на шанс бросает сервер, и её исход виден в чате
+ * всегда — и когда каст удался.
  */
 
+import type { ChatSendOptions } from '@vtt/shared';
 import type {
   CastFailureCheck,
   CastFailureOutcome,
@@ -21,6 +23,7 @@ import type { PayableSource } from './effectPayChoice';
 
 import { useChatStore } from '@/stores/chatStore';
 import {
+  formatCastChancePassedMessage,
   formatCastFailureMessage,
   listCastFailureChecks,
   resolveLostCastSlotLevel,
@@ -30,8 +33,17 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { runWithEffectPay, runWithSpellCastPay } from './effectPayChoice';
+import {
+  buildTextVisibilityOptions,
+  readRollVisibility,
+} from './rollVisibility';
+import { rollDiceOnce, rollPercentOnServer } from './serverDice';
+import { pickServerRollIds, runRollAction } from './serverRolls';
 import { listAmbientEffects } from './useResolvedStats';
 import { useSpellSavingThrows } from './useSpellSavingThrows';
+
+/** Приставка ключа каста, чей шанс провала сейчас бросает сервер */
+const CAST_CHANCE_KEY = 'cast-chance';
 
 /** Что проверка провала читает у заклинания */
 export type CastFailureSource = CastFailureSpell
@@ -58,6 +70,14 @@ export interface CastFailureOptions {
   spendTurn?: () => void;
 }
 
+/** Исход проверки вместе с отметками серверного броска на шанс */
+interface RolledCastFailure extends CastFailureOutcome {
+  serverRollIds?: string[];
+}
+
+/** Кому видны строки о провале каста: тем же, кому виден сам каст */
+type CastChatOptions = Pick<ChatSendOptions, 'gmOnly'>;
+
 /**
  * Сообщает о провале каста и списывает ячейку, если так велит правило.
  *
@@ -65,12 +85,14 @@ export interface CastFailureOptions {
  * @param caster - заклинатель
  * @param options - с чем идёт каст
  * @param outcome - чем провалился каст
+ * @param chatOptions - кому видна строка
  */
 function settleCastFailure(
   spell: CastFailureSource,
   caster: DnDSceneEntity,
   options: CastFailureOptions,
-  outcome: CastFailureOutcome,
+  outcome: RolledCastFailure,
+  chatOptions: CastChatOptions,
 ): void {
   const { losesSlot } = outcome.check;
   const loseUse = losesSlot ? options.loseUse : undefined;
@@ -88,6 +110,9 @@ function settleCastFailure(
       loseUse !== undefined || slotLevel !== undefined,
     ),
     'text',
+    undefined,
+    undefined,
+    { ...chatOptions, ...pickServerRollIds([outcome]) },
   );
 
   options.spendTurn?.();
@@ -113,20 +138,52 @@ function settleCastFailure(
  * Проходит одну проверку провала.
  *
  * @param check - проверка
+ * @param spell - заклинание
  * @param caster - заклинатель
+ * @param chatOptions - кому видна строка о пройденном шансе
  * @returns чем провалился каст; `null` — проверка пройдена; `undefined` —
- *   окно спасброска закрыли, каст сворачивается без сообщения
+ *   окно спасброска закрыли или шанс этого каста уже бросают: каст
+ *   сворачивается без сообщения
  */
 async function runCastFailureCheck(
   check: CastFailureCheck,
+  spell: CastFailureSource,
   caster: DnDSceneEntity,
-): Promise<CastFailureOutcome | null | undefined> {
+  chatOptions: CastChatOptions,
+): Promise<RolledCastFailure | null | undefined> {
   if (check.chance !== undefined) {
-    const { roll, failed } = rollCastFailChance(check.chance);
+    const label = `${check.sourceName}: ${spell.name}`;
+
+    const rolling = rollDiceOnce(
+      `${CAST_CHANCE_KEY}|${caster.id}|${label}`,
+      () => rollPercentOnServer(label),
+    );
+
+    // Этот же каст уже бросает шанс: второй щелчок каста не даёт
+    if (!rolling) {
+      return undefined;
+    }
+
+    const die = await rolling;
+
+    const { roll, failed } = rollCastFailChance(check.chance, die.random);
 
     if (failed) {
-      return { check, roll };
+      return { check, roll, ...pickServerRollIds([die]) };
     }
+
+    useChatStore().sendMessage(
+      formatCastChancePassedMessage(
+        resolvePublicEntityName(caster),
+        spell.name,
+        check,
+        roll,
+      ),
+      'text',
+      undefined,
+      undefined,
+      { ...chatOptions, ...pickServerRollIds([die]) },
+    );
   }
 
   // Сл 0 — Сл источника, которую не проставили: спасбросок против нуля прошёл
@@ -177,6 +234,12 @@ export function runWithCastFailure(
     return;
   }
 
+  // Скрытый каст и строки о провале игрокам не показывает; пока сервер бросает,
+  // переключатели могли бы смениться
+  const chatOptions = buildTextVisibilityOptions(
+    readRollVisibility(useChatStore()),
+  );
+
   /**
    * Проверки по очереди: первая проваленная заканчивает каст.
    */
@@ -184,14 +247,19 @@ export function runWithCastFailure(
     for (const check of checks) {
       // Проверки идут строго по очереди: окно спасброска одно
 
-      const outcome = await runCastFailureCheck(check, caster);
+      const outcome = await runCastFailureCheck(
+        check,
+        spell,
+        caster,
+        chatOptions,
+      );
 
       if (outcome === undefined) {
         return;
       }
 
       if (outcome !== null) {
-        settleCastFailure(spell, caster, options, outcome);
+        settleCastFailure(spell, caster, options, outcome, chatOptions);
 
         return;
       }
@@ -200,7 +268,7 @@ export function runWithCastFailure(
     proceed();
   };
 
-  void runChecks();
+  runRollAction(runChecks());
 }
 
 /**

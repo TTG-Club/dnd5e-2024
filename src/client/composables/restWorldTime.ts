@@ -37,8 +37,12 @@ import {
   requestGmApproval,
 } from './gmApprovalRequest';
 import { runRestWithTriggers } from './restTriggerPrompt';
+import { reportRollFailure } from './serverRolls';
 import { saveEntityFields } from './useEntityDraftWrite';
 import { useWorldEntities } from './useWorldEntities';
+
+/** Начало строки консоли о сорванном отдыхе персонажа */
+const GROUP_REST_LOG_PREFIX = '[restWorldTime] отдых сорвался:';
 
 /** На сколько игровых секунд отдых всей группы переводит часы */
 export const REST_DURATION_SECONDS: Record<RestType, number> = {
@@ -114,7 +118,7 @@ async function restActor(actorId: string, restType: RestType): Promise<void> {
     const socket = useChatStore().getSocket();
 
     if (!fresh || !isDndActor(fresh) || !socket) {
-      return;
+      return false;
     }
 
     void saveEntityFields(
@@ -122,6 +126,8 @@ async function restActor(actorId: string, restType: RestType): Promise<void> {
       fresh,
       applyActorRest(fresh, restType, triggerOptions),
     );
+
+    return true;
   });
 }
 
@@ -143,7 +149,12 @@ function listPartyActors(): DnDActor[] {
  */
 export async function runGroupRest(restType: RestType): Promise<void> {
   for (const actor of listPartyActors()) {
-    await restActor(actor.id, restType);
+    try {
+      await restActor(actor.id, restType);
+    } catch (error) {
+      // Сорвался отдых одного — остальные отдыхают
+      reportRollFailure(error, GROUP_REST_LOG_PREFIX);
+    }
   }
 }
 

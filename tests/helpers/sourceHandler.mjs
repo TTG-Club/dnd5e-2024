@@ -197,6 +197,16 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
   // Окно броска открывает один помощник: тестам с подменённым менеджером окон
   // он даётся настоящим поверх их менеджера (импорт здесь, а не наверху:
   // модуль помощника сам собирается этим загрузчиком)
+  ports.commitRoll ??= (commit) => {
+    if (!commit.check()) {
+      return false;
+    }
+
+    commit.spend();
+
+    return true;
+  };
+
   if (ports.useModalManager && !('openDiceRollWindow' in ports)) {
     const { bindOpenDiceRollWindow } = await import('./diceRollWindow.mjs');
 

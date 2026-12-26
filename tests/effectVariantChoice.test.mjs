@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import { it } from 'vitest';
 
+import { settled } from './helpers/clientModules.mjs';
 import { loadEngineBundle } from './helpers/engineBundle.mjs';
 import { loadHandler } from './helpers/sourceHandler.mjs';
 
@@ -38,11 +39,21 @@ function variantEffect(name, variant) {
 async function loadHelper() {
   const modals = [];
   const messages = [];
+  const dice = [];
 
   const run = await loadHandler(helperPath, 'runWithEffectVariants', {
     ...engine,
-    rollRandomEffectVariants: (groups) =>
-      engine.rollRandomEffectVariants(groups, () => MIDDLE_ROLL),
+    rollDiceGroupsOnServer: (groups) => {
+      dice.push(...groups);
+
+      return Promise.resolve({
+        random: () => MIDDLE_ROLL,
+        serverRollIds: ['variant'],
+      });
+    },
+    runWithServerDice: (_key, roll, proceed) => {
+      void roll().then(proceed);
+    },
     useModalManager: () => ({
       openModal: (name, props) => modals.push({ name, props }),
     }),
@@ -63,7 +74,7 @@ async function loadHelper() {
         : null,
   });
 
-  return { run, modals, messages };
+  return { run, modals, messages, dice };
 }
 
 it('без вариантов действие идёт сразу тем же источником', async () => {
@@ -80,8 +91,8 @@ it('без вариантов действие идёт сразу тем же �
   assert.equal(modals.length, 0);
 });
 
-it('случайная группа бросается сама и пишется в чат', async () => {
-  const { run, modals, messages } = await loadHelper();
+it('случайную группу решает кость сервера, выпавшее пишется в чат', async () => {
+  const { run, modals, messages, dice } = await loadHelper();
 
   const action = {
     name: 'Лучи глаз',
@@ -96,7 +107,11 @@ it('случайная группа бросается сама и пишетс�
     proceeded = chosen;
   });
 
+  assert.equal(proceeded, undefined, 'действие ждёт кости');
+  await settled();
+
   assert.equal(modals.length, 0);
+  assert.deepEqual({ ...dice[0] }, { count: 1, sides: 3 });
 
   assert.deepEqual(
     proceeded.activeEffects.map((effect) => effect.name),

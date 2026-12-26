@@ -1,12 +1,19 @@
 import type { DiceRollData } from '@vtt/shared';
 import type {
+  AttackRollMode,
+  DamageTypeChoice,
+  DamageTypeChoicePicks,
   ForcedSaveOutcome,
   GrantedCover,
   PerformAttackParams,
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackRollSnapshot } from '../../composables/attackRollSnapshot';
-import type { DamageTypeChoiceRequest } from '../../composables/damageTypeChoice';
+import type {
+  DamageTypeChoiceRequest,
+  RolledDamageTypes,
+} from '../../composables/damageTypeChoice';
+import type { RollVisibilitySwitches } from '../../composables/rollVisibility';
 import type { BonusPartsRollContext } from '../../composables/useBonusDamageParts';
 import type {
   RolledSpellDamagePart,
@@ -111,11 +118,12 @@ export interface RollDamageVariant {
   damageTypeChoice?: DamageTypeChoiceRequest;
   /**
    * Применение брошенных частей; снимок броска атаки — если бросок
-   * попадания был: по нему разбор считает удар
+   * попадания был: по нему разбор считает удар. Третьим — цель броска
    */
   onRollParts: (
     parts: RolledSpellDamagePart[],
     attack?: AttackRollSnapshot,
+    targetId?: string | null,
   ) => void;
   /** Набор выбран — зовётся в начале броска (строка чата) */
   onSelect: () => void;
@@ -134,8 +142,63 @@ export interface SimpleDice {
   rollData: DiceRollData;
 }
 
-/** Что окно бросило до применения; пусто — бросать заранее нечего */
+/** Брошенная часть урона и сам бросок — для показа 3D-кубиков */
+export interface RolledWindowPart {
+  part: RolledSpellDamagePart;
+  rollData: DiceRollData;
+}
+
+/** Что окно бросило до применения; ничего, кроме типов, — бросать было нечего */
 export interface WindowDice {
   attack?: AttackDice;
   simple?: SimpleDice;
+  /** Части урона; у промаха и у окна без частей — пусто */
+  parts: RolledWindowPart[];
+  /** Случайные типы урона */
+  types: RolledDamageTypes;
+}
+
+/**
+ * Всё, что окно знало в момент нажатия «Бросить». Пока сервер бросает кубики,
+ * цель и поля окна могут смениться, поэтому итог считается только отсюда.
+ */
+export interface WindowRollSnapshot {
+  /** По кому бьют; `null` — цели нет */
+  targetId: string | null;
+  /** Кому виден бросок и всё, что из него следует */
+  visibility: RollVisibilitySwitches;
+  /** Режим броска */
+  rollMode: AttackRollMode;
+  /** Круг и ячейка каста */
+  castLevel: number;
+  consumeSlot: boolean;
+  isPactSlot: boolean;
+  /** Укрытие, выбранное в окне, — для серии снарядов */
+  coverChoice: CoverChoice;
+  /** Модификатор броска вместе с бонусами окна и эффектов */
+  attackModifier: number;
+  /** Бонусные кости по целям серии снарядов */
+  projectileBonusDice: ReadonlyMap<string, readonly string[]>;
+  /** Бросок попадания; нет — окно его не бросает */
+  attack?: PerformAttackParams;
+  /** Формула обычного броска; нет — бросать её нечего */
+  formula?: string;
+  /** Окну дали формулу: это урон или лечение, а не проверка */
+  hasFormula: boolean;
+  /** Тип урона одночастного броска */
+  damageType?: string;
+  /** Части урона с усилением круга и бонусами; тип на выбор ещё не решён */
+  parts: SpellDamagePartInput[];
+  /** Кости частей удваиваются без броска попадания (урон после крита) */
+  criticalParts: boolean;
+  /** Типы урона, выбранные в полях окна */
+  chosenTypes: DamageTypeChoicePicks;
+  /** Типы урона, которые решит бросок */
+  randomTypes: DamageTypeChoice[];
+  /** Вопрос источника о типе урона: ему отдаётся итог */
+  typeRequest?: DamageTypeChoiceRequest;
+  /** Набор урона «или», выбранный в окне */
+  damageVariant?: RollDamageVariant;
+  /** Применение брошенных частей */
+  onRollParts?: RollDamageVariant['onRollParts'];
 }

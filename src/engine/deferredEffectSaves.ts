@@ -89,7 +89,9 @@ import {
 import {
   SELF_EFFECT_ACTIONS,
   triggerAsksPermission,
+  triggerChanceHolds,
   triggerHasVariants,
+  withoutTriggerChance,
 } from './effectTriggerTypes.js';
 import { bindOwnEffectFormulas } from './ownEffectFormulas.js';
 import { withSaveCover } from './sceneCover.js';
@@ -1097,11 +1099,33 @@ function askTrigger(
 }
 
 /**
+ * Бросок на шанс срабатывания, о котором спросят владельца.
+ *
+ * @param source - срабатывание с источником
+ * @returns `true`, если срабатывание состоится
+ */
+export type TriggerChanceRoller = (
+  source: EffectTriggerSource,
+) => Promise<boolean>;
+
+/**
+ * Бросок на шанс самим движком — там, где вызывающий кости не бросает.
+ *
+ * @param source - срабатывание с источником
+ * @returns `true`, если срабатывание состоится
+ */
+const rollChanceInEngine: TriggerChanceRoller = (source) =>
+  Promise.resolve(triggerChanceHolds(source.trigger));
+
+/**
  * Спрашивает владельца о срабатываниях, которые выполняются на самой сущности
  * без сервера («после отдыха»): согласие и, у цены с выбором, чем платить.
  * Порядок тот же, что у срабатываний сервера: условие и лимит → разбор цены →
  * при нехватке вопроса нет → вопрос. Списание и действия идут следом, уже по
  * ответам (`settleSelfTriggerSources`).
+ *
+ * Шанс срабатывания бросают один раз — здесь, до вопроса: неудача ложится в
+ * ответы (`missed`), и применение кость не перебрасывает.
  *
  * Срабатывание без вопроса сюда не попадает. Срабатывание, чья цена не по
  * карману, тоже: спрашивать не о чем, а строку об отмене оно напишет само.
@@ -1109,20 +1133,36 @@ function askTrigger(
  * @param entity - сущность в том состоянии, в котором срабатывания выполнятся
  * @param sources - срабатывания с источниками
  * @param ask - кто задаёт вопрос человеку
+ * @param rollChance - бросок на шанс срабатывания; нет — бросает движок
  * @returns ответы: по ключу срабатывания — выбранные варианты цены
  */
 export async function askSelfTriggers(
   entity: DnDSceneEntity,
   sources: readonly EffectTriggerSource[],
   ask: EffectPromptAsker,
+  rollChance: TriggerChanceRoller = rollChanceInEngine,
 ): Promise<SelfTriggerAnswers> {
   const answers = new Map<string, SelfTriggerAnswer>();
 
   for (const source of sources) {
+    const settled = {
+      ...source,
+      trigger: withoutTriggerChance(source.trigger),
+    };
+
     if (
       !triggerAsksPermission(source.trigger)
-      || !admitTrigger(entity, source, {}, undefined, true)
+      || !admitTrigger(entity, settled, {}, undefined, true)
     ) {
+      continue;
+    }
+
+    if (
+      source.trigger.chancePercent !== undefined
+      && !(await rollChance(source))
+    ) {
+      answers.set(selfTriggerKey(source), { pickIds: new Set(), missed: true });
+
       continue;
     }
 

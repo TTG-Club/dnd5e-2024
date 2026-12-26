@@ -175,6 +175,8 @@ export type CreatureDamageChoice =
       option: CreatureDamageOption;
       matched?: true;
       rolled?: true;
+      /** Из скольких наборов выпадал случайный: столько граней у кости */
+      poolSize?: number;
     }
   | { kind: 'ask'; options: CreatureDamageOption[] };
 
@@ -466,7 +468,12 @@ export function chooseCreatureActionDamage(
     Math.max(0, Math.floor(random() * pool.length)),
   );
 
-  return { kind: 'resolved', option: pool[index] ?? baseOption, rolled: true };
+  return {
+    kind: 'resolved',
+    option: pool[index] ?? baseOption,
+    rolled: true,
+    poolSize: pool.length,
+  };
 }
 
 /**

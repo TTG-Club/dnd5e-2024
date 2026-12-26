@@ -311,13 +311,7 @@ async function rollWindowWithoutAttack(window) {
   const ports = {
     props,
     resolveCheckOutcomeBadge,
-    rollFormula: { value: window.formula },
-    effectiveFormula: { value: window.formula },
-    bonusValue: { value: 0 },
-    currentConditionalBonuses: { value: { damageBonus: 0, attackBonus: 0 } },
-    resolvedDamageType: { value: window.damageType },
     getShortDamageTypeLabel: () => '',
-    targetStore: { targetActorId: null },
     chatStore: {
       sendMessage: (_formula, _type, rollData, _cardData, chatOptions) => {
         rolls.push(rollData);
@@ -332,13 +326,19 @@ async function rollWindowWithoutAttack(window) {
     DICE_ROLL_LABELS: {},
   };
 
+  const snapshot = {
+    target: null,
+    hasFormula: Boolean(window.formula),
+    damageType: window.damageType,
+  };
+
   const performSimpleRoll = await loadHandler(
     'src/client/ui/actor/DiceRollModal.vue',
     'performSimpleRoll',
     ports,
   );
 
-  performSimpleRoll({
+  performSimpleRoll(snapshot, {
     formula: window.formula ?? '1к20',
     rollData: { total: 10 },
   });

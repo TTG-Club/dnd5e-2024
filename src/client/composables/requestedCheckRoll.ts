@@ -32,7 +32,8 @@ import {
   SAVING_THROW_ROLL_LABELS,
 } from '../ui/actor/constants';
 import { openDiceRollWindow } from './diceRollWindow';
-import { rollOnServer } from './serverRolls';
+import { readRollVisibility, withRollVisibility } from './rollVisibility';
+import { retryRefusedRoll, rollOnServer } from './serverRolls';
 import { resolveCheckRollSetup } from './skillCheckRoll';
 
 /** Чем окно проверки по запросу отличается у адресата и у мастера */
@@ -146,12 +147,17 @@ export function openRequestedCheckModal(
  * @param entity - кто бросает
  * @param payload - что проверяют и против какой Сл
  * @returns результат проверки
+ * @throws RollRefusedError - сервер отказал и после повторов
  */
 export async function rollRequestedCheck(
   entity: DnDSceneEntity,
   payload: AbilityCheckRequestPayload,
 ): Promise<SavingThrowResult> {
   const setup = resolveCheckRollSetup(entity, payload);
+  const chatStore = useChatStore();
+
+  // Пока сервер бросает, переключатели чата могут вернуться на место
+  const visibility = readRollVisibility(chatStore);
 
   const formula = buildAttackFormula(
     setup.modifier,
@@ -162,9 +168,8 @@ export async function rollRequestedCheck(
     }),
   );
 
-  const rollData = await rollOnServer(
-    formula,
-    formatCheckRollLabel(entity, payload),
+  const rollData = await retryRefusedRoll(() =>
+    rollOnServer(formula, formatCheckRollLabel(entity, payload)),
   );
 
   const result = buildCheckResult(
@@ -179,7 +184,9 @@ export async function rollRequestedCheck(
       : SAVING_THROW_ROLL_LABELS.failureSuffix
   }`;
 
-  useChatStore().sendMessage(formula, 'roll', rollData);
+  withRollVisibility(chatStore, visibility, () =>
+    chatStore.sendMessage(formula, 'roll', rollData),
+  );
 
   return result;
 }

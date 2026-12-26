@@ -13,6 +13,7 @@ import {
   createActor,
   createEffect,
   engine,
+  runOwnEffectAction,
   withHp,
 } from './scenarios/_fixtures.mjs';
 
@@ -157,7 +158,7 @@ function usedOf(entity, effectId) {
 }
 
 describe('журнал срабатываний уходит один раз на действие', () => {
-  it('кнопка «При действии» с ценой и лимитом 2: одно нажатие — в журнале сервера 1', async () => {
+  it('действие с ценой и лимитом 2, посчитанное на клиенте: в журнале сервера 1', async () => {
     const surge = createEffect('surge', { triggers: [limitedPaidTrigger()] });
     const actor = hero([surge]);
     const env = await setup(actor);
@@ -166,7 +167,7 @@ describe('журнал срабатываний уходит один раз н�
     const press = () => {
       const current = env.world.get(actor.id);
 
-      emitActedEntity(current, engine.runEffectActiveAction(current, surge.id));
+      emitActedEntity(current, runOwnEffectAction(current, surge.id));
     };
 
     press();
@@ -221,6 +222,9 @@ describe('журнал срабатываний уходит один раз н�
       resolvePublicEntityName: (entity) => entity.name,
       planEffectPay: engine.planEffectPay,
       settleEffectPay: engine.settleEffectPay,
+      listPayHitDiceRolls: engine.listPayHitDiceRolls,
+      // Кости Хитов здесь только тратятся: их суммы никто не читает
+      NO_PAID_HIT_DICE: { random: () => 0 },
       payNeedsChoice: engine.payNeedsChoice,
       defaultPayPicks: engine.defaultPayPicks,
       withSheetResources: engine.withSheetResources,
@@ -242,6 +246,7 @@ describe('журнал срабатываний уходит один раз н�
 
     for (const name of [
       'commitPaySettlement',
+      'resolveLivePay',
       'choosePayOptions',
       'runWithEffectPay',
     ]) {
@@ -258,6 +263,7 @@ describe('журнал срабатываний уходит один раз н�
         needsActivationPayment: engine.needsActivationPayment,
         findBurningActivationPeer: engine.findBurningActivationPeer,
         activateEffectOnEntity: engine.activateEffectOnEntity,
+        effectActivationRollsDice: engine.effectActivationRollsDice,
         usesPaidHitDiceRoll: engine.usesPaidHitDiceRoll,
         stampEffectPaid: engine.stampEffectPaid,
         stampEffectOnApply: (effect) => effect,

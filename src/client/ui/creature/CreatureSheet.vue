@@ -79,6 +79,7 @@
   import { runRestWithTriggers } from '../../composables/restTriggerPrompt';
   import { confirmRestWithGm } from '../../composables/restWorldTime';
   import { buildRollBonusEvaluator } from '../../composables/rollBonusEvaluator';
+  import { runRollAction } from '../../composables/serverRolls';
   import {
     refuseWhileSheetEditing,
     useSheetEditLock,
@@ -1376,14 +1377,19 @@
    * владельца, затем сохраняет.
    * @param restType - тип отдыха
    * @param triggerOptions - ответы владельца и сбор сводки срабатываний
+   * @returns `true`, если отдых записан
    */
   function finishRest(
     restType: RestType,
     triggerOptions: RestTriggerOptions,
-  ): void {
-    // Лист перечитывается: пока владелец отвечал на вопросы, он мог измениться
-    if (!localCreature.value) {
-      return;
+  ): boolean {
+    // Лист перечитывается: пока владелец отвечал на вопросы, он мог измениться —
+    // или уйти в правку, где отдых не сохранился бы
+    if (
+      !localCreature.value
+      || refuseWhileSheetEditing(localCreature.value.id)
+    ) {
+      return false;
     }
 
     handleCreatureUpdate(
@@ -1398,6 +1404,8 @@
           : CREATURE_SHEET_LABELS.shortRestDone,
       color: 'success',
     });
+
+    return true;
   }
 
   /**
@@ -1431,11 +1439,10 @@
       return;
     }
 
-    void runRestWithTriggers(
-      localCreature.value,
-      restType,
-      {},
-      (triggerOptions) => finishRest(restType, triggerOptions),
+    runRollAction(
+      runRestWithTriggers(localCreature.value, restType, {}, (triggerOptions) =>
+        finishRest(restType, triggerOptions),
+      ),
     );
   }
 

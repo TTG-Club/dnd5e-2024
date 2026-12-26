@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { describe, it } from 'vitest';
 
+import { loadClientModules } from './helpers/clientModules.mjs';
 import { systemRoot } from './helpers/engineBundle.mjs';
-import { loadHandler } from './helpers/sourceHandler.mjs';
 import {
   createActor,
   createCreature,
@@ -19,7 +19,6 @@ import {
  * костью как «минус одна кость» и не бросал ничего — урон оставался полным.
  */
 
-const modalPath = 'src/client/ui/actor/DiceRollModal.vue';
 const resolutionPath = 'src/client/composables/useSpellResolution.ts';
 const orchestratorPath = 'src/client/composables/useSpellDamageWithParts.ts';
 
@@ -104,67 +103,43 @@ describe('вычет кости из урона', () => {
 
   it('окно броска: вычет доходит до применения отрицательной частью', async () => {
     const roller = createHostRoller(5);
-    const applied = [];
 
-    const ports = {
-      diceRollerStore: {
-        enable3dDice: false,
-        isDiceBoxReady: false,
-        parseAndRoll: roller.parseAndRoll,
-      },
-      hasSpellCast: { value: false },
-      chatStore: { isPrivateRoll: false, isGmOnlyRoll: false },
-      props: {},
-      selectedSpellLevel: { value: 0 },
-      scaleDamageFormula: engine.scaleDamageFormula,
-      resolveCriticalDamageFormula: engine.resolveCriticalDamageFormula,
-      toRollerFormula: engine.toRollerFormula,
-      raiseDiceToMinimum: engine.raiseDiceToMinimum,
-      rerollLowDice: engine.rerollLowDice,
-      createRollReplay: engine.createRollReplay,
-      // Пометка о поменянных костях — как у окна: пусто, если костей нет
-      buildDiceNote: (adjustments) => {
-        const diceNote = engine.formatDieAdjustments(adjustments);
+    const { rollWindowParts } = await loadClientModules(
+      `export { rollWindowParts } from './src/client/composables/windowRollDice.ts';`,
+      { 'stores/systemToastStore': {}, 'stores/systemDataStore': {} },
+    );
 
-        return diceNote ? { diceNote } : {};
-      },
-      rollOnRollParts: { value: (parts) => applied.push(...parts) },
+    /**
+     * Бросает части окна роллером теста.
+     *
+     * @param {boolean} isCrit - крит
+     * @returns {Promise<object[]>} брошенные части
+     */
+    const rollParts = async (isCrit) => {
+      const rolled = await rollWindowParts(
+        [
+          {
+            formula: '1d6+2',
+            type: 'piercing',
+            isHealing: false,
+            target: 'selected',
+          },
+          {
+            formula: '-1d8',
+            type: 'piercing',
+            isHealing: false,
+            target: 'selected',
+          },
+        ],
+        isCrit,
+        (formula) => Promise.resolve(roller.parseAndRoll(formula)),
+        Promise.resolve(new Map()),
+      );
+
+      return rolled.map(({ part }) => part);
     };
 
-    ports.resolvePartRollFormula = await loadHandler(
-      modalPath,
-      'resolvePartRollFormula',
-      ports,
-    );
-
-    ports.rerollLowDiceOnServer = await loadHandler(
-      modalPath,
-      'rerollLowDiceOnServer',
-      ports,
-    );
-
-    const rollParts = await loadHandler(
-      modalPath,
-      'rollPartsSequentially',
-      ports,
-    );
-
-    const parts = [
-      {
-        formula: '1d6+2',
-        type: 'piercing',
-        isHealing: false,
-        target: 'selected',
-      },
-      {
-        formula: '-1d8',
-        type: 'piercing',
-        isHealing: false,
-        target: 'selected',
-      },
-    ];
-
-    await rollParts(parts, false);
+    const applied = await rollParts(false);
 
     assert.deepEqual(roller.rolled, ['1d6+2', '0-1d8']);
     assert.equal(applied[1].amount, -5, 'вычет — отрицательная часть урона');
@@ -172,7 +147,7 @@ describe('вычет кости из урона', () => {
 
     // Критическое попадание удваивает кости урона, но не вычета
     roller.rolled.length = 0;
-    await rollParts(parts, true);
+    await rollParts(true);
 
     assert.deepEqual(roller.rolled, ['2d6+2', '0-1d8']);
   });
@@ -181,7 +156,7 @@ describe('вычет кости из урона', () => {
     const source = await readFile(join(systemRoot, resolutionPath), 'utf8');
 
     assert.equal(
-      source.match(/rollOnServer\(\s*toRollerFormula\(/gu)?.length,
+      source.match(/rollPaidFormula\(\s*toRollerFormula\(/gu)?.length,
       2,
       'обе бонус-части снарядов идут через формулу для роллера',
     );
