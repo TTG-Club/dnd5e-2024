@@ -99,6 +99,8 @@ export interface SpellTargetResult {
   appliedEffects?: string[];
   /** Снаряды по этой цели (Волшебная стрела, Мистический заряд) — строкой каждый */
   projectiles?: ProjectileOutcome[];
+  /** Отметки серверных бросков: карточка несёт их в чат (`serverRolls.ts`) */
+  serverRollIds?: string[];
 }
 
 /** Контекст для обработки заклинания */
@@ -336,6 +338,8 @@ export interface RolledSpellDamagePart {
   diceNote?: string;
   /** Спасбросок «провал — урон атаки удвоен», который едет с этой частью */
   attackSave?: SneakAttackDoubleSave;
+  /** Отметки серверных бросков: карточка несёт их в чат (`serverRolls.ts`) */
+  serverRollIds?: string[];
 }
 
 /** Контекст AoE шаблона */

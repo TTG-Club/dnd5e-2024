@@ -4949,6 +4949,9 @@ export const LONG_REST_LABELS = {
   temporaryHitPointsCleared: 'Временные хиты сброшены',
   /** Строка предпросмотра: продолжительный отдых снимает степень Истощения */
   exhaustionReduced: 'Истощение',
+  /** Начало строки чата с бросками возврата зарядов */
+  itemChargesRolled: 'Возврат зарядов: ',
+  itemChargesSeparator: '; ',
   finish: 'Завершить отдых',
   /** Разбор потраченных костей хитов: «(потрачено 2 из 5)» */
   hitDiceSpentPrefix: '(потрачено ',

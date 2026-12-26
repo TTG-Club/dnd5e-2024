@@ -447,3 +447,21 @@ it('подтверждение окна: итог без частей урона
     assert.equal(session.state.applied, true);
   }
 });
+
+it('автопопадающие снаряды разбираются и без итога окна: их бросает разбор', async () => {
+  const { session, calls, ports } = createRollSession({
+    hasDamage: true,
+    needsTargetResolution: true,
+    needsSave: false,
+    hasTargetEffects: false,
+  });
+
+  const settle = await loadHandler(FLOW_PATH, 'settleSpellRoll', ports);
+
+  settle(session, 0);
+  assert.deepEqual(calls, [], 'обычный каст с нулевым итогом разбирать нечего');
+
+  session.hasProjectiles = true;
+  settle(session, 0);
+  assert.deepEqual(calls, [0]);
+});

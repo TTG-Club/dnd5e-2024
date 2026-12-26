@@ -1,6 +1,8 @@
+import type { DiceRollData } from '@vtt/shared';
 import type {
   ForcedSaveOutcome,
   GrantedCover,
+  PerformAttackParams,
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackRollSnapshot } from '../../composables/attackRollSnapshot';
@@ -117,4 +119,23 @@ export interface RollDamageVariant {
   ) => void;
   /** Набор выбран — зовётся в начале броска (строка чата) */
   onSelect: () => void;
+}
+
+/** Бросок атаки окна: по каким параметрам бросали и что выпало */
+export interface AttackDice {
+  params: PerformAttackParams;
+  /** Попадание, а за ним урон, если атака попала и он есть в параметрах */
+  rolls: DiceRollData[];
+}
+
+/** Обычный бросок окна: проверка, лечение или урон без броска атаки */
+export interface SimpleDice {
+  formula: string;
+  rollData: DiceRollData;
+}
+
+/** Что окно бросило до применения; пусто — бросать заранее нечего */
+export interface WindowDice {
+  attack?: AttackDice;
+  simple?: SimpleDice;
 }

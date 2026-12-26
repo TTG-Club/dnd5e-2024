@@ -113,6 +113,7 @@ describe('вычет кости из урона', () => {
         parseAndRoll: roller.parseAndRoll,
       },
       hasSpellCast: { value: false },
+      chatStore: { isPrivateRoll: false, isGmOnlyRoll: false },
       props: {},
       selectedSpellLevel: { value: 0 },
       scaleDamageFormula: engine.scaleDamageFormula,
@@ -120,7 +121,7 @@ describe('вычет кости из урона', () => {
       toRollerFormula: engine.toRollerFormula,
       raiseDiceToMinimum: engine.raiseDiceToMinimum,
       rerollLowDice: engine.rerollLowDice,
-      rollSingleDie: () => 1,
+      createRollReplay: engine.createRollReplay,
       // Пометка о поменянных костях — как у окна: пусто, если костей нет
       buildDiceNote: (adjustments) => {
         const diceNote = engine.formatDieAdjustments(adjustments);
@@ -133,6 +134,12 @@ describe('вычет кости из урона', () => {
     ports.resolvePartRollFormula = await loadHandler(
       modalPath,
       'resolvePartRollFormula',
+      ports,
+    );
+
+    ports.rerollLowDiceOnServer = await loadHandler(
+      modalPath,
+      'rerollLowDiceOnServer',
       ports,
     );
 
@@ -174,7 +181,7 @@ describe('вычет кости из урона', () => {
     const source = await readFile(join(systemRoot, resolutionPath), 'utf8');
 
     assert.equal(
-      source.match(/parseAndRoll\(\s*toRollerFormula\(/gu)?.length,
+      source.match(/rollOnServer\(\s*toRollerFormula\(/gu)?.length,
       2,
       'обе бонус-части снарядов идут через формулу для роллера',
     );

@@ -16,7 +16,6 @@ import type {
 import type { CheckRollResult } from '../ui/actor/diceRollTypes';
 
 import { useChatStore } from '@/stores/chatStore';
-import { useDiceRollerStore } from '@/stores/diceRollerStore';
 import { isNeutralRollAnswer } from '@vtt/shared';
 import {
   buildAttackFormula,
@@ -33,6 +32,7 @@ import {
   SAVING_THROW_ROLL_LABELS,
 } from '../ui/actor/constants';
 import { openDiceRollWindow } from './diceRollWindow';
+import { rollOnServer } from './serverRolls';
 import { resolveCheckRollSetup } from './skillCheckRoll';
 
 /** Чем окно проверки по запросу отличается у адресата и у мастера */
@@ -147,10 +147,10 @@ export function openRequestedCheckModal(
  * @param payload - что проверяют и против какой Сл
  * @returns результат проверки
  */
-export function rollRequestedCheck(
+export async function rollRequestedCheck(
   entity: DnDSceneEntity,
   payload: AbilityCheckRequestPayload,
-): SavingThrowResult {
+): Promise<SavingThrowResult> {
   const setup = resolveCheckRollSetup(entity, payload);
 
   const formula = buildAttackFormula(
@@ -162,7 +162,10 @@ export function rollRequestedCheck(
     }),
   );
 
-  const rollData = useDiceRollerStore().parseAndRoll(formula);
+  const rollData = await rollOnServer(
+    formula,
+    formatCheckRollLabel(entity, payload),
+  );
 
   const result = buildCheckResult(
     rollData.total,

@@ -604,7 +604,7 @@ describe('серия снарядов', () => {
       },
     );
 
-    castSeries(
+    await castSeries(
       { spell: { name: 'Луч' }, actors: [{ id: 'goblin', name: 'Гоблин' }] },
       {
         attack: {

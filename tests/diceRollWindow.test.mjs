@@ -803,8 +803,8 @@ describe('повторное нажатие кнопки броска', () => {
       onRoll: () => log.push('roll'),
     });
 
-    performRoll();
-    performRoll();
+    await performRoll();
+    await performRoll();
 
     assert.deepEqual(log, ['commit', 'roll']);
     assert.equal(state.hasRolled.value, true);
@@ -825,8 +825,8 @@ describe('повторное нажатие кнопки броска', () => {
       },
     );
 
-    performRoll();
-    performRoll();
+    await performRoll();
+    await performRoll();
 
     assert.deepEqual(rolled, [1]);
   });
@@ -846,15 +846,15 @@ describe('повторное нажатие кнопки броска', () => {
       onRoll: () => log.push('roll'),
     });
 
-    performRoll();
+    await performRoll();
 
     assert.deepEqual(log, ['check']);
     assert.equal(state.hasRolled.value, false, 'кнопка осталась доступной');
     assert.equal(state.isOpen.value, true, 'окно осталось');
 
     allowed = true;
-    performRoll();
-    performRoll();
+    await performRoll();
+    await performRoll();
 
     assert.deepEqual(log, ['check', 'check', 'roll']);
   });
@@ -867,7 +867,7 @@ describe('повторное нажатие кнопки броска', () => {
       },
     });
 
-    performRoll();
+    await performRoll();
 
     assert.equal(state.hasRolled.value, false);
     assert.equal(state.isOpen.value, false);
@@ -885,7 +885,7 @@ describe('повторное нажатие кнопки броска', () => {
 
     acceptWillingly();
     acceptWillingly();
-    performRoll();
+    await performRoll();
 
     assert.deepEqual(checks, [true]);
     assert.deepEqual(state.sent, ['Спасбросок — согласие']);

@@ -5,16 +5,20 @@
    * На 1-м уровне первого класса — автоматически максимум кости (read-only).
    * На последующих уровнях — среднее / максимум / бросок / ручной ввод.
    */
+  import type { DiceRollData } from '@vtt/shared';
   import type {
     ClassDefinition,
     HitPointMethod,
   } from '@vtt/shared/system/dnd.js';
 
-  import { computed } from 'vue';
+  import { computed, ref } from 'vue';
 
   import { useChatStore } from '@/stores/chatStore';
-  import { useDiceRollerStore } from '@/stores/diceRollerStore';
 
+  import {
+    rollOnServer,
+    runRollAction,
+  } from '../../../../composables/serverRolls';
   import {
     CLASS_WIZARD_LABELS,
     DICE_ROLL_DEFAULT_BUTTON,
@@ -36,7 +40,6 @@
   }>();
 
   const chatStore = useChatStore();
-  const diceRollerStore = useDiceRollerStore();
 
   /** Запись кости хитов класса: «к8» */
   const hitDieLabel = computed(
@@ -88,19 +91,42 @@
     });
   }
 
-  /** Бросает кость хитов, показывает результат в чате и подставляет в поле */
-  function rollHitDie() {
-    const formula = `1d${props.classDefinition.hitDie}`;
-    const rollData = diceRollerStore.parseAndRoll(formula);
+  /** Сервер ещё бросает: второй щелчок дал бы второй бросок на выбор */
+  const isRolling = ref(false);
 
-    const rollTitle = `${
-      CLASS_WIZARD_LABELS.hitPointsRollPrefix
-    }${props.classDefinition.name}, ${props.nextLevel}${LEVEL_BADGE_SUFFIX}${
-      CLASS_WIZARD_LABELS.parenSuffix
-    }`;
+  const hitDieFormula = computed(() => `1d${props.classDefinition.hitDie}`);
 
+  /** «Бросок хитов (Воин, 3 ур.)» */
+  const hitDieRollTitle = computed(
+    () =>
+      `${CLASS_WIZARD_LABELS.hitPointsRollPrefix}${props.classDefinition.name}, ${props.nextLevel}${LEVEL_BADGE_SUFFIX}${CLASS_WIZARD_LABELS.parenSuffix}`,
+  );
+
+  /** Бросает кость хитов на сервере */
+  async function rollHitDie(): Promise<void> {
+    if (isRolling.value) {
+      return;
+    }
+
+    isRolling.value = true;
+
+    try {
+      showHitDieRoll(
+        await rollOnServer(hitDieFormula.value, hitDieRollTitle.value),
+      );
+    } finally {
+      isRolling.value = false;
+    }
+  }
+
+  /**
+   * Пишет бросок кости хитов в чат и подставляет его в поле.
+   *
+   * @param rollData - бросок
+   */
+  function showHitDieRoll(rollData: DiceRollData): void {
     chatStore.sendMessage(
-      `${rollTitle}: ${formula} = ${rollData.total}`,
+      `${hitDieRollTitle.value}: ${hitDieFormula.value} = ${rollData.total}`,
       'roll',
       rollData,
     );
@@ -109,6 +135,11 @@
       value: rollData.total,
       method: 'roll',
     });
+  }
+
+  /** Щелчок по кнопке броска: отказ сервера показан уведомлением */
+  function handleHitDieRoll(): void {
+    runRollAction(rollHitDie());
   }
 
   /** Обработка ручного ввода значения ХП */
@@ -176,7 +207,8 @@
         color="neutral"
         variant="outline"
         icon="tabler:dice"
-        @click.left.exact.prevent="rollHitDie"
+        :loading="isRolling"
+        @click.left.exact.prevent="handleHitDieRoll"
       >
         {{ rollButtonLabel }}
       </UButton>

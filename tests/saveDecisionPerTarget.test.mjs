@@ -32,7 +32,14 @@ async function loadResolver(saves, effectSaves = new Map()) {
   const applied = [];
   const summaries = [];
 
+  const processTargetsTogether = await loadHandler(
+    singlePath,
+    'processTargetsTogether',
+    { console },
+  );
+
   const run = await loadHandler(singlePath, 'processTargetsWithResolvedSaves', {
+    processTargetsTogether,
     isSaveAbility: (value) => typeof value === 'string' && value !== 'none',
     targetNeedsSpellSave: () => true,
     resolveSavingThrowsForTargets: () => Promise.resolve(saves),
@@ -53,7 +60,7 @@ async function loadResolver(saves, effectSaves = new Map()) {
 
       applied.push({ id: entity.id, damage, save: options.saveResult });
 
-      return { actorId: entity.id, damageApplied: damage };
+      return Promise.resolve({ actorId: entity.id, damageApplied: damage });
     },
     sendSingleTargetSummary: () => summaries.push('single'),
     sendAoeSummary: () => summaries.push('aoe'),

@@ -308,38 +308,40 @@ async function rollWindowWithoutAttack(window) {
     { props, CHECK_OUTCOME_BADGES },
   );
 
+  const ports = {
+    props,
+    resolveCheckOutcomeBadge,
+    rollFormula: { value: window.formula },
+    effectiveFormula: { value: window.formula },
+    bonusValue: { value: 0 },
+    currentConditionalBonuses: { value: { damageBonus: 0, attackBonus: 0 } },
+    resolvedDamageType: { value: window.damageType },
+    getShortDamageTypeLabel: () => '',
+    targetStore: { targetActorId: null },
+    chatStore: {
+      sendMessage: (_formula, _type, rollData, _cardData, chatOptions) => {
+        rolls.push(rollData);
+
+        return sent.push(chatOptions);
+      },
+    },
+    buildDamageChatBlock,
+    buildActionChatHeader,
+    buildCombatChatOptions,
+    buildSpeakerChatOptions,
+    DICE_ROLL_LABELS: {},
+  };
+
   const performSimpleRoll = await loadHandler(
     'src/client/ui/actor/DiceRollModal.vue',
     'performSimpleRoll',
-    {
-      props,
-      resolveCheckOutcomeBadge,
-      rollFormula: { value: window.formula },
-      effectiveFormula: { value: window.formula },
-      bonusValue: { value: 0 },
-      currentConditionalBonuses: { value: { damageBonus: 0, attackBonus: 0 } },
-      attackRollMode: { value: 'normal' },
-      resolvedDamageType: { value: window.damageType },
-      buildAttackFormula: () => '1к20',
-      diceRollerStore: { parseAndRoll: () => ({ total: 10 }) },
-      getShortDamageTypeLabel: () => '',
-      targetStore: { targetActorId: null },
-      chatStore: {
-        sendMessage: (_formula, _type, rollData, _cardData, chatOptions) => {
-          rolls.push(rollData);
-
-          return sent.push(chatOptions);
-        },
-      },
-      buildDamageChatBlock,
-      buildActionChatHeader,
-      buildCombatChatOptions,
-      buildSpeakerChatOptions,
-      DICE_ROLL_LABELS: {},
-    },
+    ports,
   );
 
-  performSimpleRoll([]);
+  performSimpleRoll({
+    formula: window.formula ?? '1к20',
+    rollData: { total: 10 },
+  });
 
   return window.returnsRoll ? rolls[0] : sent[0];
 }

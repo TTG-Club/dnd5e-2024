@@ -770,7 +770,7 @@ it('actual projectile series rolls attack bonus per beam and preserves natural c
     },
   );
 
-  handler(
+  await handler(
     { spell: { name: 'Rays' }, actors: [first, second] },
     {
       attack: {
@@ -1095,7 +1095,7 @@ it('projectile attack bonuses follow each assigned target instead of the unrelat
     },
   );
 
-  handler(
+  await handler(
     { spell: { name: 'Rays' }, actors: [first, second] },
     {
       attack: {

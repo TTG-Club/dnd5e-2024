@@ -313,7 +313,7 @@ function withDice(randomValues, runScenario) {
   }
 }
 
-it('local auto saves add Bless for actors and creatures and retain the kept advantage d20', () => {
+it('local auto saves add Bless for actors and creatures and retain the kept advantage d20', async () => {
   for (const kind of ['actor', 'creature']) {
     const entity = createEntity(kind);
 
@@ -323,7 +323,7 @@ it('local auto saves add Bless for actors and creatures and retain the kept adva
 
     runtime.fixture.rolls.push(rolled(23, [5, 18], [0]));
 
-    const result = runtime
+    const result = await runtime
       .useSpellSavingThrows()
       .rollSavingThrow({ entity, ability: 'constitution', dc: 22 });
 
@@ -413,7 +413,7 @@ it('окно спасброска подписывает прибавку укр
   assert.equal(noteOf('constitution', 'half'), undefined);
 });
 
-it('disabled and removed Bless stop contributing and auto-fail does not roll a bonus die', () => {
+it('disabled and removed Bless stop contributing and auto-fail does not roll a bonus die', async () => {
   const entity = createEntity();
 
   entity.activeEffects[0].disabled = true;
@@ -421,7 +421,7 @@ it('disabled and removed Bless stop contributing and auto-fail does not roll a b
 
   const saves = runtime.useSpellSavingThrows();
 
-  saves.rollSavingThrow({ entity, ability: 'constitution', dc: 15 });
+  await saves.rollSavingThrow({ entity, ability: 'constitution', dc: 15 });
   assert.doesNotMatch(runtime.fixture.formulas[0], /1d4/);
 
   entity.activeEffects = [
@@ -430,7 +430,8 @@ it('disabled and removed Bless stop contributing and auto-fail does not roll a b
   ];
 
   assert.equal(
-    saves.rollSavingThrow({ entity, ability: 'constitution', dc: 1 }).passed,
+    (await saves.rollSavingThrow({ entity, ability: 'constitution', dc: 1 }))
+      .passed,
     false,
   );
 
@@ -463,13 +464,13 @@ it('manual bonus callbacks use the replacement entity and updated ambient effect
   assert.deepEqual(modal.evaluateBonusRollFormulas(mode), []);
 });
 
-it('auto saves receive ambient Bless once when the same native spell is also present', () => {
+it('auto saves receive ambient Bless once when the same native spell is also present', async () => {
   const entity = createEntity();
 
   runtime.fixture.ambient.push(createBless({ id: 'ambient-bless' }));
   runtime.fixture.rolls.push(rolled(17));
 
-  runtime
+  await runtime
     .useSpellSavingThrows()
     .rollSavingThrow({ entity, ability: 'constitution', dc: 16 });
 
@@ -477,7 +478,7 @@ it('auto saves receive ambient Bless once when the same native spell is also pre
   entity.activeEffects = [];
   runtime.fixture.rolls.push(rolled(17));
 
-  runtime
+  await runtime
     .useSpellSavingThrows()
     .rollSavingThrow({ entity, ability: 'constitution', dc: 16 });
 
@@ -543,7 +544,7 @@ it('a foreign neutral answer without a kept d20 folds the action instead of thro
   assert.equal(runtime.fixture.formulas.length, 0);
 });
 
-it('the recipient uses its own active Bless for a requested saving throw', () => {
+it('the recipient uses its own active Bless for a requested saving throw', async () => {
   const entity = createEntity();
 
   runtime.fixture.rolls.push(rolled(17));
@@ -570,6 +571,8 @@ it('the recipient uses its own active Bless for a requested saving throw', () =>
     ),
     true,
   );
+
+  await settleRolls();
 
   assert.deepEqual(answers, [
     { roll: 12, modifier: 5, total: 17, passed: true },
@@ -704,7 +707,7 @@ it('провал владелец может превратить в успех 
     dc: 16,
   });
 
-  await Promise.resolve();
+  await settleRolls();
 
   const prompt = runtime.fixture.prompts.at(-1);
 
@@ -748,7 +751,7 @@ it('отказ оставляет провал, а успешный бросок
     dc: 16,
   });
 
-  await Promise.resolve();
+  await settleRolls();
   runtime.fixture.prompts.at(-1).props.onAnswer('decline');
 
   assert.equal((await failed).passed, false);
@@ -768,6 +771,17 @@ it('отказ оставляет провал, а успешный бросок
   assert.equal(passed.passed, true);
   assert.equal(runtime.fixture.prompts.length, promptsBefore);
 });
+
+/**
+ * Дожидается ответа сервера на броски: он приходит промисом.
+ *
+ * @returns {Promise<void>} всё начатое доведено
+ */
+function settleRolls() {
+  return new Promise((resolve) => {
+    setTimeout(resolve);
+  });
+}
 
 /**
  * Ответ на чужой запрос с записью всего, что система отдала ядру.
@@ -1244,7 +1258,7 @@ it('игрок взял чужой запрос на себя: в окне то�
   assert.equal(props.onDecline, undefined);
 });
 
-it('«Бросить за всех» — только за цели одного действия', () => {
+it('«Бросить за всех» — только за цели одного действия', async () => {
   const fireballPayload = {
     kind: runtime.SAVING_THROW_REQUEST_KIND,
     ability: 'dexterity',
@@ -1298,6 +1312,7 @@ it('«Бросить за всех» — только за цели одного
 
   runtime.fixture.rolls.push(rolled(14), rolled(16));
   fromCaster[0].cards.at(-1).onAction('rollAll', []);
+  await settleRolls();
 
   assert.equal(fromCaster[0].answers.length, 1);
   assert.equal(fromCaster[1].answers.length, 1);
@@ -1667,7 +1682,7 @@ it('три цели одного адресата: окно броска сра�
   assert.equal(replies[1].log.answers.length, 1);
 });
 
-it('«бросить за всех» бросает оставшиеся цели, уже решённые не трогает', () => {
+it('«бросить за всех» бросает оставшиеся цели, уже решённые не трогает', async () => {
   const heroes = ['x', 'y'].map((suffix) =>
     createEntity('actor', {
       id: `hero-${suffix}`,
@@ -1697,6 +1712,7 @@ it('«бросить за всех» бросает оставшиеся цел�
 
   runtime.fixture.rolls.push(rolled(9, [7], [], []));
   replies[1].log.cards.at(-2).onAction('rollAll', []);
+  await settleRolls();
 
   assert.equal(replies[0].log.answers.length, 1);
   assert.equal(replies[1].log.answers.length, 1);

@@ -177,7 +177,7 @@ async function castEnsnaringStrike(casterId) {
   beginSpellCast(RANGER_ID, ENSNARING_STRIKE, ENSNARE_CAST_ID);
   setSpellCastLevel(RANGER_ID, ENSNARING_STRIKE, CAST_LEVEL);
 
-  const { effects } = collectTargetEffects(
+  const { effects } = await collectTargetEffects(
     {
       spell: ENSNARING_STRIKE,
       entity: target,

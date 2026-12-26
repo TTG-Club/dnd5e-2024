@@ -59,7 +59,6 @@ import type {
 
 import { usePermissions } from '@/shared_ui/composables';
 import { useChatStore } from '@/stores/chatStore';
-import { useDiceRollerStore } from '@/stores/diceRollerStore';
 import { useWorldStore } from '@/stores/worldStore';
 import {
   applyRecordedDamage,
@@ -115,6 +114,7 @@ import { buildAttackDamageChatOptions } from './damageChatMessage';
 import { resolveTurnStamp } from './encounterTurn';
 import { changeEntityCombatState } from './entityCombatWrite';
 import { changeEntitySheet } from './entitySheetWrite';
+import { pickServerRollIds, rollOnServer, runRollAction } from './serverRolls';
 import {
   isSneakAttackSpentNow,
   refundSneakAttackOptions,
@@ -974,11 +974,11 @@ export function resolveCriticalActionView(
  * возвращает прежние кости, а не бросает новые.
  *
  * @param record - запись об уроне
- * @returns запись с костями крита или `null` — отказ уже показан
+ * @returns запись с костями крита и новые броски или `null` — отказ уже показан
  */
-function rollMissingCritDice(
+async function rollMissingCritDice(
   record: AttackDamageRecord,
-): AttackDamageRecord | null {
+): Promise<{ record: AttackDamageRecord; rolls: DiceRollData[] } | null> {
   if (!hasCritDice(record)) {
     refuse(ATTACK_DAMAGE_ACTION_LABELS.noCritDiceTitle);
 
@@ -988,7 +988,7 @@ function rollMissingCritDice(
   const unrolled = listUnrolledCritDice(record);
 
   if (unrolled.length === 0) {
-    return record;
+    return { record, rolls: [] };
   }
 
   if (useWorldStore().currentUserRestrictions.isDiceBanned) {
@@ -997,12 +997,16 @@ function rollMissingCritDice(
     return null;
   }
 
-  const diceRollerStore = useDiceRollerStore();
+  const rolls = await Promise.all(
+    unrolled.map(({ formula }) =>
+      rollOnServer(toRollerFormula(formula), record.label),
+    ),
+  );
 
-  return withCritDiceRolls(
+  const recordWithCrit = withCritDiceRolls(
     record,
-    unrolled.map(({ part, formula }) => {
-      const roll = diceRollerStore.parseAndRoll(toRollerFormula(formula));
+    unrolled.map(({ part }, index) => {
+      const roll = rolls[index];
 
       const dice = raisePartDice(
         record.parts[part],
@@ -1013,6 +1017,8 @@ function rollMissingCritDice(
       return { part, total: dice.amount, values: dice.values };
     }),
   );
+
+  return { record: recordWithCrit, rolls };
 }
 
 /**
@@ -1034,6 +1040,35 @@ function raisePartDice(
     : { amount, values: undefined };
 }
 
+/** Дополнения, над которыми кнопка ещё работает: сервер бросает кубики */
+const busyFollowUpIds = new Set<string>();
+
+/**
+ * Запускает кнопку урона. Пока сервер бросает кубики, повторный щелчок по тому
+ * же дополнению пропускается: иначе урон лёг бы дважды.
+ *
+ * @param context - сообщение и дополнение, под которым нажали кнопку
+ * @param action - действие кнопки
+ */
+function runDamageAction(
+  context: ChatFollowUpActionContext,
+  action: () => Promise<void>,
+): void {
+  const followUpId = context.followUp.id;
+
+  if (busyFollowUpIds.has(followUpId)) {
+    return;
+  }
+
+  busyFollowUpIds.add(followUpId);
+
+  runRollAction(
+    action().finally(() => {
+      busyFollowUpIds.delete(followUpId);
+    }),
+  );
+}
+
 /**
  * Переводит урон карточки в другие режимы: над нанесённым уроном правит хиты
  * целей на разницу, над отменённым — наносит записанный бросок заново.
@@ -1042,10 +1077,10 @@ function raisePartDice(
  * @param context - сообщение и дополнение, под которым нажали кнопку
  * @param pickNext - новые режимы по нынешним
  */
-function changeAttackDamageModes(
+async function changeAttackDamageModes(
   context: ChatFollowUpActionContext,
   pickNext: (modes: AttackDamageModes) => AttackDamageModes,
-): void {
+): Promise<void> {
   const storedRecord = readActionableRecord(context, 'modes');
 
   if (!storedRecord) {
@@ -1065,13 +1100,15 @@ function changeAttackDamageModes(
 
   // Кости крита — до хитов: отказ в броске не должен оставить урон
   // наполовину изменённым
-  const record = next.critical
-    ? rollMissingCritDice(storedRecord)
-    : storedRecord;
+  const critical = next.critical
+    ? await rollMissingCritDice(storedRecord)
+    : { record: storedRecord, rolls: [] };
 
-  if (!record) {
+  if (!critical) {
     return;
   }
+
+  const { record, rolls } = critical;
 
   const isApplied = context.followUp.kind === ATTACK_DAMAGE_FOLLOW_UP_KIND;
   const changes: ChangedDamageModes[] = [];
@@ -1109,6 +1146,7 @@ function changeAttackDamageModes(
   replaceFollowUp(context, {
     ...buildAttackDamageChatOptions(nextRecord),
     ...buildModesFollowUp(nextRecord, changes),
+    ...pickServerRollIds(rolls),
   });
 }
 
@@ -1121,10 +1159,12 @@ function changeAttackDamageModes(
 export function toggleAttackDamageHalf(
   context: ChatFollowUpActionContext,
 ): void {
-  changeAttackDamageModes(context, (modes) => ({
-    ...modes,
-    half: !modes.half,
-  }));
+  runDamageAction(context, () =>
+    changeAttackDamageModes(context, (modes) => ({
+      ...modes,
+      half: !modes.half,
+    })),
+  );
 }
 
 /**
@@ -1136,10 +1176,12 @@ export function toggleAttackDamageHalf(
 export function toggleAttackDamageCritical(
   context: ChatFollowUpActionContext,
 ): void {
-  changeAttackDamageModes(context, (modes) => ({
-    ...modes,
-    critical: !modes.critical,
-  }));
+  runDamageAction(context, () =>
+    changeAttackDamageModes(context, (modes) => ({
+      ...modes,
+      critical: !modes.critical,
+    })),
+  );
 }
 
 /**
@@ -1157,6 +1199,17 @@ export function toggleAttackDamageCritical(
  * @param context - сообщение и дополнение с отметкой об отмене
  */
 export function reapplyAttackDamage(context: ChatFollowUpActionContext): void {
+  runDamageAction(context, () => rerollAttackDamage(context));
+}
+
+/**
+ * Перебрасывает урон на сервере и наносит его (см. {@link reapplyAttackDamage}).
+ *
+ * @param context - сообщение и дополнение с отметкой об отмене
+ */
+async function rerollAttackDamage(
+  context: ChatFollowUpActionContext,
+): Promise<void> {
   const storedRecord = readActionableRecord(context, 'reapply');
 
   if (!storedRecord) {
@@ -1182,14 +1235,22 @@ export function reapplyAttackDamage(context: ChatFollowUpActionContext): void {
     return;
   }
 
-  const diceRollerStore = useDiceRollerStore();
   const hasModes = supportsDamageModes(record);
 
-  const rerolls = record.parts.map((part) => {
-    const plan = planDamageReroll(record, part);
+  const plans = record.parts.map((part) => ({
+    part,
+    plan: planDamageReroll(record, part),
+  }));
 
-    // Вычет («−1к8 к урону») роллер читает только с нулём впереди
-    const roll = diceRollerStore.parseAndRoll(toRollerFormula(plan.formula));
+  const serverRolls = await Promise.all(
+    plans.map(({ plan }) =>
+      // Вычет («−1к8 к урону») роллер читает только с нулём впереди
+      rollOnServer(toRollerFormula(plan.formula), record.label),
+    ),
+  );
+
+  const rerolls = plans.map(({ part, plan }, index) => {
+    const roll = serverRolls[index];
     const dice = raisePartDice(part, roll.total, listRolledDiceValues(roll));
 
     return {
@@ -1282,5 +1343,7 @@ export function reapplyAttackDamage(context: ChatFollowUpActionContext): void {
   replaceFollowUp(context, {
     ...buildAttackDamageChatOptions(nextRecord),
     ...content,
+    // У дополнения-броска отметки лежат в самом броске
+    ...(content.type === 'text' ? pickServerRollIds(serverRolls) : {}),
   });
 }

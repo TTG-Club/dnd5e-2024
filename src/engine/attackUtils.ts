@@ -626,6 +626,96 @@ export interface PerformAttackResult {
 }
 
 /**
+ * Попал ли бросок двухэтапной атаки.
+ *
+ * @param params - параметры атаки
+ * @param attackRoll - бросок попадания
+ * @returns исход попадания
+ */
+function resolveTwoStageAttackResult(
+  params: PerformAttackParams,
+  attackRoll: DiceRollData,
+): AttackResult {
+  return resolveAttackRoll({
+    total: attackRoll.total,
+    naturalRoll: getNaturalD20Roll(attackRoll),
+    attackModifier: params.attackModifier,
+    targetAc: params.targetAc,
+    targetFlags: params.targetFlags,
+    critThreshold: params.critThreshold,
+  });
+}
+
+/**
+ * Какой урон бросить по исходу попадания.
+ *
+ * @param params - параметры атаки
+ * @param attackResult - исход попадания
+ * @returns формула, на крите с удвоенными костями; `undefined` — промах или
+ *   урона у атаки нет
+ */
+function resolveHitDamageFormula(
+  params: PerformAttackParams,
+  attackResult: AttackResult,
+): string | undefined {
+  if (!attackResult.isHit || !params.damageFormula) {
+    return undefined;
+  }
+
+  return attackResult.isCriticalHit
+    ? doubleDiceInFormula(params.damageFormula)
+    : params.damageFormula;
+}
+
+/**
+ * Бросает кубики двухэтапной атаки, ничего не применяя: попадание, а если оно
+ * удалось — урон. Кубики бросает сервер, и ответа надо ждать, а урон обязан
+ * лечь в один тик с расходом эффектов; поэтому кости — заранее, а
+ * {@link performTwoStageAttack} получает их через {@link createRollReplay}.
+ *
+ * @param params - параметры атаки
+ * @param rollFn - бросок формулы
+ * @returns броски по порядку: попадание, затем урон, если он был
+ */
+export async function rollTwoStageAttack(
+  params: PerformAttackParams,
+  rollFn: (formula: string) => Promise<DiceRollData>,
+): Promise<DiceRollData[]> {
+  const attackRoll = await rollFn(params.attackFormula);
+
+  const damageFormula = resolveHitDamageFormula(
+    params,
+    resolveTwoStageAttackResult(params, attackRoll),
+  );
+
+  return damageFormula
+    ? [attackRoll, await rollFn(damageFormula)]
+    : [attackRoll];
+}
+
+/**
+ * Бросок, который отдаёт уже выпавшее по порядку.
+ *
+ * @param rolls - готовые броски
+ * @returns функция броска; лишний вызов — ошибка, а не выдуманные кости
+ */
+export function createRollReplay(
+  rolls: readonly DiceRollData[],
+): (formula: string) => DiceRollData {
+  const remaining = [...rolls];
+
+  return (formula) => {
+    const roll = remaining.shift();
+
+    if (!roll) {
+      throw new Error(`Нет готового броска для формулы «${formula}»`);
+    }
+
+    return roll;
+  };
+}
+
+/**
  * Выполняет двухэтапную атаку D&D 5e: бросок попадания → бросок урона.
  *
  * @param params - параметры атаки
@@ -644,15 +734,7 @@ export function performTwoStageAttack(
   ) => DamageApplyResult | null,
 ): PerformAttackResult {
   const attackRoll = rollFn(params.attackFormula);
-
-  const attackResult = resolveAttackRoll({
-    total: attackRoll.total,
-    naturalRoll: getNaturalD20Roll(attackRoll),
-    attackModifier: params.attackModifier,
-    targetAc: params.targetAc,
-    targetFlags: params.targetFlags,
-    critThreshold: params.critThreshold,
-  });
+  const attackResult = resolveTwoStageAttackResult(params, attackRoll);
 
   attackRoll.label = buildAttackLabel({
     weaponName: params.weaponName,
@@ -675,11 +757,9 @@ export function performTwoStageAttack(
   const output: PerformAttackResult = { attackRoll, attackResult };
 
   // Если попал и есть формула урона — бросок урона
-  if (attackResult.isHit && params.damageFormula) {
-    const damageFormula = attackResult.isCriticalHit
-      ? doubleDiceInFormula(params.damageFormula)
-      : params.damageFormula;
+  const damageFormula = resolveHitDamageFormula(params, attackResult);
 
+  if (damageFormula) {
     const damageRoll = rollFn(damageFormula);
 
     let applyResult: DamageApplyResult | null = null;

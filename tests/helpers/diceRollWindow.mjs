@@ -67,7 +67,7 @@ export function bindOpenDiceRollWindow(useModalManager) {
  * «бросок пошёл» (`hasRolled`) помощник заводит сам, если тест её не дал.
  *
  * @param {object} ports - окружение окна: свойства, состояние, заглушки
- * @returns {Promise<() => void>} бросок окна
+ * @returns {Promise<() => Promise<void>>} бросок окна
  */
 export async function loadPerformRoll(ports) {
   ports.hasRolled ??= { value: false };
@@ -82,6 +82,9 @@ export async function loadPerformRoll(ports) {
     'readRollModeFlags',
     'buildRollContext',
     'buildLiveRollContext',
+    'needsDiceFirst',
+    'rollWindowDice',
+    'settleWindowRoll',
   ]) {
     ports[name] = await loadHandler(DICE_ROLL_MODAL_PATH, name, ports);
   }

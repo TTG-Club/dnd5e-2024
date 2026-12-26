@@ -772,7 +772,7 @@ for (const invalidate of [false, true]) {
       DICE_ROLL_LOG_PREFIX: 'test-cast',
     });
 
-    performRoll();
+    await performRoll();
     assert.equal(consumed, invalidate ? 0 : 1);
     assert.equal(runtime.updates.length, invalidate ? 0 : 1);
     assert.equal(isOpen.value, invalidate);
@@ -837,7 +837,7 @@ it('obsolete projectile DiceRoll of the shared cast window cannot consume a slot
     usePactSlot: { value: false },
   });
 
-  performRoll();
+  await performRoll();
   assert.equal(consumed, 0);
   assert.equal(selection.store.isActive, true);
   assert.equal(selection.store.assignedProjectilesCount, 1);

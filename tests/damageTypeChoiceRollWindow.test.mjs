@@ -179,7 +179,7 @@ describe('окно броска решает тип урона на выбор',
       DICE_ROLL_LOG_PREFIX: 'test-roll',
     });
 
-    performRoll();
+    await performRoll();
 
     assert.deepEqual(plain(events), ['variant', 'choose', ['roll', ['cold']]]);
   });

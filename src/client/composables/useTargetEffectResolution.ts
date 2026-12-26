@@ -12,7 +12,6 @@ import type {
 
 import type { SavingThrowTarget } from './useSpellSavingThrows';
 
-import { useDiceRollerStore } from '@/stores/diceRollerStore';
 import {
   describeSpellSaveSource,
   findUnresolvedApplySaveDc,
@@ -27,16 +26,18 @@ import {
   missesSaveFailThreshold,
   passesLandingCondition,
   pickSaveAbility,
+  planEffectDamage,
   resolveActorStats,
   resolveEffectApplication,
   resolveEffectSaveDc,
-  rollEffectDamageParts,
+  settleEffectDamage,
   stampSourceTurnSaveDc,
   UNRESOLVED_SAVE_DC_LABELS,
 } from '@vtt/shared/system/dnd.js';
 
 import { resolveCombatRound } from './encounterTurn';
 import { resolveClientSceneSight } from './sceneSightFacts';
+import { pickServerRollIds, rollOnServer } from './serverRolls';
 import { resolveSpellCastId, resolveSpellCastLevel } from './spellCasts';
 import {
   createSpellSaveCover,
@@ -61,6 +62,8 @@ export interface EffectDamageLine {
   applied: number;
   /** Сработавшая защита (уязв./сопр./иммун.) */
   outcome: DamageDefenseOutcome;
+  /** Отметки серверных бросков: карточка несёт их в чат (`serverRolls.ts`) */
+  serverRollIds?: string[];
 }
 
 /** Что даёт цели разбор её target-эффектов: наложить, добавить урон, показать */
@@ -345,15 +348,12 @@ function pickTargetSaveAbility(
  * спасброском без броска и не наносил урон эффекта.
  */
 export function useTargetEffectResolution() {
-  const diceRollerStore = useDiceRollerStore();
-
   const { resolveSavingThrowForTarget, rollSavingThrow } =
     useSpellSavingThrows();
 
   /**
-   * Бросает урон эффекта общим броском движка (`rollEffectDamageParts`): доля
-   * спасброска от суммы частей, затем защиты цели по типу. Кости — кубиками
-   * клиента, строки — для чата.
+   * Бросает урон эффекта правилами движка: доля спасброска от суммы частей,
+   * затем защиты цели по типу. Кости бросает сервер, строки — для чата.
    *
    * @param entity - цель
    * @param parts - части урона эффекта
@@ -361,43 +361,41 @@ export function useTargetEffectResolution() {
    * @param damageDealt - нанёс ли урон сам источник (гейт `requiresDamage`)
    * @returns суммарный урон, сработавшая защита цели и строки для чата
    */
-  function rollEffectDamage(
+  async function rollEffectDamage(
     entity: SceneEntity,
     parts: DamagePart[],
     multiplier: number,
     damageDealt: boolean,
-  ): {
+  ): Promise<{
     damage: number;
     outcome: DamageDefenseOutcome;
     lines: EffectDamageLine[];
-  } {
+  }> {
     // Ядро видит entity как Base*; D&D-форму подтверждает гвард
     if (!isDndSceneEntity(entity)) {
       return { damage: 0, outcome: 'normal', lines: [] };
     }
 
-    const rolled = rollEffectDamageParts(
-      parts,
-      resolveActorStats(entity),
-      entity,
-      {
-        scale: multiplier,
-        damageDealt,
-        rollFormula: (formula) => {
-          const roll = diceRollerStore.parseAndRoll(formula);
+    const segments = planEffectDamage(parts, entity, { damageDealt });
 
-          return {
-            total: roll.total,
-            values: roll.dice.flatMap((group) => group.values),
-          };
-        },
-      },
+    const rolls = await Promise.all(
+      segments.map((segment) => rollOnServer(segment.formula)),
+    );
+
+    const rolled = settleEffectDamage(
+      segments,
+      rolls.map((roll) => ({
+        total: roll.total,
+        values: roll.dice.flatMap((group) => group.values),
+      })),
+      resolveActorStats(entity),
+      multiplier,
     );
 
     return {
       damage: rolled.total,
       outcome: rolled.outcome,
-      lines: rolled.lines.map((line) => ({
+      lines: rolled.lines.map((line, lineIndex) => ({
         typeLabel: getPartKindLabel({
           isHealing: false,
           type: line.type,
@@ -407,6 +405,7 @@ export function useTargetEffectResolution() {
         values: line.values,
         applied: line.applied,
         outcome: line.outcome,
+        ...pickServerRollIds([rolls[lineIndex]]),
       })),
     };
   }
@@ -442,17 +441,19 @@ export function useTargetEffectResolution() {
 
   /**
    * Спасброски эффектов со своим `applySave`, брошенные сразу, без окна. Для
-   * синхронного пути (снаряды): там, где спасбросок самого заклинания тоже
+   * пути без окон (снаряды): там, где спасбросок самого заклинания тоже
    * бросается автоматически.
    *
    * @param input - заклинание, цель, Сл источника, кастер
    * @returns спасброски по эффектам
    */
-  function rollEffectSaves(input: TargetEffectsInput): EffectSaveResults {
+  async function rollEffectSaves(
+    input: TargetEffectsInput,
+  ): Promise<EffectSaveResults> {
     const results = new Map<string, SavingThrowResult>();
 
     for (const { effectIds, target } of listEffectSaveRolls(input)) {
-      const saveResult = rollSavingThrow(target);
+      const saveResult = await rollSavingThrow(target);
 
       effectIds.forEach((effectId) => results.set(effectId, saveResult));
     }
@@ -473,11 +474,11 @@ export function useTargetEffectResolution() {
    * @param effectSaves - спасброски эффектов со своим `applySave`
    * @returns эффекты для наложения, доп. урон и строки для чата
    */
-  function collectTargetEffects(
+  async function collectTargetEffects(
     input: TargetEffectsInput,
     landingSave: SavingThrowResult | undefined,
     effectSaves: EffectSaveResults,
-  ): TargetEffectsResult {
+  ): Promise<TargetEffectsResult> {
     const { spell, entity, spellSaveDC, casterId } = input;
 
     // Приземление: атака/авто (saveType 'none') доходят сюда только попавшими;
@@ -541,7 +542,7 @@ export function useTargetEffectResolution() {
         && effect.damageParts.length > 0
         && application.damageMultiplier > 0
       ) {
-        const rolled = rollEffectDamage(
+        const rolled = await rollEffectDamage(
           entity,
           effect.damageParts,
           application.damageMultiplier,

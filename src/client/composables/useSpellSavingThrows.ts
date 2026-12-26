@@ -23,7 +23,6 @@ import type { ActorSaveInfo } from './spellResolutionShared';
 
 import { getRollRequestService } from '@/core/api/rollRequestService';
 import { useChatStore } from '@/stores/chatStore';
-import { useDiceRollerStore } from '@/stores/diceRollerStore';
 import { useWorldStore } from '@/stores/worldStore';
 import { getEntityOwnerIds, isNeutralRollAnswer } from '@vtt/shared';
 import {
@@ -55,12 +54,14 @@ import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
 import { openDiceRollWindow } from './diceRollWindow';
 import { isGameMasterUser } from './gmApprovalRequest';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
+import { readRollVisibility, withRollVisibility } from './rollVisibility';
 import { offerSaveOverride } from './saveOverrideOffer';
 import {
   formatSaveMissLine,
   resolveSaveRequestOutcomeStep,
 } from './saveRequestMiss';
 import { resolveSaveWindowCloseMeaning } from './saveWindowClose';
+import { rollOnServer } from './serverRolls';
 import {
   determineRollMode,
   formatForcedSaveLine,
@@ -462,7 +463,6 @@ function readSavingThrowAnswer(
  * он, иначе по запросу мастеру.
  */
 export function useSpellSavingThrows() {
-  const diceRollerStore = useDiceRollerStore();
   const chatStore = useChatStore();
   const worldStore = useWorldStore();
 
@@ -551,13 +551,18 @@ export function useSpellSavingThrows() {
   }
 
   /**
-   * Бросает спасбросок за цель автоматически и пишет бросок в чат.
+   * Бросает спасбросок за цель автоматически и пишет бросок в чат. Видимость
+   * броска — та, что была при вызове: кубики бросает сервер, и за это время
+   * переключатели чата могли вернуться на место.
    *
    * @param target - цель спасброска
    * @returns результат спасброска
    */
-  function rollSavingThrow(target: SavingThrowTarget): SavingThrowResult {
+  async function rollSavingThrow(
+    target: SavingThrowTarget,
+  ): Promise<SavingThrowResult> {
     const info = resolveTargetSaveInfo(target);
+    const visibility = readRollVisibility(chatStore);
 
     if (info.autoFail) {
       return {
@@ -569,7 +574,7 @@ export function useSpellSavingThrows() {
     }
 
     const formula = buildSavingThrowFormula(info);
-    const rollData = diceRollerStore.parseAndRoll(formula);
+    const rollData = await rollOnServer(formula, formatTargetRollLabel(target));
     const total = rollData.total;
 
     const result = buildSavingThrowResult(
@@ -585,7 +590,9 @@ export function useSpellSavingThrows() {
         : SAVING_THROW_ROLL_LABELS.failureSuffix
     }`;
 
-    chatStore.sendMessage(formula, 'roll', rollData);
+    withRollVisibility(chatStore, visibility, () =>
+      chatStore.sendMessage(formula, 'roll', rollData),
+    );
 
     return result;
   }
@@ -642,7 +649,7 @@ export function useSpellSavingThrows() {
     target: SavingThrowTarget,
   ): Promise<SavingThrowResult | null> {
     const result = resolveAutoSaves(target.entity)
-      ? rollSavingThrow(target)
+      ? await rollSavingThrow(target)
       : await requestManualSavingThrow(target);
 
     // Провал можно превратить в успех («Легендарное сопротивление») — до того,
@@ -844,7 +851,20 @@ export function useSpellSavingThrows() {
           )
         : null;
 
-    for (const target of [...autoTargets, ...manualTargets]) {
+    // Авто-броски уходят на сервер одной просьбой; вопросы о «Легендарном
+    // сопротивлении» после них — по одному
+    const autoResults = await Promise.all(
+      autoTargets.map((target) => rollSavingThrow(target)),
+    );
+
+    for (const [index, target] of autoTargets.entries()) {
+      results.set(
+        target.entity.id,
+        await offerSaveOverride(target, autoResults[index]),
+      );
+    }
+
+    for (const target of manualTargets) {
       results.set(target.entity.id, await resolveSavingThrowLocally(target));
     }
 

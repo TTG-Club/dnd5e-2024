@@ -903,7 +903,7 @@ describe('захват и толчок: эффект на цель', () => {
       activeEffects: [effect],
     });
 
-    const { effects } = collectTargetEffects(
+    const { effects } = await collectTargetEffects(
       {
         spell,
         entity: createCreature(),
@@ -3264,9 +3264,8 @@ async function rollAttackCard(windowProps) {
     appliedCover: { value: undefined },
     buildAttackFormula: engine.buildAttackFormula,
     performTwoStageAttack: engine.performTwoStageAttack,
+    createRollReplay: engine.createRollReplay,
     isKnownAttackHit: engine.isKnownAttackHit,
-    resolveAttackRollTarget: () => ({ actorId: null }),
-    diceRollerStore: { parseAndRoll: rollD20 },
     chatStore: {
       sendMessage: (_formula, _type, rollData) => {
         cards.push(rollData.block);
@@ -3290,7 +3289,21 @@ async function rollAttackCard(windowProps) {
     modalPorts,
   );
 
-  performPartsAttackRoll(30, [], [], undefined);
+  const params = {
+    attackFormula: engine.buildAttackFormula(0, 'normal', []),
+    attackModifier: 0,
+    targetAc: 30,
+    weaponName: windowProps.rollLabel,
+    targetActorId: null,
+    attackKind: windowProps.incomingAttackType,
+    ...modalPorts.attackChatIcon.value,
+  };
+
+  const rolls = await engine.rollTwoStageAttack(params, (formula) =>
+    Promise.resolve(rollD20(formula)),
+  );
+
+  performPartsAttackRoll({ params, rolls }, [], undefined);
 
   return cards[0];
 }

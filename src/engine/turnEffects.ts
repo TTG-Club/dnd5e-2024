@@ -41,6 +41,7 @@ import type { SaveSourceTraits } from './saveSourceTraits.js';
 import type { ForcedSaveOutcome } from './savingThrowRequest.js';
 import type { SaveCoverResolver, SceneCover } from './sceneCover.js';
 import type { SceneSight } from './sceneSight.js';
+import type { ResolvedDamagePartInput } from './spellUtils.js';
 import type { TriggerEventData } from './triggerConditions.js';
 import type { AbilityType, DamagePart } from './types.js';
 
@@ -1506,6 +1507,70 @@ function bindRecipientTokens(
   };
 }
 
+/** Что бросить из урона эффекта и чего бросок не понял */
+type EffectDamagePlanOptions = Pick<
+  EffectDamageRollOptions,
+  'damageDealt' | 'critical' | 'reportSkipped'
+>;
+
+/**
+ * Какие формулы бросить за урон эффекта: части, которым цель подходит, с
+ * числами получателя и костями крита. Клиент бросает их на сервере и отдаёт
+ * выпавшее в {@link settleEffectDamage}; {@link rollEffectDamageParts} делает
+ * то же одним вызовом.
+ *
+ * @param damageParts - части урона эффекта
+ * @param entity - сущность-цель (нужна для гейтов условных веток)
+ * @param options - нанесён ли урон источником, крит, куда сообщить о
+ *   пропущенном
+ * @returns части с готовыми формулами
+ */
+export function planEffectDamage(
+  damageParts: DamagePart[],
+  entity: DnDSceneEntity,
+  options: EffectDamagePlanOptions = {},
+): ResolvedDamagePartInput[] {
+  const { damageDealt, critical = false, reportSkipped } = options;
+
+  const gated = damageParts.filter(
+    (part) => damageDealt === true || part.requiresDamage !== true,
+  );
+
+  // Число костей выражением (`(2 + 1)к6`) бросок не понимает — считаем заранее.
+  // Тип на выбор, не решённый наложившим (эффект без источника), здесь
+  // спросить некого — он выпадает случайно
+  const damaging = settleDamageTypeChoices(
+    expandDamageParts(
+      gated.map((part) => bindRecipientTokens(part, entity)),
+      undefined,
+      resolveDiceCountExpressions,
+    ),
+  ).filter((segment) => !segment.isHealing);
+
+  if (reportSkipped) {
+    for (const segment of damaging) {
+      if (segment.formula.includes('@')) {
+        reportSkipped(segment.formula);
+      }
+    }
+  }
+
+  return (
+    damaging
+      .filter(
+        (segment) =>
+          !segment.formula.includes('@')
+          && damageReachesTarget(segment, entity),
+      )
+      // Крит удваивает кости уже посчитанного числа: `(1 + 2)к8` — это `6к8`
+      .map((segment) =>
+        critical
+          ? { ...segment, formula: doubleDiceInFormula(segment.formula) }
+          : segment,
+      )
+  );
+}
+
 /**
  * Катает урон нагрузки `DamagePart[]` по частям: кости, доля спасброска, затем
  * защиты цели (по правилам сопротивление применяется после прочих изменений).
@@ -1535,51 +1600,29 @@ export function rollEffectDamageParts(
   entity: DnDSceneEntity,
   options: EffectDamageRollOptions = {},
 ): EffectDamageRoll {
-  const {
-    scale = 1,
-    rollFormula = rollDamageFormula,
-    damageDealt,
-    critical = false,
-    reportSkipped,
-  } = options;
-
-  const gated = damageParts.filter(
-    (part) => damageDealt === true || part.requiresDamage !== true,
-  );
-
-  // Число костей выражением (`(2 + 1)к6`) бросок не понимает — считаем заранее.
-  // Тип на выбор, не решённый наложившим (эффект без источника), здесь
-  // спросить некого — он выпадает случайно
-  const damaging = settleDamageTypeChoices(
-    expandDamageParts(
-      gated.map((part) => bindRecipientTokens(part, entity)),
-      undefined,
-      resolveDiceCountExpressions,
-    ),
-  ).filter((segment) => !segment.isHealing);
-
-  if (reportSkipped) {
-    for (const segment of damaging) {
-      if (segment.formula.includes('@')) {
-        reportSkipped(segment.formula);
-      }
-    }
-  }
-
-  const segments = damaging
-    .filter(
-      (segment) =>
-        !segment.formula.includes('@') && damageReachesTarget(segment, entity),
-    )
-    // Крит удваивает кости уже посчитанного числа: `(1 + 2)к8` — это `6к8`
-    .map((segment) =>
-      critical
-        ? { ...segment, formula: doubleDiceInFormula(segment.formula) }
-        : segment,
-    );
-
+  const { scale = 1, rollFormula = rollDamageFormula } = options;
+  const segments = planEffectDamage(damageParts, entity, options);
   const rolls = segments.map((segment) => rollFormula(segment.formula));
 
+  return settleEffectDamage(segments, rolls, stats, scale);
+}
+
+/**
+ * Урон эффекта по уже брошенным формулам: доля спасброска от суммы частей,
+ * затем защиты цели по типу.
+ *
+ * @param segments - части из {@link planEffectDamage}
+ * @param rolls - что выпало по каждой, в том же порядке
+ * @param stats - resolved-статы цели (нужны защиты от урона)
+ * @param scale - доля урона по исходу спасброска
+ * @returns урон по частям
+ */
+export function settleEffectDamage(
+  segments: readonly ResolvedDamagePartInput[],
+  rolls: ReadonlyArray<ReturnType<DamageFormulaRoller>>,
+  stats: ResolvedActorStats,
+  scale = 1,
+): EffectDamageRoll {
   const scaledTotals = scaleDamageTotals(
     rolls.map((rolled) => Math.max(0, rolled.total)),
     scale,

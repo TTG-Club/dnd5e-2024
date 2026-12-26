@@ -6,12 +6,11 @@
     ShortRestHitDiceResult,
   } from '@vtt/shared/system/dnd.js';
 
-  import { computed, reactive, watch } from 'vue';
+  import { computed, reactive, ref, watch } from 'vue';
 
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { Z_INDEX } from '@/shared_ui/consts';
   import { useChatStore } from '@/stores/chatStore';
-  import { useDiceRollerStore } from '@/stores/diceRollerStore';
   import {
     formatHitDiceRollTerm,
     getHitDiceGroups,
@@ -21,6 +20,7 @@
     spendHitDice,
   } from '@vtt/shared/system/dnd.js';
 
+  import { rollOnServer, runRollAction } from '../../composables/serverRolls';
   import {
     DICE_ROLL_LABELS,
     HIT_DIE_LETTER,
@@ -64,7 +64,6 @@
     'apply': [result: ShortRestHitDiceResult];
   }>();
 
-  const diceRollerStore = useDiceRollerStore();
   const chatStore = useChatStore();
 
   const isOpen = computed({
@@ -177,14 +176,18 @@
    * Бросает выбранные кости хитов, лечит актора, пишет результат в чат и
    * завершает короткий отдых (восстановление ресурсов делается выше по дереву).
    */
-  function finishRest() {
+  async function finishRest(): Promise<void> {
+    // Кости — до чтения хитов: пока сервер бросает, они могли измениться
+    const rollData =
+      totalPending.value > 0 && rollFormula.value
+        ? await rollOnServer(rollFormula.value, REST_LABELS.short)
+        : null;
+
     let updatedClasses: ActorClassEntry[] = props.classes;
     let updatedManualHitDice: ManualHitDieGroup[] = props.manualHitDice;
     let newCurrent = props.currentHitPoints;
 
-    if (totalPending.value > 0 && rollFormula.value) {
-      const rollData = diceRollerStore.parseAndRoll(rollFormula.value);
-
+    if (rollData) {
       // «1 и 2 считаются как 3»: роллер приложения этого правила не знает —
       // сумма поправляется по выпавшим значениям
       const lowBonus = props.hitDiceRules.lowAsThree
@@ -202,7 +205,7 @@
         newCurrent - props.currentHitPoints
       }${SHORT_REST_LABELS.rollTitleSuffix}`;
 
-      chatStore.sendMessage(rollFormula.value, 'roll', rollData);
+      chatStore.sendMessage(rollData.formula, 'roll', rollData);
 
       // «Первая кость после отдыха не тратится»: одна из костей этого отдыха
       // даёт лечение, но не списывается
@@ -232,6 +235,27 @@
     });
 
     isOpen.value = false;
+  }
+
+  /** Сервер ещё бросает: второй щелчок потратил бы кости дважды */
+  const isRolling = ref(false);
+
+  /**
+   * Щелчок по кнопке отдыха. Сервер отказал в кубиках — окно остаётся
+   * открытым, кости не потрачены.
+   */
+  function handleFinish(): void {
+    if (isRolling.value) {
+      return;
+    }
+
+    isRolling.value = true;
+
+    runRollAction(
+      finishRest().finally(() => {
+        isRolling.value = false;
+      }),
+    );
   }
 </script>
 
@@ -363,7 +387,8 @@
           <UButton
             color="primary"
             size="md"
-            @click.left.exact.prevent="finishRest"
+            :loading="isRolling"
+            @click.left.exact.prevent="handleFinish"
           >
             <UIcon
               name="tabler:campfire"

@@ -101,6 +101,7 @@ import {
   buildRollBonusEvaluator,
   collectProjectileRollBonuses,
 } from './rollBonusEvaluator';
+import { runRollAction } from './serverRolls';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import {
   afterSpellCast,
@@ -984,23 +985,25 @@ function applyCreatureSpellProjectiles(
         return;
       }
 
-      useSpellResolution().resolveSpellDamage(
-        {
-          spell,
-          damageTotal: 0,
-          spellSaveDC: input.casterSource.saveDc,
-          actors,
-          socket,
-          casterId: input.creatureId,
-          attack: projectileAttack?.attack,
-        },
-        {
-          hasProjectiles: true,
-          resolvedDamageFormula: input.projectileFormula,
-          scene: useWorldStore().currentScene,
-          bonusDamageParts,
-          ...(projectileAttack ? { projectileAttack } : {}),
-        },
+      runRollAction(
+        useSpellResolution().resolveSpellDamage(
+          {
+            spell,
+            damageTotal: 0,
+            spellSaveDC: input.casterSource.saveDc,
+            actors,
+            socket,
+            casterId: input.creatureId,
+            attack: projectileAttack?.attack,
+          },
+          {
+            hasProjectiles: true,
+            resolvedDamageFormula: input.projectileFormula,
+            scene: useWorldStore().currentScene,
+            bonusDamageParts,
+            ...(projectileAttack ? { projectileAttack } : {}),
+          },
+        ),
       );
     },
   );

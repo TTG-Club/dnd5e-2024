@@ -492,7 +492,8 @@ describe('фиксация: разовое срабатывание при вх�
       {
         isDndSceneEntity: () => true,
         resolveActorStats: engine.resolveActorStats,
-        rollEffectDamageParts: engine.rollEffectDamageParts,
+        planEffectDamage: engine.planEffectDamage,
+        settleEffectDamage: engine.settleEffectDamage,
         getPartKindLabel: () => '',
         diceRollerStore: {
           parseAndRoll: (formula) => ({ total: Number(formula), dice: [] }),
@@ -500,7 +501,7 @@ describe('фиксация: разовое срабатывание при вх�
       },
     );
 
-    const clientRoll = rollClientEffectDamage(
+    const clientRoll = await rollClientEffectDamage(
       woundedHero(),
       venom.damageParts,
       0.5,

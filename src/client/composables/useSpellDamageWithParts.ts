@@ -74,6 +74,7 @@ import {
   buildSpeakerChatOptions,
 } from './damageChatMessage';
 import { changeEntityCombatState } from './entityCombatWrite';
+import { pickServerRollIds } from './serverRolls';
 import {
   buildSaveDamageDefense,
   createSpellSaveCover,
@@ -1381,6 +1382,12 @@ export function useSpellDamageWithParts() {
           detailedBlocks,
         );
 
+    // Кости частей и урона эффектов: по ним сервер узнаёт в карточке свои
+    const serverRollIds = pickServerRollIds([
+      ...parts,
+      ...[...effectDamageByEntity.values()].flat(),
+    ]);
+
     const chatOptions = dealsDamage
       ? buildCombatChatOptions(context.casterId, standaloneBlocks)
       : {
@@ -1396,15 +1403,21 @@ export function useSpellDamageWithParts() {
         summary,
         'text',
         undefined,
-        dealsDamage
-          ? buildAttackDamageChatOptions(buildDamageRecord(), detailedBlocks)
-          : { blocks: detailedBlocks },
+        {
+          ...(dealsDamage
+            ? buildAttackDamageChatOptions(buildDamageRecord(), detailedBlocks)
+            : { blocks: detailedBlocks }),
+          ...serverRollIds,
+        },
       )
     ) {
       return;
     }
 
-    chatStore.sendMessage(summary, 'text', undefined, undefined, chatOptions);
+    chatStore.sendMessage(summary, 'text', undefined, undefined, {
+      ...chatOptions,
+      ...serverRollIds,
+    });
   }
 
   return {

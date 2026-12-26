@@ -5,12 +5,17 @@
 
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { Z_INDEX } from '@/shared_ui/consts';
-  import { useDiceRollerStore } from '@/stores/diceRollerStore';
+  import { useChatStore } from '@/stores/chatStore';
   import {
     collectItemChargeRolls,
     summarizeActorLongRest,
   } from '@vtt/shared/system/dnd.js';
 
+  import {
+    pickServerRollIds,
+    rollOnServer,
+    runRollAction,
+  } from '../../composables/serverRolls';
   import {
     ACTOR_LEFT_PANEL_LABELS,
     LONG_REST_LABELS,
@@ -31,7 +36,7 @@
     'apply': [options: LongRestOptions];
   }>();
 
-  const diceRollerStore = useDiceRollerStore();
+  const chatStore = useChatStore();
 
   const isOpen = computed({
     get: () => props.open,
@@ -76,33 +81,76 @@
     },
   );
 
+  /** Сервер ещё бросает: второй щелчок завершил бы отдых дважды */
+  const isRolling = ref(false);
+
   /**
-   * Бросает формулы возврата зарядов («1к6+4») у предметов, которые их задают.
-   * Кости бросает клиент, движок отдыха получает уже готовые числа — так же,
+   * Бросает формулы возврата зарядов («1к6+4») у предметов, которые их задают,
+   * и пишет выпавшее в чат. Движок отдыха получает уже готовые числа — так же,
    * как это сделано с костями хитов короткого отдыха.
    *
    * @returns выпавшие числа по id предмета
    */
-  function rollItemCharges(): Record<string, number> {
-    const rolls: Record<string, number> = {};
+  async function rollItemCharges(): Promise<Record<string, number>> {
+    const entries = collectItemChargeRolls(props.actor, 'long');
 
-    for (const entry of collectItemChargeRolls(props.actor, 'long')) {
-      rolls[entry.id] = Math.max(
-        0,
-        diceRollerStore.parseAndRoll(entry.formula).total,
-      );
+    if (entries.length === 0) {
+      return {};
     }
 
-    return rolls;
+    const rolls = await Promise.all(
+      entries.map((entry) => rollOnServer(entry.formula, REST_LABELS.long)),
+    );
+
+    const lines = entries.map(
+      (entry, index) =>
+        `${entry.name} ${entry.formula} = ${rolls[index].total}`,
+    );
+
+    chatStore.sendMessage(
+      `${LONG_REST_LABELS.itemChargesRolled}${lines.join(LONG_REST_LABELS.itemChargesSeparator)}`,
+      'text',
+      undefined,
+      undefined,
+      { speakerEntityId: props.actor.id, ...pickServerRollIds(rolls) },
+    );
+
+    return Object.fromEntries(
+      entries.map((entry, index) => [
+        entry.id,
+        Math.max(0, rolls[index].total),
+      ]),
+    );
   }
 
-  function finishRest() {
-    emit('apply', {
-      recoverAllHitDice: recoverAllHitDice.value,
-      itemChargeRolls: rollItemCharges(),
-    });
+  /**
+   * Завершает отдых. Сервер отказал в кубиках — окно остаётся открытым, и
+   * отдых можно завершить ещё раз.
+   */
+  async function finishRest(): Promise<void> {
+    if (isRolling.value) {
+      return;
+    }
 
-    isOpen.value = false;
+    isRolling.value = true;
+
+    try {
+      const itemChargeRolls = await rollItemCharges();
+
+      emit('apply', {
+        recoverAllHitDice: recoverAllHitDice.value,
+        itemChargeRolls,
+      });
+
+      isOpen.value = false;
+    } finally {
+      isRolling.value = false;
+    }
+  }
+
+  /** Щелчок по кнопке отдыха: отказ сервера показан уведомлением */
+  function handleFinish(): void {
+    runRollAction(finishRest());
   }
 </script>
 
@@ -302,7 +350,8 @@
           <UButton
             color="primary"
             size="md"
-            @click.left.exact.prevent="finishRest"
+            :loading="isRolling"
+            @click.left.exact.prevent="handleFinish"
           >
             <UIcon
               name="tabler:moon"

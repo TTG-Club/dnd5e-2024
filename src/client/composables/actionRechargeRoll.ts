@@ -23,7 +23,6 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import { useChatStore } from '@/stores/chatStore';
-import { useDiceRollerStore } from '@/stores/diceRollerStore';
 import { useWorldStore } from '@/stores/worldStore';
 import { getEntityOwnerIds, isEntityOwner } from '@vtt/shared';
 import {
@@ -42,6 +41,7 @@ import {
   hasPlayerOwner,
   isGameMasterUser,
 } from './gmApprovalRequest';
+import { rollOnServer, runRollAction } from './serverRolls';
 
 /** Шаг очереди автоматического броска между адресатами, мс */
 const AUTO_ROLL_QUEUE_STEP_MS = 1500;
@@ -129,11 +129,14 @@ export function openActionRechargeModal(
  * @param payload - нагрузка запроса
  * @returns ответ инициатору
  */
-export function rollActionRecharge(
+export async function rollActionRecharge(
   entity: DnDSceneEntity,
   payload: ActionRechargeRequestPayload,
-): ActionRechargeAnswer {
-  const rollData = useDiceRollerStore().parseAndRoll(RECHARGE_ROLL_FORMULA);
+): Promise<ActionRechargeAnswer> {
+  const rollData = await rollOnServer(
+    RECHARGE_ROLL_FORMULA,
+    payload.actionName,
+  );
 
   const outcome = formatRechargeOutcome(
     entity.name,
@@ -202,7 +205,11 @@ export function answerActionRechargeInTurn(
   setTimeout(
     () => {
       if (!isCancelled) {
-        reply.answer(rollActionRecharge(entity, payload));
+        runRollAction(
+          rollActionRecharge(entity, payload).then((answer) => {
+            reply.answer(answer);
+          }),
+        );
       }
     },
     resolveAutoRollQueuePlace(entity) * AUTO_ROLL_QUEUE_STEP_MS,

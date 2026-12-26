@@ -26,7 +26,8 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
     // Числа наложившего в фикстуре уже подставлены
     bindTargetEffectsToCaster: (effects) => [...effects],
     // У фикстур нет урона при наложении — бросать нечего
-    rollEffectDamage: () => ({ damage: 0, outcome: 'normal', lines: [] }),
+    rollEffectDamage: () =>
+      Promise.resolve({ damage: 0, outcome: 'normal', lines: [] }),
     stampEffectOnApply: (effect) => effect,
     // Сцены у фикстур нет — укрываться не за чем
     createSpellSaveCover: () => () => undefined,

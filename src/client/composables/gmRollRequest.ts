@@ -135,7 +135,7 @@ function resolveCheckLocally(
   payload: AbilityCheckRequestPayload,
 ): Promise<SavingThrowResult | null> {
   if (isCreatureEntity(entity)) {
-    return Promise.resolve(rollRequestedCheck(entity, payload));
+    return rollRequestedCheck(entity, payload);
   }
 
   return new Promise((resolve) => {

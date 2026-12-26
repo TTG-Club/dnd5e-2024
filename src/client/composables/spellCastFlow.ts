@@ -122,6 +122,7 @@ import {
   buildRollBonusEvaluator,
   collectProjectileRollBonuses,
 } from './rollBonusEvaluator';
+import { runRollAction } from './serverRolls';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import {
   afterSpellCast,
@@ -1193,10 +1194,11 @@ export function settleSpellRoll(
     }
 
     // Спасброски, автопопадание, снаряды — разбор оркестратором. Эффекты на
-    // цель без урона тоже его требуют: спасбросок и наложение при провале
+    // цель без урона тоже его требуют: спасбросок и наложение при провале.
+    // Снаряды бросает сам разбор, итога окна у них нет
     if (
       plan.needsTargetResolution
-      && (damageTotal > 0 || plan.hasTargetEffects)
+      && (damageTotal > 0 || session.hasProjectiles || plan.hasTargetEffects)
     ) {
       resolveSpellTargets(session, damageTotal, template, {
         chosenDamageType,
@@ -1292,25 +1294,27 @@ function resolveSpellTargets(
       )
     : undefined;
 
-  useSpellResolution().resolveSpellDamage(
-    {
-      spell,
-      damageTotal,
-      spellSaveDC: targetEffectsSourceOf(session).spellSaveDC,
-      actors,
-      socket,
-      overrideDamageType: chosenDamageType,
-      casterId: session.port.casterId,
-      attack,
-    },
-    {
-      hasProjectiles: session.hasProjectiles,
-      resolvedDamageFormula: session.resolvedDamageFormula,
-      scene: useWorldStore().currentScene,
-      cachedTemplate: template,
-      bonusDamageParts: projectileBonusParts,
-      targetEntities,
-    },
+  runRollAction(
+    useSpellResolution().resolveSpellDamage(
+      {
+        spell,
+        damageTotal,
+        spellSaveDC: targetEffectsSourceOf(session).spellSaveDC,
+        actors,
+        socket,
+        overrideDamageType: chosenDamageType,
+        casterId: session.port.casterId,
+        attack,
+      },
+      {
+        hasProjectiles: session.hasProjectiles,
+        resolvedDamageFormula: session.resolvedDamageFormula,
+        scene: useWorldStore().currentScene,
+        cachedTemplate: template,
+        bonusDamageParts: projectileBonusParts,
+        targetEntities,
+      },
+    ),
   );
 }
 
@@ -1439,29 +1443,31 @@ export function settleSpellProjectileAttack(
       return;
     }
 
-    useSpellResolution().resolveSpellDamage(
-      {
-        spell,
-        damageTotal: 0,
-        spellSaveDC: targetEffectsSourceOf(session).spellSaveDC,
-        actors,
-        socket,
-        casterId: session.port.casterId,
-        attack: rollContext.attack,
-      },
-      {
-        hasProjectiles: true,
-        resolvedDamageFormula: session.resolvedDamageFormula,
-        scene: useWorldStore().currentScene,
-        projectileAttack: {
-          attackModifier: rollContext.attackModifier,
-          rollMode: rollContext.rollMode,
-          bonusDiceFormulasByTarget: rollContext.bonusDiceFormulasByTarget,
-          coverChoice: rollContext.coverChoice,
-          attackType,
+    runRollAction(
+      useSpellResolution().resolveSpellDamage(
+        {
+          spell,
+          damageTotal: 0,
+          spellSaveDC: targetEffectsSourceOf(session).spellSaveDC,
+          actors,
+          socket,
+          casterId: session.port.casterId,
+          attack: rollContext.attack,
         },
-        bonusDamageParts: projectileBonusParts,
-      },
+        {
+          hasProjectiles: true,
+          resolvedDamageFormula: session.resolvedDamageFormula,
+          scene: useWorldStore().currentScene,
+          projectileAttack: {
+            attackModifier: rollContext.attackModifier,
+            rollMode: rollContext.rollMode,
+            bonusDiceFormulasByTarget: rollContext.bonusDiceFormulasByTarget,
+            coverChoice: rollContext.coverChoice,
+            attackType,
+          },
+          bonusDamageParts: projectileBonusParts,
+        },
+      ),
     );
   });
 }

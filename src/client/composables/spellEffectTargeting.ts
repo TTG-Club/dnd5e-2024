@@ -32,6 +32,7 @@ import {
 import { refuseAction } from './actionRefusal';
 import { listAttackResolutionEntities } from './attackRollSnapshot';
 import { changeEntityCombatState } from './entityCombatWrite';
+import { runRollAction } from './serverRolls';
 import { resolveSpellCastId, resolveSpellCastLevel } from './spellCasts';
 import {
   getTargetSpellEffects,
@@ -761,21 +762,23 @@ export function settleNoRollSpellTargets(
     return;
   }
 
-  useSpellResolution().resolveSpellDamage(
-    {
-      spell,
-      damageTotal: 0,
-      spellSaveDC: source.spellSaveDC,
-      actors,
-      socket,
-      casterId: source.casterId,
-    },
-    {
-      hasProjectiles: false,
-      resolvedDamageFormula: '',
-      scene: useWorldStore().currentScene,
-      cachedTemplate: options.template ?? null,
-      targetEntities,
-    },
+  runRollAction(
+    useSpellResolution().resolveSpellDamage(
+      {
+        spell,
+        damageTotal: 0,
+        spellSaveDC: source.spellSaveDC,
+        actors,
+        socket,
+        casterId: source.casterId,
+      },
+      {
+        hasProjectiles: false,
+        resolvedDamageFormula: '',
+        scene: useWorldStore().currentScene,
+        cachedTemplate: options.template ?? null,
+        targetEntities,
+      },
+    ),
   );
 }

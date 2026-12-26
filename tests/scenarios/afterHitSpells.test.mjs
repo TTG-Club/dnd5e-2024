@@ -657,7 +657,8 @@ async function rollCastWindow(env, level) {
     toRollerFormula: engine.toRollerFormula,
     raiseDiceToMinimum: engine.raiseDiceToMinimum,
     rerollLowDice: engine.rerollLowDice,
-    rollSingleDie: () => 1,
+    createRollReplay: engine.createRollReplay,
+    chatStore: { isPrivateRoll: false, isGmOnlyRoll: false },
     buildDiceNote: () => ({}),
     rollOnRollParts: { value: props.onRollParts },
   };
@@ -665,6 +666,12 @@ async function rollCastWindow(env, level) {
   modalPorts.resolvePartRollFormula = await loadHandler(
     MODAL_PATH,
     'resolvePartRollFormula',
+    modalPorts,
+  );
+
+  modalPorts.rerollLowDiceOnServer = await loadHandler(
+    MODAL_PATH,
+    'rerollLowDiceOnServer',
     modalPorts,
   );
 
@@ -683,7 +690,7 @@ async function rollCastWindow(env, level) {
   performPartsRoll(props.damageParts);
 
   // Части катаются по очереди, затем доводится каст и разбираются цели
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 40; i++) {
     await Promise.resolve();
   }
 

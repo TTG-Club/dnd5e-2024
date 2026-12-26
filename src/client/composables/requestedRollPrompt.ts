@@ -58,6 +58,7 @@ import {
   answerWithSaveOverride,
   spendEntitySaveOverride,
 } from './saveOverrideOffer';
+import { runRollAction } from './serverRolls';
 import { useSpellSavingThrows } from './useSpellSavingThrows';
 import { useWorldEntities } from './useWorldEntities';
 
@@ -459,14 +460,16 @@ export function promptRequestedRoll(
   // Запрос без управляющих в сети получают все ведущие: ответил один — у
   // остальных вопрос закрывается, ресурс не тратится
   if (resolveAutoSaves(entity)) {
-    answerWithSaveOverride(
-      target,
-      rollSavingThrow(target),
-      (final) => {
-        reply.answer(final);
-      },
-      reply.onCancelled,
-    );
+    answerWithRolledSave(rollSavingThrow(target), reply, (result) => {
+      answerWithSaveOverride(
+        target,
+        result,
+        (final) => {
+          reply.answer(final);
+        },
+        reply.onCancelled,
+      );
+    });
 
     return true;
   }
@@ -646,6 +649,29 @@ function listBatchSaveCards(batchKey: string): PendingSaveCard[] {
 }
 
 /**
+ * Отвечает инициатору итогом автоматического спасброска. Сервер отказал в
+ * кубиках — отвечает отказом: без ответа действие инициатора ждало бы до конца
+ * срока.
+ *
+ * @param rolling - бросок, который идёт на сервере
+ * @param reply - ответ инициатору
+ * @param onRolled - что сделать с итогом
+ */
+function answerWithRolledSave(
+  rolling: Promise<SavingThrowResult>,
+  reply: RequestedRollReply,
+  onRolled: (result: SavingThrowResult) => void,
+): void {
+  runRollAction(
+    rolling.then(onRolled, (error: unknown) => {
+      reply.answer(SAVING_THROW_DECLINED_ANSWER);
+
+      throw error;
+    }),
+  );
+}
+
+/**
  * Бросает автоматически за все цели ОДНОГО действия, что ещё ждут решения
  * на карточках. Запросы других инициаторов и других действий не трогаются.
  *
@@ -656,7 +682,14 @@ function rollAllPendingSaves(batchKey: string): void {
 
   for (const entry of listBatchSaveCards(batchKey)) {
     closeSaveWindow(entry.request.requestId);
-    entry.settle(() => answerSaveCard(entry, rollSavingThrow(entry.target)));
+
+    entry.settle(() => {
+      answerWithRolledSave(
+        rollSavingThrow(entry.target),
+        entry.reply,
+        (result) => answerSaveCard(entry, result),
+      );
+    });
   }
 }
 

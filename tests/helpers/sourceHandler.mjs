@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { addServerRollPorts } from './serverRollPorts.mjs';
+
 const systemRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 const require = createRequire(join(systemRoot, 'package.json'));
@@ -144,6 +146,9 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
   // Действие существа «спасбросок без урона» идёт мимо окна броска: у фикстур
   // с уроном разбор отвечает «нет» и окно открывается как раньше
   ports.runDamagelessCreatureAction ??= () => false;
+
+  // Кубики бросает сервер: у фикстур за него — роллер теста
+  addServerRollPorts(ports);
 
   // Снимка броска атаки у фикстур нет: сущности разбора — сущности мира
   ports.listAttackResolutionEntities ??= () =>

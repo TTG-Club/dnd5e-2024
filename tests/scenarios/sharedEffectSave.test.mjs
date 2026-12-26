@@ -100,7 +100,7 @@ async function strike(
 
   const saves = await resolution.resolveEffectSaves(input);
 
-  const { effects: landedEffects } = resolution.collectTargetEffects(
+  const { effects: landedEffects } = await resolution.collectTargetEffects(
     input,
     landingSave,
     saves,
@@ -208,7 +208,7 @@ describe('общий спасбросок эффектов', () => {
       },
     });
 
-    const saves = rollEffectSaves({
+    const saves = await rollEffectSaves({
       spell: { saveType: 'none', activeEffects: [POISONED, UNCONSCIOUS] },
       entity: createCreature(),
       spellSaveDC: SAVE_DC,

@@ -590,7 +590,7 @@ describe('снимок броска доходит до разбора на вс
     const modal = readSource('src/client/ui/actor/DiceRollModal.vue');
 
     assert.match(modal, /attack: projectileAttack,/u);
-    assert.match(modal, /rollOnRollParts\.value\?\.\(rolled, attack\);/u);
+    assert.match(modal, /rollOnRollParts\.value\?\.\(rolled, attack\),/u);
 
     assert.match(
       modal,
