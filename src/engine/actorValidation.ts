@@ -17,6 +17,8 @@ import type { BaseActor } from '@vtt/shared';
 
 import type { DnDActor } from './dndEntities.js';
 
+import { z } from 'zod';
+
 import { isRecord } from '@vtt/shared';
 
 import { repairHitPointNumbers } from './calculations.js';
@@ -132,8 +134,14 @@ function resolveHitPointsCeiling(
   }
 }
 
-/** Числа хитов листа: каждое либо число, либо не записано */
-const HIT_POINT_NUMBER_KEYS = ['current', 'max', 'temp'] as const;
+/** Zod-схема хитов листа: каждое поле либо число, либо не записано */
+const HitPointNumbersSchema = z
+  .object({
+    current: z.number().finite(),
+    max: z.number().finite(),
+    temp: z.number().finite(),
+  })
+  .partial();
 
 /**
  * Проверяет, что хиты листа записаны числами. Строка вместо числа прошла бы в
@@ -145,19 +153,7 @@ const HIT_POINT_NUMBER_KEYS = ['current', 'max', 'temp'] as const;
 export function assertHitPointNumbers(actor: Partial<BaseActor>): void {
   const hitPoints = readSystem(actor)?.hitPoints;
 
-  if (hitPoints === undefined) {
-    return;
-  }
-
-  const isValid =
-    isRecord(hitPoints)
-    && HIT_POINT_NUMBER_KEYS.every(
-      (key) =>
-        hitPoints[key] === undefined
-        || readNumber(hitPoints[key]) !== undefined,
-    );
-
-  if (!isValid) {
+  if (!HitPointNumbersSchema.optional().safeParse(hitPoints).success) {
     throw new Error('Хиты персонажа должны быть числами');
   }
 }

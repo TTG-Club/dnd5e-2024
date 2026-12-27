@@ -445,11 +445,11 @@ function buildRestoredRow(
 function revertTargetDeathSaves(
   target: AttackDamageTarget,
 ): DeathSavesState | null {
-  let restored: DeathSavesState | null = null;
-
   if (!target.deathSaves) {
-    return restored;
+    return null;
   }
+
+  let restored: DeathSavesState | null = null;
 
   changeEntitySheet(target.entityId, (current) => {
     // Хиты цели читаются до возврата: запись листа уходит первой
@@ -1312,16 +1312,16 @@ async function changeAttackDamageModes(
       return change.updatedEntity;
     });
 
-    const change = changes[changedCount];
+    const settledChange = changes[changedCount];
 
-    if (change) {
-      writeTargetDeathSaves(target.entityId, change.deathSaves);
+    if (settledChange) {
+      writeTargetDeathSaves(target.entityId, settledChange.deathSaves);
 
       notes.push(
         ...describeShiftedSeries(
           target,
-          change.updatedEntity,
-          change.deathSaves,
+          settledChange.updatedEntity,
+          settledChange.deathSaves,
         ),
       );
     }

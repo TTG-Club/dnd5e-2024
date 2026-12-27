@@ -200,7 +200,7 @@ function receivePatch(entityId, operations) {
 /** Даёт отработать промисам действия */
 function settle() {
   return new Promise((resolve) => {
-    setTimeout(resolve, 5);
+    setTimeout(resolve, 0);
   });
 }
 
@@ -212,7 +212,7 @@ function settle() {
  * @param {object} overrides - остальные поля
  */
 function placeHero(hitPoints = 0, deathSaves = EMPTY_SERIES, overrides = {}) {
-  const hero = withHp(
+  const placed = withHp(
     createActor,
     hitPoints,
     {
@@ -225,10 +225,10 @@ function placeHero(hitPoints = 0, deathSaves = EMPTY_SERIES, overrides = {}) {
     MAX_HP,
   );
 
-  hero.system.deathSaves = { ...deathSaves };
-  host.world.set(HERO_ID, hero);
+  placed.system.deathSaves = { ...deathSaves };
+  host.world.set(HERO_ID, placed);
 
-  return hero;
+  return placed;
 }
 
 const hero = () => host.world.get(HERO_ID);

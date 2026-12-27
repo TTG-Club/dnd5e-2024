@@ -32,6 +32,8 @@ import type {
 } from './effectTriggerUsage.js';
 import type { DefensibleDamageType } from './types.js';
 
+import { z } from 'zod';
+
 import { generateId, isRecord } from '@vtt/shared';
 
 import { ActiveEffectsArraySchema } from './activeEffectTypes.js';
@@ -479,6 +481,14 @@ export function pickCombatState(entity: DnDSceneEntity): DndCombatState {
  */
 export type CombatStateWrite = 'applied' | 'unchanged' | 'invalid';
 
+/** Zod-схема хитов боевого снимка клиента; удары разбираются поштучно */
+const SnapshotHitPointsSchema = z.object({
+  hpCurrent: z.number().finite(),
+  hpTemp: z.number().finite(),
+  hpBase: CombatHitPointsSchema.optional(),
+  damage: z.unknown(),
+});
+
 /**
  * Хиты, которые боевой снимок оставит у сущности сервера, и его удары, как они
  * легли на эти хиты. Сущность не меняется.
@@ -489,23 +499,15 @@ export type CombatStateWrite = 'applied' | 'unchanged' | 'invalid';
  */
 export function resolveSnapshotHitPoints(
   entity: DnDSceneEntity,
-  state: Record<string, unknown>,
+  state: unknown,
 ): SettledHitPoints | null {
-  const { hpCurrent, hpTemp } = state;
+  const parsed = SnapshotHitPointsSchema.safeParse(state);
 
-  if (typeof hpCurrent !== 'number' || !Number.isFinite(hpCurrent)) {
+  if (!parsed.success) {
     return null;
   }
 
-  if (typeof hpTemp !== 'number' || !Number.isFinite(hpTemp)) {
-    return null;
-  }
-
-  const base = CombatHitPointsSchema.optional().safeParse(state.hpBase);
-
-  if (!base.success) {
-    return null;
-  }
+  const { hpCurrent, hpTemp, hpBase, damage } = parsed.data;
 
   return settleSnapshotHitPoints(
     {
@@ -516,15 +518,15 @@ export function resolveSnapshotHitPoints(
     {
       current: Math.trunc(hpCurrent),
       temp: Math.trunc(hpTemp),
-      ...(base.data
+      ...(hpBase
         ? {
             base: {
-              current: Math.trunc(base.data.current),
-              temp: Math.trunc(base.data.temp),
+              current: Math.trunc(hpBase.current),
+              temp: Math.trunc(hpBase.temp),
             },
           }
         : {}),
-      hits: parseDamageHits(state.damage),
+      hits: parseDamageHits(damage),
     },
   );
 }

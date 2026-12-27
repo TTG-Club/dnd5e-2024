@@ -96,6 +96,7 @@
     scaleDamageFormula,
     sumSneakAttackOptionCost,
     uniqueDamageTypeChoices,
+    withFlatFormulaBonus,
   } from '@vtt/shared/system/dnd.js';
 
   import {
@@ -1819,14 +1820,10 @@
         (index === damageIndex ? flatDamageBonus : 0)
         + (index === windowBonusIndex ? windowBonus : 0);
 
-      const formula = scalePartFormula(
-        flatBonus === 0
-          ? part
-          : {
-              ...part,
-              formula: `${part.formula}${flatBonus > 0 ? '+' : ''}${flatBonus}`,
-            },
-      );
+      const formula = scalePartFormula({
+        ...part,
+        formula: withFlatFormulaBonus(part.formula, flatBonus),
+      });
 
       return { ...part, formula };
     });

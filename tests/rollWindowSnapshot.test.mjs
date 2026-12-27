@@ -270,8 +270,8 @@ describe('снимок окна', () => {
 
       for (let index = 0; index < healing.length + 1; index += 1) {
         requests[index]?.answer(15);
-        // Следующий бросок окно просит после ответа на прежний
 
+        // Следующий бросок окно просит после ответа на прежний
         await settle();
       }
 

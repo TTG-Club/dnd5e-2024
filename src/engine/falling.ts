@@ -141,7 +141,7 @@ export interface FallOutcome {
   summary: string;
   /** Урон после защит; без урона — 0 */
   damage: number;
-  /** Как урон лёг на хиты; нет — урона не было */
+  /** Как урон лёг на хиты; нет — урон не бросали */
   landed?: LandedDamage;
   /** Легла ничком */
   prone: boolean;

@@ -768,6 +768,7 @@ function hasSourceTurnWork(
 /**
  * Урон по персонажу на нуле хитов — провалы спасбросков от смерти, а урон не
  * меньше максимума — смерть. Итог добавляется к исходу того, что урон нанесло.
+ * МУТИРУЕТ персонажа.
  *
  * @param entity - сущность с записанным уроном
  * @param hits - урон, как он лёг на хиты
@@ -796,7 +797,8 @@ function withDeathSaves(
 }
 
 /**
- * Другие стороны событий: кому достались действия и что с ними стало.
+ * Другие стороны событий: кому достались действия и что с ними стало. МУТИРУЕТ
+ * их: урон по лежащему на нуле двигает спасброски от смерти.
  *
  * @param events - итог событий
  * @param label - подпись момента в сводке
@@ -835,6 +837,7 @@ function toRelatedTriggerResults(
 /**
  * Итог событий урона или наложения в контракте ядра: сводка и кубики
  * субъекта, ожидания ответа и другие стороны, которым достались действия.
+ * МУТИРУЕТ стороны: урон по лежащему на нуле двигает спасброски от смерти.
  *
  * @param entity - субъект
  * @param events - итог событий
@@ -2282,7 +2285,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.2.26';
+  readonly version = '1.2.27';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3528,9 +3531,7 @@ export class Dnd5eVttSystem implements VttSystem {
     const effectIdsBefore = new Set(effectsBefore.map((effect) => effect.id));
 
     // Удары — как они лягут на хиты сервера: после записи прежних хитов нет
-    const rawHits = isRecord(state)
-      ? (resolveSnapshotHitPoints(entity, state)?.hits ?? [])
-      : [];
+    const rawHits = resolveSnapshotHitPoints(entity, state)?.hits ?? [];
 
     const written = writeCombatState(entity, state);
 

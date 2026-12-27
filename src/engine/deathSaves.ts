@@ -155,6 +155,9 @@ export function readDeathSaves(actor: DnDActor): DeathSavesState {
   };
 }
 
+/** Номер падения из записи персонажа: целое не меньше нуля, мусор — ноль */
+const FallNumberSchema = z.number().int().safe().nonnegative().catch(0);
+
 /**
  * Записанный номер падения персонажа до нуля хитов: нечётный — лежит, чётный —
  * на ногах.
@@ -163,11 +166,7 @@ export function readDeathSaves(actor: DnDActor): DeathSavesState {
  * @returns номер; мусор и нет поля — ноль
  */
 function readFallNumber(actor: DnDActor): number {
-  const { deathSaveFall } = actor.system;
-
-  return Number.isSafeInteger(deathSaveFall)
-    ? Math.max(0, deathSaveFall ?? 0)
-    : 0;
+  return FallNumberSchema.parse(actor.system.deathSaveFall);
 }
 
 /**

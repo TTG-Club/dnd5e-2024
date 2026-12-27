@@ -529,11 +529,11 @@ function shiftDeathSaves(
   }
 
   const current = readDeathSaves(entity);
-  const { deathSaves: previous } = target;
+  const { deathSaves: recordedChange } = target;
 
   const before =
-    wasDown && previous
-      ? withoutHitInSeries(current, previous.before, previous.after)
+    wasDown && recordedChange
+      ? withoutHitInSeries(current, recordedChange.before, recordedChange.after)
       : current;
 
   const maxHp = resolveEntityMaxHp(entity);

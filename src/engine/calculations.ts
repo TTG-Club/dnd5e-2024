@@ -1815,8 +1815,9 @@ function repairAbilityNumbers(abilities: Record<string, unknown>): void {
  * Чинит хиты персонажа, записанные не числом: числовая строка становится
  * числом, нечитаемое значение — запасным. Запись с нечисловыми хитами система
  * отклоняет, и без починки при загрузке такой лист нельзя было бы сохранить.
+ * МУТИРУЕТ запись.
  *
- * @param system - `system` персонажа (мутабельная запись)
+ * @param system - `system` персонажа
  */
 export function repairHitPointNumbers(system: Record<string, unknown>): void {
   if (system.hitPoints === undefined) {

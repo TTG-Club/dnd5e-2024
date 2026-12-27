@@ -215,7 +215,7 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
   ports.buildSpeakerChatOptions ??= (speakerEntityId) =>
     speakerEntityId ? { speakerEntityId } : {};
 
-  // Строка о касте без итога — свои тесты (`silentCast.test.mjs`)
+  // Строка о касте без итога — свои тесты (`castDiceBeforePay.test.mjs`)
   ports.announceSilentCast ??= () => {};
 
   // Костей цены у фикстур нет: суммы ждать не надо
