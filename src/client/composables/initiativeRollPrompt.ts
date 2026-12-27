@@ -61,6 +61,8 @@ export function promptInitiativeRoll(
       // Имя участника: в трекере их много — без него не видно, за кого
       // открыто окно. Окно видит только бросающий, поэтому имя настоящее.
       actorName: entity.name,
+      // Карточку подписывает бросающий, а не тот, чья фишка выделена
+      attackerId: entity.id,
       rollLabel,
       rollButtonText: INITIATIVE_ROLL_LABELS.button,
       modifier,

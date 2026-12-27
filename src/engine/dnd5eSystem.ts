@@ -53,6 +53,7 @@ import type { CoinAmounts, CoinDenomination } from './currencyTransfer.js';
 import type { DndCombatState } from './damageApplication.js';
 import type { DamageHit } from './damageHits.js';
 import type { DamageApplyResult } from './damageUtils.js';
+import type { DeathSaveDamage } from './deathSaves.js';
 import type {
   DeferredEffectOutcome,
   EngineDeferredTrigger,
@@ -116,6 +117,7 @@ import {
   isEffectOrigin,
 } from './activeEffectTypes.js';
 import {
+  assertHitPointNumbers,
   normalizeActorData as normalizeDndActorData,
   validateActorData as validateDndActorData,
 } from './actorValidation.js';
@@ -172,13 +174,10 @@ import {
   getEntityActiveFlags as getEntityActiveFlagsImpl,
   getEntityArmorClass as getEntityArmorClassImpl,
   pickCombatState as pickCombatStateImpl,
+  resolveSnapshotHitPoints,
   writeCombatState,
 } from './damageApplication.js';
-import {
-  clampDamageHits,
-  parseDamageHits,
-  toDamageHits,
-} from './damageHits.js';
+import { clampDamageHits, toDamageHits } from './damageHits.js';
 import { getSpellDamageParts } from './damageParts.js';
 import {
   clearDeathStateAboveZeroHp,
@@ -187,6 +186,7 @@ import {
   isEntityAtZeroHp,
   settleDeathSaveDamage,
   syncDeathSavesWithHp,
+  syncFallNumber,
 } from './deathSaves.js';
 import {
   isCreatureDeadByHitPoints,
@@ -617,7 +617,11 @@ function toSystemDeferredTriggers(
                   damageEventsContext,
                   applied,
                 )
-              : applied;
+              : withDeathSaves(
+                  entity,
+                  toDamageHits(outcome.damageOutcomes),
+                  applied,
+                );
           }
         : null,
     ),
@@ -762,22 +766,49 @@ function hasSourceTurnWork(
 }
 
 /**
- * Итог событий урона или наложения в контракте ядра: сводка и кубики
- * субъекта, ожидания ответа и другие стороны, которым достались действия.
+ * Урон по персонажу на нуле хитов — провалы спасбросков от смерти, а урон не
+ * меньше максимума — смерть. Итог добавляется к исходу того, что урон нанесло.
  *
- * @param entity - субъект
+ * @param entity - сущность с записанным уроном
+ * @param hits - урон, как он лёг на хиты
+ * @param base - исход того, что нанесло урон
+ * @param hpBefore - хиты до урона — для ударов, которые их не называют
+ * @returns общий исход
+ */
+function withDeathSaves(
+  entity: DnDSceneEntity,
+  hits: readonly DeathSaveDamage[],
+  base: SystemDeferredTriggerResult,
+  hpBefore = 0,
+): SystemDeferredTriggerResult {
+  const deathSave = settleDeathSaveDamage(entity, hpBefore, hits);
+
+  return deathSave
+    ? mergeTriggerResults(base, {
+        changed: true,
+        chatSummary: formatDeathSaveSummary(
+          resolvePublicEntityName(entity),
+          deathSave,
+          'damage',
+        ),
+      })
+    : base;
+}
+
+/**
+ * Другие стороны событий: кому достались действия и что с ними стало.
+ *
  * @param events - итог событий
  * @param label - подпись момента в сводке
- * @returns исход для ядра
+ * @returns исходы других сторон для ядра
  */
-function toDamageEventsTriggerResult(
-  entity: DnDSceneEntity,
+function toRelatedTriggerResults(
   events: DamageEventsResult,
-  label: string = DAMAGE_EVENTS_SUMMARY_LABEL,
-): SystemDeferredTriggerResult {
-  const related: SystemRelatedTriggerResult[] = events.related.map(
-    (outcome) => ({
-      entity: outcome.entity,
+  label: string,
+): SystemRelatedTriggerResult[] {
+  return events.related.map((outcome) => ({
+    entity: outcome.entity,
+    ...withDeathSaves(outcome.entity, toDamageHits(outcome.damageOutcomes), {
       changed: outcome.changed,
       chatSummary: appendEffectsSummaryNotes(
         formatEffectsSummary(
@@ -798,9 +829,26 @@ function toDamageEventsTriggerResult(
         outcome.healingOutcomes,
       ),
     }),
-  );
+  }));
+}
 
-  return {
+/**
+ * Итог событий урона или наложения в контракте ядра: сводка и кубики
+ * субъекта, ожидания ответа и другие стороны, которым достались действия.
+ *
+ * @param entity - субъект
+ * @param events - итог событий
+ * @param label - подпись момента в сводке
+ * @returns исход для ядра
+ */
+function toDamageEventsTriggerResult(
+  entity: DnDSceneEntity,
+  events: DamageEventsResult,
+  label: string = DAMAGE_EVENTS_SUMMARY_LABEL,
+): SystemDeferredTriggerResult {
+  const related = toRelatedTriggerResults(events, label);
+
+  return withDeathSaves(entity, toDamageHits(events.damageOutcomes), {
     changed: events.changed,
     chatSummary: appendEffectsSummaryNotes(
       formatEffectsSummary(
@@ -825,7 +873,7 @@ function toDamageEventsTriggerResult(
       formatEntryDeferredSummary(label),
     ),
     ...(related.length > 0 ? { related } : {}),
-  };
+  });
 }
 
 /**
@@ -852,18 +900,7 @@ function withDamageEvents(
   deathSaveHits: readonly DamageHit[] = hits,
 ): SystemDeferredTriggerResult {
   // Урон по лежащему на нуле — провалы спасбросков от смерти
-  const deathSave = settleDeathSaveDamage(entity, hpBefore, deathSaveHits);
-
-  const withDeathSave = deathSave
-    ? mergeTriggerResults(base, {
-        changed: true,
-        chatSummary: formatDeathSaveSummary(
-          resolvePublicEntityName(entity),
-          deathSave,
-          'damage',
-        ),
-      })
-    : base;
+  const withDeathSave = withDeathSaves(entity, deathSaveHits, base, hpBefore);
 
   if (hits.length === 0) {
     return withDeathSave;
@@ -1508,13 +1545,10 @@ function settleEffectActionEvent(
     context,
   );
 
-  const { related } = toDamageEventsTriggerResult(
-    subject,
-    events,
-    SELF_TRIGGER_SUMMARY_LABEL,
-  );
-
-  return [{ entity: subject, ...own }, ...(related ?? [])];
+  return [
+    { entity: subject, ...own },
+    ...toRelatedTriggerResults(events, SELF_TRIGGER_SUMMARY_LABEL),
+  ];
 }
 
 /**
@@ -2248,7 +2282,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.2.25';
+  readonly version = '1.2.26';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -2276,10 +2310,15 @@ export class Dnd5eVttSystem implements VttSystem {
    * Движок такую строку просто не применяет, а здесь она попадает в лог мира —
    * иначе о ней не узнать ниоткуда.
    *
+   * Хиты не числом запись отклоняют: прежние остаются. Старые листы с такими
+   * хитами чинит нормализация при загрузке мира.
+   *
    * @param actor Объект актера для валидации
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   validateActor(actor: BaseActor): void {
+    assertHitPointNumbers(actor);
+
     if (!Array.isArray(actor.activeEffects)) {
       return;
     }
@@ -2795,7 +2834,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
     const removal: SystemDeferredTriggerResult = {
       changed: true,
-      chatSummary: `${entity.name}: ${CAST_ENDED_SUMMARY_PREFIX}${removed.map((effect) => effect.name).join(', ')}`,
+      chatSummary: `${resolvePublicEntityName(entity)}: ${CAST_ENDED_SUMMARY_PREFIX}${removed.map((effect) => effect.name).join(', ')}`,
     };
 
     if (endsQuietly && entity.id !== casterId) {
@@ -3137,18 +3176,23 @@ export class Dnd5eVttSystem implements VttSystem {
     const moved = moveSpend ? { ...settled, changed: true } : settled;
 
     const own = fall
-      ? mergeTriggerResults({ changed: true, chatSummary: fall.summary }, moved)
+      ? mergeTriggerResults(
+          withDeathSaves(
+            entity,
+            fall.landed
+              ? [{ ...fall.landed, amount: fall.damage, critical: false }]
+              : [],
+            { changed: true, chatSummary: fall.summary },
+          ),
+          moved,
+        )
       : moved;
 
     // Действия, отданные другим («урон тому, кто рядом»), уходят в мир
     // другими сторонами — снимок пишет только перемещённая сущность
-    const { related } = toDamageEventsTriggerResult(
-      entity,
-      events,
-      MOVEMENT_SUMMARY_LABEL,
-    );
+    const related = toRelatedTriggerResults(events, MOVEMENT_SUMMARY_LABEL);
 
-    return related && related.length > 0
+    return related.length > 0
       ? { ...own, related: [...(own.related ?? []), ...related] }
       : own;
   }
@@ -3483,6 +3527,11 @@ export class Dnd5eVttSystem implements VttSystem {
 
     const effectIdsBefore = new Set(effectsBefore.map((effect) => effect.id));
 
+    // Удары — как они лягут на хиты сервера: после записи прежних хитов нет
+    const rawHits = isRecord(state)
+      ? (resolveSnapshotHitPoints(entity, state)?.hits ?? [])
+      : [];
+
     const written = writeCombatState(entity, state);
 
     // Причину отказа называем ядру (VTTG 0.9.643): «менять нечего» оно
@@ -3512,8 +3561,6 @@ export class Dnd5eVttSystem implements VttSystem {
       totalBefore
       - resolveEntityCurrentHp(entity)
       - resolveEntityTempHp(entity);
-
-    const rawHits = isRecord(state) ? parseDamageHits(state.damage) : [];
 
     const hits = clampDamageHits(
       rawHits,
@@ -3861,6 +3908,10 @@ export class Dnd5eVttSystem implements VttSystem {
     if (isDndSceneEntity(actor)) {
       syncAutoAppliedConditions(actor);
       clearDeathStateAboveZeroHp(actor);
+
+      if (isDndActor(actor)) {
+        syncFallNumber(actor);
+      }
     }
   }
 

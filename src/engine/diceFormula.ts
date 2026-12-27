@@ -87,6 +87,17 @@ export function formatDiceTerm({ count, sides }: DiceFormulaTerm): string {
   return `${count}${HIT_DICE_FORMULA_LETTER}${sides}`;
 }
 
+/**
+ * Выпавшие кости перед итогом: «[4, 2] = », а у броска без костей — «= »:
+ * «1 + 4 = 5».
+ *
+ * @param values - выпавшие значения
+ * @returns текст между формулой и итогом
+ */
+export function formatDiceBreakdown(values: readonly number[]): string {
+  return values.length > 0 ? `[${values.join(', ')}] = ` : '= ';
+}
+
 /** Кости одной группы броска: грани и выпавшие значения */
 export interface RolledDiceGroup {
   /** Число граней */

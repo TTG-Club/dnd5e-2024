@@ -228,6 +228,58 @@ describe('снимок окна', () => {
     assert.equal(ports.chatStore.isGmOnlyRoll, false, 'переключатель вернулся');
   });
 
+  it.each([
+    [
+      'урон без броска атаки — в первую урон-часть',
+      { hasAttackRoll: false, healing: [true, false, false] },
+      ['1к6', '1к6+5', '1к6'],
+    ],
+    [
+      'лечение — в первую часть',
+      { hasAttackRoll: false, healing: [true, true] },
+      ['1к6+5', '1к6'],
+    ],
+    [
+      'атака — в бросок атаки, урон прежний',
+      { hasAttackRoll: true, healing: [false] },
+      ['1к6'],
+    ],
+  ])(
+    '«Доп. бонус» окна: %s',
+    async (_name, { hasAttackRoll, healing }, expected) => {
+      const applied = [];
+
+      const { performRoll, ports, requests } = await mountWindow({
+        state: {
+          hasAttackRoll: { value: hasAttackRoll },
+          bonusValue: { value: 5 },
+          rollDamageParts: {
+            value: healing.map((isHealing) => ({
+              formula: '1к6',
+              type: 'fire',
+              isHealing,
+            })),
+          },
+        },
+      });
+
+      ports.rollOnRollParts.value = (parts) =>
+        applied.push(...parts.map(({ formula }) => formula));
+
+      const rolling = performRoll();
+
+      for (let index = 0; index < healing.length + 1; index += 1) {
+        requests[index]?.answer(15);
+        // Следующий бросок окно просит после ответа на прежний
+
+        await settle();
+      }
+
+      await rolling;
+      assert.deepEqual(plain(applied), expected);
+    },
+  );
+
   it('скрытую атаку потратило другое окно, пока сервер бросал, — её костей в уроне нет', async () => {
     const shown = [];
 

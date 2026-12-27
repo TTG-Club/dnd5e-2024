@@ -158,7 +158,7 @@ import {
   settleNoRollSpellTargets,
   validateProjectileTargets,
 } from './spellEffectTargeting';
-import { rememberCastRoll } from './spellResolutionShared';
+import { announceSilentCast, rememberCastRoll } from './spellResolutionShared';
 import {
   useBonusDamageParts,
   withFlatDamageBonusPart,
@@ -1683,6 +1683,12 @@ export function settleNoRollSpellCast(
   const template = claimCastTemplate(session);
 
   afterSpellCast(finishSpellCast(session, template), () => {
+    const caster = session.port.readCaster();
+
+    if (caster) {
+      announceSilentCast(session.state.spell, caster, roll.visibility);
+    }
+
     settleNoRollSpellTargets(
       session.state.spell,
       targetEffectsSourceOf(session, roll),

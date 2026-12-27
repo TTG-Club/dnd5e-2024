@@ -128,6 +128,24 @@ describe('getEntityLanguages', () => {
     assert.deepEqual(creatureIds, ['Драконий']);
   });
 
+  it('язык английским ключом — тот же язык справочника', () => {
+    assert.deepEqual(
+      engine.listEntityLanguages({
+        entityType: 'creature',
+        system: { languages: ['common', 'Thieves’ Cant', 'Общий'] },
+      }),
+      [
+        { id: 'Общий', label: 'Общий' },
+        { id: 'Язык воров', label: 'Воровской жаргон' },
+      ],
+    );
+
+    // Лист существа подписывает язык сам
+    assert.equal(engine.getLanguageLabel('common'), 'Общий');
+    assert.equal(engine.getLanguageLabel('thieves'), 'Воровской жаргон');
+    assert.equal(engine.getLanguageLabel('Тайный шифр'), 'Тайный шифр');
+  });
+
   it('на кривой вход — пустой список', () => {
     for (const entity of [
       undefined,

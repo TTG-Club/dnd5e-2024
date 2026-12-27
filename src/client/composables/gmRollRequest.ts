@@ -116,7 +116,7 @@ function buildCheckPayload(
  * Подпись запроса — заголовок уведомления с итогом.
  *
  * @param input - выбор мастера
- * @returns «Спасбросок Ловкость (DC 15)», «Проверка навыка Скрытность (DC 12)»
+ * @returns «Спасбросок Ловкости (Сл 15)», «Проверка навыка Скрытность (Сл 12)»
  */
 function formatRequestTitle(input: GmRollRequestInput): string {
   return input.kind === 'save'

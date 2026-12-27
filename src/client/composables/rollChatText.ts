@@ -5,6 +5,8 @@
  * @module client/composables/rollChatText
  */
 
+import type { ChatBlock } from '@vtt/shared';
+
 import type { RollVisibilitySwitches } from './rollVisibility';
 import type { ServerRollCarrier } from './serverRolls';
 
@@ -23,23 +25,35 @@ export interface RollTextOptions {
   visibility?: RollVisibilitySwitches;
   /** Броски, чьи числа названы в строке */
   rolls?: Iterable<ServerRollCarrier | undefined>;
+  /** Чьим именем подписана; нет — подпись выберет ядро */
+  speakerEntityId?: string;
+  /** Оформление блоками; нет — текст */
+  blocks?: ChatBlock[];
 }
 
 /**
  * Пишет в чат строку о броске.
  *
  * @param content - текст
- * @param options - видимость и броски строки
+ * @param options - видимость, подпись и броски строки
  */
 export function sendRollText(
   content: string,
   options: RollTextOptions = {},
 ): void {
   const chatStore = useChatStore();
-  const { visibility = readRollVisibility(chatStore), rolls = [] } = options;
+
+  const {
+    visibility = readRollVisibility(chatStore),
+    rolls = [],
+    speakerEntityId,
+    blocks,
+  } = options;
 
   chatStore.sendMessage(content, 'text', undefined, undefined, {
+    ...buildSpeakerChatOptions(speakerEntityId),
     ...buildTextVisibilityOptions(visibility),
+    ...(blocks ? { blocks } : {}),
     ...pickServerRollIds(rolls),
   });
 }

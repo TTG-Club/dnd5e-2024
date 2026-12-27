@@ -71,6 +71,7 @@ import {
 } from './activeEffectTypes.js';
 import { resolveAreaShift } from './areaShift.js';
 import { combineRollMode, D20_SIDES } from './attackUtils.js';
+import { resolvePublicEntityName } from './chatTargets.js';
 import { DEATH_CONDITION_KEY } from './conditionKeys.js';
 import {
   buildConditionActiveEffect,
@@ -190,12 +191,12 @@ import {
 import { triggerRollsDice } from './triggerDice.js';
 import { TRIGGER_ASK_CHAT_NOTES } from './triggerPrompt.js';
 import {
-  applyDamageToEntity,
   applyTurnHealing,
   buildApplySaveSpec,
   buildEffectSavingThrowContext,
   formatSkippedFormulaNote,
   isMagicalEffect,
+  landDamageOutcome,
   resolveEffectMagicCircumstances,
   restartEffectDuration,
   restoreEntityHitPoints,
@@ -1467,7 +1468,7 @@ function formatNotifyNote(
 ): string {
   const address =
     (action.to ?? DEFAULT_NOTIFY_TARGET) === 'subject'
-      ? entity.name
+      ? resolvePublicEntityName(entity)
       : NOTIFY_SOURCE_ADDRESS;
 
   const { roll } = action;
@@ -2964,7 +2965,10 @@ function runTurnTriggerSources(
   }
 
   if (result.damageTotal > 0) {
-    applyDamageToEntity(entity, result.damageTotal);
+    result.damageOutcomes = result.damageOutcomes.map((outcome) =>
+      landDamageOutcome(entity, outcome),
+    );
+
     // Урон мог опустить хиты — спасброски снятия считаются уже по новому
     // состоянию сущности
     savingThrowContext = buildEffectSavingThrowContext(entity, ambientEffects);
@@ -3132,9 +3136,7 @@ export function applyEntryEffect(
     { collectNote: options.collectNote },
   );
 
-  if (rolled) {
-    applyDamageToEntity(entity, rolled.total);
-  }
+  const damageOutcome = rolled && landDamageOutcome(entity, rolled);
 
   const { applied } = applyTriggerEffectActions(entity, source, passed, {
     ambientEffects,
@@ -3142,7 +3144,7 @@ export function applyEntryEffect(
     activeTurnActorId: options.activeTurnActorId,
   });
 
-  return { damageOutcome: rolled, saveOutcome, statusApplied: applied };
+  return { damageOutcome, saveOutcome, statusApplied: applied };
 }
 
 /**
@@ -3606,7 +3608,7 @@ export function settleTriggerOutcome(
   const stats = resolveActorStats(recipient, [...ambientEffects]);
   const passed = save?.passed ?? false;
 
-  const damage = rollTriggerDamage(
+  const rolledDamage = rollTriggerDamage(
     recipient,
     source.effect,
     source.trigger,
@@ -3619,9 +3621,7 @@ export function settleTriggerOutcome(
     },
   );
 
-  if (damage) {
-    applyDamageToEntity(recipient, damage.total);
-  }
+  const damage = rolledDamage && landDamageOutcome(recipient, rolledDamage);
 
   const healing = rollTriggerHealing(
     source.effect,

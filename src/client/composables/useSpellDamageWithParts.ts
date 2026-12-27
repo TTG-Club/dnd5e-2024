@@ -37,9 +37,11 @@ import {
   buildUnappliedDamageValue,
   captureHitConsequences,
   describeDamagePartRoll,
+  describeHitLoss,
   describeSpellSaveSource,
   formatDamageDefenseNote,
   formatDamageDefenseSuffix,
+  formatDiceBreakdown,
   formatDiceFormula,
   formatHpChangeValue,
   getSpellSaveCondition,
@@ -206,8 +208,14 @@ export function useSpellDamageWithParts() {
 
       recordDamageHit(updatedEntity, {
         ...hit,
-        amount: hpBefore + tempBefore - hpAfter - tempAfter,
-        taken: Math.max(0, totalDamage),
+        ...describeHitLoss({
+          hpBefore,
+          tempBefore,
+          hpAfter,
+          tempAfter,
+          tempAbsorbed: hpChange.tempAbsorbed,
+          damage: totalDamage,
+        }),
       });
 
       const appliedEffects: string[] = [];
@@ -1158,8 +1166,7 @@ export function useSpellDamageWithParts() {
       // неё в чате стоял бы полный урон, а хитов снялось бы меньше
       if (part.amount < 0) {
         if (!part.isHealing && contributions && contributions.length > 0) {
-          const rolledValues =
-            part.values.length > 0 ? `[${part.values.join(', ')}] = ` : '';
+          const rolledValues = formatDiceBreakdown(part.values);
 
           messageLines.push(DAMAGE_DEDUCTION_LABELS.header);
 
@@ -1189,8 +1196,7 @@ export function useSpellDamageWithParts() {
 
       const header = `${getPartKindLabel(part)}${formatTargetGateSuffix(part.targetGate, part.targetTypeGate, part.targetStatusGate)}`;
 
-      const diceBreakdown =
-        part.values.length > 0 ? `[${part.values.join(', ')}] = ` : '';
+      const diceBreakdown = formatDiceBreakdown(part.values);
 
       /** Вид части: от него значок строки; название — с оговоркой о цели */
       const rowKind = {
@@ -1323,10 +1329,7 @@ export function useSpellDamageWithParts() {
       }
 
       for (const damageLine of damageLines) {
-        const breakdown =
-          damageLine.values.length > 0
-            ? `[${damageLine.values.join(', ')}] = `
-            : '';
+        const breakdown = formatDiceBreakdown(damageLine.values);
 
         messageLines.push(
           `${damageLine.typeLabel}${SPELL_SUMMARY_LABELS.effectDamageSuffix}`,

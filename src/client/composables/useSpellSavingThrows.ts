@@ -30,6 +30,7 @@ import {
   buildAttackFormula,
   buildForcedSavingThrowResult,
   formatCoverNote,
+  formatSavingThrowName,
   formatSavingThrowRequestTitle,
   getCoverSaveBonus,
   getNaturalD20Roll,
@@ -52,6 +53,7 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
+import { buildSpeakerChatOptions } from './damageChatMessage';
 import { openDiceRollWindow } from './diceRollWindow';
 import { isGameMasterUser } from './gmApprovalRequest';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
@@ -79,7 +81,6 @@ import {
   formatSaveDeclineConfirmText,
   formatSaveDeclinedLine,
   formatSavingThrowRollLabel,
-  formatSavingThrowTitle,
 } from './spellResolutionShared';
 import {
   buildEntityFormulaContext,
@@ -497,7 +498,7 @@ export function useSpellSavingThrows() {
   ): string | null {
     const info = resolveTargetSaveInfo(target);
 
-    const title = formatSavingThrowTitle(target.ability);
+    const title = formatSavingThrowName(target.ability);
 
     const rollLabel = formatTargetRollLabel(target);
 
@@ -520,6 +521,8 @@ export function useSpellSavingThrows() {
             worldStore.currentUser?.username,
           ),
         actorName: target.entity.name,
+        // Карточку подписывает бросающий, а не тот, чья фишка выделена
+        attackerId: target.entity.id,
         modifier: info.modifier,
         modifierNote: formatTargetCoverNote(target),
         initialRollMode: determineRollMode(
@@ -616,7 +619,13 @@ export function useSpellSavingThrows() {
     }`;
 
     withRollVisibility(chatStore, visibility, () =>
-      chatStore.sendMessage(formula, 'roll', rollData),
+      chatStore.sendMessage(
+        formula,
+        'roll',
+        rollData,
+        undefined,
+        buildSpeakerChatOptions(target.entity.id),
+      ),
     );
 
     return result;

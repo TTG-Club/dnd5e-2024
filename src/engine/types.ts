@@ -464,6 +464,13 @@ export interface DnDActorSystem {
    * `deathSaves.ts`
    */
   deathSaves?: DeathSavesState;
+
+  /**
+   * Номер падения до нуля хитов: нечётный — лежит, чётный — на ногах. По нему
+   * кнопки под старым уроном узнают, та ли это серия спасбросков
+   * (`syncFallNumber`)
+   */
+  deathSaveFall?: number;
   /** Дополнительный бонус к инициативе */
   initiativeBonus: number;
   /** Характеристика для расчёта инициативы */

@@ -1582,7 +1582,7 @@ function saveRequestFor(entity, requestId) {
     entityId: entity.id,
     requestId,
     takeover: false,
-    title: 'Огненный шар — Спасбросок Ловкость (DC 15)',
+    title: 'Огненный шар — Спасбросок Ловкости (Сл 15)',
     payload: {
       kind: runtime.SAVING_THROW_REQUEST_KIND,
       ability: 'constitution',

@@ -38,6 +38,7 @@ export * from './classLabels.js';
 export * from './classLineage.js';
 export * from './classTypes.js';
 export * from './combatEffectChanges.js';
+export * from './combatHitPoints.js';
 export * from './compendiumEntry.js';
 export * from './concentration.js';
 export * from './conditionKeys.js';

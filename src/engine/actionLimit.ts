@@ -545,15 +545,22 @@ export function buildActionRechargeRequest(
 /** Ответ окна системы на запрос перезарядки */
 export interface ActionRechargeAnswer {
   kind: typeof ACTION_RECHARGE_REQUEST_KIND;
-  /** Выпавшее на к6 */
+  /** Выпавшее на к6 вместе с «Доп. бонусом» окна */
   total: number;
 }
 
-/** Zod-схема выпавшего на к6 */
-const RechargeTotalSchema = z.number().int().min(1).max(RECHARGE_DIE_MAX);
+/**
+ * Zod-схема итога к6. С «Доп. бонусом» окна итог выходит за грани кубика: он
+ * приводится к ближайшей — порог перезарядки лежит между ними, и исход тот же,
+ * что назвала карточка
+ */
+const RechargeTotalSchema = z
+  .number()
+  .int()
+  .transform((total) => Math.max(1, Math.min(RECHARGE_DIE_MAX, total)));
 
 /**
- * Выпавшее на к6 из ответа: окно системы или нейтральное окно ядра (у
+ * Итог к6 из ответа: окно системы или нейтральное окно ядра (у
  * адресата не сработал слот, и он бросил формулу запроса).
  *
  * @param answer - непрозрачный `result` исхода

@@ -115,9 +115,9 @@ import {
 } from './triggerPrompt.js';
 import {
   appendEffectsSummaryNotes,
-  applyDamageToEntity,
   buildApplySaveSpec,
   formatEffectsSummary,
+  landDamageOutcome,
 } from './turnEffects.js';
 
 /** Исход отложенного срабатывания после ответа игрока */
@@ -535,7 +535,7 @@ function applyTurnTriggerAnswer(
 
   const skippedNotes: string[] = [];
 
-  const damage =
+  const rolledDamage =
     target.stage === 'damage'
       ? rollTriggerDamage(
           entity,
@@ -547,9 +547,7 @@ function applyTurnTriggerAnswer(
         )
       : null;
 
-  if (damage) {
-    applyDamageToEntity(entity, damage.total);
-  }
+  const damage = rolledDamage && landDamageOutcome(entity, rolledDamage);
 
   // Снятие и наложение идут по тому же ответу — и на этапе урона, если
   // срабатывание и бьёт, и накладывает

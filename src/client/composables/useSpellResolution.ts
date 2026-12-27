@@ -26,6 +26,7 @@ import type {
   ProjectileOutcome,
   SavingThrowResult,
   Spell,
+  StrikeShare,
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackRollSnapshot } from './attackRollSnapshot';
@@ -85,6 +86,7 @@ import {
   SPELL_CHAT_ICON,
   spellHealsTempHp,
   spellIsHealing,
+  splitStrikes,
   withHpChangeDetail,
   withInitializedDuration,
   writeEntityHitPoints,
@@ -222,6 +224,61 @@ function computeBonusDamageForEntity(
 }
 
 /**
+ * Урон каждого попадания серии по цели — после спасброска и защит. Общий урон
+ * серии считается по сумме снарядов, поэтому доля попадания — прирост этого
+ * урона: сопротивление округляется один раз, и сумма долей с ним сходится.
+ * Урон наложенных эффектов достаётся первому попаданию.
+ *
+ * @param prepared - цель с выпавшим
+ * @param strikes - попадания
+ * @param damageType - тип урона заклинания
+ * @returns урон и крит каждого попадания
+ */
+function shareStrikes(
+  prepared: PreparedTarget,
+  strikes: readonly ProjectileStrike[],
+  damageType: string | undefined,
+): StrikeShare[] {
+  const { entity, context, amount, saveResult, targetEffects } = prepared;
+
+  const defenses = resolveTargetDamageDefenses(
+    entity,
+    resolveAttackerIgnoredResistances(context.casterId, context.attack),
+  );
+
+  const rolledTotal = strikes.reduce((sum, { damage }) => sum + damage, 0);
+
+  let rolledSum = 0;
+  let defendedBefore = 0;
+
+  return strikes.map(({ damage, bonusParts, critical }, index) => {
+    rolledSum += damage;
+
+    const reached =
+      rolledTotal > 0 ? Math.floor((amount * rolledSum) / rolledTotal) : 0;
+
+    const defended = damageType
+      ? applyDamageDefenses(reached, damageType, defenses).finalDamage
+      : reached;
+
+    const bonusDamage = computeBonusDamageForEntity(
+      entity,
+      bonusParts,
+      saveResult,
+      context.spell,
+      context,
+    );
+
+    const effectDamage = index === 0 ? targetEffects.bonusDamage : 0;
+    const share = defended - defendedBefore + bonusDamage + effectDamage;
+
+    defendedBefore = defended;
+
+    return { damage: share, critical };
+  });
+}
+
+/**
  * Параметры отправки сводки заклинания: сводку урона лента чата отмечает
  * как сообщение боя, лечение и эффекты без урона идут обычным сообщением.
  * Подписывается сводка заклинателем, а не тем, чей токен выделен.
@@ -270,6 +327,17 @@ interface PreparedTarget {
   /** Бонус-части урона от эффектов заклинателя (снарядный путь) */
   bonusParts: RolledSpellDamagePart[];
   /** По цели попали критом (снарядный путь) */
+  critical: boolean;
+  /** Попадания атакующих снарядов; нет — урон одним ударом */
+  strikes?: readonly ProjectileStrike[];
+}
+
+/** Попадание одного атакующего снаряда */
+interface ProjectileStrike {
+  /** Урон снаряда до защит цели */
+  damage: number;
+  /** Бонус-части урона этого попадания */
+  bonusParts: RolledSpellDamagePart[];
   critical: boolean;
 }
 
@@ -355,6 +423,8 @@ export function useSpellResolution() {
    * @param options.healTemp - лечение временными ХП (`@heal.temp`): вместо
    *   прибавления к текущим хитам применяется правило «берётся большее»
    * @param options.hit - крит и кто бил — для событий урона цели
+   * @param options.strikes - попадания серии: у каждого свой удар; нет — удар
+   *   один
    * @param options.attack - снимок броска атаки: защиты цели считаются с
    *   эффектами, которые бросок израсходовал
    * @returns результат применения
@@ -369,6 +439,7 @@ export function useSpellResolution() {
       extraDamageAfterDefenses?: number;
       healTemp?: boolean;
       hit?: Omit<DamageHit, 'amount' | 'types'>;
+      strikes?: readonly StrikeShare[];
       attack?: AttackRollSnapshot;
     } = {},
   ): {
@@ -454,13 +525,23 @@ export function useSpellResolution() {
       });
 
       if (!isHealing) {
-        recordDamageHit(updatedEntity, {
-          critical: false,
-          ...options.hit,
-          amount: hpBefore + tempBefore - hpAfter - tempAfter,
-          taken: Math.max(0, finalDamage),
-          types: damageType ? [damageType] : [],
-        });
+        // Серия попаданий — удар на каждое: спасброски от смерти и
+        // концентрации считаются по ним отдельно
+        const strikes = options.strikes ?? [
+          { damage: finalDamage, critical: options.hit?.critical ?? false },
+        ];
+
+        for (const strike of splitStrikes(
+          { current: hpBefore, temp: tempBefore },
+          finalDamage,
+          strikes,
+        )) {
+          recordDamageHit(updatedEntity, {
+            ...options.hit,
+            ...strike,
+            types: damageType ? [damageType] : [],
+          });
+        }
       }
 
       const appliedEffects: string[] = [];
@@ -540,6 +621,7 @@ export function useSpellResolution() {
    * @param options.effectSaves - уже разрешённые спасброски эффектов со своим
    *   `applySave`. Без них они катаются здесь же, автоматически
    * @param options.critical - по цели попали критом (снарядный путь)
+   * @param options.strikes - попадания атакующих снарядов
    * @returns цель, готовая к применению; `null` — спасбросок бросить не вышло,
    *   и цель выпадает
    */
@@ -551,6 +633,7 @@ export function useSpellResolution() {
       saveResult?: SavingThrowResult;
       effectSaves?: EffectSaveResults;
       critical?: boolean;
+      strikes?: readonly ProjectileStrike[];
     } = {},
   ): Promise<PreparedTarget | null> {
     const { spell, damageTotal, spellSaveDC } = context;
@@ -618,6 +701,7 @@ export function useSpellResolution() {
         : NO_TARGET_EFFECTS,
       bonusParts: options.bonusParts ?? [],
       critical: options.critical ?? false,
+      ...(options.strikes ? { strikes: options.strikes } : {}),
     };
   }
 
@@ -648,11 +732,14 @@ export function useSpellResolution() {
           context,
         ) + targetEffects.bonusDamage;
 
+    // `overrideDamageType` — у заклинаний с выбором стихии
+    const damageType =
+      context.overrideDamageType ?? getSpellPrimaryDamageType(spell);
+
     const damageResult = applyResultsToEntity(
       entity,
       prepared.amount,
-      // `overrideDamageType` — у заклинаний с выбором стихии
-      context.overrideDamageType ?? getSpellPrimaryDamageType(spell),
+      damageType,
       isHealingSpell,
       targetEffects.effects.length > 0 ? targetEffects.effects : undefined,
       {
@@ -663,6 +750,9 @@ export function useSpellResolution() {
           sourceId: context.casterId,
           ...(context.actionId ? { actionId: context.actionId } : {}),
         },
+        ...(prepared.strikes && !isHealingSpell
+          ? { strikes: shareStrikes(prepared, prepared.strikes, damageType) }
+          : {}),
         attack: context.attack,
       },
     );
@@ -1524,6 +1614,17 @@ export function useSpellResolution() {
           ? shots.flatMap((shot) => shot.bonusParts)
           : volley.sharedBonusParts,
         critical: shots.some((shot) => shot.attack?.result.isCriticalHit),
+        strikes: shots.flatMap(({ attack, damage, bonusParts }) =>
+          attack?.result.isHit
+            ? [
+                {
+                  damage: damage?.rollData.total ?? 0,
+                  bonusParts,
+                  critical: attack.result.isCriticalHit,
+                },
+              ]
+            : [],
+        ),
         isGone: liveEntity === undefined,
         // Снаряд без броска достаёт цель всегда
         isReached:
@@ -1537,7 +1638,11 @@ export function useSpellResolution() {
         ? prepareTarget(
             hit.targetEntity,
             { ...context, damageTotal: hit.damage },
-            { bonusParts: hit.bonusParts, critical: hit.critical },
+            {
+              bonusParts: hit.bonusParts,
+              critical: hit.critical,
+              ...(volley.isAttack ? { strikes: hit.strikes } : {}),
+            },
           )
         : Promise.resolve(null),
     );

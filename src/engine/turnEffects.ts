@@ -64,7 +64,7 @@ import {
   resolveSavingThrowRollMode,
   rollD20WithMode,
 } from './attackUtils.js';
-import { ABILITY_LABELS, DND_SECONDS_PER_ROUND } from './consts.js';
+import { ABILITY_GENITIVE_LABELS, DND_SECONDS_PER_ROUND } from './consts.js';
 import { formatCoverNote, getCoverSaveBonus } from './cover.js';
 import { resolveDamageTypeLabel } from './damageConstants.js';
 import { damageReachesTarget } from './damageTargetGate.js';
@@ -860,6 +860,19 @@ export interface TurnDamageOutcome {
   values: number[];
   /** Брошенные формулы с костями — кубики в чате */
   rolls: RolledFormula[];
+  /**
+   * Как урон лёг на хиты цели; нет — урон ещё не нанесён. По нему считаются
+   * спасброски от смерти
+   */
+  landed?: LandedDamage;
+}
+
+/** Как урон лёг на хиты цели */
+export interface LandedDamage {
+  /** Хиты прямо перед уроном */
+  hpBefore: number;
+  /** Урон по хитам — без того, что приняли временные */
+  dealt: number;
 }
 
 /** Исход лечения каждый ход («Регенерация», временные хиты «Героизма») */
@@ -1299,11 +1312,12 @@ export function pickCountedSaveCover(
  *
  * @param entity - сущность
  * @param damage - суммарный урон
+ * @returns как урон лёг на хиты
  */
 export function applyDamageToEntity(
   entity: DnDSceneEntity,
   damage: number,
-): void {
+): LandedDamage {
   // Через общие резолверы: у существа без явных `current`/`max` запас хитов
   // берётся из `average` статблока, иначе периодический урон уходил бы в 0.
   const hpBefore = resolveEntityCurrentHp(entity);
@@ -1322,6 +1336,25 @@ export function applyDamageToEntity(
     current: hpChange.hpAfter,
     temp: hpChange.tempAfter,
   });
+
+  return {
+    hpBefore,
+    dealt: Math.max(0, damage) - hpChange.tempAbsorbed,
+  };
+}
+
+/**
+ * Наносит урон срабатывания и запоминает, как он лёг на хиты.
+ *
+ * @param entity - сущность (меняется)
+ * @param outcome - брошенный урон
+ * @returns исход с отметкой о хитах
+ */
+export function landDamageOutcome(
+  entity: DnDSceneEntity,
+  outcome: TurnDamageOutcome,
+): TurnDamageOutcome {
+  return { ...outcome, landed: applyDamageToEntity(entity, outcome.total) };
 }
 
 /**
@@ -2097,7 +2130,7 @@ export function formatRecurringSaveStatus(save: TurnSaveOutcome): string {
  * @returns подпись итога
  */
 export function formatEntrySaveStatus(save: TurnSaveOutcome): string {
-  return save.passed ? '✓ спас' : '✗ провал';
+  return save.passed ? '✓ успех' : '✗ провал';
 }
 
 /**
@@ -2183,12 +2216,12 @@ export function formatEffectsSummary(
   }
 
   for (const save of saveOutcomes) {
-    const abilityLabel = ABILITY_LABELS[save.ability];
+    const abilityLabel = ABILITY_GENITIVE_LABELS[save.ability];
 
     // Засчитанный без броска исход костей не имеет — честно так и пишем
     const rolled = save.forced
       ? FORCED_SAVE_SUMMARY_LABELS[save.forced]
-      : `[${save.roll}] = ${save.total} vs ${save.dc}`;
+      : `[${save.roll}] = ${save.total} против Сл ${save.dc}`;
 
     // Без подписи прибавка к выпавшему взялась бы ниоткуда
     const coverNote =
@@ -2197,7 +2230,7 @@ export function formatEffectsSummary(
         : '';
 
     lines.push(
-      `${save.effectName}: спас ${abilityLabel} ${rolled} — ${formatSaveStatus(save)}${coverNote}`,
+      `${save.effectName}: спасбросок ${abilityLabel} ${rolled} — ${formatSaveStatus(save)}${coverNote}`,
     );
   }
 

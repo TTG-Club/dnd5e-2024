@@ -23,21 +23,24 @@ import { z } from 'zod';
 
 import { isCreatureEntity } from '@vtt/shared';
 
-import { isAbilityType, isCreatureCategory } from './consts.js';
+import {
+  ABILITY_GENITIVE_LABELS,
+  isAbilityType,
+  isCreatureCategory,
+} from './consts.js';
 import { GRANTED_COVERS } from './cover.js';
 import { EFFECT_TRIGGER_SAVE_MODES } from './effectTriggerTypes.js';
-import { SAVE_TYPE_LABELS } from './spellTypes.js';
 
 /**
- * Части подписи запроса спасброска: «Огненный шар — Спасбросок Ловкость (DC 15)».
+ * Части подписи запроса спасброска: «Огненный шар — Спасбросок Ловкости (Сл 15)».
  * Подпись собирают обе стороны — клиент (запрос по заклинанию) и сервер (зона,
  * эффект хода), поэтому части лежат в движке.
  */
 export const SAVING_THROW_REQUEST_TITLE_PARTS = {
-  /** Подпись самого броска: дальше через пробел идёт характеристика */
+  /** Подпись самого броска: дальше характеристика в родительном падеже */
   rollPrefix: 'Спасбросок ',
-  /** Сложность в подписи: «… (DC 15)» */
-  dcPrefix: ' (DC ',
+  /** Сложность в подписи: «… (Сл 15)» */
+  dcPrefix: ' (Сл ',
   dcSuffix: ')',
 } as const;
 
@@ -78,7 +81,18 @@ export function isRollRequestAnswered(
 }
 
 /**
- * Подпись запроса для плашек ядра: «Огненный шар — Спасбросок Ловкость (DC 15)».
+ * Название спасброска: «Спасбросок Ловкости». Одно на подпись запроса,
+ * заголовок окна и строку чата.
+ *
+ * @param ability - характеристика спасброска
+ * @returns название
+ */
+export function formatSavingThrowName(ability: AbilityType): string {
+  return `${SAVING_THROW_REQUEST_TITLE_PARTS.rollPrefix}${ABILITY_GENITIVE_LABELS[ability]}`;
+}
+
+/**
+ * Подпись запроса для плашек ядра: «Огненный шар — Спасбросок Ловкости (Сл 15)».
  *
  * Имени цели здесь нет намеренно: ядро показывает её само, рядом с подписью.
  *
@@ -92,10 +106,10 @@ export function formatSavingThrowRequestTitle(
   dc: number,
   sourceName?: string,
 ): string {
-  const { rollPrefix, dcPrefix, dcSuffix } = SAVING_THROW_REQUEST_TITLE_PARTS;
+  const { dcPrefix, dcSuffix } = SAVING_THROW_REQUEST_TITLE_PARTS;
 
   return withRequestSource(
-    `${rollPrefix}${SAVE_TYPE_LABELS[ability]}${dcPrefix}${dc}${dcSuffix}`,
+    `${formatSavingThrowName(ability)}${dcPrefix}${dc}${dcSuffix}`,
     sourceName,
   );
 }

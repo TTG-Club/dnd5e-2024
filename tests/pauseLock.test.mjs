@@ -219,6 +219,42 @@ describe('пауза останавливает действия', () => {
     assert.equal(legacy.toasts.length, 1);
   });
 
+  it('«Прервать концентрацию» на паузе: сообщение, событие не уходит', async () => {
+    for (const isFree of [false, true]) {
+      const toasts = [];
+      const events = [];
+
+      const { endEntityConcentration } = await loadClientModules(
+        `export { endEntityConcentration } from './${COMPOSABLES_DIR}/spellCasts.ts';`,
+        {
+          '/stores/worldStore': {
+            useWorldStore: () => ({ canPerformActions: isFree }),
+          },
+          '/stores/systemToastStore': {
+            useSystemToastStore: () => ({ add: (toast) => toasts.push(toast) }),
+          },
+          './systemClientEvents': {
+            emitSystemClientEvent: (event) => events.push(event),
+          },
+          './entityCombatWrite': { rememberSentCastEnd: () => {} },
+        },
+      );
+
+      endEntityConcentration('bard', {
+        concentration: true,
+        castId: 'cast',
+        sourceActorId: 'bard',
+      });
+
+      assert.deepEqual(
+        toasts.map((toast) => toast.title),
+        isFree ? [] : [PAUSE_TOAST_TITLE],
+      );
+
+      assert.equal(events.length, isFree ? 1 : 0);
+    }
+  });
+
   for (const entry of PAUSED_ENTRIES) {
     it(`${entry.name}: проверка паузы — сразу за проверкой правки листа`, () => {
       const declaration = findFunction(entry.path, entry.name);

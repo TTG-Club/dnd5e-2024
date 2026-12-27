@@ -233,6 +233,21 @@ describe('перезарядка 5–6', () => {
 
     assert.equal(engine.readActionRechargeAnswer({ total: 9 }), null);
   });
+
+  it('итог с «Доп. бонусом» окна приводится к граням к6, мусор — нет', () => {
+    const read = (total) =>
+      engine.readActionRechargeAnswer({
+        kind: engine.ACTION_RECHARGE_REQUEST_KIND,
+        total,
+      });
+
+    assert.equal(read(10), 6);
+    assert.equal(read(-3), 1);
+    assert.equal(read(4), 4);
+    assert.equal(read(4.5), null);
+    assert.equal(read('6'), null);
+    assert.equal(read(Number.NaN), null);
+  });
 });
 
 describe('раз в 3 хода', () => {

@@ -24,7 +24,7 @@ import type {
   HpChangeDetail,
 } from './damageUtils.js';
 import type { DeathSavesState } from './deathSaves.js';
-import type { DnDSceneEntity } from './dndEntities.js';
+import type { DnDActor, DnDSceneEntity } from './dndEntities.js';
 
 import { z } from 'zod';
 
@@ -39,13 +39,21 @@ import {
   applyTargetDamage,
   resolveTargetDamageDefenses,
 } from './damageApplication.js';
-import { readDamageHits, recordDamageHit } from './damageHits.js';
+import {
+  describeHitLoss,
+  readDamageHits,
+  recordDamageHit,
+} from './damageHits.js';
 import { applyHpChange, applyMultiTypeDamageDefenses } from './damageUtils.js';
 import {
   DeathSavesStateSchema,
+  isActorDead,
+  isSameDeathSaves,
   readDeathSaves,
+  resolveHitFall,
   settleDeathSaveDamage,
   withActorDeathMark,
+  withoutHitInSeries,
 } from './deathSaves.js';
 import { effectIdentityKey } from './effectAutomation.js';
 import { isDndActor } from './entityGuards.js';
@@ -125,6 +133,12 @@ const AttackDeathSavesChangeSchema = z.object({
   killed: z.boolean(),
 });
 
+/** Zod-схема состояния цели до удара */
+const AttackBeforeHitSchema = z.object({
+  hp: z.number().finite().nonnegative(),
+  fall: z.number().int().nonnegative(),
+});
+
 /**
  * Zod-схема цели урона. Последствия удара необязательны и читаются мягко:
  * негодное поле отбрасывается одно, хиты по записи всё равно возвращаются
@@ -143,6 +157,7 @@ const AttackDamageTargetSchema = z.object({
     .catch(undefined),
   replacedEffects: ActiveEffectsArraySchema.optional().catch(undefined),
   deathSaves: AttackDeathSavesChangeSchema.optional().catch(undefined),
+  beforeHit: AttackBeforeHitSchema.optional().catch(undefined),
 });
 
 /** Zod-схема записи об уроне атаки */
@@ -220,6 +235,14 @@ export interface AttackDeathSavesChange {
   killed: boolean;
 }
 
+/** Персонаж до удара: по этому пересчитывается серия спасбросков от смерти */
+export interface AttackBeforeHit {
+  /** Текущие хиты до удара: сверх них урон считается остатком */
+  hp: number;
+  /** Падение до нуля, к которому относится удар (`resolveHitFall`) */
+  fall: number;
+}
+
 /**
  * Что удар изменил у цели помимо хитов. По этому отмена урона снимает ровно
  * наложенное ударом и не трогает то, что было у цели раньше или появилось
@@ -235,6 +258,8 @@ export interface AttackHitConsequences {
   replacedEffects?: ActiveEffect[];
   /** Серия спасбросков от смерти: удар по лежащему на нуле или смерть */
   deathSaves?: AttackDeathSavesChange;
+  /** Персонаж до удара; у существа и у старой записи нет */
+  beforeHit?: AttackBeforeHit;
 }
 
 /** Цель урона атаки и то, что с неё снято */
@@ -417,7 +442,8 @@ function predictDeathSavesChange(
  *
  * @param before - цель до удара
  * @param after - копия цели после удара, с записанным ударом
- * @returns последствия; пустой объект, если удар снял только хиты
+ * @returns последствия и персонаж до удара; у существа, с которого удар снял
+ *   только хиты, — пусто
  */
 export function captureHitConsequences(
   before: DnDSceneEntity,
@@ -443,6 +469,14 @@ export function captureHitConsequences(
     ...(addedEffectIds.length > 0 ? { addedEffectIds } : {}),
     ...(replacedEffects.length > 0 ? { replacedEffects } : {}),
     ...(deathSaves ? { deathSaves } : {}),
+    ...(isDndActor(before)
+      ? {
+          beforeHit: {
+            hp: resolveEntityCurrentHp(before),
+            fall: resolveHitFall(before),
+          },
+        }
+      : {}),
   };
 }
 
@@ -468,24 +502,6 @@ export function previewDamageConsequences(
   applyTargetDamage(preview, amount, false, damageType, details);
 
   return captureHitConsequences(before, preview);
-}
-
-/**
- * Совпадают ли две серии спасбросков от смерти.
- *
- * @param left - серия
- * @param right - серия
- * @returns `true`, если счётчики и отметка «стабилен» равны
- */
-function isSameDeathSaves(
-  left: DeathSavesState,
-  right: DeathSavesState,
-): boolean {
-  return (
-    left.successes === right.successes
-    && left.failures === right.failures
-    && Boolean(left.stable) === Boolean(right.stable)
-  );
 }
 
 /**
@@ -551,12 +567,40 @@ function revertRecordedEffects(
 }
 
 /**
+ * Вправе ли кнопка под ударом менять нынешнюю серию спасбросков от смерти.
+ *
+ * Нет, если с тех пор хиты поднимались выше нуля: серия уже другая. Нет и у
+ * погибшего неизвестно отчего (метка руками, запись до появления причины),
+ * если убил не этот удар: жив ли он без удара, не узнать. Старая запись падения
+ * не знает — судить не по чему, серия меняется.
+ *
+ * @param actor - цель на нуле хитов
+ * @param target - цель записи
+ * @returns `true`, если серия — этого удара
+ */
+export function ownsDeathSaves(
+  actor: DnDActor,
+  target: AttackHitConsequences,
+): boolean {
+  const isSameFall =
+    target.beforeHit === undefined
+    || target.beforeHit.fall === resolveHitFall(actor);
+
+  const isKnownDeath =
+    !isActorDead(actor)
+    || readDeathSaves(actor).death !== undefined
+    || target.deathSaves?.killed === true;
+
+  return isSameFall && isKnownDeath;
+}
+
+/**
  * Серия спасбросков от смерти после отмены удара. Серия лежит в листе
  * персонажа, а не в боевом состоянии, поэтому пишется отдельно от хитов.
  *
- * Хиты после отмены выше нуля — серию закроет сервер сам. Серия с удара не
- * менялась — возвращается прежняя целиком; менялась (персонаж успел бросить
- * спасбросок) — снимаются только провалы этого удара.
+ * Хиты после отмены выше нуля — серию закроет сервер сам, иначе уходят провалы
+ * этого удара ({@link withoutHitInSeries}). Серию другого падения отмена не
+ * трогает ({@link ownsDeathSaves}).
  *
  * @param entity - цель, какой она есть сейчас
  * @param target - что удар снял и изменил
@@ -564,7 +608,7 @@ function revertRecordedEffects(
  */
 export function revertRecordedDeathSaves(
   entity: DnDSceneEntity,
-  target: Pick<AttackDamageTarget, 'hpLost' | 'deathSaves'>,
+  target: Pick<AttackDamageTarget, 'hpLost' | 'deathSaves' | 'beforeHit'>,
 ): DeathSavesState | null {
   const change = target.deathSaves;
 
@@ -572,27 +616,15 @@ export function revertRecordedDeathSaves(
     !change
     || !isDndActor(entity)
     || resolveRevertedHp(entity, target.hpLost) > 0
+    || !ownsDeathSaves(entity, target)
   ) {
     return null;
   }
 
   const current = readDeathSaves(entity);
+  const restored = withoutHitInSeries(current, change.before, change.after);
 
-  if (isSameDeathSaves(current, change.after)) {
-    return isSameDeathSaves(current, change.before)
-      ? null
-      : { ...change.before };
-  }
-
-  // Провалы удара: у стабильного удар начинал серию заново, и все провалы
-  // новой серии — его
-  const addedFailures = change.before.stable
-    ? change.after.failures
-    : Math.max(0, change.after.failures - change.before.failures);
-
-  const failures = Math.max(0, current.failures - addedFailures);
-
-  return failures === current.failures ? null : { ...current, failures };
+  return isSameDeathSaves(restored, current) ? null : restored;
 }
 
 /**
@@ -630,18 +662,21 @@ export function parseAttackDamageRecord(
  * остаются.
  *
  * Вместе с хитами снимается наложенное ударом: его эффекты и состояния и
- * метка «Мёртв», если удар убил лежащего на нуле. Серия спасбросков от
+ * метка «Мёртв», если без удара персонаж жив. Серия спасбросков от
  * смерти лежит в листе и возвращается отдельно
  * ({@link revertRecordedDeathSaves}).
  *
  * @param entity - цель, какой она есть сейчас
  * @param target - что с неё снято и что на неё наложено
+ * @param series - серия без этого удара; `null` — отмена её не меняет. Без
+ *   аргумента считается от сущности
  * @returns новая копия цели с возвращёнными хитами и без эффектов удара
  */
 export function revertRecordedDamage(
   entity: DnDSceneEntity,
   target: Pick<AttackDamageTarget, 'hpLost' | 'tempLost'>
     & AttackHitConsequences,
+  series: DeathSavesState | null = revertRecordedDeathSaves(entity, target),
 ): DnDSceneEntity {
   const updatedEntity: DnDSceneEntity = JSON.parse(JSON.stringify(entity));
 
@@ -655,11 +690,15 @@ export function revertRecordedDamage(
     target,
   );
 
-  // Метку смерти над нулём хитов снимет сервер; у оставшегося на нуле её
-  // поставил этот удар — вместе с ним она и уходит
-  updatedEntity.activeEffects = target.deathSaves?.killed
-    ? withActorDeathMark(effects, false)
-    : effects;
+  const isRaised =
+    target.deathSaves?.killed === true
+    && resolveEntityCurrentHp(updatedEntity) > 0;
+
+  // У оставшегося на нуле метку решает серия без удара: убить могли и другие
+  updatedEntity.activeEffects =
+    isRaised || (series && !series.death)
+      ? withActorDeathMark(effects, false)
+      : effects;
 
   return updatedEntity;
 }
@@ -776,11 +815,7 @@ export function dealRecordedDamage(
   });
 
   recordDamageHit(updatedEntity, {
-    amount: hpBefore + tempBefore - hpChange.hpAfter - hpChange.tempAfter,
-    // Урон по хитам без того, что сняли временные: на нуле хитов потеря
-    // ноль, а спасброски от смерти считают удар
-    dealt: damage - hpChange.tempAbsorbed,
-    taken: Math.max(0, damage),
+    ...describeHitLoss({ ...hpChange, hpBefore, tempBefore, damage }),
     types: resolved.damageTypes,
     critical: record.critical,
     sourceId: record.sourceId,

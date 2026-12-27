@@ -17,6 +17,7 @@ import { damagePartNeedsOwnResolution } from './damageParts.js';
 import { hasSourceTurnSaveDc } from './effectAutomation.js';
 import {
   damagePartIsHealing,
+  getCasterSpellEffects,
   getSpellAttackType,
   getSpellEffectTargetCount,
   getTargetSpellEffects,
@@ -131,6 +132,23 @@ export function targetEffectsNeedResolution(spell: Spell): boolean {
  */
 export function castReachesTargets(spell: Spell, partsCount: number): boolean {
   return partsCount > 0 || getTargetSpellEffects(spell).length > 0;
+}
+
+/**
+ * Молчит ли о касте всё, что пишет в чат: урона, эффектов и концентрации у
+ * заклинания нет («Опознание», «Поиск фамильяра»). О таком касте нужна своя
+ * строка — иначе ячейка тратится, а за столом не видно ничего.
+ *
+ * @param spell - заклинание
+ * @returns `true`, если итога каста в чате не будет
+ */
+export function isSilentSpellCast(spell: Spell): boolean {
+  return (
+    !spell.concentration
+    && !spellHasDamage(spell)
+    && getCasterSpellEffects(spell).length === 0
+    && getTargetSpellEffects(spell).length === 0
+  );
 }
 
 /**

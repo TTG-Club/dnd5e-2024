@@ -31,6 +31,7 @@ import {
   ABILITY_CHECK_ROLL_LABELS,
   SAVING_THROW_ROLL_LABELS,
 } from '../ui/actor/constants';
+import { buildSpeakerChatOptions } from './damageChatMessage';
 import { openDiceRollWindow } from './diceRollWindow';
 import { readRollVisibility, withRollVisibility } from './rollVisibility';
 import { retryRefusedRoll, rollOnServer } from './serverRolls';
@@ -124,6 +125,8 @@ export function openRequestedCheckModal(
       rollLabel: formatCheckRollLabel(entity, payload),
       rollButtonText: ABILITY_CHECK_ROLL_LABELS.button,
       actorName: entity.name,
+      // Карточку подписывает бросающий, а не тот, чья фишка выделена
+      attackerId: entity.id,
       modifier: setup.modifier,
       evaluateBonusRollFormulas: setup.evaluateBonusRollFormulas,
       initialRollMode: setup.rollMode,
@@ -185,7 +188,13 @@ export async function rollRequestedCheck(
   }`;
 
   withRollVisibility(chatStore, visibility, () =>
-    chatStore.sendMessage(formula, 'roll', rollData),
+    chatStore.sendMessage(
+      formula,
+      'roll',
+      rollData,
+      undefined,
+      buildSpeakerChatOptions(entity.id),
+    ),
   );
 
   return result;

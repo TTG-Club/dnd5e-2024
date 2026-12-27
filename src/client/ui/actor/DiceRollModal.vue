@@ -428,7 +428,8 @@
      * эффект действует на саму эту атаку: бросок отдаёт обработчикам урона
      * снимок (`AttackRollSnapshot`), и удар считается с этими эффектами, успел
      * ответ сервера убрать их из мира или нет. Не расходуется при отмене окна
-     * и при бросках без атаки (чистый урон / лечение / спасбросок).
+     * и при бросках без атаки (чистый урон / лечение / спасбросок): там это
+     * просто тот, чьим именем подписана карточка.
      */
     attackerId?: string;
     /**
@@ -1785,6 +1786,8 @@
   /**
    * Части урона броска: свои, бонус-части эффектов по фактическому режиму
    * (преимущество, хиты цели) и плоский условный бонус у первой урон-части.
+   * «Доп. бонус» окна без броска атаки ложится туда же, а в окне лечения — в
+   * первую часть; в окне атаки он прибавляется к броску атаки.
    * Лимит Скрытой атаки берётся на момент нажатия, а не по показу окна: второе
    * окно того же клиента могло потратить его после открытия.
    *
@@ -1807,16 +1810,22 @@
 
     const parts = [...damageParts, ...bonusParts];
 
-    const flatBonusIndex =
-      flatDamageBonus === 0 ? -1 : parts.findIndex((part) => !part.isHealing);
-
-    const flatBonus = `${flatDamageBonus > 0 ? '+' : ''}${flatDamageBonus}`;
+    const windowBonus = hasAttackRoll.value ? 0 : bonusValue.value;
+    const damageIndex = parts.findIndex((part) => !part.isHealing);
+    const windowBonusIndex = Math.max(0, damageIndex);
 
     return parts.map((part, index) => {
+      const flatBonus =
+        (index === damageIndex ? flatDamageBonus : 0)
+        + (index === windowBonusIndex ? windowBonus : 0);
+
       const formula = scalePartFormula(
-        index === flatBonusIndex
-          ? { ...part, formula: `${part.formula}${flatBonus}` }
-          : part,
+        flatBonus === 0
+          ? part
+          : {
+              ...part,
+              formula: `${part.formula}${flatBonus > 0 ? '+' : ''}${flatBonus}`,
+            },
       );
 
       return { ...part, formula };
@@ -2131,19 +2140,17 @@
   }
 
   /**
-   * Пишет в чат строку об исходе без броска — с видимостью, выбранной в окне.
+   * Пишет в чат строку об исходе без броска — от имени бросающего и с
+   * видимостью, выбранной в окне.
    *
    * @param content - строка
    */
   function sendWindowText(content: string): void {
     if (!props.skipChatMessage) {
-      chatStore.sendMessage(
-        content,
-        'text',
-        undefined,
-        undefined,
-        buildTextVisibilityOptions(toRollVisibilitySwitches(rollType.value)),
-      );
+      chatStore.sendMessage(content, 'text', undefined, undefined, {
+        ...buildSpeakerChatOptions(props.attackerId),
+        ...buildTextVisibilityOptions(toRollVisibilitySwitches(rollType.value)),
+      });
     }
   }
 

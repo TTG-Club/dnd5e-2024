@@ -19,6 +19,7 @@ import type { DnDActor } from './dndEntities.js';
 
 import { isRecord } from '@vtt/shared';
 
+import { repairHitPointNumbers } from './calculations.js';
 import {
   ABILITY_KEYS,
   ABILITY_SCORE_MAX,
@@ -128,6 +129,36 @@ function resolveHitPointsCeiling(
     );
 
     return undefined;
+  }
+}
+
+/** Числа хитов листа: каждое либо число, либо не записано */
+const HIT_POINT_NUMBER_KEYS = ['current', 'max', 'temp'] as const;
+
+/**
+ * Проверяет, что хиты листа записаны числами. Строка вместо числа прошла бы в
+ * мир молча, и первый же урон считался бы от мусора.
+ *
+ * @param actor - лист, который пишут
+ * @throws Error - хиты записаны не числом: запись отклоняется, прежняя остаётся
+ */
+export function assertHitPointNumbers(actor: Partial<BaseActor>): void {
+  const hitPoints = readSystem(actor)?.hitPoints;
+
+  if (hitPoints === undefined) {
+    return;
+  }
+
+  const isValid =
+    isRecord(hitPoints)
+    && HIT_POINT_NUMBER_KEYS.every(
+      (key) =>
+        hitPoints[key] === undefined
+        || readNumber(hitPoints[key]) !== undefined,
+    );
+
+  if (!isValid) {
+    throw new Error('Хиты персонажа должны быть числами');
   }
 }
 
@@ -295,7 +326,15 @@ export function normalizeActorData(
     return normalized;
   }
 
-  const system: Record<string, unknown> = { ...source };
+  const system: Record<string, unknown> = {
+    ...source,
+    ...(isRecord(source.hitPoints)
+      ? { hitPoints: { ...source.hitPoints } }
+      : {}),
+  };
+
+  // Лист из старой выгрузки: хиты строкой сервер бы не принял
+  repairHitPointNumbers(system);
 
   const abilities = normalizeAbilities(system.abilities);
 

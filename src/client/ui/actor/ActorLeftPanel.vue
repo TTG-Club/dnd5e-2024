@@ -27,6 +27,7 @@
     DEATH_SAVE_DC,
     DEATH_SAVE_KEY,
     formatDeathSaveSummary,
+    formatSavingThrowName,
     getActorAbilityModifiers,
     getCustomBonusDisplayLabel,
     getCustomBonusLevels,
@@ -42,6 +43,7 @@
     resolveDeathSaveRollMode,
     resolveEntityMaxHp,
     resolveMaxHitPointsBreakdown,
+    resolvePublicEntityName,
     resolveSavingThrowRollMode,
     WEAPON_MASTERY_MAP,
     withExhaustionLevel,
@@ -732,7 +734,11 @@
     emit('update:actor', buildDeathSavePatch(props.actor, outcome));
 
     useChatStore().sendMessage(
-      formatDeathSaveSummary(props.actor.name, outcome, 'roll'),
+      formatDeathSaveSummary(
+        resolvePublicEntityName(props.actor),
+        outcome,
+        'roll',
+      ),
       'text',
     );
   }
@@ -797,7 +803,7 @@
         `save.${ability.key}`,
       ),
       title: `${SAVING_THROW_ROLL_LABELS.titlePrefix}${ability.label}`,
-      rollLabel: `${SAVING_THROW_ROLL_LABELS.rollPrefix}${ability.label}`,
+      rollLabel: formatSavingThrowName(ability.key),
       rollButtonText: SAVING_THROW_ROLL_LABELS.button,
       initialRollMode,
       autoFail,

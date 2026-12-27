@@ -183,6 +183,7 @@ async function setup(entities) {
       limitEntityHealing: engine.limitEntityHealing,
       applyHpChange: engine.applyHpChange,
       writeEntityHitPoints: engine.writeEntityHitPoints,
+      splitStrikes: engine.splitStrikes,
       recordDamageHit: engine.recordDamageHit,
       mergeAppliedEffects: engine.mergeAppliedEffects,
       withInitializedDuration: engine.withInitializedDuration,

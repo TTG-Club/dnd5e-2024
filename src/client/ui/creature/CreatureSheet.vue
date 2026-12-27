@@ -48,6 +48,7 @@
     DEFAULT_CREATURE,
     DEFAULT_PROFICIENCY_BONUS,
     ensureCreatureSpellsInBlocks,
+    formatSavingThrowName,
     formatVisionRange,
     getActorAbilityModifiers,
     getCreatureHitDiceBonusContext,
@@ -1825,7 +1826,7 @@
         `save.${ability.key}`,
       ),
       title: `${SAVING_THROW_ROLL_LABELS.titlePrefix}${ability.label}`,
-      rollLabel: `${SAVING_THROW_ROLL_LABELS.rollPrefix}${ability.label}`,
+      rollLabel: formatSavingThrowName(ability.key),
       rollButtonText: SAVING_THROW_ROLL_LABELS.button,
     });
   }

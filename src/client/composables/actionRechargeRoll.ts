@@ -31,6 +31,7 @@ import {
   formatRechargeRequestTitle,
   getRechargeThreshold,
   RECHARGE_ROLL_FORMULA,
+  resolvePublicEntityName,
 } from '@vtt/shared/system/dnd.js';
 
 import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
@@ -100,9 +101,11 @@ export function openActionRechargeModal(
       title: options.takeover
         ? `${SAVING_THROW_ROLL_LABELS.takeoverPrefix}${title}`
         : title,
-      rollLabel: `${title}${SAVING_THROW_ROLL_LABELS.nameSeparator}${entity.name}`,
+      rollLabel: `${title}${SAVING_THROW_ROLL_LABELS.nameSeparator}${resolvePublicEntityName(entity)}`,
       rollButtonText: CREATURE_RECHARGE_ROLL_LABELS.button,
       actorName: entity.name,
+      // Карточку подписывает бросающий, а не тот, чья фишка выделена
+      attackerId: entity.id,
       formula: RECHARGE_ROLL_FORMULA,
       // Порог перезарядки как Сл: подпись броска в чате сама скажет, успех
       // это или провал

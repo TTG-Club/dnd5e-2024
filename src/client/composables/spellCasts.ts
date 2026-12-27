@@ -9,6 +9,7 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { rememberSentCastEnd } from './entityCombatWrite';
+import { refuseEventWhilePaused } from './pauseLock';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { emitSystemClientEvent } from './systemClientEvents';
 import { useWorldEntities } from './useWorldEntities';
@@ -236,6 +237,8 @@ export function waitForCastsEnded(
  * бы показывать снятые эффекты, а его «Сохранить» могло бы вернуть те из них,
  * что владелец успел поправить.
  *
+ * На паузе каст не прерывается: такое событие сервер не примет.
+ *
  * @param entityId - чей лист; нет — эффект показан без сущности мира
  * @param effect - метка концентрации
  */
@@ -251,7 +254,15 @@ export function endEntityConcentration(
     return;
   }
 
-  if (effect.concentration && effect.castId && effect.sourceActorId) {
-    requestEndCasts(effect.sourceActorId, [effect.castId]);
+  const { castId, sourceActorId } = effect;
+
+  // Конец каста меняет бой: на паузе он ждёт, как и остальные действия
+  if (
+    effect.concentration
+    && castId
+    && sourceActorId
+    && !refuseEventWhilePaused(buildEndCastsEvent(sourceActorId, [castId]))
+  ) {
+    requestEndCasts(sourceActorId, [castId]);
   }
 }

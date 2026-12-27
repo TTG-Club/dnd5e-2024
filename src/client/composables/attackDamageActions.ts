@@ -53,6 +53,7 @@ import type {
   AttackDamageTarget,
   ChangedDamageModes,
   ChatTarget,
+  DeathSavesState,
   DnDSceneEntity,
   HpChangeRowPlacement,
 } from '@vtt/shared/system/dnd.js';
@@ -73,8 +74,10 @@ import {
   changeRecordedDamageModes,
   formatDamageDefenseNote,
   formatDamageDefenseSuffix,
+  formatDiceBreakdown,
   formatDiceFormula,
   formatHpChangeValue,
+  formatShiftedDeathSaves,
   hasCritDice,
   isEntityHpShownToPlayers,
   joinChatDetail,
@@ -437,20 +440,98 @@ function buildRestoredRow(
  * листа — отдельно от хитов и эффектов.
  *
  * @param target - цель записи: что удар сделал с серией
+ * @returns возвращённая серия; `null` — не менялась
  */
-function revertTargetDeathSaves(target: AttackDamageTarget): void {
+function revertTargetDeathSaves(
+  target: AttackDamageTarget,
+): DeathSavesState | null {
+  let restored: DeathSavesState | null = null;
+
   if (!target.deathSaves) {
-    return;
+    return restored;
   }
 
   changeEntitySheet(target.entityId, (current) => {
     // Хиты цели читаются до возврата: запись листа уходит первой
     const deathSaves = revertRecordedDeathSaves(current, target);
 
-    return deathSaves && current.entityType === 'actor'
-      ? { ...current, system: { ...current.system, deathSaves } }
-      : null;
+    restored = deathSaves;
+
+    return deathSaves ? withActorDeathSaves(current, deathSaves) : null;
   });
+
+  return restored;
+}
+
+/**
+ * Строка о серии спасбросков от смерти под изменённым уроном.
+ *
+ * @param target - цель записи до изменения: трогал ли удар серию
+ * @param entity - цель с новыми хитами
+ * @param deathSaves - новая серия; нет — не изменилась
+ * @returns строка в списке; говорить не о чем — пусто
+ */
+function describeShiftedSeries(
+  target: AttackDamageTarget,
+  entity: DnDSceneEntity,
+  deathSaves: DeathSavesState | null | undefined,
+): string[] {
+  const name = resolvePublicEntityName(entity);
+
+  if (deathSaves) {
+    return [formatShiftedDeathSaves(name, deathSaves)];
+  }
+
+  return target.deathSaves && resolveEntityCurrentHp(entity) > 0
+    ? [formatShiftedDeathSaves(name, null)]
+    : [];
+}
+
+/**
+ * Блок карточки с пометкой под строками.
+ *
+ * @param rows - строки
+ * @param notes - пометки; нет — без них
+ * @returns блок
+ */
+function buildNotedBlock(
+  rows: ChatBlockRow[],
+  notes: readonly string[],
+): ChatBlock {
+  return { rows, ...(notes.length > 0 ? { note: notes.join('\n') } : {}) };
+}
+
+/**
+ * Записывает в лист серию спасбросков от смерти после смены режима урона.
+ *
+ * @param entityId - цель записи
+ * @param deathSaves - новая серия; нет — не изменилась
+ */
+function writeTargetDeathSaves(
+  entityId: string,
+  deathSaves: DeathSavesState | undefined,
+): void {
+  if (deathSaves) {
+    changeEntitySheet(entityId, (current) =>
+      withActorDeathSaves(current, deathSaves),
+    );
+  }
+}
+
+/**
+ * Персонаж с новой серией спасбросков от смерти.
+ *
+ * @param entity - цель
+ * @param deathSaves - серия
+ * @returns копия персонажа; у существа серии нет — `null`
+ */
+function withActorDeathSaves(
+  entity: DnDSceneEntity,
+  deathSaves: DeathSavesState,
+): DnDSceneEntity | null {
+  return entity.entityType === 'actor'
+    ? { ...entity, system: { ...entity.system, deathSaves } }
+    : null;
 }
 
 /**
@@ -488,14 +569,15 @@ function revertRecordedAttack(context: ChatFollowUpActionContext): void {
 
   const lines: string[] = [ATTACK_DAMAGE_ACTION_LABELS.reverted];
   const rows: ChatBlockRow[] = [];
+  const notes: string[] = [];
 
   for (const target of record.targets) {
     // Серия спасбросков — до хитов: ей нужны хиты цели, какими они были
-    revertTargetDeathSaves(target);
+    const deathSaves = revertTargetDeathSaves(target);
 
     // Цель перечитывается в момент записи: копия из карточки давно устарела
     changeEntityCombatState(target.entityId, (current) => {
-      const restored = revertRecordedDamage(current, target);
+      const restored = revertRecordedDamage(current, target, deathSaves);
 
       // Запасной текст получают все — в нём скрытое имя не называется; в
       // блоке имя настоящее и уходит вместе с id цели: спрячет его ядро
@@ -513,6 +595,8 @@ function revertRecordedAttack(context: ChatFollowUpActionContext): void {
           restored,
         ),
       );
+
+      notes.push(...describeShiftedSeries(target, restored, deathSaves));
 
       return restored;
     });
@@ -537,8 +621,8 @@ function revertRecordedAttack(context: ChatFollowUpActionContext): void {
 
   replaceFollowUp(context, {
     type: 'text',
-    content: lines.join('\n'),
-    blocks: [{ rows }],
+    content: [...lines, ...notes].join('\n'),
+    blocks: [buildNotedBlock(rows, notes)],
     // Окраска не трогается: карточка броска атаки выделена и без урона
     kind: ATTACK_DAMAGE_REVERTED_FOLLOW_UP_KIND,
     // Последствия удара отменены и повтору не нужны: он считает их заново
@@ -672,7 +756,7 @@ function buildSummaryFollowUp(
     }
 
     const values = roll.dice.flatMap((group) => group.values);
-    const breakdown = values.length > 0 ? `[${values.join(', ')}] = ` : '';
+    const breakdown = formatDiceBreakdown(values);
     const isDeduction = roll.total < 0;
 
     lines.push(
@@ -821,9 +905,7 @@ function formatRollLine(
   dice: readonly number[] | undefined,
   total: number,
 ): string {
-  const breakdown = dice && dice.length > 0 ? ` [${dice.join(', ')}]` : '';
-
-  return `${formatDiceFormula(formula)}${breakdown} = ${total}`;
+  return `${formatDiceFormula(formula)} ${formatDiceBreakdown(dice ?? [])}${total}`;
 }
 
 /**
@@ -924,11 +1006,13 @@ function buildModeRow(
  *
  * @param record - запись об уроне с новыми режимами
  * @param views - урон целей
+ * @param notes - что стало с сериями спасбросков от смерти
  * @returns дополнение-текст
  */
 function buildModesFollowUp(
   record: AttackDamageRecord,
   views: readonly DamageModeView[],
+  notes: readonly string[] = [],
 ): Pick<ChatFollowUpInput, 'type' | 'content' | 'blocks'> {
   const suffix = formatModeSuffix(readDamageModes(record));
 
@@ -940,8 +1024,14 @@ function buildModesFollowUp(
         (view) =>
           `→ ${resolvePublicTargetName(view.target.entityId, view.target.name)}: -${view.damage} HP${suffix}`,
       ),
+      ...notes,
     ].join('\n'),
-    blocks: [{ rows: views.map((view) => buildModeRow(record, view)) }],
+    blocks: [
+      buildNotedBlock(
+        views.map((view) => buildModeRow(record, view)),
+        notes,
+      ),
+    ],
   };
 }
 
@@ -1202,8 +1292,11 @@ async function changeAttackDamageModes(
 
   const isApplied = context.followUp.kind === ATTACK_DAMAGE_FOLLOW_UP_KIND;
   const changes: ChangedDamageModes[] = [];
+  const notes: string[] = [];
 
   for (const target of record.targets) {
+    const changedCount = changes.length;
+
     // Цель перечитывается в момент записи: копия из карточки давно устарела
     changeEntityCombatState(target.entityId, (current) => {
       const change = changeRecordedDamageModes(
@@ -1218,6 +1311,20 @@ async function changeAttackDamageModes(
 
       return change.updatedEntity;
     });
+
+    const change = changes[changedCount];
+
+    if (change) {
+      writeTargetDeathSaves(target.entityId, change.deathSaves);
+
+      notes.push(
+        ...describeShiftedSeries(
+          target,
+          change.updatedEntity,
+          change.deathSaves,
+        ),
+      );
+    }
   }
 
   if (changes.length === 0) {
@@ -1235,7 +1342,7 @@ async function changeAttackDamageModes(
 
   replaceFollowUp(context, {
     ...buildAttackDamageChatOptions(nextRecord),
-    ...buildModesFollowUp(nextRecord, changes),
+    ...buildModesFollowUp(nextRecord, changes, notes),
     ...pickServerRollIds(rolls),
   });
 }

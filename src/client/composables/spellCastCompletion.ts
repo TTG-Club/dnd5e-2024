@@ -31,6 +31,7 @@ import {
   mergeAppliedEffects,
   passesLandingCondition,
   resolveEntityCreatureType,
+  resolvePublicEntityName,
   resolveSpellcastingAbility,
   stampSourceSaveDcs,
 } from '@vtt/shared/system/dnd.js';
@@ -163,7 +164,12 @@ export function applyCasterSpellEffectsToEntity(
     return;
   }
 
-  postSpellEffectsMessage(spell.name, [caster.name], prepared);
+  // Строку читают все: скрытое имя существа в неё не идёт
+  postSpellEffectsMessage(
+    spell.name,
+    [resolvePublicEntityName(caster)],
+    prepared,
+  );
 }
 
 /**

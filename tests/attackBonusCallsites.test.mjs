@@ -578,9 +578,9 @@ for (const relativePath of [
       resolveSavingThrowRollMode: () => 'normal',
       SAVING_THROW_ROLL_LABELS: {
         titlePrefix: 'Save ',
-        rollPrefix: 'Save ',
         button: 'roll',
       },
+      formatSavingThrowName: (ability) => `Save ${ability}`,
     });
 
     const handler = await loadHandler(

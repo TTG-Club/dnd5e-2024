@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { it } from 'vitest';
 
 import { loadHandler } from './helpers/sourceHandler.mjs';
+import { engine } from './scenarios/_fixtures.mjs';
 
 /** Окраска сообщения об уроне в ленте чата */
 const DAMAGE_CHAT_OPTIONS = { tone: 'damage' };
@@ -150,6 +151,7 @@ async function resolveWithoutTargets(parts, options = {}) {
       isSaveAbility: () => false,
       getPartKindLabel: (part) => part.label,
       formatTargetGateSuffix: () => '',
+      formatDiceBreakdown: engine.formatDiceBreakdown,
       formatDiceFormula: (formula) => formula,
     },
   );

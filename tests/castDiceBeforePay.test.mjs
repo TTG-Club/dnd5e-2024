@@ -472,6 +472,67 @@ for (const [caster, openCast] of Object.entries(CASTERS)) {
   });
 }
 
+describe('каст без урона и эффектов', () => {
+  /** «Опознание»: бросать нечего и накладывать нечего */
+  const IDENTIFY = {
+    id: 'identify',
+    name: 'Опознание',
+    level: 1,
+    saveType: 'none',
+    damageParts: [],
+    activeEffects: [],
+  };
+
+  /**
+   * Накладывает заклинание: подтверждает окно, если каст его открыл.
+   *
+   * @param {Function} openCast - кто накладывает
+   * @param {object} spell - заклинание
+   */
+  async function castConfirmed(openCast, spell) {
+    openCast(spell);
+    host.windows.at(-1)?.props.onRoll?.(0);
+    await settle();
+  }
+
+  afterEach(() => {
+    chatStore.isGmOnlyRoll = false;
+  });
+
+  for (const [caster, openCast] of Object.entries(CASTERS)) {
+    it(`${caster}: одна строка в чат с выбранной видимостью`, async () => {
+      chatStore.isGmOnlyRoll = true;
+      await castConfirmed(openCast, IDENTIFY);
+
+      assert.equal(host.messages.length, 1);
+
+      const [{ content, options }] = host.messages;
+
+      // Имя существа без «Показывать имя» игрокам не называется
+      assert.equal(
+        content,
+        `${engine.resolvePublicEntityName(host.world.get('mage'))} накладывает «Опознание»`,
+      );
+
+      assert.doesNotMatch(content, /Лич/u);
+      assert.equal(options.gmOnly, true);
+      assert.equal(options.speakerEntityId, 'mage');
+    });
+
+    it(`${caster}: каст с эффектом на себя пишет одну строку — об эффекте`, async () => {
+      await castConfirmed(openCast, {
+        ...IDENTIFY,
+        name: 'Щит веры',
+        activeEffects: [createEffect('Защита', { effectTarget: 'self' })],
+      });
+
+      assert.equal(host.messages.length, 1);
+      assert.match(host.messages[0].content, /Защита/u);
+      assert.doesNotMatch(host.messages[0].content, /Лич/u);
+    });
+  }
+});
+
 describe('пауза и окно, открытое до неё', () => {
   for (const [caster, openCast] of Object.entries(CASTERS)) {
     it(`${caster}: нажали на паузе — кубиков и трат нет, причина сказана`, async () => {

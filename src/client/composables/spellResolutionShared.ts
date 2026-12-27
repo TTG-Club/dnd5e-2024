@@ -12,6 +12,7 @@ import type {
   DamagePartTarget,
   DamageTypeChoice,
   DieAdjustment,
+  DnDSceneEntity,
   ForcedSaveOutcome,
   HpChangeDetail,
   LevelSceneInput,
@@ -37,23 +38,30 @@ import {
   DAMAGE_STATUS_PHRASE_PREFIXES,
   damageReachesTarget,
   FORCED_SAVE_SUMMARY_LABELS,
+  formatDiceBreakdown,
   formatDieAdjustments,
+  formatSavingThrowName,
   isDndSceneEntity,
   isMagicRoll,
   isSaveAbility,
+  isSilentSpellCast,
   isSpellRoll,
   listIgnoredResistances,
   readDamageStatusName,
   removesItselfOnApply,
   resolveActorStats,
   resolveDamageTypeLabel,
+  resolvePublicEntityName,
   SAVE_EFFECT_DOUBLE,
-  SAVE_TYPE_LABELS,
+  SPELL_CHAT_ICON,
   stampAppliedEffect,
   withInitializedDuration,
 } from '@vtt/shared/system/dnd.js';
 
-import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
+import {
+  SAVING_THROW_ROLL_LABELS,
+  SPELL_SUMMARY_LABELS,
+} from '../ui/actor/constants';
 import {
   resolveSelectedAttackTarget,
   withAttackHeldEffects,
@@ -476,22 +484,7 @@ export function formatSavingThrowRollLabel(
   ability: AbilityType,
   entityName: string,
 ): string {
-  const abilityLabel = SAVE_TYPE_LABELS[ability];
-
-  return `${SAVING_THROW_ROLL_LABELS.rollPrefix}${abilityLabel}${SAVING_THROW_ROLL_LABELS.nameSeparator}${entityName}`;
-}
-
-/**
- * Заголовок окна спасброска: «Спасбросок Ловкость».
- *
- * Общий у своего окна и у окна адресата по запросу. Имени цели и сложности
- * в нём нет: окно показывает их отдельно, над формулой.
- *
- * @param ability - характеристика спасброска
- * @returns заголовок окна
- */
-export function formatSavingThrowTitle(ability: AbilityType): string {
-  return `${SAVING_THROW_ROLL_LABELS.rollPrefix}${SAVE_TYPE_LABELS[ability]}`;
+  return `${formatSavingThrowName(ability)}${SAVING_THROW_ROLL_LABELS.nameSeparator}${entityName}`;
 }
 
 /**
@@ -734,6 +727,33 @@ export function postSpellEffectsMessage(
 }
 
 /**
+ * Пишет в чат о касте, у которого нет ни урона, ни эффектов: «Маг накладывает
+ * «Опознание»». Каст с итогом говорит о себе сам — здесь он молчит.
+ *
+ * @param spell - заклинание
+ * @param caster - заклинатель
+ * @param visibility - кому виден каст; нет — как стоят переключатели чата
+ */
+export function announceSilentCast(
+  spell: Spell,
+  caster: DnDSceneEntity,
+  visibility?: RollVisibilitySwitches,
+): void {
+  if (!isSilentSpellCast(spell)) {
+    return;
+  }
+
+  // Строку читают все: скрытое имя существа в неё не идёт
+  const content = `${resolvePublicEntityName(caster)}${SPELL_SUMMARY_LABELS.castPrefix}${spell.name}${SPELL_SUMMARY_LABELS.castSuffix}`;
+
+  sendRollText(content, {
+    visibility,
+    speakerEntityId: caster.id,
+    blocks: [{ icon: SPELL_CHAT_ICON, title: content }],
+  });
+}
+
+/**
  * Создаёт независимые копии эффектов для наложения на сущность: новый уникальный
  * `id` (чтобы повторные касты не конфликтовали) и `origin: 'spell'`. Применяется
  * к эффектам, накладываемым на заклинателя (target-эффекты идут через
@@ -860,10 +880,10 @@ export function formatRolledPartLine(
     rolledPart.targetStatusGate,
   );
 
-  const diceBreakdown =
-    rolledPart.values.length > 0 ? `[${rolledPart.values.join(', ')}] = ` : '';
+  const breakdown =
+    rolledPart.values.length > 0 ? formatDiceBreakdown(rolledPart.values) : '';
 
-  return `${rolledPart.formula} ${label}${gateSuffix}: ${diceBreakdown}${rolledPart.amount}${rolledPart.diceNote ?? ''}${defenseSuffix}`;
+  return `${rolledPart.formula} ${label}${gateSuffix}: ${breakdown}${rolledPart.amount}${rolledPart.diceNote ?? ''}${defenseSuffix}`;
 }
 
 /**

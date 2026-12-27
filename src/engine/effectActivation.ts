@@ -39,6 +39,7 @@ import {
   isUseActivatedEffect,
 } from './activeEffectTypes.js';
 import { POTION_EQUIPMENT_CATEGORY } from './consts.js';
+import { recordDamageHit, toDamageHits } from './damageHits.js';
 import { cloneEntityData } from './dataClone.js';
 import { hasItemUsesPrice } from './effectPayTypes.js';
 import { listCarriedEffectEntries } from './effectPipeline.js';
@@ -1345,10 +1346,44 @@ export function activateEffectOnEntity(
   });
 
   if (!options.deferTriggers) {
-    settleEffectActivation(activated, effectId, { ...options, combatRound });
+    recordSelfDamage(activated, { ...options, combatRound }, (run) =>
+      settleEffectActivation(activated, effectId, run),
+    );
   }
 
   return activated;
+}
+
+/**
+ * Прогоняет срабатывания на копии клиента и записывает нанесённый ими урон
+ * ударами: боевой снимок увезёт их на сервер, и там сработают события урона и
+ * спасброски от смерти — как у срабатываний, которые выполняет сервер.
+ *
+ * @param copy - копия сущности (меняется)
+ * @param options - раунд боя, выбор цены и сбор сводки
+ * @param settle - сами срабатывания
+ */
+function recordSelfDamage(
+  copy: DnDSceneEntity,
+  options: SelfTriggerOptions,
+  settle: (options: SelfTriggerOptions) => void,
+): void {
+  const report = options.report ?? { notes: [], results: [] };
+  const settledBefore = report.results.length;
+
+  settle({ ...options, report });
+
+  const damageOutcomes = report.results
+    .slice(settledBefore)
+    .flatMap((result) => (result.damageOutcome ? [result.damageOutcome] : []));
+
+  for (const hit of toDamageHits(damageOutcomes)) {
+    recordDamageHit(copy, {
+      ...hit,
+      dealt: hit.dealt ?? hit.amount,
+      taken: hit.amount,
+    });
+  }
 }
 
 /**
@@ -1398,10 +1433,9 @@ export function activateItemEffectOnEntity(
   const activated = cloneEntityData(entity);
 
   if (!options.deferTriggers) {
-    settleItemEffectActivation(activated, itemId, effectId, {
-      ...options,
-      combatRound,
-    });
+    recordSelfDamage(activated, { ...options, combatRound }, (run) =>
+      settleItemEffectActivation(activated, itemId, effectId, run),
+    );
   }
 
   return activated;

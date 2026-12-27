@@ -938,6 +938,8 @@ describe('несохранённый лист и концентрация: от�
       'endEntityConcentration',
       {
         refuseWhileSheetEditing: lock.refuseWhileSheetEditing,
+        buildEndCastsEvent: () => ({}),
+        refuseEventWhilePaused: () => false,
         requestEndCasts: (casterId, castIds) =>
           ended.push([casterId, [...castIds]]),
       },

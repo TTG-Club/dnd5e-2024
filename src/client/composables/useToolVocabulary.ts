@@ -1,11 +1,10 @@
 /**
  * Словарь владений инструментами: системный список плюс заведённые в мире.
  *
- * Раньше словарь жил только в коде (`TOOLS_LIST`), поэтому инструмент, которого в
- * нём нет, невозможно было выдать персонажу: окно выбора показывает лишь знакомые
- * ключи и молча выбрасывает остальные. Теперь словарь расширяется предметами типа
- * `tool` из панели «Предметы» — благодаря этому «завести инструмент» действительно
- * создаёт новое владение, доступное и в окне выбора, и мастерам класса/предыстории.
+ * Окно выбора показывает лишь знакомые ключи, поэтому системный список
+ * (`TOOLS_LIST`) расширяют предметы типа `tool` из панели «Предметы»: «завести
+ * инструмент» создаёт новое владение, доступное и в окне выбора, и мастерам
+ * класса/предыстории.
  *
  * @module systems/dnd5e/composables/useToolVocabulary
  */
@@ -20,7 +19,11 @@ import { computed } from 'vue';
 
 import { useItemsStore } from '@/stores/itemsStore';
 import { generateId } from '@vtt/shared';
-import { isDnDGameItem, TOOLS_LIST } from '@vtt/shared/system/dnd.js';
+import {
+  isDnDGameItem,
+  TOOLS_LABELS,
+  TOOLS_LIST,
+} from '@vtt/shared/system/dnd.js';
 
 /**
  * Ключ владения для предмета-инструмента мира: базовый тип, если он выбран в
@@ -83,12 +86,16 @@ export function useToolVocabulary() {
     return entries;
   });
 
-  /** Названия по ключу — для отображения владений, заведённых в мире. */
-  const labels = computed<Record<string, string>>(() =>
-    Object.fromEntries(
+  /**
+   * Названия по ключу — для показа владений: инструменты, группы на выбор
+   * («Игровой набор») и заведённые в мире.
+   */
+  const labels = computed<Record<string, string>>(() => ({
+    ...TOOLS_LABELS,
+    ...Object.fromEntries(
       vocabulary.value.map((entry) => [entry.key, entry.label]),
     ),
-  );
+  }));
 
   /**
    * Заводит инструмент как предмет мира — так у него появляется ключ владения,

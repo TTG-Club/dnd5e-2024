@@ -13,7 +13,11 @@ import type { SystemLanguage } from '@vtt/shared';
 import { isRecord } from '@vtt/shared';
 
 import { parseActorLanguages, parseCreatureLanguages } from './calculations.js';
-import { getLanguageLabel, LANGUAGE_TYPES } from './consts.js';
+import {
+  findLanguageByEnglishKey,
+  getLanguageLabel,
+  LANGUAGE_TYPES,
+} from './consts.js';
 
 /**
  * Языки справочника по ключу без учёта регистра: находятся и по хранимому
@@ -37,8 +41,8 @@ function toLanguageKey(languageName: string): string {
 }
 
 /**
- * Язык справочника по введённому названию — хранимому или показываемому, без
- * учёта регистра и крайних пробелов.
+ * Язык справочника по введённому названию — хранимому, показываемому или
+ * английскому ключу, без учёта регистра и крайних пробелов.
  *
  * @param languageName - название языка
  * @returns хранимое значение; `undefined` — такого языка в справочнике нет
@@ -46,7 +50,10 @@ function toLanguageKey(languageName: string): string {
 export function findReferenceLanguage(
   languageName: string,
 ): string | undefined {
-  return REFERENCE_LANGUAGE_BY_KEY.get(toLanguageKey(languageName.trim()));
+  return (
+    REFERENCE_LANGUAGE_BY_KEY.get(toLanguageKey(languageName.trim()))
+    ?? findLanguageByEnglishKey(languageName)
+  );
 }
 
 /**

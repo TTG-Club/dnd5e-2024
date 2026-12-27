@@ -22,6 +22,7 @@ import type {
 import type { EffectFlagKey } from './activeEffectTypes.js';
 import type { SceneDistanceScale } from './attackUtils.js';
 import type { DnDSceneEntity } from './dndEntities.js';
+import type { LandedDamage } from './turnEffects.js';
 
 import { isDistanceUnit, resolveDistanceUnitShort } from '@vtt/shared';
 
@@ -33,6 +34,7 @@ import {
   RULES_DISTANCE_UNIT,
   toRulesFeet,
 } from './attackUtils.js';
+import { resolvePublicEntityName } from './chatTargets.js';
 import { PRONE_CONDITION_KEY } from './conditionKeys.js';
 import { buildConditionActiveEffect } from './conditionTemplates.js';
 import {
@@ -139,6 +141,8 @@ export interface FallOutcome {
   summary: string;
   /** Урон после защит; без урона — 0 */
   damage: number;
+  /** Как урон лёг на хиты; нет — урона не было */
+  landed?: LandedDamage;
   /** Легла ничком */
   prone: boolean;
 }
@@ -180,7 +184,7 @@ export function applyFallToEntity(
       ? Math.round(labelHeight)
       : roundSceneDistanceLabel(labelHeight);
 
-  const head = FALL_LABELS.fell(entity.name, height, unit);
+  const head = FALL_LABELS.fell(resolvePublicEntityName(entity), height, unit);
 
   if (hasActiveFlag(entity, FEATHER_FALL_FLAG)) {
     return {
@@ -210,11 +214,18 @@ export function applyFallToEntity(
   );
 
   const damage = applied.damageDealt ?? 0;
+
+  const landed: LandedDamage = {
+    hpBefore: applied.hpBefore,
+    dealt: damage - (applied.tempAbsorbed ?? 0),
+  };
+
   const prone = damage > 0 && layProne(entity);
 
   return {
     summary: `${head}${FALL_LABELS.damage(formula, damage)}${prone ? FALL_LABELS.prone : ''}`,
     damage,
+    landed,
     prone,
   };
 }

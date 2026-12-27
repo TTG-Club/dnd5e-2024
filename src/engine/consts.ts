@@ -594,6 +594,49 @@ const LANGUAGE_SITE_LABELS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
+ * Языки, записанные английским ключом: так они приходят со статблоками из
+ * чужих выгрузок
+ */
+const LANGUAGE_BY_ENGLISH_KEY: ReadonlyMap<string, string> = new Map([
+  ['common', 'Общий'],
+  ['common-sign-language', 'Общий язык жестов'],
+  ['draconic', 'Драконий'],
+  ['dwarvish', 'Дварфийский'],
+  ['elvish', 'Эльфийский'],
+  ['giant', 'Гигантский'],
+  ['gnomish', 'Гномский'],
+  ['goblin', 'Гоблинский'],
+  ['halfling', 'Полуросликовский'],
+  ['orc', 'Оркский'],
+  ['abyssal', 'Абиссальный'],
+  ['celestial', 'Небесный'],
+  ['deep-speech', 'Глубинная речь'],
+  ['druidic', 'Друидический'],
+  ['infernal', 'Инфернальный'],
+  ['primordial', 'Первоязык'],
+  ['sylvan', 'Сильван'],
+  ['thieves', 'Язык воров'],
+  ['thieves-cant', 'Язык воров'],
+  ['undercommon', 'Подземный'],
+]);
+
+/**
+ * Язык справочника по английскому ключу: `common`, `thieves’ cant`.
+ *
+ * @param language - язык, как он записан
+ * @returns хранимое название; `undefined` — это не ключ
+ */
+export function findLanguageByEnglishKey(language: string): string | undefined {
+  return LANGUAGE_BY_ENGLISH_KEY.get(
+    language
+      .trim()
+      .toLowerCase()
+      .replace(/['’]/gu, '')
+      .replace(/[\s_]+/gu, '-'),
+  );
+}
+
+/**
  * Название языка для показа — как в справочнике сайта. Свой язык, которого в
  * справочнике нет, показывается как записан.
  *
@@ -601,7 +644,9 @@ const LANGUAGE_SITE_LABELS: ReadonlyMap<string, string> = new Map([
  * @returns название для показа
  */
 export function getLanguageLabel(language: string): string {
-  return LANGUAGE_SITE_LABELS.get(language) ?? language;
+  const stored = findLanguageByEnglishKey(language) ?? language;
+
+  return LANGUAGE_SITE_LABELS.get(stored) ?? stored;
 }
 
 // ============================================================

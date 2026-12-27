@@ -123,6 +123,7 @@ import {
   validateProjectileTargets,
 } from './spellEffectTargeting';
 import {
+  announceSilentCast,
   createTemplateDiscard,
   discardSpellTemplate,
   rememberCastRoll,
@@ -746,6 +747,8 @@ export function openCreatureSpellRoll(
               castKey,
               { effectTargets, targetId, casterRolls },
             );
+
+            announceSilentCast(spell, creature);
           },
         );
       },

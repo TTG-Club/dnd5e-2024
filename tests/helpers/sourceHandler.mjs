@@ -209,6 +209,15 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
     }
   };
 
+  // Имён, скрытых от игроков, у фикстур нет
+  ports.resolvePublicEntityName ??= (entity) => entity.name;
+
+  ports.buildSpeakerChatOptions ??= (speakerEntityId) =>
+    speakerEntityId ? { speakerEntityId } : {};
+
+  // Строка о касте без итога — свои тесты (`silentCast.test.mjs`)
+  ports.announceSilentCast ??= () => {};
+
   // Костей цены у фикстур нет: суммы ждать не надо
   ports.buildPriceDiceProp ??= () => ({});
   ports.readCastSpell ??= (session) => session.state.spell;

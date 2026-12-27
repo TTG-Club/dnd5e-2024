@@ -29,6 +29,7 @@ import {
   getSkillSettingAbility,
   resolveAbilityCheckModifier,
   resolveAbilityCheckRollMode,
+  resolvePublicEntityName,
   SKILLS_LABELS,
 } from '@vtt/shared/system/dnd.js';
 
@@ -161,7 +162,7 @@ export function openSkillCheckModal(
       title: options.title,
       rollLabel: options.signedByRoller
         ? SKILLS_LABELS[skill]
-        : `${SKILLS_LABELS[skill]}${SKILL_ROLL_LABEL_SEPARATOR}${entity.name}`,
+        : `${SKILLS_LABELS[skill]}${SKILL_ROLL_LABEL_SEPARATOR}${resolvePublicEntityName(entity)}`,
       rollButtonText: options.rollButtonText,
       actorName: entity.name,
       ...(options.signedByRoller ? { attackerId: entity.id } : {}),

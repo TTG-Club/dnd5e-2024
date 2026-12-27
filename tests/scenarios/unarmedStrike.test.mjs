@@ -3282,6 +3282,7 @@ function loadPartsResolution(chatStore) {
       isSaveAbility: engine.isSaveAbility,
       getPartKindLabel: (part) => part.label,
       formatTargetGateSuffix: () => '',
+      formatDiceBreakdown: engine.formatDiceBreakdown,
       formatDiceFormula: (formula) => formula,
     },
   );

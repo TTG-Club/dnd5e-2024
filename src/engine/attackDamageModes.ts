@@ -21,9 +21,10 @@
  * (`AttackDamageTotals`), поэтому переключение туда и обратно возвращает
  * ровно прежние хиты, даже если защиты цели с тех пор изменились.
  *
- * Над нанесённым уроном кнопки меняют только хиты — ровно на разницу между
- * режимами. Эффекты удара, спасброски от смерти и события урона не
- * трогаются: удар уже состоялся, меняется лишь его сила. Над отменённым
+ * Над нанесённым уроном кнопки меняют хиты ровно на разницу между режимами, а
+ * у лежащего на нуле персонажа — и то, что удар сделал с серией спасбросков от
+ * смерти: крит — два провала, урон не меньше максимума — смерть. Эффекты удара
+ * и события урона не трогаются: удар уже состоялся. Над отменённым
  * уроном кнопка наносит записанный бросок заново, как «Нанести урон», только
  * без переброса костей.
  *
@@ -32,19 +33,23 @@
 
 import type {
   AppliedDamagePart,
+  AttackBeforeHit,
   AttackDamagePart,
   AttackDamageRecord,
   AttackDamageTarget,
   AttackDamageTotals,
+  AttackDeathSavesChange,
   ResolvedRecordedDamage,
 } from './attackDamageRecord.js';
 import type { AttackDamagePartRoll } from './attackDamageRoll.js';
 import type { HpChangeDetail } from './damageUtils.js';
+import type { DeathSavesState } from './deathSaves.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 
 import {
   captureHitConsequences,
   dealRecordedDamage,
+  ownsDeathSaves,
   resolveModeDamage,
   resolveRecordedDamage,
   revertRecordedDamage,
@@ -52,6 +57,16 @@ import {
 import { describeDamagePartRoll } from './attackDamageRoll.js';
 import { doubleDiceInFormula } from './attackUtils.js';
 import { applyHpChange } from './damageUtils.js';
+import {
+  isActorDead,
+  isSameDeathSaves,
+  readDeathSaves,
+  resolveHitFall,
+  withActorDeathMark,
+  withHitInSeries,
+  withoutHitInSeries,
+} from './deathSaves.js';
+import { isDndActor } from './entityGuards.js';
 import {
   isEntityHpShownToPlayers,
   resolveEntityCurrentHp,
@@ -102,6 +117,8 @@ export interface ShiftedRecordedDamage {
 export interface ChangedDamageModes {
   /** Копия цели с новыми хитами — её шлёт боевой канал */
   updatedEntity: DnDSceneEntity;
+  /** Новая серия спасбросков от смерти — для листа; нет — не изменилась */
+  deathSaves?: DeathSavesState;
   /** Цель записи с новыми снятыми хитами и уроном по режимам */
   target: AttackDamageTarget;
   /** Полный урон цели в новом режиме — до половины */
@@ -419,12 +436,160 @@ export function shiftRecordedDamage(
   };
 }
 
+/** Что смена режима сделала с серией спасбросков от смерти */
+interface ShiftedDeathSaves {
+  /** Копия цели: метка смерти поставлена или снята */
+  updatedEntity: DnDSceneEntity;
+  /** Новая серия для листа; нет — писать нечего */
+  deathSaves?: DeathSavesState;
+  /** Что теперь считается сделанным этим ударом; нет — серию он не тронул */
+  change?: AttackDeathSavesChange;
+  /** Персонаж до удара — с падением, к которому удар относится теперь */
+  beforeHit?: AttackBeforeHit;
+}
+
+/**
+ * Сколько хитов было у цели до удара. Старая запись их не помнит: удар, снявший
+ * меньше своего урона, исчерпал хиты — значит, снял все; по остальным судить не
+ * по чему.
+ *
+ * @param target - цель записи
+ * @param damage - урон удара в прежнем режиме
+ * @returns хиты; `null` — неизвестно
+ */
+function resolveHpBeforeHit(
+  target: AttackDamageTarget,
+  damage: number,
+): number | null {
+  if (target.beforeHit) {
+    return target.beforeHit.hp;
+  }
+
+  return target.hpLost + target.tempLost < damage
+    ? Math.max(0, target.hpLost)
+    : null;
+}
+
+/**
+ * Пересчитывает серию спасбросков от смерти, как если бы удар с самого начала
+ * был в новом режиме: вклад прежнего режима снимается, новый добавляется. Метку
+ * «Мёртв» решает итог: персонажа могли убить и другие удары.
+ *
+ * Хиты выше нуля — серию и метку смерти закроет сервер сам. Серию другого
+ * падения удар не трогает ({@link ownsDeathSaves}).
+ *
+ * @param entity - цель, какой она есть сейчас
+ * @param shifted - цель с хитами нового режима и снятое ударом
+ * @param target - цель записи: что удар сделал с серией прежде
+ * @param hit - удар
+ * @param hit.previous - урон после защит в прежнем режиме
+ * @param hit.damage - урон после защит в новом режиме
+ * @param hit.critical - крит ли он в новом режиме
+ * @returns новая серия и последствия удара
+ */
+function shiftDeathSaves(
+  entity: DnDSceneEntity,
+  shifted: ShiftedRecordedDamage,
+  target: AttackDamageTarget,
+  hit: { previous: number; damage: number; critical: boolean },
+): ShiftedDeathSaves {
+  const { updatedEntity, tempLost } = shifted;
+
+  if (!isDndActor(entity) || !isDndActor(updatedEntity)) {
+    return { updatedEntity };
+  }
+
+  const wasDown = resolveEntityCurrentHp(entity) <= 0;
+
+  // Удар поднял персонажа выше нуля: следующее падение будет уже другим
+  if (resolveEntityCurrentHp(updatedEntity) > 0) {
+    return {
+      updatedEntity,
+      ...(target.beforeHit
+        ? {
+            beforeHit: {
+              ...target.beforeHit,
+              fall: resolveHitFall(entity) + (wasDown ? 2 : 0),
+            },
+          }
+        : {}),
+    };
+  }
+
+  const kept: ShiftedDeathSaves = {
+    updatedEntity,
+    ...(target.deathSaves ? { change: target.deathSaves } : {}),
+    ...(target.beforeHit ? { beforeHit: target.beforeHit } : {}),
+  };
+
+  const hpBefore = resolveHpBeforeHit(target, hit.previous);
+
+  if (hpBefore === null || (wasDown && !ownsDeathSaves(entity, target))) {
+    return kept;
+  }
+
+  const current = readDeathSaves(entity);
+  const { deathSaves: previous } = target;
+
+  const before =
+    wasDown && previous
+      ? withoutHitInSeries(current, previous.before, previous.after)
+      : current;
+
+  const maxHp = resolveEntityMaxHp(entity);
+  const overflow = Math.max(0, hit.damage - tempLost) - hpBefore;
+
+  // Удар, опустивший хиты до нуля, серию не двигает — кроме остатка не меньше
+  // максимума; удар по лежащему двигает всегда
+  const countsForSeries = hpBefore > 0 ? overflow >= maxHp : overflow > 0;
+
+  const after = countsForSeries
+    ? withHitInSeries(
+        before,
+        { amount: overflow, critical: hit.critical },
+        maxHp,
+      )
+    : before;
+
+  const isChanged = !isSameDeathSaves(after, current);
+  const isDead = after.death !== undefined;
+
+  return {
+    updatedEntity:
+      isChanged && isActorDead(updatedEntity) !== isDead
+        ? {
+            ...updatedEntity,
+            activeEffects: withActorDeathMark(
+              updatedEntity.activeEffects ?? [],
+              isDead,
+            ),
+          }
+        : updatedEntity,
+    ...(isChanged ? { deathSaves: { ...after } } : {}),
+    ...(countsForSeries
+      ? {
+          change: {
+            before,
+            after,
+            killed: isDead && before.death === undefined,
+          },
+        }
+      : {}),
+    ...(target.beforeHit
+      ? {
+          beforeHit: { ...target.beforeHit, fall: resolveHitFall(entity) },
+        }
+      : {}),
+  };
+}
+
 /**
  * Переводит урон записи для цели в другие режимы — «Половина» и «Крит».
  *
- * Над нанесённым уроном меняются только хиты, ровно на разницу между
- * режимами ({@link shiftRecordedDamage}); эффекты удара и остальные его
- * последствия остаются в записи как были — их снимет отмена урона. Над
+ * Над нанесённым уроном меняются хиты, ровно на разницу между режимами
+ * ({@link shiftRecordedDamage}), и серия спасбросков от смерти
+ * ({@link shiftDeathSaves}); эффекты удара остаются в записи как были — их
+ * снимет отмена урона. Над
  * отменённым уроном записанный бросок наносится заново в новых режимах: удар
  * записывается для событий урона на сервере, а его последствия — в запись.
  *
@@ -471,20 +636,35 @@ export function changeRecordedDamageModes(
   );
 
   if (isApplied) {
-    const shifted = shiftRecordedDamage(
-      entity,
-      target,
-      resolveModeDamage(pickModeTotal(totals, current.critical), current.half),
-      damage,
+    const previous = resolveModeDamage(
+      pickModeTotal(totals, current.critical),
+      current.half,
     );
 
+    const shifted = shiftRecordedDamage(entity, target, previous, damage);
+
+    const {
+      deathSaves: _deathSaves,
+      beforeHit: _beforeHit,
+      ...bareTarget
+    } = target;
+
+    const series = shiftDeathSaves(entity, shifted, target, {
+      previous,
+      damage,
+      critical: next.critical,
+    });
+
     return {
-      updatedEntity: shifted.updatedEntity,
+      updatedEntity: series.updatedEntity,
+      ...(series.deathSaves ? { deathSaves: series.deathSaves } : {}),
       target: {
-        ...target,
+        ...bareTarget,
         hpLost: shifted.hpLost,
         tempLost: shifted.tempLost,
         totals,
+        ...(series.change ? { deathSaves: series.change } : {}),
+        ...(series.beforeHit ? { beforeHit: series.beforeHit } : {}),
       },
       total,
       damage,

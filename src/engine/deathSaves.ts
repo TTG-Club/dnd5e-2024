@@ -62,6 +62,19 @@ export interface DeathSavesState {
   failures: number;
   /** Три успеха: стабилен, больше не бросает */
   stable?: true;
+  /**
+   * Отчего погиб. По этому кнопки под уроном узнают, жив ли персонаж без
+   * одного из ударов; нет — жив, погиб до появления поля или отмечен руками
+   */
+  death?: DeathCause;
+}
+
+/** Отчего погиб персонаж */
+export interface DeathCause {
+  /** Провалы без среза тремя: крит при двух провалах — четыре */
+  failures: number;
+  /** Сколько ударов нанесли урон не меньше максимума хитов: убивает и один */
+  massiveHits: number;
 }
 
 /** Чем кончился спасбросок или урон на нуле хитов */
@@ -108,6 +121,13 @@ export const DeathSavesStateSchema = z.object({
   successes: DeathSaveCountSchema,
   failures: DeathSaveCountSchema,
   stable: z.literal(true).optional().catch(undefined),
+  death: z
+    .object({
+      failures: z.number().int().nonnegative(),
+      massiveHits: z.number().int().nonnegative(),
+    })
+    .optional()
+    .catch(undefined),
 });
 
 /**
@@ -123,9 +143,74 @@ export function readDeathSaves(actor: DnDActor): DeathSavesState {
     return EMPTY_DEATH_SAVES;
   }
 
-  const { successes, failures, stable } = parsed.data;
+  const { successes, failures, stable, death } = parsed.data;
 
-  return { successes, failures, ...(stable ? { stable } : {}) };
+  return {
+    successes,
+    failures,
+    ...(stable ? { stable } : {}),
+    // Провалов меньше трёх — жив: причина осталась от прежней записи, правка
+    // со старой копии листа меняет только счётчик
+    ...(death && failures >= DEATH_SAVES_TO_RESOLVE ? { death } : {}),
+  };
+}
+
+/**
+ * Записанный номер падения персонажа до нуля хитов: нечётный — лежит, чётный —
+ * на ногах.
+ *
+ * @param actor - персонаж
+ * @returns номер; мусор и нет поля — ноль
+ */
+function readFallNumber(actor: DnDActor): number {
+  const { deathSaveFall } = actor.system;
+
+  return Number.isSafeInteger(deathSaveFall)
+    ? Math.max(0, deathSaveFall ?? 0)
+    : 0;
+}
+
+/**
+ * Номер падения, приведённый к хитам: лежащему — нечётный, стоящему — чётный.
+ *
+ * @param actor - персонаж
+ * @returns номер
+ */
+function resolveFallNumber(actor: DnDActor): number {
+  const recorded = readFallNumber(actor);
+  const isDown = resolveEntityCurrentHp(actor) <= 0;
+
+  return (recorded % 2 === 1) === isDown ? recorded : recorded + 1;
+}
+
+/**
+ * К какому падению относится удар: лежащего — к нынешнему, стоящего — к
+ * следующему. Между падениями хиты были выше нуля, и серия началась заново:
+ * удар прежнего падения новую серию не трогает.
+ *
+ * @param actor - персонаж
+ * @returns номер падения
+ */
+export function resolveHitFall(actor: DnDActor): number {
+  const current = resolveFallNumber(actor);
+
+  return current % 2 === 1 ? current : current + 1;
+}
+
+/**
+ * Приводит номер падения к хитам. МУТИРУЕТ персонажа.
+ *
+ * Зовётся на каждой записи персонажа, поэтому видит падение и подъём любым
+ * путём: ударом, срабатыванием, окном хитов, отдыхом.
+ *
+ * @param actor - персонаж
+ */
+export function syncFallNumber(actor: DnDActor): void {
+  const current = resolveFallNumber(actor);
+
+  if (current !== readFallNumber(actor)) {
+    actor.system.deathSaveFall = current;
+  }
 }
 
 /**
@@ -178,6 +263,133 @@ export function needsDeathSaves(entity: DnDSceneEntity): boolean {
 }
 
 /**
+ * Провалы серии без среза тремя.
+ *
+ * @param state - серия
+ * @returns провалы
+ */
+function countFailures(state: DeathSavesState): number {
+  return state.death?.failures ?? state.failures;
+}
+
+/**
+ * Сколько ударов серии нанесли урон не меньше максимума хитов.
+ *
+ * @param state - серия
+ * @returns число ударов
+ */
+function countMassiveHits(state: DeathSavesState): number {
+  return state.death?.massiveHits ?? 0;
+}
+
+/**
+ * Собирает серию по счёту: три провала или урон не меньше максимума — смерть.
+ *
+ * @param successes - успехи
+ * @param failures - провалы без среза тремя
+ * @param massiveHits - сколько ударов нанесли урон не меньше максимума
+ * @returns серия
+ */
+function buildDeathSavesState(
+  successes: number,
+  failures: number,
+  massiveHits = 0,
+): DeathSavesState {
+  return massiveHits > 0 || failures >= DEATH_SAVES_TO_RESOLVE
+    ? {
+        successes,
+        failures: DEATH_SAVES_TO_RESOLVE,
+        death: { failures, massiveHits },
+      }
+    : { successes, failures };
+}
+
+/**
+ * Совпадают ли две серии спасбросков от смерти.
+ *
+ * @param left - серия
+ * @param right - серия
+ * @returns `true`, если счётчики, отметка «стабилен» и причина смерти равны
+ */
+export function isSameDeathSaves(
+  left: DeathSavesState,
+  right: DeathSavesState,
+): boolean {
+  return (
+    left.successes === right.successes
+    && left.failures === right.failures
+    && Boolean(left.stable) === Boolean(right.stable)
+    && left.death?.failures === right.death?.failures
+    && countMassiveHits(left) === countMassiveHits(right)
+  );
+}
+
+/**
+ * Серия без одного удара. Серия с удара не менялась — прежняя целиком;
+ * менялась (бросили спасбросок, ударили ещё) — уходит только вклад этого
+ * удара: его провалы и смерть от его урона.
+ *
+ * @param current - серия сейчас
+ * @param before - серия до удара
+ * @param after - серия после удара
+ * @returns серия, какой она была бы без удара
+ */
+export function withoutHitInSeries(
+  current: DeathSavesState,
+  before: DeathSavesState,
+  after: DeathSavesState,
+): DeathSavesState {
+  if (isSameDeathSaves(current, after)) {
+    return { ...before };
+  }
+
+  // У стабильного удар начинал серию заново, и все провалы новой серии — его
+  const added = before.stable
+    ? countFailures(after)
+    : Math.max(0, countFailures(after) - countFailures(before));
+
+  // Урон не меньше максимума мог нанести и другой удар — тогда смерть остаётся
+  const massiveHits = Math.max(
+    0,
+    countMassiveHits(current)
+      - Math.max(0, countMassiveHits(after) - countMassiveHits(before)),
+  );
+
+  const failures = Math.max(0, countFailures(current) - added);
+
+  return current.stable
+    ? { ...current, failures }
+    : buildDeathSavesState(current.successes, failures, massiveHits);
+}
+
+/**
+ * Серия с ударом по лежащему, каким бы он ни был по счёту: в отличие от
+ * {@link settleDeathSaveDamage}, считает и у погибшего — его могли убить
+ * другие удары.
+ *
+ * @param state - серия без удара
+ * @param damage - удар
+ * @param maxHp - максимум хитов
+ * @returns серия с ударом
+ */
+export function withHitInSeries(
+  state: DeathSavesState,
+  damage: DeathSaveDamage,
+  maxHp: number,
+): DeathSavesState {
+  const next = resolveDeathSaveDamage(state, damage, maxHp).state;
+
+  // Обычный удар не отменяет смерти от прежнего урона не меньше максимума
+  return countMassiveHits(state) > countMassiveHits(next)
+    ? buildDeathSavesState(
+        next.successes,
+        countFailures(next),
+        countMassiveHits(state),
+      )
+    : next;
+}
+
+/**
  * Итог серии после прибавки успехов или провалов.
  *
  * @param state - счётчики до
@@ -190,12 +402,12 @@ function advanceDeathSaves(
   successes: number,
   failures: number,
 ): DeathSaveResult {
-  const next: DeathSavesState = {
-    successes: Math.min(DEATH_SAVES_TO_RESOLVE, state.successes + successes),
-    failures: Math.min(DEATH_SAVES_TO_RESOLVE, state.failures + failures),
-  };
+  const next = buildDeathSavesState(
+    Math.min(DEATH_SAVES_TO_RESOLVE, state.successes + successes),
+    state.failures + failures,
+  );
 
-  if (next.failures >= DEATH_SAVES_TO_RESOLVE) {
+  if (next.death) {
     return { state: next, outcome: 'dead' };
   }
 
@@ -238,6 +450,8 @@ export interface DeathSaveDamage {
   amount: number;
   /** Урон до среза хитами — если известен, считается он */
   dealt?: number;
+  /** Хиты прямо перед этим уроном; нет — считаются по предыдущим ударам */
+  hpBefore?: number;
   /** Критический удар — два провала */
   critical: boolean;
 }
@@ -258,7 +472,14 @@ export function resolveDeathSaveDamage(
 ): DeathSaveResult {
   if (damage.amount >= maxHp) {
     return {
-      state: { ...state, failures: DEATH_SAVES_TO_RESOLVE },
+      state: {
+        ...state,
+        ...buildDeathSavesState(
+          state.successes,
+          countFailures(state),
+          countMassiveHits(state) + 1,
+        ),
+      },
       outcome: 'dead',
     };
   }
@@ -266,7 +487,7 @@ export function resolveDeathSaveDamage(
   // Стабильный от урона теряет стабильность и начинает серию заново
   const base = state.stable
     ? EMPTY_DEATH_SAVES
-    : { successes: state.successes, failures: state.failures };
+    : { successes: state.successes, failures: countFailures(state) };
 
   return advanceDeathSaves(
     base,
@@ -459,18 +680,17 @@ export function settleDeathSaveDamage(
     }
 
     const state = result?.state ?? readDeathSaves(entity);
+    const hpAtHit = hit.hpBefore ?? hpLeft;
 
     // Удар, опустивший хиты до нуля, серию не двигает; убивает только остаток
     // урона не меньше максимума
-    const overflow = hpLeft > 0 ? amount - hpLeft : amount;
+    const overflow = hpAtHit > 0 ? amount - hpAtHit : amount;
 
-    if (hpLeft > 0 && overflow < maxHp) {
-      hpLeft = 0;
+    hpLeft = Math.max(0, hpAtHit - amount);
 
+    if (hpAtHit > 0 && overflow < maxHp) {
       continue;
     }
-
-    hpLeft = 0;
 
     result = resolveDeathSaveDamage(
       state,
@@ -524,7 +744,52 @@ const DEATH_SAVE_SUMMARY_LABELS = {
   successes: ' (успехи ',
   failures: ', провалы ',
   close: ')',
+  /** Серия после отмены или смены режима урона */
+  shiftedPrefix: ': спасброски от смерти теперь — ',
+  countersPrefix: 'успехи ',
+  stable: 'стабилен',
+  closed: ': хиты выше нуля — спасброски от смерти сброшены',
 } as const;
+
+/**
+ * Счёт серии: «0/3, провалы 1/3» — подпись успехов ставит вызывающий.
+ *
+ * @param state - серия
+ * @returns счёт
+ */
+function formatDeathSaveCounters(state: DeathSavesState): string {
+  return `${state.successes}/${DEATH_SAVES_TO_RESOLVE}${DEATH_SAVE_SUMMARY_LABELS.failures}${state.failures}/${DEATH_SAVES_TO_RESOLVE}`;
+}
+
+/**
+ * Что стало с серией после отмены урона или смены его режима. Прежнюю строку
+ * («урон на 0 хитов — провал») написал сервер отдельным сообщением, и заменить
+ * её нечем: новое состояние называет сама карточка урона.
+ *
+ * @param name - имя персонажа для общего текста
+ * @param state - серия; `null` — хиты выше нуля, серия закрыта
+ * @returns строка
+ */
+export function formatShiftedDeathSaves(
+  name: string,
+  state: DeathSavesState | null,
+): string {
+  const labels = DEATH_SAVE_SUMMARY_LABELS;
+
+  if (!state) {
+    return `${name}${labels.closed}`;
+  }
+
+  if (state.failures >= DEATH_SAVES_TO_RESOLVE) {
+    return `${name}: ${DEATH_SAVE_OUTCOME_LABELS.dead}`;
+  }
+
+  return `${name}${labels.shiftedPrefix}${
+    state.stable
+      ? labels.stable
+      : `${labels.countersPrefix}${formatDeathSaveCounters(state)}`
+  }`;
+}
 
 /**
  * Строка чата об итоге серии.
@@ -544,11 +809,9 @@ export function formatDeathSaveSummary(
       ? DEATH_SAVE_SUMMARY_LABELS.damagePrefix
       : DEATH_SAVE_SUMMARY_LABELS.prefix;
 
-  const { successes, failures } = result.state;
-
   const counters =
     result.outcome === 'success' || result.outcome === 'failure'
-      ? `${DEATH_SAVE_SUMMARY_LABELS.successes}${successes}/${DEATH_SAVES_TO_RESOLVE}${DEATH_SAVE_SUMMARY_LABELS.failures}${failures}/${DEATH_SAVES_TO_RESOLVE}${DEATH_SAVE_SUMMARY_LABELS.close}`
+      ? `${DEATH_SAVE_SUMMARY_LABELS.successes}${formatDeathSaveCounters(result.state)}${DEATH_SAVE_SUMMARY_LABELS.close}`
       : '';
 
   return `${name}${prefix}${DEATH_SAVE_OUTCOME_LABELS[result.outcome]}${counters}`;

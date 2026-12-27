@@ -1812,6 +1812,41 @@ function repairAbilityNumbers(abilities: Record<string, unknown>): void {
 }
 
 /**
+ * Чинит хиты персонажа, записанные не числом: числовая строка становится
+ * числом, нечитаемое значение — запасным. Запись с нечисловыми хитами система
+ * отклоняет, и без починки при загрузке такой лист нельзя было бы сохранить.
+ *
+ * @param system - `system` персонажа (мутабельная запись)
+ */
+export function repairHitPointNumbers(system: Record<string, unknown>): void {
+  if (system.hitPoints === undefined) {
+    return;
+  }
+
+  if (!isRecord(system.hitPoints)) {
+    system.hitPoints = parseLegacyHitPoints(undefined);
+
+    return;
+  }
+
+  const { hitPoints } = system;
+  const defaults = parseLegacyHitPoints(hitPoints);
+  const fallbackMax = parseLegacyNumber(hitPoints.max, defaults.current);
+
+  if (hitPoints.max !== undefined) {
+    hitPoints.max = fallbackMax;
+  }
+
+  if (hitPoints.current !== undefined) {
+    hitPoints.current = parseLegacyNumber(hitPoints.current, fallbackMax);
+  }
+
+  if (hitPoints.temp !== undefined) {
+    hitPoints.temp = defaults.temp;
+  }
+}
+
+/**
  * Нормализует объект актёра: если данные хранятся на корне (legacy-формат),
  * переносит их в `system` (новый формат DnDActorSystem), и доводит запись до
  * формы, которую объявляет `DnDActor`.
@@ -1867,6 +1902,7 @@ export function normalizeActor(actor: BaseActor): void {
     existingSystem.size = normalizeCreatureSize(existingSystem.size);
 
     repairAbilityNumbers(existingSystem.abilities);
+    repairHitPointNumbers(existingSystem);
 
     // Счётчикам — `id`: без него частичная запись шлёт их список целиком
     stampCounterIds(existingSystem);

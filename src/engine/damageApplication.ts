@@ -17,6 +17,7 @@
 
 import type { ActiveEffect, EffectOrigin } from './activeEffectTypes.js';
 import type { EffectChanges } from './combatEffectChanges.js';
+import type { CombatHitPoints, SettledHitPoints } from './combatHitPoints.js';
 import type { CoveredAttackContext } from './cover.js';
 import type { DamageHit } from './damageHits.js';
 import type {
@@ -41,11 +42,16 @@ import {
   readCombatBaseline,
 } from './combatEffectChanges.js';
 import {
+  CombatHitPointsSchema,
+  settleSnapshotHitPoints,
+} from './combatHitPoints.js';
+import {
   buildConditionActiveEffect,
   resolveEffectConditionKey,
 } from './conditionTemplates.js';
 import { getCoverBonus } from './cover.js';
 import {
+  describeHitLoss,
   parseDamageHitDetails,
   parseDamageHits,
   readDamageHits,
@@ -267,11 +273,12 @@ export function applyTargetDamage(
     const { critical, sourceId, actionId } = parseDamageHitDetails(details);
 
     recordDamageHit(entity, {
-      amount: hpBefore + tempBefore - hpChange.hpAfter - hpChange.tempAfter,
-      // Урон по хитам без того, что сняли временные: на нуле хитов потеря
-      // ноль, а спасброски от смерти считают удар
-      dealt: finalAmount - (tempBefore - hpChange.tempAfter),
-      taken: Math.max(0, finalAmount),
+      ...describeHitLoss({
+        ...hpChange,
+        hpBefore,
+        tempBefore,
+        damage: finalAmount,
+      }),
       types: damageType ? [damageType] : [],
       critical,
       sourceId,
@@ -356,6 +363,13 @@ export interface DndCombatState {
   hpCurrent: number;
   /** Временные очки здоровья после применения исхода боя */
   hpTemp: number;
+  /**
+   * Хиты копии, от которой клиент считал снимок. Есть поле — сервер берёт из
+   * `hpCurrent` и `hpTemp` только изменение и применяет его к СВОИМ хитам
+   * ({@link settleSnapshotHitPoints}): урон, который он нанёс после копии,
+   * иначе откатился бы. Нет поля (старый клиент) — полная замена.
+   */
+  hpBase?: CombatHitPoints;
   /**
    * Полный список активных эффектов цели после применения исхода боя.
    * Остаётся обязательным: старый сервер разницу не знает и берёт его
@@ -444,6 +458,7 @@ export function pickCombatState(entity: DnDSceneEntity): DndCombatState {
     ...(baseline === undefined
       ? {}
       : {
+          hpBase: baseline.hitPoints,
           effectChanges: diffEffects(baseline.activeEffects, activeEffects),
           effectUsageChanges: diffTriggerUsage(
             baseline.effectUsage,
@@ -463,6 +478,56 @@ export function pickCombatState(entity: DnDSceneEntity): DndCombatState {
  * втором ядро предупреждает в журнале.
  */
 export type CombatStateWrite = 'applied' | 'unchanged' | 'invalid';
+
+/**
+ * Хиты, которые боевой снимок оставит у сущности сервера, и его удары, как они
+ * легли на эти хиты. Сущность не меняется.
+ *
+ * @param entity - сущность-цель из состояния мира
+ * @param state - снимок боевого состояния от клиента
+ * @returns хиты и удары; `null` — хиты снимка негодны
+ */
+export function resolveSnapshotHitPoints(
+  entity: DnDSceneEntity,
+  state: Record<string, unknown>,
+): SettledHitPoints | null {
+  const { hpCurrent, hpTemp } = state;
+
+  if (typeof hpCurrent !== 'number' || !Number.isFinite(hpCurrent)) {
+    return null;
+  }
+
+  if (typeof hpTemp !== 'number' || !Number.isFinite(hpTemp)) {
+    return null;
+  }
+
+  const base = CombatHitPointsSchema.optional().safeParse(state.hpBase);
+
+  if (!base.success) {
+    return null;
+  }
+
+  return settleSnapshotHitPoints(
+    {
+      current: resolveEntityCurrentHp(entity),
+      temp: resolveEntityTempHp(entity),
+    },
+    resolveEntityMaxHp(entity),
+    {
+      current: Math.trunc(hpCurrent),
+      temp: Math.trunc(hpTemp),
+      ...(base.data
+        ? {
+            base: {
+              current: Math.trunc(base.data.current),
+              temp: Math.trunc(base.data.temp),
+            },
+          }
+        : {}),
+      hits: parseDamageHits(state.damage),
+    },
+  );
+}
 
 /**
  * Записывает боевое состояние в сущность на сервере, мутируя её.
@@ -485,13 +550,10 @@ export function writeCombatState(
     return 'invalid';
   }
 
-  const { hpCurrent, hpTemp, activeEffects, effectUsage } = state;
+  const { activeEffects, effectUsage } = state;
+  const hitPoints = resolveSnapshotHitPoints(entity, state);
 
-  if (typeof hpCurrent !== 'number' || !Number.isFinite(hpCurrent)) {
-    return 'invalid';
-  }
-
-  if (typeof hpTemp !== 'number' || !Number.isFinite(hpTemp)) {
+  if (!hitPoints) {
     return 'invalid';
   }
 
@@ -500,13 +562,6 @@ export function writeCombatState(
   if (!parsedEffects.success) {
     return 'invalid';
   }
-
-  const nextHp = Math.max(
-    0,
-    Math.min(resolveEntityMaxHp(entity), Math.trunc(hpCurrent)),
-  );
-
-  const nextTemp = Math.max(0, Math.trunc(hpTemp));
 
   const nextEffects = resolveNextEffects(
     entity.activeEffects ?? [],
@@ -538,14 +593,12 @@ export function writeCombatState(
 
   // Удар по лежащему на нуле хитов ничего не меняет в хитах, но двигает
   // серию спасбросков от смерти
-  const dealtOnly = parseDamageHits(state.damage).some(
-    (hit) => (hit.dealt ?? 0) > 0,
-  );
+  const dealtOnly = hitPoints.hits.some((hit) => (hit.dealt ?? 0) > 0);
 
   const changed =
     dealtOnly
-    || nextHp !== resolveEntityCurrentHp(entity)
-    || nextTemp !== resolveEntityTempHp(entity)
+    || hitPoints.current !== resolveEntityCurrentHp(entity)
+    || hitPoints.temp !== resolveEntityTempHp(entity)
     || JSON.stringify(entity.activeEffects ?? [])
       !== JSON.stringify(nextEffects)
     || usageChanged;
@@ -554,7 +607,11 @@ export function writeCombatState(
     return 'unchanged';
   }
 
-  writeEntityHitPoints(entity, { current: nextHp, temp: nextTemp });
+  writeEntityHitPoints(entity, {
+    current: hitPoints.current,
+    temp: hitPoints.temp,
+  });
+
   entity.activeEffects = nextEffects;
 
   if (nextUsage !== undefined) {

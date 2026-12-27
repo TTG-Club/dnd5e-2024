@@ -42,6 +42,8 @@ const chatStore = {
     host.messages.push({
       content,
       type,
+      label: rollData?.label,
+      speakerEntityId: options?.speakerEntityId,
       hidden:
         options?.gmOnly === true
         || (type === 'roll'
@@ -313,6 +315,19 @@ beforeEach(() => {
 
   chatStore.isGmOnlyRoll = false;
   chatStore.isPrivateRoll = false;
+});
+
+it('карточку спасброска подписывает бросающий', async () => {
+  await modules
+    .useSpellSavingThrows()
+    .resolveSavingThrowsForTargets([
+      { entity: host.world.get('a'), ability: 'dexterity', dc: 12 },
+    ]);
+
+  const [card] = host.messages;
+
+  assert.equal(card.speakerEntityId, 'a');
+  assert.match(card.label, /^Спасбросок Ловкости — /u);
 });
 
 describe('сначала все кубики, потом применение', () => {
