@@ -15,7 +15,7 @@
  * @module system/dnd/sightSenses
  */
 
-import type { DistanceUnit } from '@vtt/shared';
+import type { DistanceUnit, GridSettings } from '@vtt/shared';
 
 import type { ResolvedSenseRanges } from './actorSenses.js';
 import type { DnDSceneEntity } from './dndEntities.js';
@@ -23,9 +23,12 @@ import type { DnDSceneEntity } from './dndEntities.js';
 import { collectActorSenses } from './actorSenses.js';
 import {
   convertRecordDistance,
+  isWithinSceneLimit,
   METER_DISTANCE_UNIT,
   RULES_DISTANCE_UNIT,
+  toSceneFeetLimit,
 } from './attackUtils.js';
+import { resolveActorStats } from './effectPipeline.js';
 import { isDndCreature } from './entityGuards.js';
 
 /** Чувство, которое считается зрением */
@@ -152,4 +155,37 @@ export function resolveSightSenses(
     blindsight: findActorSenseRange(senses, 'blindsight'),
     truesight: findActorSenseRange(senses, 'truesight'),
   };
+}
+
+/**
+ * Дотягивается ли чувство до цели.
+ *
+ * @param range - дальность чувства в единицах сцены; 0 — чувства нет
+ * @param distance - расстояние до цели в единицах сцены
+ * @returns `true`, если цель в дальности чувства
+ */
+export function isWithinSense(range: number, distance: number): boolean {
+  return range > 0 && isWithinSceneLimit(distance, range);
+}
+
+/**
+ * Дотягивается ли до цели слепое зрение существа. Что между ними стоит, ответ
+ * не говорит.
+ *
+ * @param entity - чьё зрение
+ * @param distance - расстояние до цели в единицах сцены
+ * @param gridSettings - сетка сцены: единица и масштаб
+ * @returns `true`, если цель в дальности слепого зрения
+ */
+export function isWithinBlindsight(
+  entity: DnDSceneEntity,
+  distance: number,
+  gridSettings: Pick<GridSettings, 'units' | 'scale'>,
+): boolean {
+  const { blindsight } = resolveSightSenses(
+    entity,
+    resolveActorStats(entity).senses,
+  );
+
+  return isWithinSense(toSceneFeetLimit(blindsight, gridSettings), distance);
 }

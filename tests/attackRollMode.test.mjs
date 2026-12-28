@@ -32,9 +32,10 @@ const INVISIBLE = createEffect('Невидимый', {
  *
  * @param {string} senses - строка чувств существа
  * @param {object | null} scene - открытая сцена; `null` — сцены нет
+ * @param {object} facts - факты ядра о паре фишек
  * @returns {Promise<{ mode: string, reasons: object }>} режим и причины
  */
-async function rollInvisibleAttack(senses, scene) {
+async function rollInvisibleAttack(senses, scene, facts = sightFacts()) {
   const rogue = createActor({ id: 'actor_rogue', activeEffects: [INVISIBLE] });
   const guard = createCreature({ id: 'creature_guard' });
 
@@ -52,7 +53,16 @@ async function rollInvisibleAttack(senses, scene) {
       '/stores/worldStore': {
         useWorldStore: () => ({ currentScene: scene }),
       },
-      '@/system-runtime/sceneSight': { getSightBetween: () => sightFacts() },
+      '@/system-runtime/sceneSight': { getSightBetween: () => facts },
+      '/stores/systemSettingsStore': {
+        useSystemSettingsStore: () => ({ getValue: () => undefined }),
+      },
+      './useWorldEntities': {
+        useWorldEntities: () => ({
+          findCurrentDndEntity: (entityId) =>
+            [rogue, guard].find((entity) => entity.id === entityId),
+        }),
+      },
       './encounterTurn': { resolveCombatRound: () => undefined },
       './incomingAttack': {
         buildIncomingAttackContext: () => undefined,
@@ -97,6 +107,29 @@ describe('режим броска атаки в окне броска', () => {
 
     assert.equal(roll.mode, 'normal');
     assert.deepEqual(roll.reasons, { advantage: [], disadvantage: [] });
+  });
+
+  it('слепое зрение находит невидимого и в тумане, а за стеной — нет', async () => {
+    // Для ядра туман — та же преграда взгляду, что и стена
+    const hidden = sightFacts({ lineOfSight: false, seenLight: 'dark' });
+    const wall = { id: 'wall', type: 'wall', points: [100, -500, 100, 500] };
+
+    const inFog = await rollInvisibleAttack(
+      'слепое зрение 60 фт.',
+      { ...SCENE, drawings: [] },
+      hidden,
+    );
+
+    assert.deepEqual(inFog.reasons.advantage, []);
+    assert.deepEqual(inFog.reasons.disadvantage, ['цель не видна']);
+
+    const behindWall = await rollInvisibleAttack(
+      'слепое зрение 60 фт.',
+      { ...SCENE, drawings: [wall] },
+      hidden,
+    );
+
+    assert.deepEqual(behindWall.reasons.advantage, ['Невидимый']);
   });
 
   it('сцены нет — видимость неизвестна, невидимость действует как раньше', async () => {

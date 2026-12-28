@@ -161,19 +161,30 @@ export function buildStrikeSight(scene: LevelSceneInput): PreparedSight3d {
 }
 
 /**
- * Готовит лучи укрытия. От луча удара отличается тем, что области «закрывает
- * обзор» (туман, тьма) не в счёт: они прячут цель, но не прикрывают её.
+ * Сцена, в которой области «закрывает обзор» (туман, тьма) лучу не мешают: они
+ * прячут цель, но не прикрывают её.
+ *
+ * @param scene - сетка, этажи, постройки, стены и области сцены
+ * @returns та же сцена без тумана
+ */
+export function withoutObscuringAreas(scene: LevelSceneInput): LevelSceneInput {
+  return {
+    ...scene,
+    customAreas: scene.customAreas?.map((area) =>
+      area.blocksVision ? { ...area, blocksVision: false } : area,
+    ),
+  };
+}
+
+/**
+ * Готовит лучи укрытия: как у удара, но туман и тьма не в счёт
+ * ({@link withoutObscuringAreas}).
  *
  * @param scene - сетка, этажи, постройки, стены и области сцены
  * @returns подготовленная сцена
  */
 export function buildCoverSight(scene: LevelSceneInput): PreparedSight3d {
-  return buildLevelSight({
-    ...withSolidWindows(scene),
-    customAreas: scene.customAreas?.map((area) =>
-      area.blocksVision ? { ...area, blocksVision: false } : area,
-    ),
-  });
+  return buildLevelSight(withSolidWindows(withoutObscuringAreas(scene)));
 }
 
 /**

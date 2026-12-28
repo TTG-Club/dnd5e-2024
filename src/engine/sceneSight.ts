@@ -19,7 +19,9 @@
  * Сквозь невидимость, засаду и темноту видят (правила 2024):
  *
  * - **слепое зрение** в своей дальности: глаза ему не нужны, поэтому слепота,
- *   выключенное зрение и сектор обзора не мешают, мешает только преграда;
+ *   выключенное зрение, сектор обзора, туман и тьма не мешают. «Видит всё, что
+ *   не за полным укрытием» — его и меряет укрытие системы (`sceneCover.ts`), а
+ *   не линия взгляда ядра: в ней туман сложен со стенами;
  * - **истинное зрение** в своей дальности: это всё же взгляд, и слепота,
  *   сектор и преграда его останавливают;
  * - **флаг `vision.seeInvisible`** («Видение невидимого»): невидимый виден как
@@ -28,10 +30,9 @@
  * Чувство вибрации зрением не считается и в правило не входит: оно называет
  * место существа, а не показывает его.
  *
- * Туман и магическая тьма (область «закрывает обзор») останавливают пока и
- * слепое, и истинное зрение: в готовой линии взгляда ядра такие области сложены
- * со стенами. Это задача системы — README, подраздел «Что ядро уже даёт, а
- * система ещё не использует».
+ * Истинное зрение область «закрывает обзор» останавливает: оно видит сквозь
+ * магическую тьму, но не сквозь туман, а отличить одно от другого по области
+ * нельзя — README, § «Чего не хватает для полноценного SDK», п. 1.
  *
  * Дальности особых чувств берёт сама система (`sightSenses.ts`). На туман и на
  * то, чья фишка нарисована у игрока, они не влияют: это решает ядро — п. 1
@@ -56,14 +57,11 @@ import type { DnDSceneEntity } from './dndEntities.js';
 
 import { brighterLightLevel } from '@vtt/shared';
 
-import {
-  isWithinSceneLimit,
-  RULES_DISTANCE_UNIT,
-  toSceneFeetLimit,
-} from './attackUtils.js';
+import { RULES_DISTANCE_UNIT, toSceneFeetLimit } from './attackUtils.js';
 import { resolveActorStats } from './effectPipeline.js';
 import { computeEntityVision } from './entityVision.js';
-import { resolveSightSenses } from './sightSenses.js';
+import { buildSurroundingsCover, isBehindTotalCover } from './sceneCover.js';
+import { isWithinSense, resolveSightSenses } from './sightSenses.js';
 import {
   isTokenVisionEnabled,
   VISION_BLINDED_FLAG,
@@ -134,57 +132,56 @@ export function resolveSightAbility(
   };
 }
 
-/**
- * Дотягивается ли чувство до цели.
- *
- * @param range - дальность чувства в единицах сцены; 0 — чувства нет
- * @param distance - расстояние до цели в единицах сцены
- * @returns `true`, если цель в дальности чувства
- */
-function isWithinSense(range: number, distance: number): boolean {
-  return range > 0 && isWithinSceneLimit(distance, range);
+/** Что известно о паре фишек: факты ядра и укрытие по расчёту системы */
+export interface SightPair {
+  /** Факты ядра о паре фишек */
+  facts: SceneSightFacts;
+  /**
+   * За полным ли укрытием цель: спрашивает о нём только слепое зрение, и
+   * считается оно по вызову. Нет функции или ответа — стен система не знает
+   */
+  hasTotalCover?: () => boolean | undefined;
 }
 
 /**
  * Видит ли смотрящий цель слепым или истинным зрением: темнота, невидимость и
  * засада им не помеха.
  *
- * @param facts - факты ядра о паре фишек
+ * @param pair - что известно о паре фишек
  * @param ability - зрение смотрящего
  * @returns `true`, если цель в дальности такого зрения и ничем не закрыта
  */
-function canSenseByFacts(
-  facts: SceneSightFacts,
-  ability: SightAbility,
-): boolean {
-  if (!facts.lineOfSight) {
-    return false;
-  }
+function canSense(pair: SightPair, ability: SightAbility): boolean {
+  const { facts } = pair;
 
   if (isWithinSense(ability.blindsight, facts.distance)) {
-    return true;
+    // Стен система не знает — судит по линии взгляда ядра
+    const isCovered = pair.hasTotalCover?.() ?? !facts.lineOfSight;
+
+    if (!isCovered) {
+      return true;
+    }
   }
 
   return (
     ability.enabled
+    && facts.lineOfSight
     && facts.inVisionCone
     && isWithinSense(ability.truesight, facts.distance)
   );
 }
 
 /**
- * Видит ли смотрящий цель по фактам ядра — геометрия и свет, без состояний
- * цели.
+ * Видит ли смотрящий цель — геометрия и свет, без состояний цели.
  *
- * @param facts - факты ядра о паре фишек
+ * @param pair - что известно о паре фишек
  * @param ability - зрение смотрящего
  * @returns `true`, если цель видна
  */
-export function canSeeByFacts(
-  facts: SceneSightFacts,
-  ability: SightAbility,
-): boolean {
-  if (canSenseByFacts(facts, ability)) {
+export function canSeePair(pair: SightPair, ability: SightAbility): boolean {
+  const { facts } = pair;
+
+  if (canSense(pair, ability)) {
     return true;
   }
 
@@ -204,17 +201,17 @@ export function canSeeByFacts(
  * истинным зрением либо «Видением невидимого» — тогда цель видна как обычная.
  * Обычного и тёмного зрения для этого мало.
  *
- * @param facts - факты ядра о паре фишек
+ * @param pair - что известно о паре фишек
  * @param ability - зрение смотрящего
  * @returns `true`, если невидимость и засада от смотрящего не скрывают
  */
-export function canSeeThroughHidingByFacts(
-  facts: SceneSightFacts,
+export function canSeePairThroughHiding(
+  pair: SightPair,
   ability: SightAbility,
 ): boolean {
   return (
-    canSenseByFacts(facts, ability)
-    || (ability.seesInvisible && canSeeByFacts(facts, ability))
+    canSense(pair, ability)
+    || (ability.seesInvisible && canSeePair(pair, ability))
   );
 }
 
@@ -236,6 +233,16 @@ export interface SceneSightSource {
     viewerTokenId: string,
     targetTokenId: string,
   ) => SceneSightFacts | null;
+  /**
+   * За полным ли укрытием фишка цели от фишки смотрящего; нет функции или
+   * ответа — стен система не знает
+   */
+  isBehindTotalCover?: (
+    viewer: DnDSceneEntity,
+    viewerTokenId: string,
+    target: DnDSceneEntity,
+    targetTokenId: string,
+  ) => boolean | undefined;
   /** Фишки сущности на сцене; пусто — сущности на сцене нет */
   listTokenIds: (entity: DnDSceneEntity) => readonly string[];
   /**
@@ -278,26 +285,39 @@ export interface SceneSight {
 }
 
 /**
- * Факты ядра по всем парам фишек двух сущностей. Копий у существа на сцене
+ * Что известно по всем парам фишек двух сущностей. Копий у существа на сцене
  * может быть несколько — у всех общий id.
  *
  * @param source - источник фактов
  * @param viewer - смотрящий
  * @param target - цель
- * @returns факты по каждой паре фишек, по которой ядро ответило
+ * @returns пары фишек, по которым ядро ответило
  */
-function listSightFacts(
+function listSightPairs(
   source: SceneSightSource,
   viewer: DnDSceneEntity,
   target: DnDSceneEntity,
-): SceneSightFacts[] {
+): SightPair[] {
   const targetTokenIds = source.listTokenIds(target);
 
   return source.listTokenIds(viewer).flatMap((viewerTokenId) =>
     targetTokenIds.flatMap((targetTokenId) => {
       const facts = source.getSightBetween(viewerTokenId, targetTokenId);
 
-      return facts ? [facts] : [];
+      return facts
+        ? [
+            {
+              facts,
+              hasTotalCover: () =>
+                source.isBehindTotalCover?.(
+                  viewer,
+                  viewerTokenId,
+                  target,
+                  targetTokenId,
+                ),
+            },
+          ]
+        : [];
     }),
   );
 }
@@ -324,17 +344,17 @@ export function createSceneSight(
    *
    * @param viewer - смотрящий
    * @param target - цель
-   * @param holds - правило по фактам и зрению смотрящего
+   * @param holds - правило по паре фишек и зрению смотрящего
    * @returns ответ либо `undefined`, если фактов нет
    */
   const checkPairs = (
     viewer: DnDSceneEntity,
     target: DnDSceneEntity,
-    holds: (facts: SceneSightFacts, ability: SightAbility) => boolean,
+    holds: (pair: SightPair, ability: SightAbility) => boolean,
   ): boolean | undefined => {
-    const facts = listSightFacts(source, viewer, target);
+    const pairs = listSightPairs(source, viewer, target);
 
-    if (facts.length === 0) {
+    if (pairs.length === 0) {
       return undefined;
     }
 
@@ -343,7 +363,7 @@ export function createSceneSight(
       source.resolveGridSettings?.(viewer),
     );
 
-    return facts.some((pairFacts) => holds(pairFacts, ability));
+    return pairs.some((pair) => holds(pair, ability));
   };
 
   return {
@@ -351,13 +371,13 @@ export function createSceneSight(
       checkPairs(
         viewer,
         target,
-        isEntityInvisible(target) ? canSeeThroughHidingByFacts : canSeeByFacts,
+        isEntityInvisible(target) ? canSeePairThroughHiding : canSeePair,
       ),
     seesThroughHiding: (viewer, target) =>
-      checkPairs(viewer, target, canSeeThroughHidingByFacts),
+      checkPairs(viewer, target, canSeePairThroughHiding),
     lightOf: (entity) => {
-      const levels = listSightFacts(source, entity, entity).map(
-        (facts) => facts.viewerLight,
+      const levels = listSightPairs(source, entity, entity).map(
+        ({ facts }) => facts.viewerLight,
       );
 
       return levels.length > 0 ? levels.reduce(brighterLightLevel) : undefined;
@@ -387,6 +407,12 @@ export function createContextSightSource(
 
   return {
     getSightBetween,
+    isBehindTotalCover: (viewer, viewerTokenId, target, targetTokenId) =>
+      isBehindTotalCover(
+        buildSurroundingsCover(viewer, getSceneSurroundings),
+        viewerTokenId,
+        { entityId: target.id, tokenId: targetTokenId },
+      ),
     listTokenIds: (entity) => {
       const token = getSceneSurroundings(entity)?.token;
 

@@ -41,6 +41,7 @@ import type { AbilityType } from './types.js';
 
 import { resolveTokenScale } from '@vtt/shared';
 
+import { isWithinSceneLimit } from './attackUtils.js';
 import {
   COVER_SAVE_ABILITY,
   spellSaveIgnoresCover,
@@ -51,6 +52,7 @@ import {
   buildStrikeSight,
   measureStrikeDistance,
   resolveCoverDegree,
+  withoutObscuringAreas,
 } from './coverGeometry.js';
 import { resolveActorStats } from './effectPipeline.js';
 import { isDndSceneEntity } from './entityGuards.js';
@@ -60,6 +62,7 @@ import {
   measureLevelDistance,
   toLevelSubject,
 } from './sceneLevels.js';
+import { isWithinBlindsight } from './sightSenses.js';
 import { resolveTemplateOrigin } from './templateGeometry.js';
 
 /** Правила мира, от имени которого ядро позвало систему */
@@ -123,6 +126,61 @@ export function measureReachDistance(
   return isAutoCoverEnabled()
     ? measureStrikeDistance(sight, attacker, target)
     : measureLevelDistance(sight.model, attacker, target, sight);
+}
+
+/**
+ * Мера удара между фишками сцены. Сущность атакующего нужна ради слепого
+ * зрения: туман ему не помеха.
+ */
+export type ReachMeasure = (
+  attacker: LevelTokenSubject,
+  target: LevelTokenSubject,
+  attackerEntity?: DnDSceneEntity,
+) => LevelDistance;
+
+/**
+ * Готовит меру удара по сцене: достаёт ли атака или заклинание до цели.
+ *
+ * Туман и тьма («закрывает обзор») удару мешают, как и взгляду, кроме двух
+ * случаев: цель стоит вплотную — её бьют на ощупь, с помехой за невидимую цель;
+ * до цели дотягивается слепое зрение атакующего — он видит её сквозь туман.
+ * Преграда тогда — только то, что закрывает цель целиком. Лучи без тумана
+ * готовятся, лишь когда понадобились.
+ *
+ * @param scene - сетка, этажи, постройки, стены и области сцены
+ * @returns мера удара
+ */
+export function createReachMeasure(scene: LevelSceneInput): ReachMeasure {
+  const sight = buildReachSight(scene);
+
+  const hasObscuringArea =
+    scene.customAreas?.some((area) => area.blocksVision) ?? false;
+
+  let foglessSight: PreparedSight3d | undefined;
+
+  const strikesThroughFog = (
+    distance: number,
+    attackerEntity: DnDSceneEntity | undefined,
+  ): boolean =>
+    isWithinSceneLimit(distance, scene.gridSettings.scale)
+    || (attackerEntity !== undefined
+      && isWithinBlindsight(attackerEntity, distance, scene.gridSettings));
+
+  return (attacker, target, attackerEntity) => {
+    const measured = measureReachDistance(sight, attacker, target);
+
+    if (
+      !measured.blocked
+      || !hasObscuringArea
+      || !strikesThroughFog(measured.distance, attackerEntity)
+    ) {
+      return measured;
+    }
+
+    foglessSight ??= buildReachSight(withoutObscuringAreas(scene));
+
+    return measureReachDistance(foglessSight, attacker, target);
+  };
 }
 
 /** Фишка сцены и её сущность, если она известна */
@@ -365,6 +423,69 @@ export function createSceneCover(source: SceneCoverSource): SceneCover {
 }
 
 /**
+ * За полным ли укрытием цель от фишки: ни одна линия до неё не достаёт. Туман и
+ * тьма укрытием не считаются.
+ *
+ * @param cover - укрытие на сцене; нет — считать не по чему
+ * @param viewerTokenId - от чьей фишки
+ * @param target - кто укрывается
+ * @returns ответ либо `undefined`, если он неизвестен
+ */
+export function isBehindTotalCover(
+  cover: SceneCover | null | undefined,
+  viewerTokenId: string,
+  target: SceneCoverTarget,
+): boolean | undefined {
+  const degree = cover?.degreeOf(
+    { kind: 'token', tokenId: viewerTokenId },
+    target,
+  );
+
+  return degree === undefined ? undefined : degree === 'total';
+}
+
+/**
+ * Собирает укрытие по окружению фишки от ядра. Включён ли расчёт укрытия в
+ * мире, не спрашивает: полное укрытие нужно и правилу «видит».
+ *
+ * @param subject - чья фишка: сцена берётся вокруг неё
+ * @param getSceneSurroundings - окружение фишки от ядра; нет — считать не по чему
+ * @returns укрытие; `null` — фишки на сцене нет либо стен ядро не передало
+ */
+export function buildSurroundingsCover(
+  subject: DnDSceneEntity,
+  getSceneSurroundings: SystemTriggerContext['getSceneSurroundings'],
+): SceneCover | null {
+  const surroundings = getSceneSurroundings?.(subject, {
+    includeOtherFloors: true,
+  });
+
+  // Стены ядро собирает заново при каждом обращении к полю — берём один раз
+  const drawings = surroundings?.drawings;
+
+  if (!surroundings || !drawings) {
+    return null;
+  }
+
+  return createSceneCover({
+    scene: {
+      gridSettings: surroundings.gridSettings,
+      floors: surroundings.floors,
+      structures: surroundings.structures,
+      drawings,
+      customAreas: surroundings.areas,
+    },
+    participants: [
+      { token: surroundings.token, entity: subject },
+      ...surroundings.neighbors.map(({ token, entity }) => ({
+        token,
+        entity: isDndSceneEntity(entity) ? entity : undefined,
+      })),
+    ],
+  });
+}
+
+/**
  * Укрытие на сцене вокруг сущности — на сервере, по окружению от ядра.
  *
  * @param subject - участник события: сцена берётся вокруг него
@@ -394,32 +515,7 @@ export function createContextSceneCover(
       return resolved;
     }
 
-    const surroundings = context.getSceneSurroundings?.(subject, {
-      includeOtherFloors: true,
-    });
-
-    // Стены ядро собирает заново при каждом обращении к полю — берём один раз
-    const drawings = surroundings?.drawings;
-
-    resolved =
-      surroundings && drawings
-        ? createSceneCover({
-            scene: {
-              gridSettings: surroundings.gridSettings,
-              floors: surroundings.floors,
-              structures: surroundings.structures,
-              drawings,
-              customAreas: surroundings.areas,
-            },
-            participants: [
-              { token: surroundings.token, entity: subject },
-              ...surroundings.neighbors.map(({ token, entity }) => ({
-                token,
-                entity: isDndSceneEntity(entity) ? entity : undefined,
-              })),
-            ],
-          })
-        : null;
+    resolved = buildSurroundingsCover(subject, context.getSceneSurroundings);
 
     return resolved;
   };

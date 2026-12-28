@@ -54,14 +54,18 @@ export function connectCoverToEngine(): void {
 }
 
 /**
- * Укрытие на сцене. Стены читаются без прокси Vue: перебор их лучами через
+ * Укрытие на сцене. Включён ли расчёт укрытия в мире, не спрашивает: полное
+ * укрытие нужно и правилу «видит» (`sceneSightFacts.ts`), а в броски оно идёт
+ * через {@link resolveClientSceneCover}.
+ *
+ * Стены читаются без прокси Vue: перебор их лучами через
  * прокси на порядки дороже, а за окном броска карту не перестраивают. Фишки
  * читаются как есть — окно атаки пересчитает укрытие, когда цель отойдёт.
  *
  * @param scene - сцена
  * @returns укрытие на сцене
  */
-function buildSceneCover(scene: Scene): SceneCover {
+export function buildSceneCover(scene: Scene): SceneCover {
   const { findCurrentDndEntity } = useWorldEntities();
   const rawScene = toRaw(scene);
 

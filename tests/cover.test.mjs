@@ -513,3 +513,137 @@ describe('настройки мира', () => {
     );
   });
 });
+
+describe('удар сквозь туман', () => {
+  const FOG = {
+    id: 'fog',
+    name: 'Туман',
+    shape: 'polygon',
+    points: [
+      { x: 300, y: 0 },
+      { x: 500, y: 0 },
+      { x: 500, y: 1200 },
+      { x: 300, y: 1200 },
+    ],
+    blocksVision: true,
+    blocksLight: false,
+  };
+
+  const bat = createCreature({ id: 'bat' });
+
+  bat.system.senses = 'слепое зрение 30 фт.';
+
+  /**
+   * Достаёт ли удар до цели в том же ряду.
+   *
+   * @param {object} scene - стены и области
+   * @param {object | undefined} attackerEntity - атакующий
+   * @param {number} column - клетка цели
+   * @returns {boolean} достаёт ли
+   */
+  const reaches = (scene, attackerEntity, column = 6) =>
+    !engine.createReachMeasure({ gridSettings: GRID, ...scene })(
+      { token: createToken('bat', 0, 5), height: 5 },
+      { token: createToken('goblin', column, 5), height: 5 },
+      attackerEntity,
+    ).blocked;
+
+  afterEach(() => engine.setAutoCoverSource(null));
+
+  it.each([true, false])(
+    'слепое зрение достаёт в своей дальности, остальные — вплотную (укрытие считается: %s)',
+    (isCoverOn) => {
+      engine.setAutoCoverSource(() => isCoverOn);
+
+      const customAreas = [FOG];
+
+      assert.equal(reaches({ customAreas }, createCreature()), false);
+      assert.equal(reaches({ customAreas }, undefined), false);
+      assert.equal(reaches({ customAreas }, bat), true);
+      assert.equal(reaches({ customAreas }, bat, 9), false, 'дальше 30 футов');
+
+      // Вплотную в тумане бьёт любой — на ощупь, а сквозь стену — никто
+      const around = [
+        { ...FOG, points: FOG.points.map(({ x, y }) => ({ x: x - 400, y })) },
+      ];
+
+      assert.equal(reaches({ customAreas: around }, createCreature(), 1), true);
+
+      assert.equal(
+        reaches(
+          { customAreas: around, drawings: [wall([1, 0, 1, 12])] },
+          createCreature(),
+          1,
+        ),
+        false,
+      );
+
+      assert.equal(
+        reaches({ customAreas, drawings: [wall([2, 0, 2, 12])] }, bat),
+        false,
+        'стена останавливает и его',
+      );
+    },
+  );
+});
+
+describe('удар по соседу через стену', () => {
+  afterEach(() => engine.setAutoCoverSource(null));
+
+  /** Стена по линии сетки между клеткой атакующего и соседней справа */
+  const LINE = [1, 0, 1, 12];
+
+  /**
+   * Достаёт ли удар до цели вплотную — с укрытием и без него.
+   *
+   * @param {object[]} drawings - стены
+   * @param {number} row - ряд цели: 5 — сосед, 6 — наискось
+   * @returns {boolean[]} с включённым расчётом укрытия и с выключенным
+   */
+  const reaches = (drawings, row = 5) =>
+    [true, false].map((isCoverOn) => {
+      engine.setAutoCoverSource(() => isCoverOn);
+
+      return !engine.createReachMeasure({ gridSettings: GRID, drawings })(
+        { token: createToken('orc', 0, 5), height: 5 },
+        { token: createToken('goblin', 1, row), height: 5 },
+      ).blocked;
+    });
+
+  it('сплошная стена и закрытая дверь останавливают, открытая — нет', () => {
+    assert.deepEqual(reaches([wall(LINE)]), [false, false]);
+
+    assert.deepEqual(
+      reaches([wall(LINE, { type: 'door', doorState: 'closed' })]),
+      [false, false],
+    );
+
+    assert.deepEqual(
+      reaches([wall(LINE, { type: 'door', doorState: 'open' })]),
+      [true, true],
+    );
+  });
+
+  it('половина стены и угол по диагонали удару не мешают', () => {
+    assert.deepEqual(reaches([wall([1, 0, 1, 5.5])]), [true, true]);
+    assert.deepEqual(reaches([wall([1, 0, 1, 6])], 6), [true, true]);
+  });
+
+  it('наискось сквозь стену или угол комнаты — не достать', () => {
+    assert.deepEqual(reaches([wall(LINE)], 6), [false, false]);
+
+    assert.deepEqual(reaches([wall([1, 0, 1, 6]), wall([-5, 6, 1, 6])], 6), [
+      false,
+      false,
+    ]);
+  });
+
+  it('стена между соседями — полное укрытие', () => {
+    assert.equal(
+      coverOf(createToken('orc', 0, 5), createToken('goblin', 1, 5), {
+        drawings: [wall(LINE)],
+      }),
+      'total',
+    );
+  });
+});

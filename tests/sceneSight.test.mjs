@@ -77,63 +77,62 @@ function sourceOf(facts) {
   };
 }
 
+/**
+ * Видит ли смотрящий цель по одним фактам ядра: укрытия система не знает.
+ *
+ * @param {object} facts - факты о паре фишек
+ * @param {object} ability - зрение смотрящего
+ * @returns {boolean} видна ли цель
+ */
+function canSee(facts, ability) {
+  return engine.canSeePair({ facts }, ability);
+}
+
 describe('правило «видит» по фактам ядра', () => {
   it('цель на свету и ничем не закрыта — видна', () => {
-    assert.equal(engine.canSeeByFacts(sightFacts(), abilityOf()), true);
+    assert.equal(canSee(sightFacts(), abilityOf()), true);
   });
 
   it('стена, сектор обзора и выключенное зрение — не видна', () => {
     assert.equal(
-      engine.canSeeByFacts(sightFacts({ lineOfSight: false }), abilityOf()),
+      canSee(sightFacts({ lineOfSight: false }), abilityOf()),
       false,
     );
 
     assert.equal(
-      engine.canSeeByFacts(sightFacts({ inVisionCone: false }), abilityOf()),
+      canSee(sightFacts({ inVisionCone: false }), abilityOf()),
       false,
     );
 
-    assert.equal(
-      engine.canSeeByFacts(sightFacts(), abilityOf({ enabled: false })),
-      false,
-    );
+    assert.equal(canSee(sightFacts(), abilityOf({ enabled: false })), false);
   });
 
   it('дальше дальности зрения фишки — не видна; ноль дальности — без предела', () => {
     assert.equal(
-      engine.canSeeByFacts(
-        sightFacts({ distance: 65 }),
-        abilityOf({ range: 60 }),
-      ),
+      canSee(sightFacts({ distance: 65 }), abilityOf({ range: 60 })),
       false,
     );
 
     assert.equal(
-      engine.canSeeByFacts(
-        sightFacts({ distance: 60 }),
-        abilityOf({ range: 60 }),
-      ),
+      canSee(sightFacts({ distance: 60 }), abilityOf({ range: 60 })),
       true,
     );
 
-    assert.equal(
-      engine.canSeeByFacts(sightFacts({ distance: 500 }), abilityOf()),
-      true,
-    );
+    assert.equal(canSee(sightFacts({ distance: 500 }), abilityOf()), true);
   });
 
   it('в темноте видно только на дальность тёмного зрения', () => {
     const dark = sightFacts({ seenLight: 'dark', targetLight: 'dark' });
 
-    assert.equal(engine.canSeeByFacts(dark, abilityOf()), false);
+    assert.equal(canSee(dark, abilityOf()), false);
 
     assert.equal(
-      engine.canSeeByFacts(dark, abilityOf({ darkvision: DARKVISION_FEET })),
+      canSee(dark, abilityOf({ darkvision: DARKVISION_FEET })),
       true,
     );
 
     assert.equal(
-      engine.canSeeByFacts(
+      canSee(
         { ...dark, distance: 65 },
         abilityOf({ darkvision: DARKVISION_FEET }),
       ),
@@ -142,10 +141,7 @@ describe('правило «видит» по фактам ядра', () => {
   });
 
   it('тусклый свет — тоже свет', () => {
-    assert.equal(
-      engine.canSeeByFacts(sightFacts({ seenLight: 'dim' }), abilityOf()),
-      true,
-    );
+    assert.equal(canSee(sightFacts({ seenLight: 'dim' }), abilityOf()), true);
   });
 
   it('слепое зрение: глаза, темнота и сектор не важны, важны преграда и дальность', () => {
@@ -157,24 +153,61 @@ describe('правило «видит» по фактам ядра', () => {
       inVisionCone: false,
     });
 
-    assert.equal(engine.canSeeByFacts(darkBehind, blind), true);
+    assert.equal(canSee(darkBehind, blind), true);
+
+    assert.equal(canSee({ ...darkBehind, distance: 35 }, blind), false);
+
+    assert.equal(canSee({ ...darkBehind, lineOfSight: false }, blind), false);
+  });
+
+  it('слепое зрение: туман не помеха, а закрытое окно — полное укрытие', () => {
+    const blindsight = abilityOf({ blindsight: 60 });
+    const inFog = sightFacts({ lineOfSight: false, seenLight: 'dark' });
+
+    const sees = (facts, isCovered, ability) =>
+      engine.canSeePair({ facts, hasTotalCover: () => isCovered }, ability);
+
+    assert.equal(sees(inFog, false, blindsight), true, 'туман — не укрытие');
+    assert.equal(sees(inFog, true, blindsight), false, 'за стеной');
 
     assert.equal(
-      engine.canSeeByFacts({ ...darkBehind, distance: 35 }, blind),
+      sees(sightFacts({ seenLight: 'dark' }), true, blindsight),
       false,
+      'стекло взгляд пропускает, но укрывает целиком',
     );
 
     assert.equal(
-      engine.canSeeByFacts({ ...darkBehind, lineOfSight: false }, blind),
+      sees(inFog, undefined, blindsight),
       false,
+      'стен система не знает — судит по линии взгляда ядра',
     );
+
+    assert.equal(
+      sees(inFog, false, abilityOf({ truesight: 60 })),
+      false,
+      'истинное зрение сквозь туман не видит',
+    );
+
+    assert.equal(sees(inFog, false, abilityOf()), false);
+  });
+
+  it('укрытие не считается, если слепого зрения нет или цель дальше него', () => {
+    const facts = sightFacts({ distance: 60 });
+
+    const hasTotalCover = () => {
+      throw new Error('укрытие посчитано зря');
+    };
+
+    for (const ability of [abilityOf(), abilityOf({ blindsight: 30 })]) {
+      assert.equal(engine.canSeePair({ facts, hasTotalCover }, ability), true);
+    }
   });
 
   it('истинное зрение: темнота не важна, а слепота, сектор и преграда — важны', () => {
     const dark = sightFacts({ seenLight: 'dark', targetLight: 'dark' });
     const truesight = abilityOf({ truesight: 30 });
 
-    assert.equal(engine.canSeeByFacts(dark, truesight), true);
+    assert.equal(canSee(dark, truesight), true);
 
     for (const [facts, ability] of [
       [{ ...dark, distance: 35 }, truesight],
@@ -182,7 +215,7 @@ describe('правило «видит» по фактам ядра', () => {
       [{ ...dark, lineOfSight: false }, truesight],
       [dark, { ...truesight, enabled: false }],
     ]) {
-      assert.equal(engine.canSeeByFacts(facts, ability), false);
+      assert.equal(canSee(facts, ability), false);
     }
   });
 
@@ -190,7 +223,9 @@ describe('правило «видит» по фактам ядра', () => {
     const lit = sightFacts();
     const dark = sightFacts({ seenLight: 'dark', targetLight: 'dark' });
     const seesInvisible = abilityOf({ seesInvisible: true });
-    const sees = engine.canSeeThroughHidingByFacts;
+
+    const sees = (facts, ability) =>
+      engine.canSeePairThroughHiding({ facts }, ability);
 
     assert.equal(sees(lit, abilityOf({ darkvision: 60 })), false);
     assert.equal(sees(lit, abilityOf({ blindsight: 30 })), true);
@@ -206,7 +241,7 @@ describe('правило «видит» по фактам ядра', () => {
 
   it('цель освещена только с невидимой стороны — видимая часть в темноте', () => {
     assert.equal(
-      engine.canSeeByFacts(
+      canSee(
         sightFacts({ targetLight: 'bright', seenLight: 'dark' }),
         abilityOf(),
       ),
@@ -544,6 +579,61 @@ describe('факты из контекста срабатывания ядра',
     source.getSightBetween('token_actor_hero', 'token_creature_wolf');
 
     assert.deepEqual(asked, [['token_actor_hero', 'token_creature_wolf']]);
+  });
+
+  it('туман и стены разделяет сцена ядра: слепое зрение видит сквозь туман, но не сквозь стену', () => {
+    const bat = creatureWith('creature_bat');
+
+    bat.system.senses = 'слепое зрение 60 фт.';
+
+    const wolf = creatureWith('creature_wolf');
+
+    const fog = createZone('ca_fog', [], {
+      blocksVision: true,
+      points: [
+        { x: 150, y: -500 },
+        { x: 350, y: -500 },
+        { x: 350, y: 500 },
+        { x: 150, y: 500 },
+      ],
+    });
+
+    const wall = { id: 'wall', type: 'wall', points: [200, -500, 200, 500] };
+
+    /**
+     * Видит ли летучая мышь волка в четырёх клетках сквозь туман.
+     *
+     * @param {object[] | undefined} drawings - стены; нет — ядро их не отдало
+     * @returns {boolean | undefined} ответ
+     */
+    const seesWolf = (drawings) =>
+      engine
+        .createSceneSight(
+          engine.createContextSightSource({
+            getSceneSurroundings: (entity) => {
+              const [own, other] = entity === bat ? [bat, wolf] : [wolf, bat];
+
+              const place = (item) =>
+                createToken(item.id, item === bat ? 0 : 4, 0);
+
+              return {
+                token: place(own),
+                gridSettings: GRID,
+                neighbors: [{ token: place(other), entity: other }],
+                areas: [fog],
+                drawings,
+              };
+            },
+            // Для ядра туман — та же преграда взгляду, что и стена
+            getSightBetween: () =>
+              sightFacts({ lineOfSight: false, distance: 20 }),
+          }),
+        )
+        .canSee(bat, wolf);
+
+    assert.equal(seesWolf([]), true);
+    assert.equal(seesWolf([wall]), false);
+    assert.equal(seesWolf(undefined), false, 'стен нет в ответе ядра');
   });
 
   it('сцена в метрах: тёмное зрение 60 фт видит в темноте на 18 м, но не на 20', () => {

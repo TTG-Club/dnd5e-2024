@@ -4,7 +4,8 @@
  * Правило — в движке (`sceneLevels.ts`): этажи, высота полёта, рост по
  * размеру, перекрытие без проёма и стены на высоте своего отрезка (удар и
  * заклинание по цели идут тем же 3D-лучом, что и взгляд; с включённым
- * укрытием — по линиям углов, и стекло их останавливает). Здесь только
+ * укрытием — по линиям углов, и стекло их останавливает; слепому зрению
+ * атакующего туман не помеха). Здесь только
  * подстановка сцены, масштаба фишки и сущности мира. Модель вертикали и луч
  * строятся один раз на меру: в цикле по фишкам сцены их не пересобирать.
  */
@@ -14,16 +15,15 @@ import type { LevelDistance } from '@vtt/shared/system/dnd.js';
 
 import { resolveTokenScale } from '@/core/entityUtils';
 import { useWorldStore } from '@/stores/worldStore';
-import {
-  buildReachSight,
-  measureReachDistance,
-  toLevelSubject,
-} from '@vtt/shared/system/dnd.js';
+import { createReachMeasure, toLevelSubject } from '@vtt/shared/system/dnd.js';
 
 import { useWorldEntities } from './useWorldEntities';
 
-/** Мера между двумя фишками одной сцены */
-export type SceneLevelMeasure = (tokenA: Token, tokenB: Token) => LevelDistance;
+/** Мера удара: от фишки атакующего до фишки цели на одной сцене */
+export type SceneLevelMeasure = (
+  attackerToken: Token,
+  targetToken: Token,
+) => LevelDistance;
 
 /**
  * Мера расстояния между фишками сцены в 3D с признаком преграды: перекрытия
@@ -35,7 +35,7 @@ export type SceneLevelMeasure = (tokenA: Token, tokenB: Token) => LevelDistance;
 export function createSceneLevelMeasure(scene: Scene): SceneLevelMeasure {
   const { currentWorld } = useWorldStore();
   const { findCurrentDndEntity } = useWorldEntities();
-  const preparedSight = buildReachSight(scene);
+  const measureReach = createReachMeasure(scene);
 
   /**
    * Фишка как участник меры: масштаб и рост её сущности.
@@ -51,6 +51,10 @@ export function createSceneLevelMeasure(scene: Scene): SceneLevelMeasure {
       resolveTokenScale(currentWorld, token),
     );
 
-  return (tokenA, tokenB) =>
-    measureReachDistance(preparedSight, toSubject(tokenA), toSubject(tokenB));
+  return (attackerToken, targetToken) =>
+    measureReach(
+      toSubject(attackerToken),
+      toSubject(targetToken),
+      findCurrentDndEntity(attackerToken.actorId),
+    );
 }

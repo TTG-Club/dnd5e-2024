@@ -42,6 +42,7 @@ import {
   normalizeFloorId,
   prepareSight3d,
   resolveGridCellSize,
+  TOKEN_SPACE_EDGE_INSET_RATIO,
 } from '@vtt/shared';
 
 import { hasEntityCondition } from './activeEffectTypes.js';
@@ -315,8 +316,8 @@ export function resolveFootprint(
  *
  * Укрытие по PHB 2024 полное, только если преграда заслоняет цель целиком:
  * хватит одной открытой линии между точками тел. Линии идут от ближайших
- * точек отпечатков по плану (со стенами — ещё и от центров), по высоте —
- * между ступнями, серединой и макушкой. Одна линия «ступни — макушка» сразу
+ * точек отпечатков по плану (со стенами — ещё и от центров, а у стоящих
+ * вплотную — и от углов), по высоте — между ступнями, серединой и макушкой. Одна линия «ступни — макушка» сразу
  * ныряла в пол: лучник в шаге от края балкона не доставал до двора, хотя с
  * высоты глаз двор виден. Из середины комнаты сквозь её пол — по-прежнему нет.
  *
@@ -347,8 +348,15 @@ export function isLevelPathOpen(
 
   const footprintA = resolveFootprint(model, subjectA);
   const footprintB = resolveFootprint(model, subjectB);
-  const [xA, xB] = closestOnAxis(footprintA.x, footprintB.x, 0);
-  const [yA, yB] = closestOnAxis(footprintA.y, footprintB.y, 0);
+
+  // У стоящих вплотную ближайшие точки совпали бы, и луч нулевой длины не
+  // заметил бы стены между ними
+  const planInset = preparedSight
+    ? resolveGridCellSize(model.gridSettings) * TOKEN_SPACE_EDGE_INSET_RATIO
+    : 0;
+
+  const [xA, xB] = closestOnAxis(footprintA.x, footprintB.x, planInset);
+  const [yA, yB] = closestOnAxis(footprintA.y, footprintB.y, planInset);
 
   const [zA, zB] = closestOnAxis(
     { min: rangeA.bottom, max: rangeA.top },
@@ -356,17 +364,17 @@ export function isLevelPathOpen(
     BODY_EDGE_INSET,
   );
 
-  const pointsA = listBodyPlanPoints(
-    { x: xA, y: yA },
-    footprintA,
-    preparedSight,
-  );
+  const cornerInset = areAdjacent(footprintA, footprintB, planInset)
+    ? planInset
+    : undefined;
 
-  const pointsB = listBodyPlanPoints(
-    { x: xB, y: yB },
-    footprintB,
-    preparedSight,
-  );
+  const pointsA = preparedSight
+    ? listStrikePlanPoints({ x: xA, y: yA }, footprintA, cornerInset)
+    : [{ x: xA, y: yA }];
+
+  const pointsB = preparedSight
+    ? listStrikePlanPoints({ x: xB, y: yB }, footprintB, cornerInset)
+    : [{ x: xB, y: yB }];
 
   const heightsA = listBodyProbeHeights(rangeA, zA);
   const heightsB = listBodyProbeHeights(rangeB, zB);
@@ -389,32 +397,62 @@ export function isLevelPathOpen(
 }
 
 /**
- * Пробные точки тела по плану: ближайшая к другой фишке, а со стенами — и
+ * Стоят ли фишки вплотную: места касаются или перекрываются.
+ *
+ * @param footprintA - отпечаток первой фишки
+ * @param footprintB - отпечаток второй фишки
+ * @param tolerance - зазор, который ещё считается касанием, пиксели
+ * @returns `true`, если между местами нет клетки
+ */
+function areAdjacent(
+  footprintA: PlanFootprint,
+  footprintB: PlanFootprint,
+  tolerance: number,
+): boolean {
+  const touches = (spanA: AxisSpan, spanB: AxisSpan): boolean =>
+    spanA.min <= spanB.max + tolerance && spanB.min <= spanA.max + tolerance;
+
+  return (
+    touches(footprintA.x, footprintB.x) && touches(footprintA.y, footprintB.y)
+  );
+}
+
+/**
+ * Пробные точки тела по плану для линии со стенами: ближайшая к другой фишке и
  * центр отпечатка (из-за угла стены ближайшая точка бывает закрыта, а центр —
- * нет, и наоборот).
+ * нет, и наоборот). У стоящих вплотную — ещё и углы: эти две линии там коротки
+ * и проходят почти в одном месте, и половина стены закрывала бы соседа целиком.
  *
  * @param closest - ближайшая к другой фишке точка
  * @param footprint - отпечаток фишки
- * @param preparedSight - сцена для 3D-луча; нет — стены не проверяются
+ * @param cornerInset - отступ углов внутрь места; нет — углы не нужны
  * @returns точки, ближайшая — первой
  */
-function listBodyPlanPoints(
+function listStrikePlanPoints(
   closest: FloorPlanPoint,
   footprint: PlanFootprint,
-  preparedSight: PreparedSight3d | undefined,
+  cornerInset: number | undefined,
 ): FloorPlanPoint[] {
-  if (!preparedSight) {
-    return [closest];
-  }
+  const { x, y } = footprint;
 
   const center = {
-    x: (footprint.x.min + footprint.x.max) / 2,
-    y: (footprint.y.min + footprint.y.max) / 2,
+    x: (x.min + x.max) / 2,
+    y: (y.min + y.max) / 2,
   };
 
+  const corners =
+    cornerInset === undefined
+      ? []
+      : [x.min + cornerInset, x.max - cornerInset].flatMap((cornerX) =>
+          [y.min + cornerInset, y.max - cornerInset].map((cornerY) => ({
+            x: cornerX,
+            y: cornerY,
+          })),
+        );
+
   return center.x === closest.x && center.y === closest.y
-    ? [closest]
-    : [closest, center];
+    ? [closest, ...corners]
+    : [closest, center, ...corners];
 }
 
 /**
