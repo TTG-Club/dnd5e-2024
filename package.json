@@ -1,9 +1,9 @@
 {
   "name": "vttg-system-dnd5e-2024",
   "type": "module",
-  "version": "1.2.33",
+  "version": "1.2.34",
   "private": true,
-  "description": "Игровая система D&D 5e для VTTG — собирается ВНЕ приложения (тестовый форк для отладки внешней доставки систем)",
+  "description": "Dungeons & Dragons 5e по правилам 2024 года: листы персонажей и существ, бой, заклинания и эффекты с автоматическими расчётами, материалы из компендиумов TTG Club",
   "scripts": {
     "prepare": "node scripts/install-git-hooks.mjs",
     "build": "node scripts/build.mjs",
