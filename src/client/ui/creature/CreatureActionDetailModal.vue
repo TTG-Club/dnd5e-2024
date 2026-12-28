@@ -15,6 +15,7 @@
     listCreatureDamageAlternatives,
     readAlternativeShownParts,
     resolveActionLimit,
+    resolveAreaShape,
     resolveCreatureActionAttackBonus,
     SAVE_EFFECT_OPTIONS,
     SAVE_TYPE_LABELS,
@@ -259,7 +260,7 @@
     const area = props.action?.areaOfEffect;
 
     return area
-      ? `${AREA_SHAPE_LABELS[area.shape] ?? area.shape} ${areaSizeText.value}`
+      ? `${AREA_SHAPE_LABELS[resolveAreaShape(area)] ?? area.shape} ${areaSizeText.value}`
       : '';
   });
 

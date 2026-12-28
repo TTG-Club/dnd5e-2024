@@ -18,7 +18,7 @@ import type {
 } from '@vtt/shared';
 
 import type { SceneDistanceScale } from './attackUtils.js';
-import type { SpellAreaOfEffect } from './spellTypes.js';
+import type { SpellAreaFigure, SpellAreaOfEffect } from './spellTypes.js';
 
 import {
   getPointVerticalRange,
@@ -31,7 +31,6 @@ import {
 } from '@vtt/shared';
 
 import { toSceneRangeLimit } from './attackUtils.js';
-import { isRadiusAreaShape } from './spellTypes.js';
 
 /**
  * Половинный угол конуса D&D 5e (радианы).
@@ -318,18 +317,26 @@ export function isPointInTemplate(
 const TEMPLATE_VOLUME_EPSILON_PX = 0.1;
 
 /**
- * Цилиндр ли шаблон: сама форма либо круг с высотой. Сайт отдаёт цилиндры
- * кругом, и от сферы их отличает только высота в записи.
+ * На сколько единиц сцены пробные точки роста отступают внутрь отрезка фишки:
+ * ступни лежат ровно на плоскости пола, и без отступа пол под ними не
+ * считался бы преградой.
+ */
+const TEMPLATE_BODY_INSET = 0.01;
+
+/**
+ * Тянется ли шаблон от точки начала вверх на свою высоту: цилиндр всегда,
+ * круг (так сайт отдаёт цилиндры), линия (стена) и куб — если высота записана.
+ * Конус объёмный сам по себе, высоты у него нет.
  *
  * @param template - шаблон
- * @returns `true` для цилиндра
+ * @returns `true`, если по высоте шаблон — отрезок от точки начала вверх
  */
-function isCylinderTemplate(
+function isUprightTemplate(
   template: Pick<MeasurementTemplate, 'type' | 'height'>,
 ): boolean {
   return (
     template.type === 'cylinder'
-    || (template.type === 'circle' && template.height !== undefined)
+    || (template.type !== 'cone' && template.height !== undefined)
   );
 }
 
@@ -350,41 +357,73 @@ function getCubeSidePx(template: MeasurementTemplate): number {
 const ZONE_HEIGHT_PRECISION = 100;
 
 /**
- * От какой до какой высоты действует зона на месте шаблона — от пола его
- * этажа, в единицах сцены. Высота известна у куба (его сторона) и у цилиндра с
- * записанной высотой.
+ * Размер шаблона из пикселей в единицы сцены.
  *
- * У круга без высоты ответа нет намеренно: сайт отдаёт кругом и сферы, и
- * цилиндры, и «Лунный луч» высотой 40 футов, понятый сферой, перестал бы
- * доставать летуна. У линии и конуса высоты в записи нет: стены бывают и
- * 10 футов, и 50.
+ * @param pixels - размер в пикселях
+ * @param pixelsPerUnit - пикселей в единице сцены
+ * @returns размер в единицах сцены, до сотых
+ */
+function toZoneUnits(pixels: number, pixelsPerUnit: number): number {
+  return (
+    Math.round((pixels / pixelsPerUnit) * ZONE_HEIGHT_PRECISION)
+    / ZONE_HEIGHT_PRECISION
+  );
+}
+
+/**
+ * От какой до какой высоты действует зона на месте шаблона — от пола его
+ * этажа, в единицах сцены. Записанная высота главнее; без неё она известна у
+ * куба (его сторона) и у сферы (радиус вверх и вниз).
+ *
+ * Круг, о котором запись не говорит, что он сфера, ответа не получает
+ * намеренно: старые записи с сайта отдают кругом и цилиндры, и «Лунный луч»
+ * высотой 40 футов, понятый сферой, перестал бы доставать летуна. У линии без
+ * высоты её неоткуда взять: стены бывают и 10 футов, и 300.
  *
  * @param template - размещённый шаблон
  * @param pixelsPerUnit - пикселей в единице сцены
+ * @param figure - фигура круга из записи заклинания; нет — неизвестна
  * @returns отрезок высоты либо `null` — зона занимает весь этаж
  */
 export function resolveTemplateZoneExtent(
   template: MeasurementTemplate,
   pixelsPerUnit: number,
+  figure?: SpellAreaFigure,
 ): AreaVerticalExtent | null {
-  const bottom = template.aboveFloor ?? 0;
+  const origin = template.aboveFloor ?? 0;
 
-  if (isCylinderTemplate(template)) {
-    return template.height === undefined
-      ? null
-      : { bottom, top: bottom + template.height };
+  if (template.height !== undefined && isUprightTemplate(template)) {
+    return { bottom: origin, top: origin + template.height };
   }
 
-  if (template.type !== 'rect' || pixelsPerUnit <= 0) {
+  if (pixelsPerUnit <= 0) {
     return null;
   }
 
-  const side =
-    Math.round(
-      (getCubeSidePx(template) / pixelsPerUnit) * ZONE_HEIGHT_PRECISION,
-    ) / ZONE_HEIGHT_PRECISION;
+  if (template.type === 'rect') {
+    const side = toZoneUnits(getCubeSidePx(template), pixelsPerUnit);
 
-  return { bottom, top: bottom + side };
+    return { bottom: origin, top: origin + side };
+  }
+
+  if (template.type === 'circle' && figure === 'sphere') {
+    const radius = toZoneUnits(
+      Math.hypot(
+        template.targetX - template.originX,
+        template.targetY - template.originY,
+      ),
+      pixelsPerUnit,
+    );
+
+    // Ниже пола не опускаем: сверху зону режет потолок, а снизу ядро её не
+    // режет, и шар на втором этаже задел бы комнату под собой
+    return {
+      bottom: Math.max(Math.min(origin, 0), origin - radius),
+      top: origin + radius,
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -395,10 +434,12 @@ export function resolveTemplateZoneExtent(
  * - цилиндр — круг от точки начала вверх на свою высоту
  *   (`template.height`, из `areaOfEffect.height`); без высоты — вверх без
  *   предела (до потолка, его режет ядро). Круг с высотой — тоже цилиндр;
- * - куб (`rect`) — от пола точки начала вверх на свою сторону;
+ * - куб (`rect`) — от пола точки начала вверх на свою сторону либо на
+ *   записанную высоту («квадрат на земле» — ноль);
  * - конус — объёмный, с горизонтальной осью: угол к оси меряется в 3D, и
  *   ширина у основания равна длине и вверх, и вниз;
- * - линия (`ray`) — брус своей ширины, по высоте — полширины вверх и вниз.
+ * - линия (`ray`) — брус своей ширины, по высоте — полширины вверх и вниз;
+ *   стена — от точки начала вверх на записанную высоту.
  *
  * На высоте точки начала ответ тот же, что у плоского
  * {@link isPointInTemplate}.
@@ -436,16 +477,20 @@ export function isPointInTemplateVolume(
   const axisY = template.targetY - template.originY;
   const length = Math.hypot(axisX, axisY);
 
-  if (isCylinderTemplate(template)) {
+  if (isUprightTemplate(template)) {
     const heightPx =
       template.height === undefined
         ? Number.POSITIVE_INFINITY
         : template.height * pixelsPerUnit;
 
-    return (
-      dz >= -TEMPLATE_VOLUME_EPSILON_PX
-      && dz <= heightPx + TEMPLATE_VOLUME_EPSILON_PX
-    );
+    // Запас — ещё и на отступ пробных точек роста: область нулевой высоты
+    // («скользкий пол») обязана задевать того, кто на нём стоит
+    const topPx =
+      heightPx
+      + TEMPLATE_BODY_INSET * pixelsPerUnit
+      + TEMPLATE_VOLUME_EPSILON_PX;
+
+    return dz >= -TEMPLATE_VOLUME_EPSILON_PX && dz <= topPx;
   }
 
   switch (template.type) {
@@ -485,28 +530,24 @@ export function isPointInTemplateVolume(
 }
 
 /**
- * Шаблон с высотой цилиндра из записи заклинания. VTTG 1.0.220 переносит
- * высоту в шаблон сам, а ядро старше — только форму, размер и ширину: высота
- * тогда берётся из `areaOfEffect.height`, иначе цилиндр («Лунный луч»,
- * «Огненная стена» кольцом) был бы бесконечно высоким. Круг с высотой — тоже
- * цилиндр. Высота переводится в единицы сцены.
+ * Шаблон с высотой из записи заклинания. VTTG 1.0.220 переносит высоту в шаблон
+ * сам, а ядро старше — только форму, размер и ширину: высота тогда берётся из
+ * `areaOfEffect.height`, иначе цилиндр («Лунный луч») был бы бесконечно
+ * высоким, а стена — толщиной в свою ширину. Высота переводится в единицы
+ * сцены.
  *
  * @param template - размещённый шаблон
  * @param area - область заклинания; нет — шаблон как есть
  * @param scene - сетка сцены (единица и масштаб) либо единица; нет — высота в
  *   единицах записи. Пересчёт — тот же, каким ядро ставит размер шаблона
- * @returns шаблон с высотой цилиндра
+ * @returns шаблон с высотой
  */
 export function withTemplateAreaHeight(
   template: MeasurementTemplate,
   area: SpellAreaOfEffect | undefined,
   scene: SceneDistanceScale | undefined,
 ): MeasurementTemplate {
-  if (
-    !isRadiusAreaShape(template.type)
-    || template.height !== undefined
-    || area?.height === undefined
-  ) {
+  if (template.height !== undefined || area?.height === undefined) {
     return template;
   }
 
@@ -558,13 +599,6 @@ export function resolveTemplateOrigin(
     ).bottom,
   };
 }
-
-/**
- * На сколько единиц сцены пробные точки роста отступают внутрь отрезка фишки:
- * ступни лежат ровно на плоскости пола, и без отступа пол под ними не
- * считался бы преградой.
- */
-const TEMPLATE_BODY_INSET = 0.01;
 
 /**
  * Пробные высоты на росте фишки: ближайшая к точке начала шаблона, ступни,

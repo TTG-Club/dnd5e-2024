@@ -22,6 +22,7 @@
     areaShapeUsesHeight,
     areaShapeUsesWidth,
     buildActionDescription,
+    buildAreaOfEffect,
     createCreatureActionId,
     getActionDescriptionMarkdown,
     getAreaSizeLabel,
@@ -30,6 +31,7 @@
     MAX_SAVE_OVERRIDE_USES,
     MIN_COOLDOWN_TURNS,
     normalizeCooldownTurns,
+    resolveAreaShape,
     resolveRecordReach,
     RULES_DISTANCE_UNIT,
     SAVE_EFFECT_OPTIONS,
@@ -43,6 +45,7 @@
   import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
     AREA_FIELD_LABELS,
+    AREA_HEIGHT_HINTS,
     DEFINITION_FORM_LABELS,
     FORM_FIELD_LABELS,
     FORM_SECTION_EDITOR_CLASS,
@@ -140,7 +143,8 @@
     areaShape: SpellAreaShape;
     areaSize: number;
     areaWidth: number;
-    areaHeight: number;
+    /** Высота области; пусто — неизвестна (у куба — его сторона) */
+    areaHeight: number | undefined;
     areaUnit: DistanceUnit;
     areaResizable: boolean;
     reach: number;
@@ -174,7 +178,7 @@
     areaShape: 'cone',
     areaSize: 15,
     areaWidth: 5,
-    areaHeight: 0,
+    areaHeight: undefined,
     areaUnit: RULES_DISTANCE_UNIT,
     areaResizable: false,
     reach: 5,
@@ -210,7 +214,7 @@
 
   const areaSizeInWorld = areaDistances.field(formRefs.areaSize);
   const areaWidthInWorld = areaDistances.field(formRefs.areaWidth);
-  const areaHeightInWorld = areaDistances.field(formRefs.areaHeight);
+  const areaHeightInWorld = areaDistances.optionalField(formRefs.areaHeight);
   const reachInWorld = actionDistances.field(formRefs.reach);
   const rangeNormalInWorld = actionDistances.field(formRefs.rangeNormal);
   const rangeLongInWorld = actionDistances.field(formRefs.rangeLong);
@@ -314,6 +318,9 @@
   /** Нужно ли поле высоты для текущей формы области */
   const showAreaHeight = computed(() => areaShapeUsesHeight(form.areaShape));
 
+  /** Что значит пустая высота у этой формы; у форм без высоты — пусто */
+  const areaHeightHint = computed(() => AREA_HEIGHT_HINTS[form.areaShape]);
+
   /**
    * Формула урона невалидна: содержит `@mod.*`/`@prof`/`@level`/`@classLevel` —
    * у существ модификатор уже вшит в формулу (плоское число), @-переменные не
@@ -365,14 +372,17 @@
         form.saveEffect = action.saveEffect ?? 'half';
 
         form.useArea = !!action.areaOfEffect;
-        form.areaShape = action.areaOfEffect?.shape ?? 'cone';
+
+        form.areaShape = action.areaOfEffect
+          ? resolveAreaShape(action.areaOfEffect)
+          : 'cone';
 
         // Форма держит расстояния в единице правил — футах либо милях: запись
         // в метрах приводится к футам, в километрах — к милям
         areaDistances.load(action.areaOfEffect?.unit, [
           [formRefs.areaSize, action.areaOfEffect?.size ?? 15],
           [formRefs.areaWidth, action.areaOfEffect?.width ?? 5],
-          [formRefs.areaHeight, action.areaOfEffect?.height ?? 0],
+          [formRefs.areaHeight, action.areaOfEffect?.height],
         ]);
 
         form.areaResizable = action.areaOfEffect?.resizable ?? false;
@@ -407,7 +417,7 @@
         form.areaShape = 'cone';
         form.areaSize = 15;
         form.areaWidth = 5;
-        form.areaHeight = 0;
+        form.areaHeight = undefined;
         form.areaUnit = RULES_DISTANCE_UNIT;
         form.areaResizable = false;
         form.reach = 5;
@@ -566,23 +576,17 @@
       }
 
       if (form.useArea) {
-        result.areaOfEffect = {
-          shape: form.areaShape,
-          size: form.areaSize,
-          unit: form.areaUnit,
-        };
-
-        if (areaShapeUsesWidth(form.areaShape)) {
-          result.areaOfEffect.width = form.areaWidth;
-        }
-
-        if (areaShapeUsesHeight(form.areaShape)) {
-          result.areaOfEffect.height = form.areaHeight;
-        }
-
-        if (form.areaResizable) {
-          result.areaOfEffect.resizable = true;
-        }
+        result.areaOfEffect = buildAreaOfEffect(
+          {
+            shape: form.areaShape,
+            size: form.areaSize,
+            width: form.areaWidth,
+            height: form.areaHeight,
+            unit: form.areaUnit,
+            resizable: form.areaResizable || undefined,
+          },
+          props.action?.areaOfEffect,
+        );
       }
 
       result.rangeType = form.rangeType;
@@ -943,6 +947,13 @@
                     class="w-full"
                   />
                 </UFormField>
+
+                <p
+                  v-if="areaHeightHint"
+                  class="col-span-3 text-xs text-dimmed"
+                >
+                  {{ areaHeightHint }}
+                </p>
 
                 <div class="col-span-3">
                   <UCheckbox

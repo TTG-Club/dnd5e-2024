@@ -27,6 +27,7 @@ import type {
   ProficiencyLevel,
   RestType,
   SkillInfluenceTone,
+  SpellAreaShape,
   SpellCastingTimeUnit,
   SpellCastRollKind,
   SpellComponentKey,
@@ -1072,6 +1073,13 @@ export const AREA_FIELD_LABELS = {
   height: 'Высота',
   resizable: 'Размер можно менять при размещении',
 } as const;
+
+/** Что значит пустая высота области — подсказка под полями размера */
+export const AREA_HEIGHT_HINTS: Partial<Record<SpellAreaShape, string>> = {
+  cylinder: 'Без высоты зона на карте займёт весь этаж',
+  ray: 'Высота стены. Пусто — зона на карте займёт весь этаж',
+  rect: 'Высота: пусто — по стороне куба, 0 — только по земле',
+};
 
 /**
  * Подписи окна несохранённых правок. Окно одно и то же у листа персонажа,

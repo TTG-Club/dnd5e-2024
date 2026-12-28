@@ -34,6 +34,7 @@
   import SystemTabs from '../tabs/SystemTabs.vue';
   import {
     AREA_FIELD_LABELS,
+    AREA_HEIGHT_HINTS,
     DEFINITION_FORM_LABELS,
     FORM_FIELD_LABELS,
     FORM_SECTION_EDITOR_CLASS,
@@ -264,12 +265,19 @@
   /** Нужно ли поле высоты для текущей формы области */
   const showAreaHeight = computed(() => areaShapeUsesHeight(areaShape.value));
 
-  /** Классы сетки полей размеров области (доп. колонка при ширине/высоте) */
-  const areaSizeGridClass = computed(() =>
-    showAreaWidth.value || showAreaHeight.value
+  /** Что значит пустая высота у этой формы; у форм без высоты — пусто */
+  const areaHeightHint = computed(() => AREA_HEIGHT_HINTS[areaShape.value]);
+
+  /** Классы сетки полей размеров области: по колонке на ширину и высоту */
+  const areaSizeGridClass = computed(() => {
+    if (showAreaWidth.value && showAreaHeight.value) {
+      return 'grid-cols-[1fr_1fr_1fr_80px]';
+    }
+
+    return showAreaWidth.value || showAreaHeight.value
       ? 'grid-cols-[1fr_1fr_80px]'
-      : 'grid-cols-[1fr_80px]',
-  );
+      : 'grid-cols-[1fr_80px]';
+  });
 
   // --- Эффекты ---
   const effectModalId = 'spell-effect-form-modal';
@@ -971,6 +979,13 @@
                     />
                   </UFormField>
                 </div>
+
+                <p
+                  v-if="areaHeightHint"
+                  class="col-span-3 text-xs text-dimmed"
+                >
+                  {{ areaHeightHint }}
+                </p>
 
                 <!-- Отдельной строкой: сетка размеров считает свои колонки,
                   и лишнее поле в ней сжималось в узкую полосу -->

@@ -168,6 +168,7 @@ export interface SpellZoneDraftInput {
     | 'durationUnit'
     | 'durationValue'
     | 'concentration'
+    | 'areaOfEffect'
   >;
   /** Размещённый шаблон заклинания */
   template: MeasurementTemplate;
@@ -223,6 +224,7 @@ export function buildSpellZoneDraft(
   const vertical = resolveTemplateZoneExtent(
     input.template,
     input.pixelsPerUnit,
+    input.spell.areaOfEffect?.figure,
   );
 
   return {

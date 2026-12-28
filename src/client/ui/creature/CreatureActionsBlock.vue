@@ -30,6 +30,7 @@
     listCreatureDamageAlternatives,
     listSourceDamageTypeChoices,
     readAlternativeShownParts,
+    resolveAreaShape,
     resolveCreatureActionAttackBonus,
     resolveEntityActionBlocks,
     SAVE_TYPE_LABELS,
@@ -641,7 +642,7 @@
   function getActionSubtitle(action: CreatureAction): string {
     if (action.areaOfEffect) {
       const shape =
-        AREA_SHAPE_LABELS[action.areaOfEffect.shape]
+        AREA_SHAPE_LABELS[resolveAreaShape(action.areaOfEffect)]
         ?? action.areaOfEffect.shape;
 
       // Область — в своей единице: она бывает крупной при мелкой дальности

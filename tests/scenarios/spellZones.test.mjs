@@ -396,6 +396,17 @@ describe('[SZ04] черновик зоны заклинания', () => {
       top: 40,
     });
 
+    // Записанная высота главнее стороны куба: паутина ниже своего квадрата, а
+    // «скользкий пол» лежит только на земле
+    assert.deepEqual(verticalOf('rect', { height: 5 }), { bottom: 0, top: 5 });
+    assert.deepEqual(verticalOf('rect', { height: 0 }), { bottom: 0, top: 0 });
+
+    // Стена — своей высоты, а не на весь этаж
+    assert.deepEqual(verticalOf('ray', { height: 20 }), {
+      bottom: 0,
+      top: 20,
+    });
+
     // Цилиндры сайт отдаёт кругом: с высотой это цилиндр, без неё — неизвестно
     assert.deepEqual(verticalOf('circle', { height: 40 }), {
       bottom: 0,
@@ -404,6 +415,34 @@ describe('[SZ04] черновик зоны заклинания', () => {
 
     for (const type of ['cylinder', 'circle', 'ray', 'cone']) {
       assert.equal(verticalOf(type), undefined, type);
+    }
+  });
+
+  it('высота зоны: шар — на радиус вверх и вниз, но не сквозь пол', () => {
+    /**
+     * @param {string | undefined} figure - фигура круга в записи
+     * @param {number} [aboveFloor] - высота центра над полом
+     * @returns {object | undefined} отрезок высоты
+     */
+    const verticalOf = (figure, aboveFloor) =>
+      buildMoonbeamDraft(
+        {
+          ...createZoneSpell(),
+          areaOfEffect: { shape: 'circle', size: 10, unit: 'ft', figure },
+        },
+        {
+          ...createTemplate('circle', 1000, 1000, 0, 2 * CELL_SIZE),
+          aboveFloor,
+        },
+      ).vertical;
+
+    assert.deepEqual(verticalOf('sphere'), { bottom: 0, top: 10 });
+    assert.deepEqual(verticalOf('sphere', 4), { bottom: 0, top: 14 });
+    assert.deepEqual(verticalOf('sphere', 30), { bottom: 20, top: 40 });
+
+    // Цилиндр без высоты, эманация и старая запись — весь этаж, как раньше
+    for (const figure of ['cylinder', 'emanation', undefined]) {
+      assert.equal(verticalOf(figure), undefined, String(figure));
     }
   });
 
