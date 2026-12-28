@@ -45,13 +45,13 @@ import {
   collectActiveEffects,
   consumeCreatureSpellGroupUse,
   CREATURE_PROJECTILE_CASTER_LEVEL,
+  getCasterSpellAttackType,
   getCreatureSpellBlockAbility,
   getCreatureSpellMod,
   getCreatureSpellProjectileCount,
   getCreatureSpellRollButtonText,
   getDamagePartsPrimaryType,
   getDamageTemplateColor,
-  getSpellAttackType,
   hasLiveCreatureSpellUsesLeft,
   isCreatureSpellPoolMode,
   isDndCreature,
@@ -644,13 +644,7 @@ export function openCreatureSpellRoll(
   commitCastStart?: RollCommit,
   effectTargets?: SpellEffectTargets,
 ): boolean {
-  // Существо не атакует заклинанием со спасброском или областью
-  const usesSaveOrArea =
-    (!!spell.saveType && spell.saveType !== 'none') || !!spell.areaOfEffect;
-
-  const attackType = usesSaveOrArea
-    ? null
-    : (getSpellAttackType(spell) ?? null);
+  const attackType = getCasterSpellAttackType(spell, creature) ?? null;
 
   // Выбранная цель — для @target-токенов одиночной цели, как у персонажа
   const targetEntity = spell.areaOfEffect

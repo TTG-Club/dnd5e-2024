@@ -150,8 +150,8 @@ function withSolidWindows(scene: LevelSceneInput): LevelSceneInput {
 }
 
 /**
- * Готовит луч удара и заклинания по цели: стены, закрытые окна, области,
- * закрывающие обзор. Им меряется, достаёт ли атака до цели.
+ * Готовит луч по сцене с её туманом: стены, закрытые окна и области,
+ * закрывающие обзор. Нужен там, где цель надо видеть.
  *
  * @param scene - сетка, этажи, постройки, стены и области сцены
  * @returns подготовленная сцена
@@ -177,14 +177,14 @@ export function withoutObscuringAreas(scene: LevelSceneInput): LevelSceneInput {
 }
 
 /**
- * Готовит лучи укрытия: как у удара, но туман и тьма не в счёт
+ * Готовит лучи укрытия: стены и закрытые окна, а туман и тьма не в счёт
  * ({@link withoutObscuringAreas}).
  *
  * @param scene - сетка, этажи, постройки, стены и области сцены
  * @returns подготовленная сцена
  */
 export function buildCoverSight(scene: LevelSceneInput): PreparedSight3d {
-  return buildLevelSight(withSolidWindows(withoutObscuringAreas(scene)));
+  return buildStrikeSight(withoutObscuringAreas(scene));
 }
 
 /**
@@ -612,7 +612,7 @@ export function resolveCoverDegree(
  * когда закрыты и путь тел, и все линии из углов. Выглянуть из-за угла стены
  * по правилам можно, а луч «от ближайшей точки к ближайшей» такого не видел.
  *
- * @param sight - луч удара ({@link buildStrikeSight})
+ * @param sight - луч удара ({@link buildCoverSight}, {@link buildStrikeSight})
  * @param attacker - атакующий
  * @param target - цель
  * @returns расстояние и признак преграды

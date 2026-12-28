@@ -32,7 +32,7 @@ import type {
   DnDAbilityScores,
 } from './types.js';
 
-import { isActorEntity, isRecord } from '@vtt/shared';
+import { isActorEntity, isCreatureEntity, isRecord } from '@vtt/shared';
 
 import { isCarrierEffect } from './activeEffectTypes.js';
 import {
@@ -504,6 +504,7 @@ export function calculateSpellAttackModifier(
  *
  * Единая точка решения «атака или нет» для всех путей каста (карточка актёра,
  * хотбар-макрос): рукопашная/дальнобойная доставка без авто-попадания.
+ * Кто накладывает, здесь не учитывается — это {@link getCasterSpellAttackType}.
  * Лечащие заклинания (Молитва исцеления и др. с deliveryType ranged) броска
  * попадания не делают — без этой отсечки снарядный путь запускал бы серию
  * атак по союзникам (одиночный путь спасала проверка isHealing в модалке).
@@ -533,6 +534,27 @@ export function getSpellAttackType(
   }
 
   return undefined;
+}
+
+/**
+ * Тип броска атаки заклинанием с учётом того, кто его накладывает: существо не
+ * атакует заклинанием со спасброском или областью, даже если само заклинание
+ * считается атакой.
+ *
+ * @param spell - заклинание
+ * @param caster - кто накладывает; неизвестен — решает само заклинание
+ * @returns 'melee'/'ranged' для атаки, иначе undefined
+ */
+export function getCasterSpellAttackType(
+  spell: Spell,
+  caster: DnDSceneEntity | undefined,
+): 'melee' | 'ranged' | undefined {
+  const usesSaveOrArea =
+    (!!spell.saveType && spell.saveType !== 'none') || !!spell.areaOfEffect;
+
+  return caster && isCreatureEntity(caster) && usesSaveOrArea
+    ? undefined
+    : getSpellAttackType(spell);
 }
 
 // ── Снаряды (projectiles) ────────────────────────────────────

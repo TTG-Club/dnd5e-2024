@@ -1,11 +1,12 @@
 import type { DistanceUnit, SceneDistanceGrid, Token } from '@vtt/shared';
-import type { Spell } from '@vtt/shared/system/dnd.js';
+import type { ReachMeasureOptions, Spell } from '@vtt/shared/system/dnd.js';
 
 import { useTargetStore } from '@/stores/targetStore';
 import { useWorldMeasureStore } from '@/stores/worldMeasureStore';
 import { useWorldStore } from '@/stores/worldStore';
 import {
   checkSpellRange,
+  getCasterSpellAttackType,
   getSpellMaxRange,
   resolveWorldUnitShort,
   roundSceneDistanceLabel,
@@ -16,6 +17,7 @@ import {
 import { OUT_OF_RANGE_LABELS } from '../ui/actor/constants';
 import { refuseAction } from './actionRefusal';
 import { createSceneLevelMeasure } from './sceneLevelMeasure';
+import { useWorldEntities } from './useWorldEntities';
 
 /** Результат измерения дистанции между токенами на сцене */
 export interface SceneTokenDistance {
@@ -67,15 +69,17 @@ export interface SpellRangeCheckResult {
  * Мера — в 3D, с этажами и высотой полёта (`sceneLevels.ts` движка): летун в
  * 10 футах над головой — 10 футов, а цель за перекрытием без проёма или за
  * стеной (на высоте её отрезка) не достаётся вовсе — ни ударом, ни
- * заклинанием.
+ * заклинанием. Туман мешает, только когда цель надо видеть.
  *
  * @param attackerActorId - ID актора-атакующего (ищутся его токены)
  * @param targetTokenId - ID токена-цели
+ * @param options - чего требует удар от цели
  * @returns расстояние и единицы измерения, либо null (нет сцены / токенов)
  */
 export function measureTokenDistanceOnScene(
   attackerActorId: string,
   targetTokenId: string,
+  options?: ReachMeasureOptions,
 ): SceneTokenDistance | null {
   const worldStore = useWorldStore();
   const scene = worldStore.currentScene;
@@ -92,7 +96,7 @@ export function measureTokenDistanceOnScene(
     return null;
   }
 
-  const measure = createSceneLevelMeasure(scene);
+  const measure = createSceneLevelMeasure(scene, options);
 
   // Сама цель в кандидаты не входит: гоблин может целиться в другую копию
   // того же существа, и тогда «ближайший» оказался бы самой целью
@@ -144,7 +148,13 @@ export function checkSpellRangeOnScene(
   casterActorId: string,
   targetTokenId: string,
 ): SpellRangeCheckResult | null {
-  const measurement = measureTokenDistanceOnScene(casterActorId, targetTokenId);
+  const caster = useWorldEntities().findCurrentDndEntity(casterActorId);
+
+  const measurement = measureTokenDistanceOnScene(
+    casterActorId,
+    targetTokenId,
+    { needsSight: getCasterSpellAttackType(spell, caster) === undefined },
+  );
 
   if (!measurement) {
     return null;

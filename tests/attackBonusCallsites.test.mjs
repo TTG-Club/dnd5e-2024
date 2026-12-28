@@ -148,7 +148,12 @@ function createPorts(current) {
     creatureActionHasSave: engine.creatureActionHasSave,
     resolveCreatureActionAttackBonus: engine.resolveCreatureActionAttackBonus,
     getDamagePartsPrimaryType: () => undefined,
-    getSpellAttackType: (spell) => spell.deliveryType,
+    // Существо заклинанием со спасброском или областью не атакует
+    getCasterSpellAttackType: ({
+      saveType = 'none',
+      areaOfEffect,
+      deliveryType,
+    }) => (saveType === 'none' && !areaOfEffect ? deliveryType : undefined),
     // Общий разбор заклинания существа: существо из мира, вид каста — план
     readCreature: () => current.value,
     resolveSpellCastPlan: engine.resolveSpellCastPlan,

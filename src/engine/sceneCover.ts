@@ -97,23 +97,36 @@ export function isAutoCoverEnabled(): boolean {
 }
 
 /**
- * Луч, которым меряется, достаёт ли удар, заклинание или область до цели. С
- * укрытием закрытое окно — преграда; без него — всё как у взгляда ядра.
+ * Луч по сцене как она есть: туман и тьма («закрывает обзор») для него —
+ * преграда, как и для взгляда. С укрытием закрытое окно — тоже; без него — всё
+ * как у взгляда ядра.
  *
  * @param scene - сетка, этажи, постройки, стены и области сцены
  * @returns подготовленная сцена
  */
-export function buildReachSight(scene: LevelSceneInput): PreparedSight3d {
+function buildFoggedReachSight(scene: LevelSceneInput): PreparedSight3d {
   return isAutoCoverEnabled()
     ? buildStrikeSight(scene)
     : buildLevelSight(scene);
 }
 
 /**
+ * Луч, которым меряется, достаёт ли удар, заклинание или область до цели. По
+ * правилам их останавливает только полное укрытие, а туман и тьма прячут цель,
+ * но не прикрывают: они лучу не мешают.
+ *
+ * @param scene - сетка, этажи, постройки, стены и области сцены
+ * @returns подготовленная сцена
+ */
+export function buildReachSight(scene: LevelSceneInput): PreparedSight3d {
+  return buildFoggedReachSight(withoutObscuringAreas(scene));
+}
+
+/**
  * Расстояние удара между фишками: с укрытием преграда — по правилу углов
  * (`measureStrikeDistance`), без него — по пути тел, как раньше.
  *
- * @param sight - луч из {@link buildReachSight}
+ * @param sight - луч из {@link buildReachSight} или {@link buildFoggedReachSight}
  * @param attacker - атакующий
  * @param target - цель
  * @returns расстояние и признак преграды
@@ -126,6 +139,16 @@ export function measureReachDistance(
   return isAutoCoverEnabled()
     ? measureStrikeDistance(sight, attacker, target)
     : measureLevelDistance(sight.model, attacker, target, sight);
+}
+
+/** Чего требует удар или заклинание от цели */
+export interface ReachMeasureOptions {
+  /**
+   * Цель надо видеть. Так пишут почти все заклинания и действия по цели без
+   * броска атаки («существо, которое вы видите»), а бросок атаки бьёт и
+   * невидимую цель — с помехой.
+   */
+  needsSight?: boolean;
 }
 
 /**
@@ -141,24 +164,28 @@ export type ReachMeasure = (
 /**
  * Готовит меру удара по сцене: достаёт ли атака или заклинание до цели.
  *
- * Туман и тьма («закрывает обзор») удару мешают, как и взгляду, кроме двух
- * случаев: цель стоит вплотную — её бьют на ощупь, с помехой за невидимую цель;
- * до цели дотягивается слепое зрение атакующего — он видит её сквозь туман.
- * Преграда тогда — только то, что закрывает цель целиком. Лучи без тумана
- * готовятся, лишь когда понадобились.
+ * Туман и тьма («закрывает обзор») атаке не преграда: по цели, которую не
+ * видно, бьют с помехой, и её ставит правило видимости (`sceneSight.ts`). Там,
+ * где цель надо видеть, туман мешает, кроме двух случаев: цель стоит вплотную —
+ * её находят на ощупь; до цели дотягивается слепое зрение атакующего.
  *
  * @param scene - сетка, этажи, постройки, стены и области сцены
+ * @param options - чего требует удар от цели
  * @returns мера удара
  */
-export function createReachMeasure(scene: LevelSceneInput): ReachMeasure {
+export function createReachMeasure(
+  scene: LevelSceneInput,
+  options: ReachMeasureOptions = {},
+): ReachMeasure {
   const sight = buildReachSight(scene);
 
-  const hasObscuringArea =
-    scene.customAreas?.some((area) => area.blocksVision) ?? false;
+  const fogHidesTarget =
+    options.needsSight === true
+    && (scene.customAreas?.some((area) => area.blocksVision) ?? false);
 
-  let foglessSight: PreparedSight3d | undefined;
+  const foggedSight = fogHidesTarget ? buildFoggedReachSight(scene) : undefined;
 
-  const strikesThroughFog = (
+  const reachesThroughFog = (
     distance: number,
     attackerEntity: DnDSceneEntity | undefined,
   ): boolean =>
@@ -170,16 +197,14 @@ export function createReachMeasure(scene: LevelSceneInput): ReachMeasure {
     const measured = measureReachDistance(sight, attacker, target);
 
     if (
-      !measured.blocked
-      || !hasObscuringArea
-      || !strikesThroughFog(measured.distance, attackerEntity)
+      !foggedSight
+      || measured.blocked
+      || reachesThroughFog(measured.distance, attackerEntity)
     ) {
       return measured;
     }
 
-    foglessSight ??= buildReachSight(withoutObscuringAreas(scene));
-
-    return measureReachDistance(foglessSight, attacker, target);
+    return measureReachDistance(foggedSight, attacker, target);
   };
 }
 

@@ -537,51 +537,118 @@ describe('удар сквозь туман', () => {
    * Достаёт ли удар до цели в том же ряду.
    *
    * @param {object} scene - стены и области
+   * @param {object} options - чего требует удар от цели
    * @param {object | undefined} attackerEntity - атакующий
    * @param {number} column - клетка цели
    * @returns {boolean} достаёт ли
    */
-  const reaches = (scene, attackerEntity, column = 6) =>
-    !engine.createReachMeasure({ gridSettings: GRID, ...scene })(
+  const reaches = (scene, options, attackerEntity, column = 6) =>
+    !engine.createReachMeasure({ gridSettings: GRID, ...scene }, options)(
       { token: createToken('bat', 0, 5), height: 5 },
       { token: createToken('goblin', column, 5), height: 5 },
       attackerEntity,
     ).blocked;
 
+  /** Стена между атакующим и туманом */
+  const WALL = wall([2, 0, 2, 12]);
+
+  const NEEDS_SIGHT = { needsSight: true };
+
   afterEach(() => engine.setAutoCoverSource(null));
 
   it.each([true, false])(
-    'слепое зрение достаёт в своей дальности, остальные — вплотную (укрытие считается: %s)',
+    'бросок атаки бьёт сквозь туман с любого расстояния, сквозь стену — нет (укрытие считается: %s)',
     (isCoverOn) => {
       engine.setAutoCoverSource(() => isCoverOn);
 
       const customAreas = [FOG];
 
-      assert.equal(reaches({ customAreas }, createCreature()), false);
-      assert.equal(reaches({ customAreas }, undefined), false);
-      assert.equal(reaches({ customAreas }, bat), true);
-      assert.equal(reaches({ customAreas }, bat, 9), false, 'дальше 30 футов');
+      assert.equal(reaches({ customAreas }), true);
+      assert.equal(reaches({ customAreas }, undefined, bat, 9), true);
+      assert.equal(reaches({ customAreas, drawings: [WALL] }), false);
+    },
+  );
 
-      // Вплотную в тумане бьёт любой — на ощупь, а сквозь стену — никто
+  it.each([true, false])(
+    'где цель надо видеть, туман мешает всем, кроме слепого зрения и соседа (укрытие считается: %s)',
+    (isCoverOn) => {
+      engine.setAutoCoverSource(() => isCoverOn);
+
+      const customAreas = [FOG];
+      const guard = createCreature();
+
+      assert.equal(reaches({ customAreas }, NEEDS_SIGHT, guard), false);
+      assert.equal(reaches({ customAreas }, NEEDS_SIGHT), false);
+      assert.equal(reaches({}, NEEDS_SIGHT, guard), true, 'тумана нет');
+      assert.equal(reaches({ customAreas }, NEEDS_SIGHT, bat), true);
+
+      assert.equal(
+        reaches({ customAreas }, NEEDS_SIGHT, bat, 9),
+        false,
+        'дальше 30 футов',
+      );
+
+      assert.equal(
+        reaches({ customAreas, drawings: [WALL] }, NEEDS_SIGHT, bat),
+        false,
+        'стена останавливает и слепое зрение',
+      );
+
+      // Вплотную в тумане достают на ощупь, а сквозь стену — никто
       const around = [
         { ...FOG, points: FOG.points.map(({ x, y }) => ({ x: x - 400, y })) },
       ];
 
-      assert.equal(reaches({ customAreas: around }, createCreature(), 1), true);
+      assert.equal(
+        reaches({ customAreas: around }, NEEDS_SIGHT, guard, 1),
+        true,
+      );
 
       assert.equal(
         reaches(
           { customAreas: around, drawings: [wall([1, 0, 1, 12])] },
-          createCreature(),
+          NEEDS_SIGHT,
+          guard,
           1,
         ),
         false,
       );
+    },
+  );
 
-      assert.equal(
-        reaches({ customAreas, drawings: [wall([2, 0, 2, 12])] }, bat),
-        false,
-        'стена останавливает и его',
+  it.each([true, false])(
+    'область накрывает и тех, кто в тумане, а за стеной — нет (укрытие считается: %s)',
+    (isCoverOn) => {
+      engine.setAutoCoverSource(() => isCoverOn);
+
+      const goblin = createCreature({ id: 'goblin' });
+
+      /** Шар с центром слева от тумана: до цели — сквозь него */
+      const ball = {
+        type: 'circle',
+        originX: 50,
+        originY: 550,
+        targetX: 1050,
+        targetY: 550,
+      };
+
+      const covered = (scene) =>
+        engine
+          .listAreaCandidates(
+            ball,
+            [createToken('goblin', 6, 5)],
+            GRID.cellSize,
+            [goblin],
+            { gridSettings: GRID, ...scene },
+          )
+          .map(({ entity }) => entity.id);
+
+      assert.deepEqual(covered({ customAreas: [FOG] }), ['goblin']);
+
+      assert.deepEqual(
+        covered({ customAreas: [FOG], drawings: [WALL] }),
+        [],
+        'стена область останавливает',
       );
     },
   );

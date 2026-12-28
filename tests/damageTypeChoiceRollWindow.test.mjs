@@ -280,7 +280,7 @@ function createPorts(applied) {
       mode: 'normal',
       reasons: { advantage: [], disadvantage: [] },
     }),
-    getSpellAttackType: (spell) => spell.deliveryType,
+    getCasterSpellAttackType: (spell) => spell.deliveryType,
     // Общий разбор заклинания существа: вид каста — план движка
     resolveSpellCastPlan: engine.resolveSpellCastPlan,
     getCreatureSpellProjectileCount: engine.getCreatureSpellProjectileCount,

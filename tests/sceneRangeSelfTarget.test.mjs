@@ -26,6 +26,7 @@ const engine = await loadEngineBundle(`
     measureLevelDistance,
     toReachDistance,
   } from './src/engine/sceneLevels.ts';
+  export { getCasterSpellAttackType } from './src/engine/spellUtils.ts';
   export { resolveWorldUnitShort } from './src/engine/worldDistance.ts';
   export { getTokenEdgeDistance, WORLD_MEASURES } from '@vtt/shared';
 `);
@@ -99,6 +100,8 @@ async function loadRangeCheck(tokens) {
     resolveWorldUnitShort: engine.resolveWorldUnitShort,
     useWorldMeasureStore: () => ({ measure: engine.WORLD_MEASURES.imperial }),
     checkSpellRange: engine.checkSpellRange,
+    getCasterSpellAttackType: engine.getCasterSpellAttackType,
+    useWorldEntities: () => ({ findCurrentDndEntity: () => undefined }),
     Math,
   };
 
