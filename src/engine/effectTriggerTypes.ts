@@ -315,20 +315,21 @@ const SERVER_ACTION_RECIPIENTS: readonly EffectTriggerRecipient[] = [
 ];
 
 /**
- * Достаются ли действия срабатывания «При действии» другим — всем в радиусе,
- * тем, кого накрыл шаблон, или наложившему. Им нужны сцена и спасброски
- * владельцев; действия самому носителю идут раньше и отдельно.
+ * Нужна ли срабатыванию «При действии» сцена: его действия достаются другим —
+ * всем в радиусе, тем, кого накрыл шаблон, или наложившему — либо переносят
+ * зону в выбранную точку. Такие идут событием со сценой и спасбросками
+ * владельцев; действия самому носителю — раньше и отдельно.
  *
  * @param trigger - срабатывание
- * @param trigger.recipient - кому достаются действия
- * @returns `true`, если срабатывание задевает других
+ * @returns `true`, если срабатыванию нужна сцена
  */
-export function isServerActiveAction(trigger: {
-  recipient?: EffectTriggerRecipient;
-}): boolean {
+export function isServerActiveAction(
+  trigger: Pick<EffectTrigger, 'recipient' | 'actions'>,
+): boolean {
   return (
-    trigger.recipient !== undefined
-    && SERVER_ACTION_RECIPIENTS.includes(trigger.recipient)
+    (trigger.recipient !== undefined
+      && SERVER_ACTION_RECIPIENTS.includes(trigger.recipient))
+    || findAreaPointShift([trigger]) !== undefined
   );
 }
 
@@ -1109,12 +1110,16 @@ export interface EffectTriggerMoveAction {
  * - `follow` — идёт за носителем на то же смещение, что прошла его фишка
  *   («Тьма» на предмете в руке); только на событии пути;
  * - `away` / `toward` — на N футов от получателя / к нему («Облако смерти»
- *   уходит от заклинателя в начале его хода).
+ *   уходит от заклинателя в начале его хода);
+ * - `point` — в точку, которую выбрал нажавший кнопку, но не дальше N футов
+ *   («Лунный луч»: действием на расстояние до 60 футов); только на событии
+ *   «При действии».
  */
 export const EFFECT_TRIGGER_AREA_SHIFT_KINDS = [
   'away',
   'toward',
   'follow',
+  'point',
 ] as const;
 
 /** Вид сдвига зоны */
@@ -1131,6 +1136,14 @@ export const PATH_AREA_SHIFT_KINDS: readonly EffectTriggerAreaShiftKind[] = [
 ];
 
 /**
+ * Виды сдвига, которым нужна точка от человека: их выбирают у события «При
+ * действии», у остальных событий спросить некого.
+ */
+export const POINT_AREA_SHIFT_KINDS: readonly EffectTriggerAreaShiftKind[] = [
+  'point',
+];
+
+/**
  * Сдвинуть зону, которую оставил тот же каст, что и эффект.
  *
  * Зона и эффект связаны кастом: у зоны заклинания `source.castId`, у эффекта
@@ -1141,7 +1154,10 @@ export const PATH_AREA_SHIFT_KINDS: readonly EffectTriggerAreaShiftKind[] = [
 export interface EffectTriggerMoveAreaAction {
   type: 'moveArea';
   kind: EffectTriggerAreaShiftKind;
-  /** На сколько футов для «от получателя» и «к получателю» */
+  /**
+   * На сколько футов для «от получателя» и «к получателю»; для «в выбранную
+   * точку» — предел
+   */
   distance?: number;
   on?: EffectTriggerActionGate;
 }
@@ -1493,6 +1509,26 @@ export type LegacyTriggerKind = Exclude<
   keyof typeof LEGACY_TRIGGER_IDS,
   'landing'
 >;
+
+/**
+ * Действие «переместить зону в выбранную точку» среди срабатываний: по нему
+ * нажавшего просят показать точку на карте. Варианты не смотрятся — у события
+ * «При действии» их не бывает ({@link VARIANT_UNSUPPORTED_TRIGGER_EVENTS}).
+ *
+ * @param triggers - срабатывания
+ * @returns первое такое действие; `undefined` — точка не нужна
+ */
+export function findAreaPointShift(
+  triggers: ReadonlyArray<Pick<EffectTrigger, 'actions'>>,
+): EffectTriggerMoveAreaAction | undefined {
+  return triggers
+    .flatMap((trigger) => trigger.actions)
+    .find(
+      (action): action is EffectTriggerMoveAreaAction =>
+        action.type === 'moveArea'
+        && POINT_AREA_SHIFT_KINDS.includes(action.kind),
+    );
+}
 
 /**
  * Спрашивают ли разрешения перед срабатыванием: явная галочка, цена

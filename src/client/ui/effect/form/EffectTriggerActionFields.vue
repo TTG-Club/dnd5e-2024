@@ -55,6 +55,7 @@
     MIN_SPELL_SLOT_LEVEL,
     NESTED_TRIGGER_EVENTS,
     PATH_AREA_SHIFT_KINDS,
+    POINT_AREA_SHIFT_KINDS,
   } from '@vtt/shared/system/dnd.js';
 
   import { useWorldDistance } from '../../../composables/worldDistance';
@@ -502,6 +503,12 @@
     () =>
       action.value.type === 'moveArea'
       && !PATH_AREA_SHIFT_KINDS.includes(action.value.kind),
+  );
+
+  const areaShiftHint = computed(() =>
+    POINT_AREA_SHIFT_KINDS.includes(areaShiftKind.value)
+      ? EFFECT_TRIGGER_ROW_LABELS.areaPointHint
+      : EFFECT_TRIGGER_ROW_LABELS.areaShiftHint,
   );
 
   /** «Снимается на выходе из зоны» есть только у эффекта зоны */
@@ -1287,7 +1294,7 @@
   >
     <UFormField
       :label="EFFECT_TRIGGER_ROW_LABELS.areaShiftKind"
-      :help="EFFECT_TRIGGER_ROW_LABELS.areaShiftHint"
+      :help="areaShiftHint"
       class="w-52"
     >
       <USelect

@@ -217,7 +217,9 @@ describe('перезарядка 5–6', () => {
 
     const applied = (await noRecipient.deferred[0].resolution)(creature);
 
-    assert.match(applied.chatSummary, /перезарядка «Дыхание»/);
+    // Строка — отдельным полем: у существа мастера её видит только мастер
+    assert.equal(applied.chatSummary, null);
+    assert.match(applied.guardedSummary, /перезарядка «Дыхание»/);
   });
 
   it('нейтральный бросок ядра тоже читается', () => {

@@ -19,6 +19,7 @@ import type {
   EffectTrigger,
   EffectTriggerAction,
   EffectTriggerActionGate,
+  EffectTriggerAreaShiftKind,
   EffectTriggerEvent,
   EffectTriggerSave,
   EffectTriggerVariant,
@@ -30,13 +31,17 @@ import { generateId } from '@vtt/shared';
 
 import { SNEAK_ATTACK_APPLIED_CONDITION } from './activeEffectTypes.js';
 import {
+  DEFAULT_TRIGGER_AREA_SHIFT_KIND,
   DEFAULT_TRIGGER_RECIPIENT,
   DEFAULT_TRIGGER_VARIANT_LABEL,
+  EFFECT_TRIGGER_AREA_SHIFT_KINDS,
   isEffectTag,
   LEGACY_TRIGGER_ID_PREFIX,
   LEGACY_TRIGGER_IDS,
   listTriggerBranches,
   MOVEMENT_TRIGGER_EVENTS,
+  PATH_AREA_SHIFT_KINDS,
+  POINT_AREA_SHIFT_KINDS,
   PRESENCE_TRIGGER_EVENTS,
   triggerAsksPermission,
   triggerHasVariants,
@@ -598,6 +603,46 @@ export function triggerEventHasConditionKey(
  */
 export function triggerEventHasPathFeet(event: EffectTriggerEvent): boolean {
   return MOVEMENT_TRIGGER_EVENTS.includes(event);
+}
+
+/**
+ * Какие виды сдвига зоны возможны на событии. «За носителем» — только на
+ * событии пути: смещение берётся у фишки носителя, на других событиях его нет.
+ * «В выбранную точку» — только на событии «При действии»: точку показывает
+ * нажавший кнопку.
+ *
+ * @param event - событие срабатывания; нет — событие неизвестно
+ * @returns виды сдвига в порядке показа
+ */
+export function listAreaShiftKinds(
+  event: EffectTriggerEvent | undefined,
+): EffectTriggerAreaShiftKind[] {
+  return EFFECT_TRIGGER_AREA_SHIFT_KINDS.filter((kind) => {
+    if (PATH_AREA_SHIFT_KINDS.includes(kind)) {
+      return event !== undefined && triggerEventHasPathFeet(event);
+    }
+
+    return !POINT_AREA_SHIFT_KINDS.includes(kind) || event === 'activate';
+  });
+}
+
+/**
+ * Действие для другого события: сдвиг зоны, которого на нём не бывает,
+ * возвращается к виду по умолчанию — иначе он остался бы в записи невидимым и
+ * молчал бы при срабатывании.
+ *
+ * @param action - действие
+ * @param event - новое событие
+ * @returns действие, возможное на событии
+ */
+export function fitActionToEvent(
+  action: EffectTriggerAction,
+  event: EffectTriggerEvent,
+): EffectTriggerAction {
+  return action.type === 'moveArea'
+    && !listAreaShiftKinds(event).includes(action.kind)
+    ? { ...action, kind: DEFAULT_TRIGGER_AREA_SHIFT_KIND }
+    : action;
 }
 
 /**

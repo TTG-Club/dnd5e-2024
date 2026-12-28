@@ -14,11 +14,11 @@
 import type {
   DnDGameItem,
   DnDSceneEntity,
+  SightedAttackRoll,
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackChoiceView } from './attackKindChoice';
-import type { TargetedAttackRoll } from './attackRollMode';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type { RollCommit } from './diceRollWindow';
 import type { BonusPartsRollContext } from './useBonusDamageParts';
@@ -457,7 +457,7 @@ export function openWeaponAttackRoll(
   // Цель сменили при открытом окне: режим считается по новой цели, и помеха
   // дистанции — тоже по ней. Атакующий перечитывается: окно живёт дольше
   // момента открытия
-  const resolveRollMode = (): TargetedAttackRoll => {
+  const resolveRollMode = (): SightedAttackRoll => {
     const current = port.readAttacker() ?? attacker;
     const { targetTokenId } = useTargetStore();
 

@@ -1,8 +1,7 @@
 import type {
   AttackFlagCategory,
-  AttackRollMode,
-  AttackRollModeReasons,
   DnDSceneEntity,
+  SightedAttackRoll,
 } from '@vtt/shared/system/dnd.js';
 
 import { useTargetStore } from '@/stores/targetStore';
@@ -10,13 +9,11 @@ import {
   buildCarrierContext,
   collectRollConditionFlags,
   DEFAULT_CRIT_THRESHOLD,
-  explainAttackRollMode,
   isDndSceneEntity,
   resolveActorStats,
-  resolveAttackRollMode,
   resolveAttackSight,
   resolveRollCritThreshold,
-  UNSEEN_ATTACKER_ADVANTAGE_FLAG,
+  resolveSightedAttackRoll,
 } from '@vtt/shared/system/dnd.js';
 
 import { resolveCombatRound } from './encounterTurn';
@@ -39,14 +36,6 @@ export interface TargetedAttackRollOptions {
   forceDisadvantage?: boolean;
 }
 
-/** Стартовый режим броска атаки и то, откуда он взялся */
-export interface TargetedAttackRoll {
-  /** Режим броска */
-  mode: AttackRollMode;
-  /** Источники преимущества и помехи — их показывает окно броска */
-  reasons: AttackRollModeReasons;
-}
-
 /**
  * Стартовый режим броска атаки по выбранной цели и его причины.
  *
@@ -59,7 +48,7 @@ export interface TargetedAttackRoll {
  * «Защита от добра и зла».
  *
  * Причины считаются по тем же флагам, что и режим: окно броска называет
- * источник помехи, а не просто включает её.
+ * источник помехи, а не просто включает её ({@link resolveSightedAttackRoll}).
  *
  * @param attacker - атакующая сущность
  * @param attackType - вид атаки
@@ -70,7 +59,7 @@ export function resolveTargetedAttackRoll(
   attacker: DnDSceneEntity,
   attackType: AttackFlagCategory,
   options: TargetedAttackRollOptions = {},
-): TargetedAttackRoll {
+): SightedAttackRoll {
   const ambientEffects = listAmbientEffects(attacker.id);
   const attackerEffects = collectEffectsWithAuras(attacker);
 
@@ -103,8 +92,6 @@ export function resolveTargetedAttackRoll(
     ...defenderFlags,
   ]);
 
-  const isBeyondNormalRange = options.forceDisadvantage === true;
-
   // Видимость знает сцена: атака по цели, которую не видишь, — с помехой, по
   // цели, которая не видит тебя, — с преимуществом
   const targetActor = target ? useTargetStore().getTargetActor() : null;
@@ -115,18 +102,8 @@ export function resolveTargetedAttackRoll(
     targetActor && isDndSceneEntity(targetActor) ? targetActor : undefined,
   );
 
-  return {
-    mode: resolveAttackRollMode({
-      // Причины ниже считаются по флагам БЕЗ этой добавки: у неё своя подпись,
-      // а не название эффекта
-      attackerFlags: attackSight.isAttackerUnseen
-        ? new Set([...attackerFlags, UNSEEN_ATTACKER_ADVANTAGE_FLAG])
-        : attackerFlags,
-      attackType,
-      targetFlags,
-      forceDisadvantage: isBeyondNormalRange || attackSight.isTargetUnseen,
-    }),
-    reasons: explainAttackRollMode({
+  return resolveSightedAttackRoll(
+    {
       attackType,
       attackerFlags,
       attackerEffects,
@@ -136,10 +113,10 @@ export function resolveTargetedAttackRoll(
       incomingAttack: target
         ? buildIncomingAttackContext(attacker, attackType)
         : undefined,
-      isBeyondNormalRange,
-      ...attackSight,
-    }),
-  };
+      isBeyondNormalRange: options.forceDisadvantage === true,
+    },
+    attackSight,
+  );
 }
 
 /**

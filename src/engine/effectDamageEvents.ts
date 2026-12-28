@@ -711,6 +711,7 @@ function runTriggerEventSource(
     surroundings: options.surroundings,
     moveToken: options.moveToken,
     moveArea: options.moveArea,
+    areaPoint: options.areaPoint,
     cover: options.cover,
     movementOffset: eventData.movement?.offset,
   };
@@ -874,6 +875,7 @@ function settleTriggerForRecipient(
     surroundings: options.surroundings,
     moveToken: options.moveToken,
     moveArea: options.moveArea,
+    areaPoint: options.areaPoint,
     cover: options.cover,
     movementOffset: eventData.movement?.offset,
     collectNote: (note) => result.notes.push(note),
@@ -1260,9 +1262,10 @@ export function settleAttackRollTriggers(
 }
 
 /**
- * Кнопка «При действии»: срабатывания эффекта, чьи действия достаются другим
- * — всем в радиусе, тем, кого накрыл шаблон нажавшего, или наложившему.
- * Действия самому носителю идут отдельно (`settleEffectSelfActions`).
+ * Кнопка «При действии»: срабатывания эффекта, которым нужна сцена, — действия
+ * другим (всем в радиусе, тем, кого накрыл шаблон нажавшего, наложившему) и
+ * перенос зоны в выбранную точку. Действия самому носителю идут отдельно
+ * (`settleEffectSelfActions`).
  *
  * @param subject - носитель эффекта (мутируется)
  * @param effectId - эффект с кнопкой

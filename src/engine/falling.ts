@@ -170,7 +170,7 @@ export function applyFallToEntity(
   const sceneUnit = resolveSceneScaleUnit(scene);
 
   // Сцена в своей единице системы мер (шаги): её подписи на сервере системе
-  // взять неоткуда (README, § «Чего не хватает для полноценного SDK», п. 5) —
+  // взять неоткуда (README, § «Чего не хватает для полноценного SDK», п. 4) —
   // высота называется в футах правил, по которым и считается урон
   const unit = isDistanceUnit(sceneUnit) ? sceneUnit : RULES_DISTANCE_UNIT;
 

@@ -8,6 +8,7 @@
 
 import type { AttackRollMode } from './attackUtils.js';
 import type { SelfTriggerAnswers } from './effectTriggerRunner.js';
+import type { ScenePosition } from './forcedMovement.js';
 import type { RestType } from './restEngine.js';
 import type { TriggerAttackKind } from './triggerConditions.js';
 import type { AbilityType } from './types.js';
@@ -108,6 +109,12 @@ const AttackRollEventSchema = z.object({
   flurry: z.boolean().optional(),
 });
 
+/** Точка на карте, координаты сцены: только конечные числа */
+const ScenePointSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+});
+
 /** Сколько сущностей накрывает один шаблон кнопки «При действии» */
 const MAX_ACTION_TARGETS = 64;
 
@@ -131,6 +138,11 @@ const EffectActionEventSchema = z.object({
   own: z.literal(true).optional(),
   /** Чем владелец платит за срабатывание на себе; нет — выбора не было */
   payPickIds: PayPicksSchema.optional(),
+  /**
+   * Куда нажавший переносит зону своего каста, координаты сцены. Поля нет —
+   * точку не спрашивали, и зона стоит. Предел расстояния считает сервер
+   */
+  areaPoint: ScenePointSchema.optional(),
 });
 
 /**
@@ -203,6 +215,34 @@ export function parseSystemClientEvent(
   const parsed = SystemClientEventSchema.safeParse(payload);
 
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Кто действует в событии: атакующий, заклинатель, носитель эффекта,
+ * отдохнувший. От его имени подписываются сообщения чата о том, что событие
+ * наделало.
+ *
+ * @param payload - событие, пришедшее по сети
+ * @returns id сущности либо `undefined`, если форма незнакома
+ */
+export function resolveClientEventActorId(
+  payload: unknown,
+): string | undefined {
+  const event = parseSystemClientEvent(payload);
+
+  if (!event) {
+    return undefined;
+  }
+
+  switch (event.type) {
+    case 'attackRoll':
+      return event.attackerId;
+    case 'endCasts':
+    case 'spellCast':
+      return event.casterId;
+    default:
+      return event.entityId;
+  }
 }
 
 /**
@@ -304,23 +344,27 @@ export function buildAttackRollEvent(
 
 /**
  * Событие «нажата кнопка „При действии“»: сервер выполнит срабатывания, чьи
- * действия достаются другим (всем в радиусе, под шаблоном, наложившему).
+ * действия достаются другим (всем в радиусе, под шаблоном, наложившему) или
+ * переносят зону в выбранную точку.
  *
  * @param entityId - носитель эффекта
  * @param effectId - эффект с кнопкой
  * @param targetIds - кого накрыл шаблон; нет — получатели по радиусу
+ * @param areaPoint - куда переносят зону; нет — точку не спрашивали
  * @returns событие для `system:client-event`
  */
 export function buildEffectActionEvent(
   entityId: string,
   effectId: string,
   targetIds?: readonly string[],
+  areaPoint?: ScenePosition,
 ): SystemClientEvent {
   return {
     type: 'effectAction',
     entityId,
     effectId,
     ...(targetIds ? { targetIds: [...targetIds] } : {}),
+    ...(areaPoint ? { areaPoint: { x: areaPoint.x, y: areaPoint.y } } : {}),
   };
 }
 

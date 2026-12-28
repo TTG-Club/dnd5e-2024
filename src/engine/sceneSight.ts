@@ -9,14 +9,33 @@
  *
  * - слепой (флаг `vision.blinded` либо выключенное зрение фишки) не видит
  *   никого;
- * - невидимого (флаг `vision.invisible`) не видит никто;
+ * - невидимого (флаг `vision.invisible`) видит только тот, кто видит сквозь
+ *   невидимость (ниже);
  * - стена или закрытая дверь на линии взгляда, цель вне сектора обзора или
  *   дальше дальности зрения фишки — не видит;
  * - видимая часть цели в темноте — видит, только если до цели дотягивается
  *   тёмное зрение (своё, от эффекта, предмета или умения).
  *
- * Чувства, которых у ядра нет (слепое и истинное зрение, чувство вибраций), в
- * правило не входят — п. 1 § «Чего не хватает для полноценного SDK».
+ * Сквозь невидимость, засаду и темноту видят (правила 2024):
+ *
+ * - **слепое зрение** в своей дальности: глаза ему не нужны, поэтому слепота,
+ *   выключенное зрение и сектор обзора не мешают, мешает только преграда;
+ * - **истинное зрение** в своей дальности: это всё же взгляд, и слепота,
+ *   сектор и преграда его останавливают;
+ * - **флаг `vision.seeInvisible`** («Видение невидимого»): невидимый виден как
+ *   обычный — по свету, дальности и сектору.
+ *
+ * Чувство вибрации зрением не считается и в правило не входит: оно называет
+ * место существа, а не показывает его.
+ *
+ * Туман и магическая тьма (область «закрывает обзор») останавливают пока и
+ * слепое, и истинное зрение: в готовой линии взгляда ядра такие области сложены
+ * со стенами. Это задача системы — README, подраздел «Что ядро уже даёт, а
+ * система ещё не использует».
+ *
+ * Дальности особых чувств берёт сама система (`sightSenses.ts`). На туман и на
+ * то, чья фишка нарисована у игрока, они не влияют: это решает ядро — п. 1
+ * § «Чего не хватает для полноценного SDK».
  *
  * Фактов может не быть: ядро их не передало, сущность без фишки на сцене, фишки на
  * разных сценах. Тогда ответ — «неизвестно» (`undefined`), и правило, которое
@@ -37,13 +56,19 @@ import type { DnDSceneEntity } from './dndEntities.js';
 
 import { brighterLightLevel } from '@vtt/shared';
 
-import { RULES_DISTANCE_UNIT, toSceneFeetLimit } from './attackUtils.js';
+import {
+  isWithinSceneLimit,
+  RULES_DISTANCE_UNIT,
+  toSceneFeetLimit,
+} from './attackUtils.js';
 import { resolveActorStats } from './effectPipeline.js';
 import { computeEntityVision } from './entityVision.js';
-import { isTokenVisionEnabled } from './visionUtils.js';
-
-/** Флаг «ослеплён»: носитель не видит никого */
-const BLINDED_FLAG: EffectFlagKey = 'vision.blinded';
+import { resolveSightSenses } from './sightSenses.js';
+import {
+  isTokenVisionEnabled,
+  VISION_BLINDED_FLAG,
+  VISION_INVISIBLE_FLAG,
+} from './visionUtils.js';
 
 /**
  * Флаг преимущества атаки, которым записывается «цель не видит атакующего».
@@ -52,8 +77,8 @@ const BLINDED_FLAG: EffectFlagKey = 'vision.blinded';
  */
 export const UNSEEN_ATTACKER_ADVANTAGE_FLAG: EffectFlagKey = 'attack.advantage';
 
-/** Флаг «невидим»: носителя не видит никто */
-const INVISIBLE_FLAG: EffectFlagKey = 'vision.invisible';
+/** Флаг «видит невидимых»: невидимый для носителя — как обычный */
+const SEE_INVISIBLE_FLAG: EffectFlagKey = 'vision.seeInvisible';
 
 /** Чем существо смотрит: то, с чем сравниваются факты ядра */
 export interface SightAbility {
@@ -63,11 +88,18 @@ export interface SightAbility {
   range: number;
   /** Дальность тёмного зрения в единицах сцены; 0 — тёмного зрения нет */
   darkvision: number;
+  /** Дальность слепого зрения в единицах сцены; 0 — слепого зрения нет */
+  blindsight: number;
+  /** Дальность истинного зрения в единицах сцены; 0 — истинного зрения нет */
+  truesight: number;
+  /** Видит невидимых как обычных («Видение невидимого») */
+  seesInvisible: boolean;
 }
 
 /**
  * Чем существо смотрит: настройки зрения фишки и поправка правил (тёмное
- * зрение от эффекта, предмета, умения) — то же, что видит сцена.
+ * зрение от эффекта, предмета, умения) — то же, что видит сцена, — и особое
+ * зрение, которого сцена не знает.
  *
  * Дальности правил записаны в футах, а расстояние в фактах ядра — в единицах
  * сцены: дальности переводятся в единицу сцены тем же пересчётом, каким ядро
@@ -86,16 +118,58 @@ export function resolveSightAbility(
   gridSettings?: Pick<GridSettings, 'units' | 'scale'>,
 ): SightAbility {
   const byRules = computeEntityVision(viewer);
+  const stats = resolveActorStats(viewer);
+  const senses = resolveSightSenses(viewer, stats.senses);
   const scene = gridSettings ?? RULES_DISTANCE_UNIT;
 
   const isEnabled = byRules.enabled ?? isTokenVisionEnabled(viewer.token);
 
   return {
-    enabled:
-      isEnabled && !resolveActorStats(viewer).activeFlags.has(BLINDED_FLAG),
+    enabled: isEnabled && !stats.activeFlags.has(VISION_BLINDED_FLAG),
     range: toSceneFeetLimit(byRules.rangeUnits, scene),
     darkvision: toSceneFeetLimit(byRules.darkvisionUnits, scene),
+    blindsight: toSceneFeetLimit(senses.blindsight, scene),
+    truesight: toSceneFeetLimit(senses.truesight, scene),
+    seesInvisible: stats.activeFlags.has(SEE_INVISIBLE_FLAG),
   };
+}
+
+/**
+ * Дотягивается ли чувство до цели.
+ *
+ * @param range - дальность чувства в единицах сцены; 0 — чувства нет
+ * @param distance - расстояние до цели в единицах сцены
+ * @returns `true`, если цель в дальности чувства
+ */
+function isWithinSense(range: number, distance: number): boolean {
+  return range > 0 && isWithinSceneLimit(distance, range);
+}
+
+/**
+ * Видит ли смотрящий цель слепым или истинным зрением: темнота, невидимость и
+ * засада им не помеха.
+ *
+ * @param facts - факты ядра о паре фишек
+ * @param ability - зрение смотрящего
+ * @returns `true`, если цель в дальности такого зрения и ничем не закрыта
+ */
+function canSenseByFacts(
+  facts: SceneSightFacts,
+  ability: SightAbility,
+): boolean {
+  if (!facts.lineOfSight) {
+    return false;
+  }
+
+  if (isWithinSense(ability.blindsight, facts.distance)) {
+    return true;
+  }
+
+  return (
+    ability.enabled
+    && facts.inVisionCone
+    && isWithinSense(ability.truesight, facts.distance)
+  );
 }
 
 /**
@@ -110,6 +184,10 @@ export function canSeeByFacts(
   facts: SceneSightFacts,
   ability: SightAbility,
 ): boolean {
+  if (canSenseByFacts(facts, ability)) {
+    return true;
+  }
+
   if (!ability.enabled || !facts.lineOfSight || !facts.inVisionCone) {
     return false;
   }
@@ -122,13 +200,33 @@ export function canSeeByFacts(
 }
 
 /**
- * Невидимо ли существо: его не видит никто, как бы светло ни было.
+ * Увидит ли смотрящий того, кого прячет невидимость или засада: слепым или
+ * истинным зрением либо «Видением невидимого» — тогда цель видна как обычная.
+ * Обычного и тёмного зрения для этого мало.
+ *
+ * @param facts - факты ядра о паре фишек
+ * @param ability - зрение смотрящего
+ * @returns `true`, если невидимость и засада от смотрящего не скрывают
+ */
+export function canSeeThroughHidingByFacts(
+  facts: SceneSightFacts,
+  ability: SightAbility,
+): boolean {
+  return (
+    canSenseByFacts(facts, ability)
+    || (ability.seesInvisible && canSeeByFacts(facts, ability))
+  );
+}
+
+/**
+ * Невидимо ли существо: обычным и тёмным зрением его не увидеть, как бы светло
+ * ни было.
  *
  * @param entity - существо
  * @returns `true` для невидимого
  */
 export function isEntityInvisible(entity: DnDSceneEntity): boolean {
-  return resolveActorStats(entity).activeFlags.has(INVISIBLE_FLAG);
+  return resolveActorStats(entity).activeFlags.has(VISION_INVISIBLE_FLAG);
 }
 
 /** Откуда правило берёт факты ядра и фишки сущностей */
@@ -157,6 +255,17 @@ export interface SceneSight {
    * @returns `undefined` — неизвестно: фактов нет
    */
   canSee: (
+    viewer: DnDSceneEntity,
+    target: DnDSceneEntity,
+  ) => boolean | undefined;
+  /**
+   * Видит ли одно существо другое сквозь невидимость и засаду — особым зрением
+   * или «Видением невидимого». Прячется ли цель на самом деле, ответ не
+   * говорит: спрашивают его там, где это уже известно.
+   *
+   * @returns `undefined` — неизвестно: фактов нет
+   */
+  seesThroughHiding: (
     viewer: DnDSceneEntity,
     target: DnDSceneEntity,
   ) => boolean | undefined;
@@ -210,25 +319,42 @@ export function createSceneSight(
     return undefined;
   }
 
+  /**
+   * Выполняется ли правило хотя бы у одной пары фишек.
+   *
+   * @param viewer - смотрящий
+   * @param target - цель
+   * @param holds - правило по фактам и зрению смотрящего
+   * @returns ответ либо `undefined`, если фактов нет
+   */
+  const checkPairs = (
+    viewer: DnDSceneEntity,
+    target: DnDSceneEntity,
+    holds: (facts: SceneSightFacts, ability: SightAbility) => boolean,
+  ): boolean | undefined => {
+    const facts = listSightFacts(source, viewer, target);
+
+    if (facts.length === 0) {
+      return undefined;
+    }
+
+    const ability = resolveSightAbility(
+      viewer,
+      source.resolveGridSettings?.(viewer),
+    );
+
+    return facts.some((pairFacts) => holds(pairFacts, ability));
+  };
+
   return {
-    canSee: (viewer, target) => {
-      const facts = listSightFacts(source, viewer, target);
-
-      if (facts.length === 0) {
-        return undefined;
-      }
-
-      if (isEntityInvisible(target)) {
-        return false;
-      }
-
-      const ability = resolveSightAbility(
+    canSee: (viewer, target) =>
+      checkPairs(
         viewer,
-        source.resolveGridSettings?.(viewer),
-      );
-
-      return facts.some((pairFacts) => canSeeByFacts(pairFacts, ability));
-    },
+        target,
+        isEntityInvisible(target) ? canSeeThroughHidingByFacts : canSeeByFacts,
+      ),
+    seesThroughHiding: (viewer, target) =>
+      checkPairs(viewer, target, canSeeThroughHidingByFacts),
     lightOf: (entity) => {
       const levels = listSightFacts(source, entity, entity).map(
         (facts) => facts.viewerLight,
@@ -276,18 +402,33 @@ export interface AttackSight {
   isTargetUnseen: boolean;
   /** Цель не видит атакующего — бросок с преимуществом */
   isAttackerUnseen: boolean;
+  /**
+   * Атакующий видит цель сквозь невидимость и засаду: помехи они ему не дают
+   */
+  isTargetSeenThroughHiding: boolean;
+  /**
+   * Цель видит атакующего сквозь невидимость и засаду: преимущества они ему не
+   * дают
+   */
+  isAttackerSeenThroughHiding: boolean;
 }
 
 /** Видимость ничего не меняет в броске: фактов нет либо обе стороны видят */
 const NO_ATTACK_SIGHT: AttackSight = {
   isTargetUnseen: false,
   isAttackerUnseen: false,
+  isTargetSeenThroughHiding: false,
+  isAttackerSeenThroughHiding: false,
 };
 
 /**
  * Что видимость значит для броска атаки по цели: атака по цели, которую не
  * видишь, — с помехой; атака по цели, которая не видит тебя, — с
  * преимуществом. Обе сразу гасят друг друга, как любые преимущество и помеха.
+ *
+ * Тот, кто видит сквозь невидимость и засаду, отменяет их выгоду: «если
+ * существо каким-либо образом вас видит, против него вы её не получаете».
+ * Сами флаги снимает `dropSeenThroughHiding` (`attackRollModeReasons.ts`).
  *
  * Неизвестная видимость (нет сцены, нет фишки, нет фактов) броска не меняет.
  *
@@ -308,5 +449,9 @@ export function resolveAttackSight(
   return {
     isTargetUnseen: sight.canSee(attacker, target) === false,
     isAttackerUnseen: sight.canSee(target, attacker) === false,
+    isTargetSeenThroughHiding:
+      sight.seesThroughHiding(attacker, target) === true,
+    isAttackerSeenThroughHiding:
+      sight.seesThroughHiding(target, attacker) === true,
   };
 }

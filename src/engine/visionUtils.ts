@@ -10,6 +10,7 @@
 
 import type { TokenSettings } from '@vtt/shared';
 
+import type { EffectFlagKey } from './activeEffectTypes.js';
 import type { WorldDistanceMeasure } from './worldDistance.js';
 
 import { RULES_FEET_PER_CELL } from './attackUtils.js';
@@ -39,6 +40,12 @@ export const TOKEN_DARKVISION_MIN_FEET = 0;
 
 /** Шаг поля тёмного зрения в окне настроек: клетка правил, футы */
 export const TOKEN_DARKVISION_STEP_FEET = RULES_FEET_PER_CELL;
+
+/** Флаг «ослеплён» (состояние «Ослеплённый»): глаза носителя не видят */
+export const VISION_BLINDED_FLAG: EffectFlagKey = 'vision.blinded';
+
+/** Флаг «невидим» (состояние «Невидимый»): носителя видят не все */
+export const VISION_INVISIBLE_FLAG: EffectFlagKey = 'vision.invisible';
 
 /** Подпись для зрения без ограничения по дальности. */
 const VISION_RANGE_UNLIMITED_LABEL = 'без ограничений';

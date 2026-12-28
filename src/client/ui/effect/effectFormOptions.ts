@@ -77,7 +77,6 @@ import {
   EFFECT_SAVE_TIMINGS,
   EFFECT_TEMP_HP_MODES,
   EFFECT_TRIGGER_ACTION_GATES,
-  EFFECT_TRIGGER_AREA_SHIFT_KINDS,
   EFFECT_TRIGGER_ATTACK_ROLES,
   EFFECT_TRIGGER_CHOOSERS,
   EFFECT_TRIGGER_LIMIT_PERIODS,
@@ -90,10 +89,10 @@ import {
   EFFECT_TURN_ANCHOR_LABELS,
   EFFECT_TURN_TIMING_LABELS,
   EFFECT_VARIANT_PICKS,
+  listAreaShiftKinds,
   listSelectableConditions,
   MIN_REVIVE_HP,
   MIN_SPELL_SLOT_LEVEL,
-  PATH_AREA_SHIFT_KINDS,
   SAVE_OVERRIDE_PERIODS,
   SKILLS_LABELS,
   TRIGGER_ATTACK_KIND_PHRASES,
@@ -102,7 +101,6 @@ import {
   triggerEventAcceptsChoice,
   triggerEventAcceptsSource,
   triggerEventHasOtherParty,
-  triggerEventHasPathFeet,
   triggerEventHasRole,
 } from '@vtt/shared/system/dnd.js';
 
@@ -701,8 +699,7 @@ export const EFFECT_TRIGGER_MOVE_KIND_OPTIONS: EffectSegmentOption<EffectTrigger
   }));
 
 /**
- * Как сдвигается зона. «За носителем» — только на событии пути: смещение
- * берётся у фишки носителя, на других событиях его нет.
+ * Как сдвигается зона: виды, возможные на событии.
  *
  * @param event - событие срабатывания
  * @returns виды сдвига для события
@@ -710,11 +707,7 @@ export const EFFECT_TRIGGER_MOVE_KIND_OPTIONS: EffectSegmentOption<EffectTrigger
 export function buildAreaShiftKindOptions(
   event: EffectTriggerEvent | undefined,
 ): EffectSegmentOption<EffectTriggerAreaShiftKind>[] {
-  return EFFECT_TRIGGER_AREA_SHIFT_KINDS.filter(
-    (kind) =>
-      !PATH_AREA_SHIFT_KINDS.includes(kind)
-      || (event !== undefined && triggerEventHasPathFeet(event)),
-  ).map((kind) => ({
+  return listAreaShiftKinds(event).map((kind) => ({
     value: kind,
     label: EFFECT_TRIGGER_AREA_SHIFT_KIND_LABELS[kind],
   }));

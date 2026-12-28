@@ -14,11 +14,11 @@ import type {
   CreatureAction,
   CreatureActionSectionKey,
   DnDCreature,
+  SightedAttackRoll,
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackChoiceView } from './attackKindChoice';
-import type { TargetedAttackRoll } from './attackRollMode';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type { CreatureDamageVariant } from './creatureDamageChoice';
 import type { RollCommit } from './diceRollWindow';
@@ -607,7 +607,7 @@ export function openCreatureActionRoll(
     : undefined;
 
   // Цель сменили при открытом окне: режим и помеха дистанции — по новой цели
-  const resolveRollMode = (): TargetedAttackRoll => {
+  const resolveRollMode = (): SightedAttackRoll => {
     const current = readCreature(creature.id) ?? creature;
     const { targetTokenId } = useTargetStore();
 

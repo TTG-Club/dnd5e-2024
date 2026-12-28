@@ -36,7 +36,7 @@ import type {
   EffectTriggerSaveMode,
   EffectTriggerTurnOwner,
 } from './effectTriggerTypes.js';
-import type { SceneOffset } from './forcedMovement.js';
+import type { SceneOffset, ScenePosition } from './forcedMovement.js';
 import type { FormulaContext } from './formulaParser.js';
 import type { SaveSourceTraits } from './saveSourceTraits.js';
 import type { ForcedSaveOutcome } from './savingThrowRequest.js';
@@ -985,6 +985,8 @@ export interface SceneMoveOptions {
   moveToken?: SystemTriggerContext['moveToken'];
   /** Сдвинуть область сцены на смещение (ядро, VTTG 0.9.533+) */
   moveArea?: SystemTriggerContext['moveArea'];
+  /** Куда нажавший кнопку «При действии» переносит зону своего каста */
+  areaPoint?: ScenePosition;
   /**
    * Укрытие на той же сцене: спасброски Ловкости от чужого источника. Нет —
    * расчёт выключен или стен ядро не передало

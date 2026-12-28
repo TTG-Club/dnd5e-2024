@@ -33,6 +33,9 @@ const ROUNDS_PER_MINUTE = 10;
 /** Раундов в часе */
 const ROUNDS_PER_HOUR = 600;
 
+/** Основание записи цвета `#rrggbb` */
+const HEX_RADIX = 16;
+
 /** Длина шестнадцатеричной записи цвета без решётки */
 const HEX_COLOR_LENGTH = 6;
 
@@ -85,7 +88,19 @@ export function spellDurationToLifetime(
 function templateColorToHex(color: number): string {
   const channel = Math.max(0, Math.trunc(color)) % 0x1000000;
 
-  return `#${channel.toString(16).padStart(HEX_COLOR_LENGTH, '0')}`;
+  return `#${channel.toString(HEX_RADIX).padStart(HEX_COLOR_LENGTH, '0')}`;
+}
+
+/**
+ * Цвет заливки зоны (`#rrggbb`) в цвет шаблона (число) — обратно к
+ * {@link templateColorToHex}. Форму записи проверяет ядро, когда принимает
+ * зону.
+ *
+ * @param color - цвет заливки зоны
+ * @returns цвет шаблона
+ */
+export function hexToTemplateColor(color: string): number {
+  return Number.parseInt(color.slice(1), HEX_RADIX);
 }
 
 /**

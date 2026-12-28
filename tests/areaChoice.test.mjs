@@ -682,7 +682,7 @@ describe('общий разбор целей области', () => {
     // быть назван, иначе он читался бы как заклинание с дальностью
     assert.match(
       readFileSync(ACTIVE_ACTION_PATH, 'utf8'),
-      /placeAreaTemplate\([\s\S]*?rollSource: 'effect',[\s\S]*?activeEffects: \[boundEffect\]/u,
+      /placeAreaTemplate\([\s\S]*?rollSource: 'effect',[\s\S]*?activeEffects: \[effect\]/u,
     );
   });
 

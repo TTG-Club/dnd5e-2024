@@ -14,9 +14,9 @@
     IncomingAttackContext,
     PerformAttackParams,
     RollContext,
+    SightedAttackRoll,
   } from '@vtt/shared/system/dnd.js';
 
-  import type { TargetedAttackRoll } from '../../composables/attackRollMode';
   import type { AttackRollSnapshot } from '../../composables/attackRollSnapshot';
   import type { CastDicePlan } from '../../composables/castDice';
   import type { DamageTypeChoiceRequest } from '../../composables/damageTypeChoice';
@@ -229,7 +229,7 @@
      * («союзник рядом», невидимость, дистанция). Нет — режим считается один
      * раз, при открытии
      */
-    resolveRollMode?: () => TargetedAttackRoll;
+    resolveRollMode?: () => SightedAttackRoll;
     /**
      * Скрытая атака бросающего: переключатель «Скрытая атака +Nк6» показывается,
      * пока её условия выполнены при текущем режиме и цели. Нет — источников у

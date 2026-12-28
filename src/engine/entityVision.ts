@@ -31,13 +31,14 @@
  * @module system/dnd/entityVision
  */
 
-import type { EffectFlagKey } from './activeEffectTypes.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 
 import { resolveActorStats } from './effectPipeline.js';
 import {
   isTokenVisionEnabled,
   TOKEN_VISION_RANGE_DEFAULT_FEET,
+  VISION_BLINDED_FLAG,
+  VISION_INVISIBLE_FLAG,
 } from './visionUtils.js';
 
 /**
@@ -58,12 +59,6 @@ export interface DndEntityVision {
   /** Дальность тёмного зрения в футах; 0 — нет */
   darkvisionUnits: number;
 }
-
-/** Флаг эффекта, лишающего сущность зрения (состояние «Ослеплённый») */
-const BLINDED_FLAG: EffectFlagKey = 'vision.blinded';
-
-/** Флаг эффекта, прячущего сущность от чужих (состояние «Невидимый») */
-const INVISIBLE_FLAG: EffectFlagKey = 'vision.invisible';
 
 /** Кэш ответов по объекту сущности — см. описание модуля */
 const visionCache = new WeakMap<DnDSceneEntity, DndEntityVision>();
@@ -86,12 +81,12 @@ export function computeEntityVision(entity: DnDSceneEntity): DndEntityVision {
     entity.token?.vision?.range ?? TOKEN_VISION_RANGE_DEFAULT_FEET;
 
   // Поля нет, пока сущность видна: ответ без невидимости остаётся прежним
-  const invisibility = stats.activeFlags.has(INVISIBLE_FLAG)
+  const invisibility = stats.activeFlags.has(VISION_INVISIBLE_FLAG)
     ? { invisible: true }
     : {};
 
   // Слепота сильнее всего остального: тёмное зрение ослеплённому не помогает
-  if (stats.activeFlags.has(BLINDED_FLAG)) {
+  if (stats.activeFlags.has(VISION_BLINDED_FLAG)) {
     return {
       rangeUnits,
       darkvisionUnits: darkvision,

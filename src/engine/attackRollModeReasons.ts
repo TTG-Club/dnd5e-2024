@@ -11,21 +11,31 @@
  */
 
 import type { ActiveEffect } from './activeEffectTypes.js';
-import type { AttackFlagCategory, AttackRollModeKind } from './attackUtils.js';
+import type {
+  AttackFlagCategory,
+  AttackRollMode,
+  AttackRollModeKind,
+} from './attackUtils.js';
 import type {
   DndIncomingAttackContext,
   RollContext,
 } from './effectPipeline.js';
+import type { AttackSight } from './sceneSight.js';
 
 import { describeEffectFlag } from './activeEffectDescribe.js';
 import { isEffectDormant } from './activeEffectTypes.js';
-import { listAttackRollModeFlags } from './attackUtils.js';
+import {
+  listAttackRollModeFlags,
+  resolveAttackRollMode,
+} from './attackUtils.js';
 import { HIDDEN_CONDITION_KEY } from './conditionKeys.js';
 import {
   collectIncomingAttackFlags,
   collectRollConditionFlags,
   isRollOnlyEffect,
 } from './effectPipeline.js';
+import { UNSEEN_ATTACKER_ADVANTAGE_FLAG } from './sceneSight.js';
+import { VISION_INVISIBLE_FLAG } from './visionUtils.js';
 
 /** Причины режима броска атаки: что дало преимущество и что помеху */
 export interface AttackRollModeReasons {
@@ -142,9 +152,6 @@ function describeAttackerFlagWithoutEffect(flag: string): string {
     : describeEffectFlag(flag);
 }
 
-/** Флаг невидимости: по нему сцена и не видит сторону */
-const INVISIBLE_FLAG = 'vision.invisible';
-
 /**
  * Прячет ли эффект сторону от глаз: невидимость или засада. Засада флага
  * невидимости не несёт — иначе ядро спрятало бы фишку от союзников, — но
@@ -156,9 +163,115 @@ const INVISIBLE_FLAG = 'vision.invisible';
  */
 function hidesSide(effect: ActiveEffect, flags: readonly string[]): boolean {
   return (
-    flags.includes(INVISIBLE_FLAG)
+    flags.includes(VISION_INVISIBLE_FLAG)
     || effect.conditionKey === HIDDEN_CONDITION_KEY
   );
+}
+
+/** Флаги и эффекты одной стороны атаки */
+interface AttackSideFlags {
+  /** Итоговые флаги стороны */
+  flags: ReadonlySet<string>;
+  /** Её эффекты вместе с аурами */
+  effects: readonly ActiveEffect[];
+}
+
+/**
+ * Снимает со стороны выгоду, которую дают прячущие её эффекты. Тот же флаг от
+ * другого эффекта («Безрассудная атака») остаётся: прятаться ему незачем.
+ *
+ * @param side - флаги и эффекты стороны
+ * @param benefitFlags - флаги выгоды в этой атаке
+ * @param readFlags - флаги эффекта в этом броске
+ * @returns сторона без выгоды от укрывающих эффектов
+ */
+function withoutHidingBenefit(
+  side: AttackSideFlags,
+  benefitFlags: readonly string[],
+  readFlags: (effect: ActiveEffect) => readonly string[],
+): AttackSideFlags {
+  const effects = side.effects.map((effect) =>
+    hidesSide(effect, readFlags(effect))
+      ? {
+          ...effect,
+          flags: effect.flags.filter((flag) => !benefitFlags.includes(flag)),
+        }
+      : effect,
+  );
+
+  // Флаг уходит, только если его ставил прячущий эффект и больше никто
+  const listGranted = (entries: readonly ActiveEffect[]): Set<string> =>
+    new Set(entries.flatMap(readFlags));
+
+  const grantedBefore = listGranted(side.effects);
+  const grantedAfter = listGranted(effects);
+
+  return {
+    effects,
+    flags: new Set(
+      [...side.flags].filter(
+        (flag) => !grantedBefore.has(flag) || grantedAfter.has(flag),
+      ),
+    ),
+  };
+}
+
+/**
+ * Убирает из броска атаки выгоду невидимости и засады против того, кто сквозь
+ * них видит (слепое и истинное зрение, «Видение невидимого»): преимущество
+ * спрятанного атакующего и помеху атакам по спрятанной цели.
+ *
+ * Режим и его причины обязаны считаться по ответу этой функции — тогда окно
+ * броска не назовёт причиной то, что бросок не учёл.
+ *
+ * @param params - флаги и эффекты атакующего и цели
+ * @param sight - что видимость значит для этого броска
+ * @returns те же параметры без снятой выгоды
+ */
+export function dropSeenThroughHiding<
+  Params extends AttackRollModeReasonParams,
+>(
+  params: Params,
+  sight: Pick<
+    AttackSight,
+    'isAttackerSeenThroughHiding' | 'isTargetSeenThroughHiding'
+  >,
+): Params {
+  const { attackType, rollContext, incomingAttack } = params;
+
+  const attacker: AttackSideFlags = {
+    flags: params.attackerFlags,
+    effects: params.attackerEffects,
+  };
+
+  const target: AttackSideFlags = {
+    flags: params.targetFlags,
+    effects: params.targetEffects,
+  };
+
+  const seenAttacker = sight.isAttackerSeenThroughHiding
+    ? withoutHidingBenefit(
+        attacker,
+        listAttackRollModeFlags('advantage', attackType).attacker,
+        (effect) => attackerEffectFlags(effect, rollContext),
+      )
+    : attacker;
+
+  const seenTarget = sight.isTargetSeenThroughHiding
+    ? withoutHidingBenefit(
+        target,
+        listAttackRollModeFlags('disadvantage', attackType).target,
+        (effect) => targetEffectFlags(effect, incomingAttack),
+      )
+    : target;
+
+  return {
+    ...params,
+    attackerFlags: seenAttacker.flags,
+    attackerEffects: seenAttacker.effects,
+    targetFlags: seenTarget.flags,
+    targetEffects: seenTarget.effects,
+  };
 }
 
 /**
@@ -315,4 +428,50 @@ export function formatAttackRollModeReasons(
         },
       ]
     : lines;
+}
+
+/** Режим броска атаки вместе с его причинами */
+export interface SightedAttackRoll {
+  /** Режим броска */
+  mode: AttackRollMode;
+  /** Источники преимущества и помехи — их показывает окно броска */
+  reasons: AttackRollModeReasons;
+}
+
+/**
+ * Режим броска атаки с учётом видимости и его причины. Режим и причины
+ * считаются по одним и тем же флагам: выгода невидимости и засады снимается до
+ * того и другого, если вторая сторона видит сквозь них.
+ *
+ * @param params - флаги и эффекты сторон, дистанция
+ * @param sight - что видимость значит для этого броска
+ * @returns режим и причины
+ */
+export function resolveSightedAttackRoll(
+  params: Omit<
+    AttackRollModeReasonParams,
+    'isTargetUnseen' | 'isAttackerUnseen'
+  >,
+  sight: AttackSight,
+): SightedAttackRoll {
+  const { isTargetUnseen, isAttackerUnseen } = sight;
+
+  const seenParams = dropSeenThroughHiding(
+    { ...params, isTargetUnseen, isAttackerUnseen },
+    sight,
+  );
+
+  return {
+    mode: resolveAttackRollMode({
+      // Причины считаются по флагам БЕЗ этой добавки: у неё своя подпись, а не
+      // название эффекта
+      attackerFlags: isAttackerUnseen
+        ? new Set([...seenParams.attackerFlags, UNSEEN_ATTACKER_ADVANTAGE_FLAG])
+        : seenParams.attackerFlags,
+      attackType: params.attackType,
+      targetFlags: seenParams.targetFlags,
+      forceDisadvantage: params.isBeyondNormalRange || isTargetUnseen,
+    }),
+    reasons: explainAttackRollMode(seenParams),
+  };
 }

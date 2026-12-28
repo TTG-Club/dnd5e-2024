@@ -10,22 +10,35 @@
  * Система регистрируется через ModuleRegistry.setSystem() при старте мира.
  */
 
-import type { SceneEntity } from '@vtt/shared';
+import type {
+  SceneEntity,
+  SystemClientEventContext,
+  SystemCombatStateResult,
+  SystemDeferredTriggerResult,
+  SystemRelatedTriggerResult,
+  SystemTriggerContext,
+} from '@vtt/shared';
 import type {
   DndEntityLight,
+  TriggerChat,
   WorldConditionDefinition,
 } from '@vtt/shared/system/dnd.js';
 
 import { isRecord } from '@vtt/shared';
 import {
+  announceTriggerResult,
+  announceTriggerResults,
   AUTO_COVER_SETTING_KEY,
   computeEntityLight,
   Dnd5eVttSystem,
   isDndSceneEntity,
   isSettingEnabled,
   parseWorldConditionRecords,
+  resolveClientEventActorId,
   setWorldConditionsSource,
 } from '@vtt/shared/system/dnd.js';
+
+import { pickServerChat } from './serverChat.js';
 
 /** Проверенная часть API системы: чтение настроек мира */
 interface SettingsApi {
@@ -96,6 +109,15 @@ export class Dnd5eSystem extends Dnd5eVttSystem {
   private readSetting: ((key: string) => unknown) | null = null;
 
   /**
+   * Чат мира: сводки урона и броски ведущего система пишет сама
+   * (`triggerChatPost.ts` движка). `null` — мир остановлен либо ядро чата не отдаёт.
+   */
+  private chat: TriggerChat | null = null;
+
+  /** Чат на момент сообщения: ответ игрока может прийти после остановки мира */
+  private readonly currentChat = (): TriggerChat | null => this.chat;
+
+  /**
    * Считает ли этот мир укрытие сам — по своей настройке: на сервере разом
    * идут несколько миров.
    *
@@ -109,12 +131,14 @@ export class Dnd5eSystem extends Dnd5eVttSystem {
   }
 
   /**
-   * Запуск мира: отсюда правила узнают, включено ли автоматическое укрытие.
+   * Запуск мира: отсюда правила узнают, включено ли автоматическое укрытие, и
+   * берут чат для своих сводок.
    *
    * @param api - API системы от ядра
    */
   override init(api: unknown): void {
     this.readSetting = pickSettingReader(api);
+    this.chat = pickServerChat(api);
 
     // eslint-disable-next-line no-console -- журнал жизненного цикла системы: другого канала у серверной части нет
     console.log(`[${this.name}] System initialized (v${this.version})`);
@@ -125,8 +149,143 @@ export class Dnd5eSystem extends Dnd5eVttSystem {
     // Движок живёт дольше мира: следующий мир не должен увидеть чужие состояния
     setWorldConditionsSource(null);
     this.readSetting = null;
+    this.chat = null;
 
     // eslint-disable-next-line no-console -- журнал жизненного цикла системы: другого канала у серверной части нет
     console.log(`[${this.name}] System destroyed`);
+  }
+
+  // ==========================================
+  //    Сводки срабатываний, которые пишет сама система
+  // ==========================================
+  //
+  // Ниже — хуки, чью сводку ядро пишет ВСЕМ участникам: ход и ход
+  // наложившего, границы сроков, часы, конец каста, боевой снимок и событие
+  // клиента. Урон в них уходит с окраской боя, бросок существа ведущего —
+  // «только ведущему» (`triggerChatPost.ts` движка).
+  //
+  // Остальные хуки не перехватываются намеренно:
+  // - `syncAreaEffects`, `applyAuraTriggerEffects`, `applyMovementEffects`
+  //   (зона, аура, путь, падение): их сводку ядро адресует только тем, кому
+  //   видна фишка, и молчит, если писать некому. Круг видящих система не
+  //   знает, и своё сообщение выдало бы скрытую или чужую фишку;
+  // - `settleEntityChange`, `releaseOffSceneToken`: урона в них нет, только
+  //   строка о вернувшейся фишке;
+  // - `answerRollRequestOnServer`: сообщение о спасброске за мастера ядро
+  //   собирает само, исхода правил в нём нет.
+
+  /** Срабатывания хода: см. {@link Dnd5eVttSystem.runTurnEffects} */
+  override runTurnEffects(
+    entity: SceneEntity,
+    timing: 'startOfTurn' | 'endOfTurn',
+    context?: SystemTriggerContext,
+  ): SystemDeferredTriggerResult {
+    return announceTriggerResult(
+      entity,
+      super.runTurnEffects(entity, timing, context),
+      this.currentChat,
+    );
+  }
+
+  /** Ход наложившего: см. {@link Dnd5eVttSystem.runSourceTurnEffects} */
+  override runSourceTurnEffects(
+    entity: SceneEntity,
+    turnActorId: string,
+    timing: 'startOfTurn' | 'endOfTurn',
+    context?: SystemTriggerContext,
+  ): SystemDeferredTriggerResult {
+    return announceTriggerResult(
+      entity,
+      super.runSourceTurnEffects(entity, turnActorId, timing, context),
+      this.currentChat,
+    );
+  }
+
+  /** Срок на границе хода: см. {@link Dnd5eVttSystem.expireTurnEffects} */
+  override expireTurnEffects(
+    entity: SceneEntity,
+    turnActorId: string,
+    timing: 'start' | 'end',
+    participantIds: ReadonlySet<string>,
+    context?: SystemTriggerContext,
+  ): SystemDeferredTriggerResult {
+    return announceTriggerResult(
+      entity,
+      super.expireTurnEffects(
+        entity,
+        turnActorId,
+        timing,
+        participantIds,
+        context,
+      ),
+      this.currentChat,
+    );
+  }
+
+  /** Срок в раундах: см. {@link Dnd5eVttSystem.decrementEffectDurations} */
+  override decrementEffectDurations(
+    entity: SceneEntity,
+    context?: SystemTriggerContext,
+  ): SystemDeferredTriggerResult {
+    return announceTriggerResult(
+      entity,
+      super.decrementEffectDurations(entity, context),
+      this.currentChat,
+    );
+  }
+
+  /** Срок по игровым часам: см. {@link Dnd5eVttSystem.expireTimedEffects} */
+  override expireTimedEffects(
+    entity: SceneEntity,
+    worldTime: number,
+    context?: SystemTriggerContext,
+  ): SystemDeferredTriggerResult {
+    return announceTriggerResult(
+      entity,
+      super.expireTimedEffects(entity, worldTime, context),
+      this.currentChat,
+    );
+  }
+
+  /** Конец каста: см. {@link Dnd5eVttSystem.removeCastEffects} */
+  override removeCastEffects(
+    entity: SceneEntity,
+    casterId: string,
+    castIds: ReadonlySet<string>,
+    context?: SystemTriggerContext,
+  ): SystemDeferredTriggerResult {
+    return announceTriggerResult(
+      entity,
+      super.removeCastEffects(entity, casterId, castIds, context),
+      this.currentChat,
+    );
+  }
+
+  /** Боевой снимок: см. {@link Dnd5eVttSystem.settleCombatState} */
+  override settleCombatState(
+    entity: SceneEntity,
+    state: unknown,
+    context?: SystemTriggerContext,
+  ): SystemCombatStateResult {
+    return announceTriggerResult(
+      entity,
+      super.settleCombatState(entity, state, context),
+      this.currentChat,
+    );
+  }
+
+  /** Событие клиента: см. {@link Dnd5eVttSystem.handleClientEvent} */
+  override handleClientEvent(
+    payload: unknown,
+    context: SystemClientEventContext,
+  ): SystemRelatedTriggerResult[] {
+    return announceTriggerResults(
+      super.handleClientEvent(payload, context),
+      this.currentChat,
+      {
+        userId: context.userId,
+        entityId: resolveClientEventActorId(payload),
+      },
+    );
   }
 }

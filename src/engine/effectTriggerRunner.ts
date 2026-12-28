@@ -2073,7 +2073,8 @@ function pushRecipient(
  * @param entity - получатель: от него и к нему сдвигается зона
  * @param action - действие «Сдвинуть зону»
  * @param effect - эффект, чьё срабатывание идёт
- * @param options - сцена, смещение носителя и возможность сдвигать
+ * @param options - сцена, смещение носителя, выбранная точка и возможность
+ *   сдвигать
  */
 function shiftCastArea(
   entity: DnDSceneEntity,
@@ -2098,6 +2099,7 @@ function shiftCastArea(
     const offset = resolveAreaShift(action, area, {
       recipient,
       movementOffset: options.movementOffset,
+      point: options.areaPoint,
       gridSettings: surroundings.gridSettings,
     });
 

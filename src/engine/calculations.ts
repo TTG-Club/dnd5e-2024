@@ -2115,6 +2115,10 @@ export function normalizeCreature(creature: BaseCreature): void {
   // по системе он был валиден: на нём завязан масштаб токена на сцене.
   system.size = normalizeCreatureSize(system.size);
 
+  // Строку чувств разбирает правило «видит» (`sightSenses.ts`): у записи старого
+  // мира её может не быть вовсе, и бросок атаки споткнулся бы о пустое место
+  system.senses = typeof system.senses === 'string' ? system.senses : '';
+
   // Размеры на выбор («Средний или Маленький»): негодный список снимается,
   // иначе существо спрашивало бы о размере, из которого выбрать нельзя
   const sizeOptions = normalizeCreatureSizeOptions(system.sizeOptions);
