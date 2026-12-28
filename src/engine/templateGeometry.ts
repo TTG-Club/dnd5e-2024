@@ -7,6 +7,7 @@
  */
 
 import type {
+  AreaVerticalExtent,
   DiagonalRule,
   MeasurementTemplate,
   PreparedSight3d,
@@ -30,6 +31,7 @@ import {
 } from '@vtt/shared';
 
 import { toSceneRangeLimit } from './attackUtils.js';
+import { isRadiusAreaShape } from './spellTypes.js';
 
 /**
  * Половинный угол конуса D&D 5e (радианы).
@@ -316,13 +318,83 @@ export function isPointInTemplate(
 const TEMPLATE_VOLUME_EPSILON_PX = 0.1;
 
 /**
+ * Цилиндр ли шаблон: сама форма либо круг с высотой. Сайт отдаёт цилиндры
+ * кругом, и от сферы их отличает только высота в записи.
+ *
+ * @param template - шаблон
+ * @returns `true` для цилиндра
+ */
+function isCylinderTemplate(
+  template: Pick<MeasurementTemplate, 'type' | 'height'>,
+): boolean {
+  return (
+    template.type === 'cylinder'
+    || (template.type === 'circle' && template.height !== undefined)
+  );
+}
+
+/**
+ * Сторона куба в пикселях: прямоугольный шаблон в объёме — куб.
+ *
+ * @param template - шаблон
+ * @returns сторона
+ */
+function getCubeSidePx(template: MeasurementTemplate): number {
+  return Math.max(
+    Math.abs(template.targetX - template.originX),
+    Math.abs(template.targetY - template.originY),
+  );
+}
+
+/** Точность высоты зоны: сотые единицы, чтобы пиксели не дали 5,0000001 фута */
+const ZONE_HEIGHT_PRECISION = 100;
+
+/**
+ * От какой до какой высоты действует зона на месте шаблона — от пола его
+ * этажа, в единицах сцены. Высота известна у куба (его сторона) и у цилиндра с
+ * записанной высотой.
+ *
+ * У круга без высоты ответа нет намеренно: сайт отдаёт кругом и сферы, и
+ * цилиндры, и «Лунный луч» высотой 40 футов, понятый сферой, перестал бы
+ * доставать летуна. У линии и конуса высоты в записи нет: стены бывают и
+ * 10 футов, и 50.
+ *
+ * @param template - размещённый шаблон
+ * @param pixelsPerUnit - пикселей в единице сцены
+ * @returns отрезок высоты либо `null` — зона занимает весь этаж
+ */
+export function resolveTemplateZoneExtent(
+  template: MeasurementTemplate,
+  pixelsPerUnit: number,
+): AreaVerticalExtent | null {
+  const bottom = template.aboveFloor ?? 0;
+
+  if (isCylinderTemplate(template)) {
+    return template.height === undefined
+      ? null
+      : { bottom, top: bottom + template.height };
+  }
+
+  if (template.type !== 'rect' || pixelsPerUnit <= 0) {
+    return null;
+  }
+
+  const side =
+    Math.round(
+      (getCubeSidePx(template) / pixelsPerUnit) * ZONE_HEIGHT_PRECISION,
+    ) / ZONE_HEIGHT_PRECISION;
+
+  return { bottom, top: bottom + side };
+}
+
+/**
  * Попадает ли точка в ОБЪЁМ шаблона по правилам D&D 5e (PHB 2024, «Области
  * воздействия»):
  * - круг (`circle`) — **сфера** с центром в точке начала: огненный шар
  *   задевает и балкон над двором, и летуна;
  * - цилиндр — круг от точки начала вверх на свою высоту
  *   (`template.height`, из `areaOfEffect.height`); без высоты — вверх без
- *   предела (до потолка, его режет ядро);
+ *   предела (до потолка, его режет ядро). Круг с высотой — тоже цилиндр;
  * - куб (`rect`) — от пола точки начала вверх на свою сторону;
  * - конус — объёмный, с горизонтальной осью: угол к оси меряется в 3D, и
  *   ширина у основания равна длине и вверх, и вниз;
@@ -364,27 +436,26 @@ export function isPointInTemplateVolume(
   const axisY = template.targetY - template.originY;
   const length = Math.hypot(axisX, axisY);
 
+  if (isCylinderTemplate(template)) {
+    const heightPx =
+      template.height === undefined
+        ? Number.POSITIVE_INFINITY
+        : template.height * pixelsPerUnit;
+
+    return (
+      dz >= -TEMPLATE_VOLUME_EPSILON_PX
+      && dz <= heightPx + TEMPLATE_VOLUME_EPSILON_PX
+    );
+  }
+
   switch (template.type) {
     case 'circle': {
       return Math.hypot(dx, dy, dz) <= length + TEMPLATE_VOLUME_EPSILON_PX;
     }
-    case 'cylinder': {
-      const heightPx =
-        template.height === undefined
-          ? Number.POSITIVE_INFINITY
-          : template.height * pixelsPerUnit;
-
-      return (
-        dz >= -TEMPLATE_VOLUME_EPSILON_PX
-        && dz <= heightPx + TEMPLATE_VOLUME_EPSILON_PX
-      );
-    }
     case 'rect': {
-      const sidePx = Math.max(Math.abs(axisX), Math.abs(axisY));
-
       return (
         dz >= -TEMPLATE_VOLUME_EPSILON_PX
-        && dz <= sidePx + TEMPLATE_VOLUME_EPSILON_PX
+        && dz <= getCubeSidePx(template) + TEMPLATE_VOLUME_EPSILON_PX
       );
     }
     case 'cone': {
@@ -414,10 +485,11 @@ export function isPointInTemplateVolume(
 }
 
 /**
- * Шаблон с высотой цилиндра из записи заклинания. Хост при размещении
- * переносит в шаблон только форму, размер и ширину, а высота цилиндра живёт
- * в `areaOfEffect.height`; без неё цилиндр («Лунный луч», «Огненная стена»
- * кольцом) был бы бесконечно высоким. Высота переводится в единицы сцены.
+ * Шаблон с высотой цилиндра из записи заклинания. VTTG 1.0.220 переносит
+ * высоту в шаблон сам, а ядро старше — только форму, размер и ширину: высота
+ * тогда берётся из `areaOfEffect.height`, иначе цилиндр («Лунный луч»,
+ * «Огненная стена» кольцом) был бы бесконечно высоким. Круг с высотой — тоже
+ * цилиндр. Высота переводится в единицы сцены.
  *
  * @param template - размещённый шаблон
  * @param area - область заклинания; нет — шаблон как есть
@@ -431,7 +503,7 @@ export function withTemplateAreaHeight(
   scene: SceneDistanceScale | undefined,
 ): MeasurementTemplate {
   if (
-    template.type !== 'cylinder'
+    !isRadiusAreaShape(template.type)
     || template.height !== undefined
     || area?.height === undefined
   ) {

@@ -617,6 +617,42 @@ describe('удар сквозь туман', () => {
   );
 
   it.each([true, false])(
+    'истинному зрению мешает туман, но не магическая тьма (укрытие считается: %s)',
+    (isCoverOn) => {
+      engine.setAutoCoverSource(() => isCoverOn);
+
+      const darkness = { ...FOG, id: 'dark', visionCover: 'darkness' };
+      const guard = createCreature();
+      const watcher = createCreature({ id: 'watcher' });
+
+      watcher.system.senses = 'истинное зрение 30 фт.';
+
+      const blinded = {
+        ...watcher,
+        activeEffects: [engine.buildConditionActiveEffect('blinded')],
+      };
+
+      assert.equal(
+        reaches({ customAreas: [darkness] }, NEEDS_SIGHT, watcher),
+        true,
+      );
+
+      for (const [customAreas, viewer, column] of [
+        [[darkness], guard, 6],
+        [[darkness], blinded, 6],
+        [[darkness], watcher, 9],
+        [[FOG], watcher, 6],
+        [[darkness, FOG], watcher, 6],
+      ]) {
+        assert.equal(
+          reaches({ customAreas }, NEEDS_SIGHT, viewer, column),
+          false,
+        );
+      }
+    },
+  );
+
+  it.each([true, false])(
     'область накрывает и тех, кто в тумане, а за стеной — нет (укрытие считается: %s)',
     (isCoverOn) => {
       engine.setAutoCoverSource(() => isCoverOn);

@@ -24,20 +24,19 @@
  *   не за полным укрытием» — его и меряет укрытие системы (`sceneCover.ts`), а
  *   не линия взгляда ядра: в ней туман сложен со стенами;
  * - **истинное зрение** в своей дальности: это всё же взгляд, и слепота,
- *   сектор и преграда его останавливают;
+ *   сектор, преграда и туман его останавливают, а тьма — нет;
  * - **флаг `vision.seeInvisible`** («Видение невидимого»): невидимый виден как
  *   обычный — по свету, дальности и сектору.
  *
  * Чувство вибрации зрением не считается и в правило не входит: оно называет
  * место существа, а не показывает его.
  *
- * Истинное зрение область «закрывает обзор» останавливает: оно видит сквозь
- * магическую тьму, но не сквозь туман, а отличить одно от другого по области
- * нельзя — README, § «Чего не хватает для полноценного SDK», п. 1.
+ * Чем область «закрывает обзор» — туманом или тьмой, — говорит ядро
+ * (`SceneSightFacts.blockedByArea`, VTTG 1.0.221). Ядро старше этого не
+ * говорит, и любая область тогда останавливает истинное зрение, как туман.
  *
- * Дальности особых чувств берёт сама система (`baseSenses.ts` и эффекты). На
- * туман и на то, чья фишка нарисована у игрока, они не влияют: это решает ядро —
- * п. 1 § «Чего не хватает для полноценного SDK».
+ * Дальности особых чувств берёт сама система (`baseSenses.ts` и эффекты). Чья
+ * фишка видна игроку на карте, решает тоже она — `tokenSight.ts`.
  *
  * Фактов может не быть: ядро их не передало, сущность без фишки на сцене, фишки на
  * разных сценах. Тогда ответ — «неизвестно» (`undefined`), и правило, которое
@@ -47,6 +46,7 @@
  */
 
 import type {
+  AreaVisionCover,
   GridSettings,
   SceneLightLevel,
   SceneSightFacts,
@@ -78,6 +78,15 @@ export const UNSEEN_ATTACKER_ADVANTAGE_FLAG: EffectFlagKey = 'attack.advantage';
 
 /** Флаг «видит невидимых»: невидимый для носителя — как обычный */
 const SEE_INVISIBLE_FLAG: EffectFlagKey = 'vision.seeInvisible';
+
+/** Сквозь какие области видит слепое зрение: глаза ему не нужны */
+const BLINDSIGHT_SEES_THROUGH: readonly AreaVisionCover[] = [
+  'opaque',
+  'darkness',
+];
+
+/** Сквозь какие области видит истинное зрение: тьма ему не помеха, туман — да */
+const TRUESIGHT_SEES_THROUGH: readonly AreaVisionCover[] = ['darkness'];
 
 /** Чем существо смотрит: то, с чем сравниваются факты ядра */
 export interface SightAbility {
@@ -141,6 +150,25 @@ export interface SightPair {
 }
 
 /**
+ * Открыт ли взгляд для чувства, которому часть областей не мешает. Стену и
+ * перекрытие оно не отменяет: тогда ядро области не называет.
+ *
+ * @param facts - факты ядра о паре фишек
+ * @param seesThrough - сквозь какие области чувство видит
+ * @returns `true`, если между фишками нет преграды для этого чувства
+ */
+function isSightOpen(
+  facts: SceneSightFacts,
+  seesThrough: readonly AreaVisionCover[],
+): boolean {
+  return (
+    facts.lineOfSight
+    || (facts.blockedByArea !== undefined
+      && seesThrough.includes(facts.blockedByArea))
+  );
+}
+
+/**
  * Видит ли смотрящий цель слепым или истинным зрением: темнота, невидимость и
  * засада им не помеха.
  *
@@ -148,12 +176,13 @@ export interface SightPair {
  * @param ability - зрение смотрящего
  * @returns `true`, если цель в дальности такого зрения и ничем не закрыта
  */
-function canSense(pair: SightPair, ability: SightAbility): boolean {
+export function canSensePair(pair: SightPair, ability: SightAbility): boolean {
   const { facts } = pair;
 
   if (isWithinSense(ability.blindsight, facts.distance)) {
     // Стен система не знает — судит по линии взгляда ядра
-    const isCovered = pair.hasTotalCover?.() ?? !facts.lineOfSight;
+    const isCovered =
+      pair.hasTotalCover?.() ?? !isSightOpen(facts, BLINDSIGHT_SEES_THROUGH);
 
     if (!isCovered) {
       return true;
@@ -162,7 +191,7 @@ function canSense(pair: SightPair, ability: SightAbility): boolean {
 
   return (
     ability.enabled
-    && facts.lineOfSight
+    && isSightOpen(facts, TRUESIGHT_SEES_THROUGH)
     && facts.inVisionCone
     && isWithinSense(ability.truesight, facts.distance)
   );
@@ -178,7 +207,7 @@ function canSense(pair: SightPair, ability: SightAbility): boolean {
 export function canSeePair(pair: SightPair, ability: SightAbility): boolean {
   const { facts } = pair;
 
-  if (canSense(pair, ability)) {
+  if (canSensePair(pair, ability)) {
     return true;
   }
 
@@ -203,7 +232,7 @@ export function canSeePairThroughHiding(
   ability: SightAbility,
 ): boolean {
   return (
-    canSense(pair, ability)
+    canSensePair(pair, ability)
     || (ability.seesInvisible && canSeePair(pair, ability))
   );
 }

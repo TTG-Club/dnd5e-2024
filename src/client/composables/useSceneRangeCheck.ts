@@ -194,6 +194,32 @@ export function getSpellMaxRangeOnScene(spell: Spell): number | null {
 }
 
 /**
+ * Предел дистанции для точки области заклинания существа.
+ *
+ * Приложение меряет предел от первой найденной фишки заклинателя, а мастер
+ * ставит одно существо на сцену несколько раз — у копий общий id. Какая из них
+ * колдует, лист не знает, и предел от чужой копии прижал бы область не там:
+ * у существа с несколькими фишками предела нет, расстояние решает мастер —
+ * README, § «Чего не хватает для полноценного SDK», п. 8.
+ *
+ * @param spell - заклинание
+ * @param creatureId - ID существа-заклинателя
+ * @returns предел дистанции в единицах сцены (null — без ограничения)
+ */
+export function getCreatureSpellAreaRangeOnScene(
+  spell: Spell,
+  creatureId: string,
+): number | null {
+  const tokens = useWorldStore().currentScene?.tokens ?? [];
+
+  const creatureTokens = tokens.filter(
+    (token: Token) => token.actorId === creatureId,
+  );
+
+  return creatureTokens.length > 1 ? null : getSpellMaxRangeOnScene(spell);
+}
+
+/**
  * Гейт по дистанции для конкретного токена-цели: если цель вне дистанции
  * заклинания — говорит об этом действовавшему и блокирует действие.
  *

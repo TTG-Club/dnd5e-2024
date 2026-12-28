@@ -19,6 +19,7 @@ import {
   createToken,
   createZone,
   engine,
+  FEET_PER_CELL,
   GRID,
   MAX_ROLL,
   MIN_ROLL,
@@ -538,6 +539,7 @@ describe('каталог: заклинания', () => {
       saveDc: CASTER_DC,
       formulaContext: engine.buildFormulaContext(createActor()),
       gridSize: CELL_SIZE,
+      pixelsPerUnit: CELL_SIZE / FEET_PER_CELL,
     });
 
     assert.equal(draft.rounds, 10);
@@ -688,6 +690,7 @@ describe('каталог: заклинания', () => {
         saveDc,
         formulaContext: engine.buildFormulaContext(caster),
         gridSize: CELL_SIZE,
+        pixelsPerUnit: CELL_SIZE / FEET_PER_CELL,
       });
 
       assert.equal(saveDc, 15);

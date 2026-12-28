@@ -11,6 +11,7 @@ import type {
   DistanceUnit,
   EffectAura,
   EntityResource,
+  EntitySightContext,
   EntityVitality,
   GridSettings,
   HealthCondition,
@@ -319,6 +320,7 @@ import {
   entityIgnoresTerrainCost as entityIgnoresTerrainCostImpl,
   resolveAreaTerrainCost,
 } from './terrainCost.js';
+import { resolveTokenSight } from './tokenSight.js';
 import {
   DAMAGE_CHAT_TONE,
   joinChatSummary,
@@ -2549,7 +2551,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.2.34';
+  readonly version = '1.2.35';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3652,6 +3654,23 @@ export class Dnd5eVttSystem implements VttSystem {
   resolveEntityVision(entity: SceneEntity): DndEntityVision | undefined {
     return isDndSceneEntity(entity)
       ? resolveEntityVisionImpl(entity)
+      : undefined;
+  }
+
+  /**
+   * Видна ли смотрящему чужая фишка на карте (VTTG 1.0.221): слепое и истинное
+   * зрение, «Видение невидимого», невидимость и засада не от союзников. Обычное
+   * и тёмное зрение, свет и стены ядро считает само — там система молчит. Ядро
+   * старше хук не зовёт и показывает фишки по-своему.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  canEntitySee(
+    viewer: SceneEntity,
+    target: SceneEntity,
+    context: EntitySightContext,
+  ): boolean | undefined {
+    return isDndSceneEntity(viewer) && isDndSceneEntity(target)
+      ? resolveTokenSight(viewer, target, context)
       : undefined;
   }
 

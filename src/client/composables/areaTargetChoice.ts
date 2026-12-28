@@ -99,7 +99,7 @@ export function resolveAreaTargets(
   input: AreaTargetsInput,
   proceed: (targets: DnDSceneEntity[]) => void,
 ): void {
-  // Высота цилиндра — из записи источника: в шаблон хост её не переносит
+  // Высота цилиндра — из записи источника: ядро до VTTG 1.0.220 её не переносит
   const template = withTemplateAreaHeight(
     input.template,
     input.source.areaOfEffect,

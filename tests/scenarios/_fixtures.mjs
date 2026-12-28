@@ -15,9 +15,11 @@ import { loadEngineBundle } from '../helpers/engineBundle.mjs';
 export const engine = await loadEngineBundle(`
   export * from './src/engine/index.ts';
   export {
+    createSceneSightResolver,
     HIDDEN_ENTITY_NAME,
     isCreatureEntity,
     isPointInPolygon,
+    parseEntityAreaDraft,
   } from '@vtt/shared';
 `);
 

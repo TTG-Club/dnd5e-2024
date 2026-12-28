@@ -34,6 +34,7 @@
  */
 
 import type {
+  CustomArea,
   FloorPlanPoint,
   PreparedSight3d,
   ScenePoint3d,
@@ -165,15 +166,35 @@ export function buildStrikeSight(scene: LevelSceneInput): PreparedSight3d {
  * прячут цель, но не прикрывают её.
  *
  * @param scene - сетка, этажи, постройки, стены и области сцены
- * @returns та же сцена без тумана
+ * @param isIgnored - какие из них не мешают; нет — все
+ * @returns та же сцена без этих областей на пути взгляда
  */
-export function withoutObscuringAreas(scene: LevelSceneInput): LevelSceneInput {
+export function withoutObscuringAreas(
+  scene: LevelSceneInput,
+  isIgnored: (area: CustomArea) => boolean = () => true,
+): LevelSceneInput {
   return {
     ...scene,
     customAreas: scene.customAreas?.map((area) =>
-      area.blocksVision ? { ...area, blocksVision: false } : area,
+      area.blocksVision && isIgnored(area)
+        ? { ...area, blocksVision: false }
+        : area,
     ),
   };
+}
+
+/**
+ * Закрывает ли область обзор тьмой: её, в отличие от тумана, истинное зрение
+ * видит насквозь. Прежние области и ядро до VTTG 1.0.221 вида не называют —
+ * они непрозрачны.
+ *
+ * @param area - область сцены
+ * @returns `true` для тьмы
+ */
+export function isDarknessArea(
+  area: Pick<CustomArea, 'blocksVision' | 'visionCover'>,
+): boolean {
+  return area.blocksVision && area.visionCover === 'darkness';
 }
 
 /**

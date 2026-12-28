@@ -16,13 +16,20 @@ import type { CreatureCategory } from './creatureTypes.js';
 import type { Spell } from './dndEntities.js';
 import type { FormulaContext } from './formulaParser.js';
 
-import { ENTITY_AREA_MAX_ROUNDS, generateId } from '@vtt/shared';
+import {
+  ENTITY_AREA_MAX_ROUNDS,
+  generateId,
+  normalizeFloorId,
+} from '@vtt/shared';
 
 import { stampSourceSaveDcs } from './effectAutomation.js';
 import { upgradeStaySaveEffect } from './effectTriggers.js';
 import { bindSourceEffectFormulas } from './sourceFormulaBinding.js';
 import { getZoneSpellEffects } from './spellUtils.js';
-import { templateToPolygon } from './templateGeometry.js';
+import {
+  resolveTemplateZoneExtent,
+  templateToPolygon,
+} from './templateGeometry.js';
 
 /** Прозрачность заливки зоны заклинания */
 export const SPELL_ZONE_OPACITY = 0.25;
@@ -174,6 +181,8 @@ export interface SpellZoneDraftInput {
   formulaContext: FormulaContext;
   /** Размер клетки сцены в пикселях */
   gridSize: number;
+  /** Пикселей в единице сцены: по ним считается высота зоны */
+  pixelsPerUnit: number;
   /** Каст с концентрацией: его конец снимет и зону */
   castId?: string;
 }
@@ -181,6 +190,11 @@ export interface SpellZoneDraftInput {
 /**
  * Черновик зоны заклинания для ядра. Зоны нет, если у заклинания нет эффектов
  * «в зону», оно мгновенное или шаблон вырожден.
+ *
+ * Зона ложится на этаж шаблона и занимает по высоте столько, сколько само
+ * заклинание (`resolveTemplateZoneExtent`): летун над «Облаком кинжалов» в неё
+ * не попадает. Ядро до VTTG 1.0.220 оба поля отбрасывает — зона тогда на весь
+ * этаж заклинателя.
  *
  * @param input - заклинание, шаблон и заклинатель
  * @returns черновик области либо `null`
@@ -206,12 +220,20 @@ export function buildSpellZoneDraft(
     return null;
   }
 
+  const vertical = resolveTemplateZoneExtent(
+    input.template,
+    input.pixelsPerUnit,
+  );
+
   return {
     label: input.spell.name,
     name: input.spell.name,
     points,
     color: templateColorToHex(input.template.color),
     opacity: SPELL_ZONE_OPACITY,
+    // Нет этажа у шаблона — базовый: без поля ядро взяло бы этаж заклинателя
+    floorId: normalizeFloorId(input.template.floorId),
+    ...(vertical ? { vertical } : {}),
     effects: zoneEffects.map((effect) =>
       buildZoneEffect(effect, {
         casterId: input.casterId,

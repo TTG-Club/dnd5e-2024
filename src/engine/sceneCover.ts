@@ -50,6 +50,7 @@ import {
 import {
   buildCoverSight,
   buildStrikeSight,
+  isDarknessArea,
   measureStrikeDistance,
   resolveCoverDegree,
   withoutObscuringAreas,
@@ -62,7 +63,7 @@ import {
   measureLevelDistance,
   toLevelSubject,
 } from './sceneLevels.js';
-import { isWithinBlindsight } from './sightSenses.js';
+import { isWithinBlindsight, isWithinTruesight } from './sightSenses.js';
 import { resolveTemplateOrigin } from './templateGeometry.js';
 
 /** Правила мира, от имени которого ядро позвало систему */
@@ -167,7 +168,8 @@ export type ReachMeasure = (
  * Туман и тьма («закрывает обзор») атаке не преграда: по цели, которую не
  * видно, бьют с помехой, и её ставит правило видимости (`sceneSight.ts`). Там,
  * где цель надо видеть, туман мешает, кроме двух случаев: цель стоит вплотную —
- * её находят на ощупь; до цели дотягивается слепое зрение атакующего.
+ * её находят на ощупь; до цели дотягивается слепое зрение атакующего. Тьма не
+ * мешает ещё и истинному зрению.
  *
  * @param scene - сетка, этажи, постройки, стены и области сцены
  * @param options - чего требует удар от цели
@@ -184,6 +186,13 @@ export function createReachMeasure(
     && (scene.customAreas?.some((area) => area.blocksVision) ?? false);
 
   const foggedSight = fogHidesTarget ? buildFoggedReachSight(scene) : undefined;
+
+  // Луч истинного зрения: ему мешает только непрозрачное. Тьмы на сцене нет —
+  // отдельный луч не нужен
+  const sightThroughDarkness =
+    fogHidesTarget && scene.customAreas?.some(isDarknessArea)
+      ? buildFoggedReachSight(withoutObscuringAreas(scene, isDarknessArea))
+      : undefined;
 
   const reachesThroughFog = (
     distance: number,
@@ -204,7 +213,20 @@ export function createReachMeasure(
       return measured;
     }
 
-    return measureReachDistance(foggedSight, attacker, target);
+    const needsOpaqueOnly =
+      sightThroughDarkness !== undefined
+      && attackerEntity !== undefined
+      && isWithinTruesight(
+        attackerEntity,
+        measured.distance,
+        scene.gridSettings,
+      );
+
+    return measureReachDistance(
+      needsOpaqueOnly ? sightThroughDarkness : foggedSight,
+      attacker,
+      target,
+    );
   };
 }
 

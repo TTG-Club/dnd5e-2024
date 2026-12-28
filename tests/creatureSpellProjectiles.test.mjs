@@ -134,6 +134,7 @@ async function loadCreatureCast() {
     closeRollWindow: () => false,
     useProjectileStore: () => projectileStore,
     isSpellTargetBlockedByRange: () => false,
+    isSpellCastBlockedByRange: () => false,
     // Несколько целей эффекта — не про снаряды
     needsSpellEffectTargets: () => false,
     createProjectileCastValidator: (hasProjectiles) => {

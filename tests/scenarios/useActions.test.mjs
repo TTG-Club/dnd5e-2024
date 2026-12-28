@@ -11,6 +11,7 @@ import {
   createEffect,
   createToken,
   engine,
+  FEET_PER_CELL,
   GRID,
   MAX_ROLL,
   runOwnEffectAction,
@@ -194,6 +195,7 @@ describe('каталог: применение — область, предме�
       saveDc: 10,
       formulaContext: engine.buildFormulaContext(createActor()),
       gridSize: CELL_SIZE,
+      pixelsPerUnit: CELL_SIZE / FEET_PER_CELL,
     });
 
     assert.ok(draft, 'зона собрана');

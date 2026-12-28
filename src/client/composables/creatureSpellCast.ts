@@ -131,6 +131,10 @@ import {
 import { useBonusDamageParts } from './useBonusDamageParts';
 import { dispatchSpellCastTriggers } from './useEffectTriggerEvents';
 import { listAmbientEffects } from './useResolvedStats';
+import {
+  getCreatureSpellAreaRangeOnScene,
+  isSpellCastBlockedByRange,
+} from './useSceneRangeCheck';
 import { useSpellResolution } from './useSpellResolution';
 import { useWorldEntities } from './useWorldEntities';
 import { applyWeaponAttackParts } from './weaponAttackRoll';
@@ -456,7 +460,7 @@ export function startCreatureSpellCast(
               ),
               creature.id,
               openRoll,
-              null,
+              getCreatureSpellAreaRangeOnScene(spell, creature.id),
               isSpellAreaPlacedAtRange(spell),
               areaOriginatesFromCaster(spell),
             );
@@ -496,6 +500,16 @@ export function startCreatureSpellCast(
           () => (readCreature(creature.id) ? null : 'changed'),
         );
 
+        return;
+      }
+
+      // Дистанция до выбранной цели — как у персонажа и до провала каста: тот
+      // уже тратит ход. У области предел держит точка шаблона, у снарядов и
+      // нескольких целей — выбор каждой из них
+      if (
+        !spell.areaOfEffect
+        && isSpellCastBlockedByRange(spell, creature.id)
+      ) {
         return;
       }
 

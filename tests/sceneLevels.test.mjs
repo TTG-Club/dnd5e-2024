@@ -604,7 +604,7 @@ describe('шаблоны в объёме', () => {
     );
   });
 
-  it('цилиндр — своей высоты, круг — сфера', () => {
+  it('цилиндр и круг с высотой — своей высоты, круг без неё — сфера', () => {
     const origin = { x: 250, y: 200, z: 0 };
     const cylinder = { ...fireball, type: 'cylinder', height: 40 };
     const highPoint = { x: 300, y: 200, z: 30 };
@@ -628,6 +628,26 @@ describe('шаблоны в объёме', () => {
         5,
       ),
       false,
+    );
+
+    // Цилиндры сайт отдаёт кругом: высота в записи делает круг цилиндром
+    const roundWithHeight = engine.withTemplateAreaHeight(
+      fireball,
+      { shape: 'circle', size: 20, height: 40, unit: 'ft' },
+      GRID,
+    );
+
+    assert.equal(roundWithHeight.height, 40);
+
+    assert.equal(
+      engine.isPointInTemplateVolume(
+        highPoint,
+        origin,
+        roundWithHeight,
+        CELL_SIZE,
+        5,
+      ),
+      true,
     );
   });
 

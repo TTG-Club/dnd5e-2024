@@ -19,7 +19,7 @@ import type {
 
 import { useChatStore } from '@/stores/chatStore';
 import { useWorldStore } from '@/stores/worldStore';
-import { resolveGridCellSize } from '@vtt/shared';
+import { resolveGridCellSize, resolveGridPixelsPerUnit } from '@vtt/shared';
 import {
   bindOwnerTokens,
   bindSourceEffectFormulas,
@@ -279,6 +279,7 @@ export function requestSpellZone(
       castLevel: resolveSpellCastLevel(caster.id, spell),
     },
     gridSize: resolveGridCellSize(scene.gridSettings),
+    pixelsPerUnit: resolveGridPixelsPerUnit(scene.gridSettings),
     castId: resolveSpellCastId(caster.id, spell),
   });
 

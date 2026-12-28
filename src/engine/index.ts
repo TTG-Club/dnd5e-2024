@@ -202,6 +202,7 @@ export * from './systemSettings.js';
 export * from './takenFeats.js';
 export * from './templateGeometry.js';
 export * from './terrainCost.js';
+export * from './tokenSight.js';
 export * from './toolProficiency.js';
 export * from './triggerChat.js';
 export * from './triggerChatPost.js';
