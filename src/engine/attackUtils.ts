@@ -1754,6 +1754,34 @@ export function checkCreatureActionRange(
 }
 
 /**
+ * Дальность точки, в которую действие существа ставит область («Шторм молний»
+ * — до 500 футов). Ноль — дальность не записана, и область исходит от самого
+ * существа: дыхание, эманация (`areaOriginatesFromCaster`).
+ *
+ * Броска попадания у области нет, а с ним и помехи за дальнюю дистанцию,
+ * поэтому предел один, как у спасброска по цели (`checkCreatureActionRange`).
+ * Вид атаки не спрашивается: форма пишет его и действию с областью, где он
+ * ничего не значит.
+ *
+ * @param action - действие существа с областью
+ * @returns дальность в единице записи
+ */
+export function resolveCreatureAreaRange(
+  action: Pick<CreatureAction, 'range' | 'distanceUnit'>,
+): Pick<Spell, 'range' | 'rangeUnit'> {
+  return {
+    range: action.range?.long ?? action.range?.normal ?? 0,
+    rangeUnit: action.distanceUnit ?? RULES_DISTANCE_UNIT,
+  };
+}
+
+/** Поля, по которым считают предел дистанции заклинания и области существа */
+export type SpellRangeSource = Pick<
+  Spell,
+  'deliveryType' | 'range' | 'rangeUnit'
+>;
+
+/**
  * Возвращает предел дистанции каста заклинания в единицах сцены.
  *
  * В отличие от оружия, у заклинаний D&D 5e нет «длинной» дистанции
@@ -1768,7 +1796,7 @@ export function checkCreatureActionRange(
  * @returns предел дистанции в единицах сцены (null — дистанция не ограничена)
  */
 export function getSpellMaxRange(
-  spell: Spell,
+  spell: SpellRangeSource,
   scene: SceneDistanceScale,
 ): number | null {
   if (spell.deliveryType === 'melee' || spell.deliveryType === 'touch') {

@@ -169,10 +169,14 @@
       || props.action?.rangeType === 'meleeOrRanged',
   );
 
-  /** Дистанция: у дальнобойной и «рукопашной или дальнобойной» */
+  /**
+   * Дистанция: у дальнобойной, «рукопашной или дальнобойной» и у области,
+   * которую ставят в точку на расстоянии
+   */
   const shownRange = computed(() =>
     props.action?.rangeType === 'ranged'
     || props.action?.rangeType === 'meleeOrRanged'
+    || props.action?.areaOfEffect
       ? actionDistances.value.range
       : undefined,
   );

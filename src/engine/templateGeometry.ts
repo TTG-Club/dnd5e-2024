@@ -232,6 +232,22 @@ export function isPointInRect(
 }
 
 /**
+ * Ширина, на которой линия задевает, — не меньше клетки. Попадание меряется по
+ * центру клетки, и стена толщиной в фут («Стена огня») задевала бы только
+ * того, чей центр лёг точно на её линию, хотя идёт через его пространство.
+ *
+ * @param template - шаблон линии
+ * @param gridSize - размер клетки в пикселях
+ * @returns ширина в пикселях
+ */
+function getRayCoverWidthPx(
+  template: Pick<MeasurementTemplate, 'width'>,
+  gridSize: number,
+): number {
+  return Math.max(template.width ?? gridSize, gridSize);
+}
+
+/**
  * Проверяет, попадает ли точка внутрь области шаблона.
  *
  * @param pointX - X координата точки
@@ -284,9 +300,7 @@ export function isPointInTemplate(
         template.targetX,
         template.targetY,
       );
-    case 'ray': {
-      const rayWidth = template.width ?? gridSize;
-
+    case 'ray':
       return isPointInRay(
         pointX,
         pointY,
@@ -294,9 +308,8 @@ export function isPointInTemplate(
         template.originY,
         direction,
         distance,
-        rayWidth,
+        getRayCoverWidthPx(template, gridSize),
       );
-    }
     case 'cylinder':
       return isPointInCircle(
         pointX,
@@ -773,6 +786,8 @@ function polarPoint(
  *
  * Дуги описаны снаружи (круг, конус), рёбра вынесены на {@link
  * TEMPLATE_POLYGON_PAD}: всё, что шаблон считал внутри, остаётся внутри зоны.
+ * Тонкая стена поэтому рисуется полосой в клетку: ядро задевает зоной того,
+ * чей центр в её контуре.
  *
  * @param template - размещённый шаблон
  * @param gridSize - размер клетки в пикселях (ширина луча по умолчанию)
@@ -849,7 +864,7 @@ export function templateToPolygon(
     case 'ray': {
       // Допуск проверки луча — 0.5 с каждой стороны; запас сверх него
       const margin = 2 * TEMPLATE_POLYGON_PAD;
-      const halfWidth = (template.width ?? gridSize) / 2 + margin;
+      const halfWidth = getRayCoverWidthPx(template, gridSize) / 2 + margin;
       const along = { x: Math.cos(direction), y: Math.sin(direction) };
       const across = { x: -along.y, y: along.x };
       const start = -margin;

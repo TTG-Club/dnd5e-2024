@@ -132,7 +132,7 @@ import { useBonusDamageParts } from './useBonusDamageParts';
 import { dispatchSpellCastTriggers } from './useEffectTriggerEvents';
 import { listAmbientEffects } from './useResolvedStats';
 import {
-  getCreatureSpellAreaRangeOnScene,
+  getCreatureAreaRangeOnScene,
   isSpellCastBlockedByRange,
 } from './useSceneRangeCheck';
 import { useSpellResolution } from './useSpellResolution';
@@ -460,7 +460,7 @@ export function startCreatureSpellCast(
               ),
               creature.id,
               openRoll,
-              getCreatureSpellAreaRangeOnScene(spell, creature.id),
+              getCreatureAreaRangeOnScene(spell, creature.id),
               isSpellAreaPlacedAtRange(spell),
               areaOriginatesFromCaster(spell),
             );

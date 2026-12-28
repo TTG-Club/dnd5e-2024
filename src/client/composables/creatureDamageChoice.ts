@@ -9,6 +9,7 @@ import type {
   DamageSetDisplay,
   DnDCreature,
   Spell,
+  SpellRangeSource,
 } from '@vtt/shared/system/dnd.js';
 
 import type { RollDamageVariant } from '../ui/actor/diceRollTypes';
@@ -34,8 +35,10 @@ import {
   getDamagePartsPrimaryType,
   getDamageTemplateColor,
   isDndSceneEntity,
+  isSpellAreaPlacedAtRange,
   listCreatureDamageAlternatives,
   readAlternativeShownParts,
+  resolveCreatureAreaRange,
 } from '@vtt/shared/system/dnd.js';
 
 import { useSystemDataStore } from '../stores/systemDataStore';
@@ -48,6 +51,7 @@ import {
 import { sendRollText } from './rollChatText';
 import { readRollVisibility } from './rollVisibility';
 import { rollDieOnServer, runWithServerDice } from './serverDice';
+import { getCreatureAreaRangeOnScene } from './useSceneRangeCheck';
 
 /** Приставка ключа атаки, чей набор урона сейчас бросает сервер */
 const RANDOM_DAMAGE_ACTION_KEY = 'creature-damage';
@@ -450,11 +454,15 @@ export function announceCreatureDamageVariant(
   );
 }
 
+/** Поля, по которым решают, где встаёт область действия существа */
+type AreaPlacementSource = SpellRangeSource
+  & Pick<Spell, 'rollSource' | 'areaOfEffect'>;
+
 /**
  * Запускает атаку действием с уже выбранным уроном: у действия с областью
- * сначала ставится шаблон у фишки существа (цвет — по типу первой части
- * урона), остальное сразу открывает окно броска. Общий путь листа существа и
- * хотбара.
+ * сначала ставится шаблон — у фишки существа либо, с записанной дальностью, в
+ * точке не дальше неё (цвет — по типу первой части урона), остальное сразу
+ * открывает окно броска. Общий путь листа существа и хотбара.
  *
  * @param action - действие существа с выбранным уроном
  * @param creatureId - фишка существа, у которой ставится шаблон; нет — шаблон
@@ -476,16 +484,24 @@ export function launchCreatureAction(
     getDamagePartsPrimaryType(action.damageParts),
   );
 
+  // Место области решают общие правила заклинаний — своих условий у действия
+  // существа нет. Способ `none` — не атака: предел точки — сама дальность, а
+  // не досягаемость
+  const source: AreaPlacementSource = {
+    rollSource: 'creatureAction',
+    deliveryType: 'none',
+    areaOfEffect: action.areaOfEffect,
+    ...resolveCreatureAreaRange(action),
+  };
+
   useSpellTemplateStore().requestPlacement(
     action.areaOfEffect,
     color,
     creatureId,
     (templateId) => openRoll(templateId),
-    null,
-    false,
-    // Исходит ли область от фишки, решает общее правило по виду источника —
-    // своего условия у действия существа нет
-    areaOriginatesFromCaster({ rollSource: 'creatureAction' }),
+    creatureId ? getCreatureAreaRangeOnScene(source, creatureId) : null,
+    isSpellAreaPlacedAtRange(source),
+    areaOriginatesFromCaster(source),
   );
 }
 

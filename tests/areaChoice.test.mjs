@@ -364,16 +364,17 @@ describe('область исходит от применившего', () => {
     );
   });
 
-  it('действие существа с областью — всегда от существа; кнопка эффекта — от носителя', () => {
-    assert.equal(
-      fromCaster({ rollSource: 'creatureAction', deliveryType: 'melee' }),
-      true,
-    );
+  it('действие существа: без дальности — от существа, с дальностью — в точку; кнопка эффекта — от носителя', () => {
+    const originOf = (action) =>
+      fromCaster({
+        rollSource: 'creatureAction',
+        ...engine.resolveCreatureAreaRange(action),
+      });
 
-    assert.equal(
-      fromCaster({ rollSource: 'creatureAction', deliveryType: 'ranged' }),
-      true,
-    );
+    // Дыхание дракона
+    assert.equal(originOf({}), true);
+    // «Шторм молний» штормового великана — в точку за 500 футов
+    assert.equal(originOf({ range: { normal: 500 } }), false);
 
     // Кнопка «При действии»: источник — эффект без дальности
     assert.equal(fromCaster({ rollSource: 'effect' }), true);

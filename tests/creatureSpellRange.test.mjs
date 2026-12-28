@@ -20,6 +20,10 @@ import {
 
 const CREATURE_SPELL_PATH = 'src/client/composables/creatureSpellCast.ts';
 
+const CREATURE_ACTION_PATH = 'src/client/composables/creatureDamageChoice.ts';
+
+const ROLL_SETUP_PATH = 'src/client/composables/useBonusDamageParts.ts';
+
 const MAGE = createCreature({ id: 'mage', name: 'Маг' });
 
 /** Клетка мага: цели ставятся вправо от неё */
@@ -233,15 +237,123 @@ describe('дистанция заклинаний существа', () => {
   it('две фишки одного существа: чья колдует, неизвестно — предела у точки нет', () => {
     placeTarget(4);
 
-    const { getCreatureSpellAreaRangeOnScene } = rangeChecks;
+    const { getCreatureAreaRangeOnScene } = rangeChecks;
 
-    assert.equal(getCreatureSpellAreaRangeOnScene(FIREBALL, MAGE.id), 150);
+    assert.equal(getCreatureAreaRangeOnScene(FIREBALL, MAGE.id), 150);
 
     world.scene.tokens.push({
       ...createToken(MAGE.id, 20, ROW),
       id: 'token_mage_copy',
     });
 
-    assert.equal(getCreatureSpellAreaRangeOnScene(FIREBALL, MAGE.id), null);
+    assert.equal(getCreatureAreaRangeOnScene(FIREBALL, MAGE.id), null);
+  });
+});
+
+describe('область действия существа', () => {
+  /** «Шторм молний»: цилиндр в точку на расстоянии */
+  const STORM = {
+    name: 'Шторм молний',
+    saveType: 'dexterity',
+    areaOfEffect: { shape: 'circle', size: 10, height: 40, unit: 'ft' },
+    range: { normal: 500 },
+    damageParts: [],
+  };
+
+  /**
+   * Запрос шаблона, с которым действие уходит на карту.
+   *
+   * @param {object} action - действие с областью
+   * @returns {Promise<object>} предел точки, своё начало, начало от фишки
+   */
+  async function placeAction(action) {
+    const placements = [];
+
+    const launch = await loadHandler(
+      CREATURE_ACTION_PATH,
+      'launchCreatureAction',
+      {
+        ...engine,
+        ...rangeChecks,
+        useSpellTemplateStore: () => ({
+          requestPlacement: (...placement) => placements.push(placement),
+        }),
+      },
+    );
+
+    launch(action, MAGE.id, () => {});
+
+    const [[, , , , maxDistance, freeOrigin, casterOrigin]] = placements;
+
+    return { maxDistance, freeOrigin, casterOrigin };
+  }
+
+  beforeEach(() => {
+    placeTarget(4);
+  });
+
+  it('дальность записана — область ставят в точку не дальше неё', async () => {
+    assert.deepEqual(await placeAction(STORM), {
+      maxDistance: 500,
+      freeOrigin: false,
+      casterOrigin: false,
+    });
+
+    // Предел один: помехи за дальнюю дистанцию у области нет
+    const { maxDistance } = await placeAction({
+      ...STORM,
+      range: { normal: 60, long: 120 },
+    });
+
+    assert.equal(maxDistance, 120);
+  });
+
+  it('дальности нет — область исходит от существа', async () => {
+    assert.deepEqual(await placeAction({ ...STORM, range: undefined }), {
+      maxDistance: null,
+      freeOrigin: false,
+      casterOrigin: true,
+    });
+  });
+
+  it('стена на расстоянии начинается там, где её поставили', async () => {
+    const { freeOrigin, casterOrigin } = await placeAction({
+      ...STORM,
+      areaOfEffect: { shape: 'ray', size: 60, width: 1, unit: 'ft' },
+    });
+
+    assert.equal(freeOrigin, true);
+    assert.equal(casterOrigin, false);
+  });
+
+  it('в своей области на расстоянии существо — цель, в своём дыхании — нет', async () => {
+    const buildRollSetup = await loadHandler(
+      ROLL_SETUP_PATH,
+      'buildCreatureRollSetup',
+      {
+        ...engine,
+        buildEntityFormulaContext: () => ({}),
+        buildSneakAttackPort: () => undefined,
+      },
+    );
+
+    const isFromCaster = (action) =>
+      engine.areaOriginatesFromCaster(
+        buildRollSetup({ action, creature: MAGE, effects: [] }).pseudoSpell,
+      );
+
+    assert.equal(isFromCaster(STORM), false);
+    assert.equal(isFromCaster({ ...STORM, range: undefined }), true);
+  });
+
+  it('вид атаки, который пишет форма, месту области не мешает', async () => {
+    const { maxDistance, casterOrigin } = await placeAction({
+      ...STORM,
+      rangeType: 'melee',
+      reach: 5,
+    });
+
+    assert.equal(maxDistance, 500);
+    assert.equal(casterOrigin, false);
   });
 });

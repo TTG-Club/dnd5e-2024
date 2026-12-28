@@ -284,7 +284,7 @@ async function loadCastEnvironment(entities, { windowOpens = true } = {}) {
     isSpellCastBlockedByRange: () => false,
     isSpellTargetBlockedByRange: () => false,
     getSpellMaxRangeOnScene: () => null,
-    getCreatureSpellAreaRangeOnScene: () => null,
+    getCreatureAreaRangeOnScene: () => null,
     createProjectileCastValidator: () => () => true,
     // Провал каста и цена сверх ячейки — проходные: у фикстур их нет
     runWithCastFailureAndPay: (spell, _caster, options, proceed) =>

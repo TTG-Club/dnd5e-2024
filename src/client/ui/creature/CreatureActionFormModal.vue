@@ -306,8 +306,24 @@
   /** Досягаемость нужна рукопашной атаке и «рукопашной или дальнобойной» */
   const isReachEnabled = computed(() => form.rangeType !== 'ranged');
 
-  /** Дистанция нужна дальнобойной атаке и «рукопашной или дальнобойной» */
-  const isRangeEnabled = computed(() => form.rangeType !== 'melee');
+  /**
+   * Дистанция нужна дальнобойной атаке, «рукопашной или дальнобойной» и
+   * области, которую ставят в точку на расстоянии
+   */
+  const isRangeEnabled = computed(
+    () => form.useArea || form.rangeType !== 'melee',
+  );
+
+  /** Пояснение под дальностями: у области они значат не то, что у атаки */
+  const distanceHint = computed(() => {
+    if (form.useArea) {
+      return CREATURE_ACTION_FORM_LABELS.areaDistanceHint;
+    }
+
+    return form.rangeType === 'meleeOrRanged'
+      ? CREATURE_ACTION_FORM_LABELS.meleeOrRangedHint
+      : '';
+  });
 
   /** Подпись поля основного размера области (радиус либо размер стороны) */
   const areaSizeLabel = computed(() => getAreaSizeLabel(form.areaShape));
@@ -1015,10 +1031,10 @@
               </div>
 
               <p
-                v-if="form.rangeType === 'meleeOrRanged'"
+                v-if="distanceHint"
                 class="mt-2 text-xs text-dimmed"
               >
-                {{ CREATURE_ACTION_FORM_LABELS.meleeOrRangedHint }}
+                {{ distanceHint }}
               </p>
             </FormSection>
           </div>

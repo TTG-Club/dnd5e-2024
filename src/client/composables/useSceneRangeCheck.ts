@@ -1,5 +1,9 @@
 import type { DistanceUnit, SceneDistanceGrid, Token } from '@vtt/shared';
-import type { ReachMeasureOptions, Spell } from '@vtt/shared/system/dnd.js';
+import type {
+  ReachMeasureOptions,
+  Spell,
+  SpellRangeSource,
+} from '@vtt/shared/system/dnd.js';
 
 import { useTargetStore } from '@/stores/targetStore';
 import { useWorldMeasureStore } from '@/stores/worldMeasureStore';
@@ -183,7 +187,9 @@ export function checkSpellRangeOnScene(
  * @returns предел дистанции в единицах сцены (null — без ограничения
  *   или нет открытой сцены)
  */
-export function getSpellMaxRangeOnScene(spell: Spell): number | null {
+export function getSpellMaxRangeOnScene(
+  spell: SpellRangeSource,
+): number | null {
   const scene = useWorldStore().currentScene;
 
   if (!scene) {
@@ -194,20 +200,20 @@ export function getSpellMaxRangeOnScene(spell: Spell): number | null {
 }
 
 /**
- * Предел дистанции для точки области заклинания существа.
+ * Предел дистанции для точки области существа — заклинания либо действия.
  *
  * Приложение меряет предел от первой найденной фишки заклинателя, а мастер
  * ставит одно существо на сцену несколько раз — у копий общий id. Какая из них
- * колдует, лист не знает, и предел от чужой копии прижал бы область не там:
+ * действует, лист не знает, и предел от чужой копии прижал бы область не там:
  * у существа с несколькими фишками предела нет, расстояние решает мастер —
  * README, § «Чего не хватает для полноценного SDK», п. 8.
  *
- * @param spell - заклинание
- * @param creatureId - ID существа-заклинателя
+ * @param source - заклинание либо действие с областью
+ * @param creatureId - ID существа
  * @returns предел дистанции в единицах сцены (null — без ограничения)
  */
-export function getCreatureSpellAreaRangeOnScene(
-  spell: Spell,
+export function getCreatureAreaRangeOnScene(
+  source: SpellRangeSource,
   creatureId: string,
 ): number | null {
   const tokens = useWorldStore().currentScene?.tokens ?? [];
@@ -216,7 +222,7 @@ export function getCreatureSpellAreaRangeOnScene(
     (token: Token) => token.actorId === creatureId,
   );
 
-  return creatureTokens.length > 1 ? null : getSpellMaxRangeOnScene(spell);
+  return creatureTokens.length > 1 ? null : getSpellMaxRangeOnScene(source);
 }
 
 /**

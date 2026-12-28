@@ -327,13 +327,13 @@ describe('каталог: зоны и ауры', () => {
 
     // Стена огня: длина — сам луч, толщина — поле «ширина» луча. Окно
     // заклинания пишет его в `areaOfEffect.width`, шаблон на сцене его несёт
-    const wallOf = (widthCells) => ({
+    const wallOf = (widthCells, lineY = 1025) => ({
       id: 'tmpl_wall',
       type: 'ray',
       originX: 1000,
-      originY: 1025,
+      originY: lineY,
       targetX: 1000 + 12 * cell,
-      targetY: 1025,
+      targetY: lineY,
       width: widthCells * cell,
       color: 0xff6600,
       createdBy: 'player',
@@ -375,6 +375,16 @@ describe('каталог: зоны и ауры', () => {
       thin * 3,
       'стена втрое толще накрывает втрое больше клеток той же длины',
     );
+
+    // Толщина «Стены огня» — фут, пятая часть клетки. Где бы в клетке ни прошла
+    // линия, задевает она ровно свой ряд
+    for (const offset of [2, 10, 25, 40, 48]) {
+      assert.equal(
+        coveredCells(wallOf(1 / 5, 1000 + offset)),
+        thin,
+        `стена в ${offset} пикселях от края клетки`,
+      );
+    }
   });
 
   it('[Z18] Перемещение зоны заклинания', () => {
