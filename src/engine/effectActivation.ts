@@ -57,6 +57,7 @@ import {
   appendEffectsSummaryNotes,
   formatEffectsSummary,
   formatEntrySaveStatus,
+  toUnstartedDuration,
 } from './turnEffects.js';
 
 /** Свойство оружия, стреляющего боеприпасами */
@@ -64,7 +65,8 @@ export const AMMUNITION_PROPERTY = 'ammunition';
 
 /**
  * Эффекты, которые накладывает применение источника, — без признака
- * применения: наложенная копия действует как обычный эффект.
+ * применения: наложенная копия действует как обычный эффект, и её срок
+ * начинается заново.
  *
  * @param effects - эффекты источника
  * @returns эффекты применения
@@ -74,7 +76,10 @@ export function listUseEffects(
 ): ActiveEffect[] {
   return (effects ?? [])
     .filter((effect) => !effect.disabled && isUseActivatedEffect(effect))
-    .map(({ activation: _activation, ...effect }) => effect);
+    .map(({ activation: _activation, ...effect }) => ({
+      ...effect,
+      duration: toUnstartedDuration(effect.duration),
+    }));
 }
 
 /**

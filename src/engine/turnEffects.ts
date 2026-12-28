@@ -178,6 +178,36 @@ function withoutClockEnd(duration: EffectDuration): EffectDuration {
 }
 
 /**
+ * Эффект, которому часы срок не ведут: момент окончания, поставленный раньше,
+ * убирается. Без него возвращается тот же объект.
+ *
+ * @param effect - эффект сущности
+ * @returns эффект без `expiresAt`
+ */
+function dropEffectClockEnd(effect: ActiveEffect): ActiveEffect {
+  return typeof effect.duration.expiresAt === 'number'
+    ? { ...effect, duration: withoutClockEnd(effect.duration) }
+    : effect;
+}
+
+/**
+ * Длительность копии, которую накладывает шаблон «при применении»: её срок
+ * начинается с наложения. Момент окончания и остаток раундов, оставшиеся на
+ * шаблоне, копии не достаются — иначе «1 минута» кончалась бы раньше.
+ *
+ * @param duration - длительность шаблона
+ * @returns длительность, отсчёт которой ещё не начат
+ */
+export function toUnstartedDuration(duration: EffectDuration): EffectDuration {
+  const { remaining, ...rest } = withoutClockEnd(duration);
+
+  // Без исходного срока остаток — единственное, что о нём известно
+  return typeof rest.value === 'number' || remaining === undefined
+    ? rest
+    : { ...rest, remaining };
+}
+
+/**
  * Идёт ли эффект «до хода» по часам вне боя. Переключатель («Ярость») часы не
  * трогают: истёкший по часам эффект снимается, а переключатель снимать с
  * листа нельзя — его выключает граница хода. Выключенному отсчитывать нечего.
@@ -258,7 +288,8 @@ function outlivedItsCombat(effect: ActiveEffect): boolean {
 /**
  * Нужна ли эффекту правка по игровым часам: срок ещё не начат или уже вышел.
  * Эффекту хода, который ждёт границы в бою, — только снять момент окончания,
- * поставленный до боя.
+ * поставленный до боя. Шаблону «при применении» — тоже только снять: срок на
+ * нём принадлежит копии, которую он наложит, а сам он не истекает.
  *
  * @param effect - эффект сущности
  * @param worldTime - текущее игровое время, секунды
@@ -271,6 +302,10 @@ function needsWorldTimeUpdate(
   isTurnPending: TurnBoundaryPending,
 ): boolean {
   const { expiresAt } = effect.duration;
+
+  if (isUseActivatedEffect(effect)) {
+    return typeof expiresAt === 'number';
+  }
 
   if (waitsForCombatTurn(effect, isTurnPending)) {
     return typeof expiresAt === 'number' || needsCombatWaitMark(effect);
@@ -322,6 +357,11 @@ export function hasEffectsToSettleByWorldTime(
  * закончен» у ядра нет, но сверку по часам оно зовёт и при конце боя (часы
  * снова идут), и при каждой записи сущности.
  *
+ * Шаблон «при применении» часы не ведут: он несёт срок копии, которую
+ * наложит. Снятый по часам шаблон уносил с листа само умение («Песнь клинка»
+ * пропадала через минуту после повышения уровня). Момент окончания, который
+ * шаблон успел получить раньше, убирается.
+ *
  * Длительность пересоздаётся, а не правится на месте — по той же причине, что
  * в {@link decrementActorEffectDurations}: копии эффектов делят объект
  * `duration` с оригиналом.
@@ -350,16 +390,18 @@ export function settleEffectsByWorldTime(
   >((kept, effect) => {
     const { duration } = effect;
 
+    if (isUseActivatedEffect(effect)) {
+      kept.push(dropEffectClockEnd(effect));
+
+      return kept;
+    }
+
     if (waitsForCombatTurn(effect, isTurnPending)) {
       const marked: ActiveEffect = needsCombatWaitMark(effect)
         ? { ...effect, turnWaitedInCombat: true }
         : effect;
 
-      kept.push(
-        typeof duration.expiresAt === 'number'
-          ? { ...marked, duration: withoutClockEnd(duration) }
-          : marked,
-      );
+      kept.push(dropEffectClockEnd(marked));
 
       return kept;
     }
@@ -408,7 +450,7 @@ function roundsPerUnit(duration: EffectDuration): number | undefined {
 /**
  * Уменьшает длительность (в раундах) всех эффектов на сущности (актёре или существе).
  * Минуты и часы тикают так же: их остаток хранится в раундах. Удаляет эффекты,
- * чьё время вышло.
+ * чьё время вышло. Шаблон «при применении» не тикает: срок на нём — для копии.
  * @param entity - сущность, чьи эффекты нужно обновить
  * @returns true, если сущность была модифицирована
  */
@@ -437,7 +479,8 @@ export function decrementActorEffectDurations(entity: DnDSceneEntity): boolean {
     const { duration } = effect;
 
     if (
-      roundsPerUnit(duration) === undefined
+      isUseActivatedEffect(effect)
+      || roundsPerUnit(duration) === undefined
       || typeof duration.remaining !== 'number'
     ) {
       kept.push(effect);
