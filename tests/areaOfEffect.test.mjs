@@ -68,13 +68,36 @@ describe('область заклинания: форма, высота, фиг�
     );
   });
 
-  it('ноль — высота только у куба, у цилиндра и стены это пустое поле', () => {
-    const heightOf = (shape) =>
-      engine.buildAreaOfEffect(draftOf({ shape, height: 0 })).height;
+  it('ноль — высота «только по земле», пустое поле — высоты нет', () => {
+    for (const shape of ['rect', 'cylinder', 'ray']) {
+      const areaOf = (height) =>
+        engine.buildAreaOfEffect(draftOf({ shape, height }));
 
-    assert.equal(heightOf('rect'), 0);
-    assert.equal(heightOf('cylinder'), undefined);
-    assert.equal(heightOf('ray'), undefined);
+      assert.equal(areaOf(0).height, 0, shape);
+      assert.equal('height' in areaOf(undefined), false, shape);
+    }
+  });
+
+  it('«Землетрясение»: круг на земле переживает открытие и сохранение формы', () => {
+    const loaded = {
+      shape: 'circle',
+      size: 100,
+      height: 0,
+      unit: 'ft',
+      figure: 'cylinder',
+    };
+
+    assert.deepEqual(
+      engine.buildAreaOfEffect(
+        draftOf({
+          shape: engine.resolveAreaShape(loaded),
+          size: loaded.size,
+          height: loaded.height,
+        }),
+        loaded,
+      ),
+      { shape: 'cylinder', size: 100, height: 0, unit: 'ft' },
+    );
   });
 
   it('фигура круга не меняется, пока не сменили форму', () => {

@@ -113,8 +113,9 @@ export interface SpellAreaOfEffect {
   /** Ширина (для ray/line) */
   width?: number;
   /**
-   * Высота: у цилиндра, у стены (`ray`) и у куба, если она не равна стороне
-   * (`0` — только по земле). Нет — у куба это его сторона, у прочих неизвестна
+   * Высота: у цилиндра, у стены (`ray`) и у куба, если она не равна стороне;
+   * `0` — только по земле («Землетрясение»). Нет — у куба это его сторона, у
+   * прочих неизвестна
    */
   height?: number;
   /** Единица измерения */
@@ -460,25 +461,10 @@ export interface SpellAreaDraft {
   shape: SpellAreaShape;
   size: number;
   width: number;
-  /** Высота; `undefined` — поле пустое */
+  /** Высота; `undefined` — поле пустое, `0` — область только по земле */
   height: number | undefined;
   unit: DistanceUnit;
   resizable?: boolean;
-}
-
-/**
- * Высота области к сохранению. Ноль что-то значит только у куба — «только по
- * земле»; у цилиндра и стены это незаполненное поле.
- *
- * @param draft - поля формы
- * @returns высота либо `undefined`
- */
-function resolveDraftHeight(draft: SpellAreaDraft): number | undefined {
-  if (!areaShapeUsesHeight(draft.shape)) {
-    return undefined;
-  }
-
-  return draft.shape === 'rect' ? draft.height : draft.height || undefined;
 }
 
 /**
@@ -521,7 +507,9 @@ export function buildAreaOfEffect(
     ? draft.width || undefined
     : undefined;
 
-  const height = resolveDraftHeight(draft);
+  // Отбрасывать ноль, как у ширины, нельзя: это высота «только по земле», а
+  // пустое поле и так приходит `undefined`
+  const height = areaShapeUsesHeight(shape) ? draft.height : undefined;
   const figure = resolveDraftFigure(shape, previous);
 
   return {
