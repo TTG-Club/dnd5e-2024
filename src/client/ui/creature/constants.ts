@@ -12,6 +12,7 @@ import type {
   AttackKind,
   CreatureAction,
   CreatureActionSectionKey,
+  CreatureExtraExperienceKind,
   CreatureRecharge,
   CreatureSpellGroup,
   CreatureSpellRestKind,
@@ -22,6 +23,7 @@ import type {
 import type { SheetColumnsConfig } from '../../composables/useSheetColumnWidths';
 
 import {
+  capitalize,
   isCreatureSpellPoolMode,
   isCreatureSpellRestMode,
   pluralizePrice,
@@ -114,6 +116,16 @@ export interface CreatureActionSection {
   chipLabel: string;
   /** Подсказка чипа — она же полное название отбора */
   chipHint: string;
+  /**
+   * У раздела есть вводный текст: когда и как существо тратит эти действия.
+   * Лежит он в блоке раздела рядом со списком.
+   */
+  hasDescription?: boolean;
+  /**
+   * Раздел есть у единиц существ: его чип встаёт в ряд, только когда разделу
+   * есть что показать, — у остальных он лишь занимал бы место.
+   */
+  isRare?: boolean;
 }
 
 /**
@@ -144,6 +156,15 @@ export const CREATURE_ACTION_SECTIONS: CreatureActionSection[] = [
     title: 'Легендарные действия',
     chipLabel: 'Легендарные',
     chipHint: 'Оставить на вкладке только легендарные действия',
+    hasDescription: true,
+  },
+  {
+    key: 'mythic',
+    title: 'Мифические действия',
+    chipLabel: 'Мифические',
+    chipHint: 'Оставить на вкладке только мифические действия',
+    hasDescription: true,
+    isRare: true,
   },
 ];
 
@@ -617,6 +638,9 @@ export const CREATURE_ACTIONS_BLOCK_LABELS = {
   reachPrefix: ', досягаемость ',
   /** Хвост счётчика легендарных действий — перед ним идёт их число за раунд */
   legendaryPerRoundSuffix: '/раунд',
+  /** Кнопка вводного текста раздела — видна в режиме правки */
+  description: 'Вводный текст',
+  descriptionPlaceholder: 'Когда и как существо использует эти действия...',
 } as const;
 
 /** Подписи шапки листа существа */
@@ -626,6 +650,8 @@ export const CREATURE_HEADER_LABELS = {
   type: 'Вид',
   alignment: 'Мировоззрение',
   challengeRating: 'Уровень (ПО)',
+  /** Перед дополнительным опытом: «или 30 000 XP в логове» */
+  extraExperiencePrefix: 'или',
   create: 'Создать существо',
   backToList: 'Вернуть в список существ',
   tokenSettings: 'Настройки токена',
@@ -650,7 +676,43 @@ export const CREATURE_CHALLENGE_LABELS = {
   hint:
     'Уровень опасности задаёт опыт за победу над существом и его бонус '
     + 'мастерства.',
+  /** За что существо даёт другой опыт вместо обычного */
+  extraExperience: 'Дополнительный опыт',
+  extraExperienceValue: 'Сколько опыта',
 } as const;
+
+/**
+ * Число опыта в поле — без разделителя тысяч: поле ставит его по языку
+ * приложения запятой, и «66,000» читалось бы дробью.
+ */
+export const EXTRA_EXPERIENCE_FORMAT_OPTIONS: Intl.NumberFormatOptions = {
+  useGrouping: false,
+};
+
+/** «Нет» в списке дополнительного опыта: пустой ключ `USelect` не показывает */
+export const NO_EXTRA_EXPERIENCE = 'none';
+
+/** За что дополнительный опыт — хвост подписи в шапке листа */
+export const CREATURE_EXTRA_EXPERIENCE_LABELS: Record<
+  CreatureExtraExperienceKind,
+  string
+> = {
+  lair: 'в логове',
+  mythic: 'за мифическое столкновение',
+};
+
+/** Выбор дополнительного опыта в окне уровня опасности */
+export const CREATURE_EXTRA_EXPERIENCE_OPTIONS: {
+  label: string;
+  value: CreatureExtraExperienceKind | typeof NO_EXTRA_EXPERIENCE;
+}[] = [
+  { label: 'Нет', value: NO_EXTRA_EXPERIENCE },
+  { label: capitalize(CREATURE_EXTRA_EXPERIENCE_LABELS.lair), value: 'lair' },
+  {
+    label: capitalize(CREATURE_EXTRA_EXPERIENCE_LABELS.mythic),
+    value: 'mythic',
+  },
+];
 
 /** Подписи карточки записи существа — окна просмотра действия или особенности */
 export const CREATURE_ACTION_DETAIL_LABELS = {

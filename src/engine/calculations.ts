@@ -71,6 +71,7 @@ import {
 } from './consts.js';
 import { stampCounterIds } from './counterIds.js';
 import { stampCreatureActionIds } from './creatureActionIds.js';
+import { isExtraExperienceValue } from './creatureExtraExperience.js';
 import { normalizeCreatureInitiative } from './creatureInitiative.js';
 import { normalizeCreatureSizeOptions } from './creatureSizeChoice.js';
 import {
@@ -1969,6 +1970,35 @@ export function normalizeActor(actor: BaseActor): void {
 }
 
 /**
+ * Приводит блок мифических действий к канону. Есть он у единиц существ, поэтому
+ * пустым не заводится; негодный снимается, а у годного список действий есть
+ * всегда — его читают без проверки.
+ *
+ * @param system - `system` существа (мутабельная запись)
+ */
+function normalizeCreatureMythic(system: Record<string, unknown>): void {
+  const { mythic } = system;
+
+  if (!isRecord(mythic)) {
+    delete system.mythic;
+
+    return;
+  }
+
+  if (!Array.isArray(mythic.actions)) {
+    mythic.actions = [];
+  }
+
+  if (typeof mythic.description !== 'string') {
+    delete mythic.description;
+  }
+
+  if (!isExtraExperienceValue(mythic.experience)) {
+    delete mythic.experience;
+  }
+}
+
+/**
  * Приводит записи боевого блока существа к канону.
  *
  * - Тип дальности: компендиум TTG Club может прислать «рукопашную или
@@ -1982,6 +2012,7 @@ export function normalizeActor(actor: BaseActor): void {
  */
 function normalizeCreatureActionFields(system: Record<string, unknown>): void {
   const legendary = isRecord(system.legendary) ? system.legendary : {};
+  const mythic = isRecord(system.mythic) ? system.mythic : {};
   const lair = isRecord(system.lair) ? system.lair : {};
 
   const lists = [
@@ -1990,6 +2021,7 @@ function normalizeCreatureActionFields(system: Record<string, unknown>): void {
     system.bonusActions,
     system.reactions,
     legendary.actions,
+    mythic.actions,
     lair.effects,
   ];
 
@@ -2219,6 +2251,7 @@ export function normalizeCreature(creature: BaseCreature): void {
     system.customEnvironments = '';
   }
 
+  normalizeCreatureMythic(system);
   normalizeCreatureActionFields(system);
 
   // Записям боевого блока — `id`: без него частичная запись шлёт их списки

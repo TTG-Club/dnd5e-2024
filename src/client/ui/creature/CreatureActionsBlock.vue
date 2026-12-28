@@ -15,6 +15,7 @@
 
   import { startHotbarDrag } from '@/core/utils/hotbarDrag';
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
+  import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
   import { useChatStore } from '@/stores/chatStore';
   import { useWorldStore } from '@/stores/worldStore';
   import {
@@ -104,6 +105,8 @@
      * действия. Одного их числа для этого мало — условия у существ разные.
      */
     sectionDescription?: string;
+    /** Правится ли преамбула: она есть не у каждого раздела статблока */
+    hasDescription?: boolean;
     /** Режим: черта или действие (влияет на отображение боевых полей) */
     mode?: ActionMode;
     /** Режим только просмотр (компендиум) */
@@ -135,6 +138,7 @@
     title: undefined,
     legendaryCount: undefined,
     sectionDescription: '',
+    hasDescription: false,
     mode: 'action',
     isReadOnly: false,
     creatureId: undefined,
@@ -147,6 +151,7 @@
   const emit = defineEmits<{
     'update': [actions: CreatureAction[]];
     'update:legendaryCount': [count: number];
+    'update:sectionDescription': [description: string];
   }>();
 
   /** Запреты существа — одним расчётом на весь раздел; `null` — раздела нет */
@@ -244,6 +249,36 @@
     () =>
       `${props.legendaryCount}${CREATURE_ACTIONS_BLOCK_LABELS.legendaryPerRoundSuffix}`,
   );
+
+  // ── Преамбула раздела ────────────────────────────────────────────────────
+
+  /**
+   * Развёрнут ли редактор преамбулы. Сам он не открывается: разделов с
+   * преамбулой на вкладке два, и у большинства существ оба пусты.
+   */
+  const isDescriptionOpened = ref(false);
+
+  /** Правится ли раздел: кнопки пополнения и преамбулы видны вместе */
+  const isSectionEditable = computed(
+    () => props.isEditMode && !props.isReadOnly,
+  );
+
+  const isDescriptionEditorShown = computed(
+    () =>
+      isSectionEditable.value
+      && props.hasDescription
+      && isDescriptionOpened.value,
+  );
+
+  /** Кнопка преамбулы залита, пока редактор развёрнут */
+  const descriptionButtonVariant = computed(() =>
+    isDescriptionEditorShown.value ? 'soft' : 'ghost',
+  );
+
+  /** Открывает или сворачивает редактор преамбулы */
+  function toggleDescriptionEditor(): void {
+    isDescriptionOpened.value = !isDescriptionOpened.value;
+  }
 
   // ── Просмотр действия (модалка) ──────────────────────────────────────────
 
@@ -792,11 +827,14 @@
   /**
    * Раздел на виду. Под поиском пустой раздел уезжает целиком: заголовок без
    * единой строки только сбивал бы с толку. Без поиска в режиме правки он
-   * остаётся — иначе в пустой раздел нечем было бы добавить запись.
+   * остаётся — иначе в пустой раздел нечем было бы добавить запись. Остаётся
+   * и раздел с одной преамбулой: она сама — данные статблока.
    */
   const isVisible = computed(
     () =>
-      actionRows.value.length > 0 || (props.isEditMode && !isSearching.value),
+      actionRows.value.length > 0
+      || (!isSearching.value
+        && (props.isEditMode || props.sectionDescription !== '')),
   );
 
   /**
@@ -822,7 +860,7 @@
       один на вкладку, а разделов на ней несколько. У раздела без названия вне
       правки листа строка пустая — её не рисуем вовсе -->
     <div
-      v-if="showHeader && (title || (isEditMode && !isReadOnly))"
+      v-if="showHeader && (title || isSectionEditable)"
       class="mb-1 flex min-h-7 items-center justify-between gap-2"
     >
       <div class="flex items-center gap-1.5">
@@ -849,22 +887,45 @@
         </template>
       </div>
 
-      <UButton
-        v-if="isEditMode && !isReadOnly"
-        icon="tabler:plus"
-        color="primary"
-        variant="soft"
-        :size="FILTER_ROW_CONTROL_SIZE"
-        @click.left.exact.prevent="openCreateForm"
+      <div
+        v-if="isSectionEditable"
+        class="flex items-center gap-1.5"
       >
-        {{ MODAL_BUTTON_LABELS.add }}
-      </UButton>
+        <UButton
+          v-if="hasDescription"
+          icon="tabler:file-text"
+          color="neutral"
+          :variant="descriptionButtonVariant"
+          :size="FILTER_ROW_CONTROL_SIZE"
+          @click.left.exact.prevent="toggleDescriptionEditor"
+        >
+          {{ CREATURE_ACTIONS_BLOCK_LABELS.description }}
+        </UButton>
+
+        <UButton
+          icon="tabler:plus"
+          color="primary"
+          variant="soft"
+          :size="FILTER_ROW_CONTROL_SIZE"
+          @click.left.exact.prevent="openCreateForm"
+        >
+          {{ MODAL_BUTTON_LABELS.add }}
+        </UButton>
+      </div>
     </div>
 
     <!-- Преамбула раздела: стоит под заголовком, а не в первой записи, —
       она объясняет весь раздел, а не одно действие -->
+    <RichTextEditor
+      v-if="isDescriptionEditorShown"
+      :model-value="sectionDescription"
+      :placeholder="CREATURE_ACTIONS_BLOCK_LABELS.descriptionPlaceholder"
+      class="mb-2"
+      @update:model-value="emit('update:sectionDescription', $event)"
+    />
+
     <ItemDescriptionRenderer
-      v-if="sectionDescription"
+      v-else-if="sectionDescription"
       :content="sectionDescription"
       class="mb-2 text-xs wrap-break-word text-dimmed"
     />

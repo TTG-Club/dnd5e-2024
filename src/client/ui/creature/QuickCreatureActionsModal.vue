@@ -1,6 +1,10 @@
 <script setup lang="ts">
   import type { TypedWebSocketClient } from '@vtt/shared';
-  import type { CreatureAction, DnDCreature } from '@vtt/shared/system/dnd.js';
+  import type {
+    CreatureAction,
+    CreatureMythic,
+    DnDCreature,
+  } from '@vtt/shared/system/dnd.js';
 
   import { computed, ref } from 'vue';
 
@@ -155,6 +159,21 @@
   }
 
   /**
+   * Записывает мифические действия — вкладка отдаёт их блок целиком.
+   *
+   * @param mythic - новый блок
+   */
+  function handleMythicUpdate(mythic: CreatureMythic): void {
+    if (!localCreature.value) {
+      return;
+    }
+
+    localCreature.value.system = { ...localCreature.value.system, mythic };
+
+    saveCreature();
+  }
+
+  /**
    * Записывает обычные действия.
    *
    * @param actions - новый список
@@ -223,6 +242,7 @@
           @update:reactions="handleReactionsUpdate"
           @update:legendary-actions="handleLegendaryActionsUpdate"
           @update:legendary-count="handleLegendaryCountUpdate"
+          @update:mythic="handleMythicUpdate"
         />
       </div>
     </template>

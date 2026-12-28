@@ -32,6 +32,7 @@ import {
   HIDDEN_CONDITION_KEY,
   SURPRISED_CONDITION_KEY,
 } from './conditionKeys.js';
+import { formatExperience } from './creatureExtraExperience.js';
 import { DEFAULT_PREPARED_LIMIT } from './preparedSpells.js';
 
 /** Общий предел бонусных костей одной d20-проверки; соответствует пределу группы клиентского роллера. */
@@ -1618,7 +1619,7 @@ export const CR_TABLE: ReadonlyArray<{
 /** Опции CR для UI-селектов */
 export const CR_OPTIONS = CR_TABLE.map((entry) => ({
   value: entry.cr,
-  label: `${entry.cr} (${entry.xp.toLocaleString('ru-RU')} XP)`,
+  label: `${entry.cr} (${formatExperience(entry.xp)})`,
 }));
 
 // ============================================================

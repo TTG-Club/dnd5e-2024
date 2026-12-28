@@ -402,6 +402,7 @@ function listLimitedEntries(creature: DnDCreature): LimitedEntry[] {
     ...(system.bonusActions ?? []),
     ...(system.reactions ?? []),
     ...(system.legendary?.actions ?? []),
+    ...(system.mythic?.actions ?? []),
     ...(system.lair?.effects ?? []),
   ];
 

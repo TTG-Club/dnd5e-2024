@@ -3,6 +3,7 @@
   import type {
     AbilityType,
     AttackRollMode,
+    CreatureMythic,
     DnDCreature,
     DnDCustomBonusContext,
     DnDSavingThrowSettings,
@@ -1328,6 +1329,20 @@
     });
   }
 
+  function handleLegendaryDescriptionUpdate(description: string): void {
+    if (!localCreature.value) {
+      return;
+    }
+
+    handleSystemUpdate({
+      legendary: { ...localCreature.value.system.legendary, description },
+    });
+  }
+
+  function handleMythicUpdate(mythic: CreatureMythic): void {
+    handleSystemUpdate({ mythic });
+  }
+
   function handleActionsUpdate(
     actions: DnDCreature['system']['actions'],
   ): void {
@@ -2476,6 +2491,10 @@
                     @update:reactions="handleReactionsUpdate"
                     @update:legendary-actions="handleLegendaryActionsUpdate"
                     @update:legendary-count="handleLegendaryCountUpdate"
+                    @update:legendary-description="
+                      handleLegendaryDescriptionUpdate
+                    "
+                    @update:mythic="handleMythicUpdate"
                   />
 
                   <!-- Инвентарь -->

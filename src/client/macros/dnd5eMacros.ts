@@ -493,7 +493,8 @@ function createHotbarCasterPort(actorId: string): SpellCasterPort {
 
 /**
  * Собирает все действия существа в плоский массив.
- * Включает черты, действия, бонусные действия, реакции и легендарные действия.
+ * Включает черты, действия, бонусные действия, реакции, легендарные и
+ * мифические действия.
  *
  * @param creature - существо
  * @returns плоский массив всех действий
@@ -507,6 +508,7 @@ function collectCreatureActions(
     ...(creature.system.bonusActions ?? []),
     ...(creature.system.reactions ?? []),
     ...(creature.system.legendary?.actions ?? []),
+    ...(creature.system.mythic?.actions ?? []),
   ];
 }
 
