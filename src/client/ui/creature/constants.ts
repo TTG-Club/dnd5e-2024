@@ -778,7 +778,6 @@ export const CREATURE_SHEET_LABELS = {
   bypassSilvered: 'Пробивание: Посеребрённое',
   perception: 'Восприятие',
   visionPrefix: 'Зрение:',
-  darkvisionPrefix: 'Тёмное зрение:',
   passivePerceptionPrefix: 'Пассивное Внимание:',
   environments: 'Среда обитания',
   environmentSpecialPrefix: 'Особая:',

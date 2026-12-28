@@ -24,7 +24,6 @@ import type { FeatCounterDefinition, FeatData } from './featTypes.js';
 import type { GrantedSpellRef } from './speciesTypes.js';
 import type { WorldDistanceMeasure } from './worldDistance.js';
 
-import { SENSE_LABELS } from './actorSenses.js';
 import { getConditionEntry } from './conditionTemplates.js';
 import {
   ABILITY_LABELS,
@@ -37,6 +36,7 @@ import {
   DAMAGE_DEFENSE_KIND_LABELS,
   DAMAGE_TYPE_LABELS,
 } from './damageConstants.js';
+import { SENSE_LABELS } from './entitySenses.js';
 import { listFeatDamageDefenseChoices } from './featChoices.js';
 import { CLASS_FEATURE_NAMES } from './featPrerequisites.js';
 import { toolProficiencyLabel } from './toolProficiency.js';

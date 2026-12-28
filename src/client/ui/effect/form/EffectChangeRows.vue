@@ -174,7 +174,7 @@
    * футах правил, и форма это поясняет.
    *
    * @param change - строка модификатора
-   * @returns `true` для скоростей и прыжков в метрическом мире
+   * @returns `true` для скоростей, прыжков и чувств в метрическом мире
    */
   function isDistanceInOtherUnit(change: EffectChange): boolean {
     return !isFeetWorld.value && isDistanceEffectChangeKey(change.key);

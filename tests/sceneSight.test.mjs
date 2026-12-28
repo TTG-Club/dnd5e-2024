@@ -36,7 +36,6 @@ const METER_GRID = { ...GRID, scale: 1.5, units: 'm' };
 function abilityOf(overrides = {}) {
   return {
     enabled: true,
-    range: 0,
     darkvision: 0,
     blindsight: 0,
     truesight: 0,
@@ -107,18 +106,23 @@ describe('правило «видит» по фактам ядра', () => {
     assert.equal(canSee(sightFacts(), abilityOf({ enabled: false })), false);
   });
 
-  it('дальше дальности зрения фишки — не видна; ноль дальности — без предела', () => {
-    assert.equal(
-      canSee(sightFacts({ distance: 65 }), abilityOf({ range: 60 })),
-      false,
-    );
-
-    assert.equal(
-      canSee(sightFacts({ distance: 60 }), abilityOf({ range: 60 })),
-      true,
-    );
-
+  it('освещённую цель видно на любом расстоянии: дальность фишки — настройка карты', () => {
     assert.equal(canSee(sightFacts({ distance: 500 }), abilityOf()), true);
+
+    const archer = creatureWith('creature_archer', { range: 60 });
+    const goblin = creatureWith('creature_goblin');
+
+    const sight = engine.createSceneSight(
+      sourceOf(sightFacts({ distance: 150 })),
+    );
+
+    assert.equal(sight.canSee(archer, goblin), true);
+
+    assert.equal(
+      engine.resolveAttackSight(sight, archer, goblin).isTargetUnseen,
+      false,
+      'лучник на 150 футах помехи за невидимую цель не получает',
+    );
   });
 
   it('в темноте видно только на дальность тёмного зрения', () => {
@@ -253,25 +257,31 @@ describe('правило «видит» по фактам ядра', () => {
 describe('слепое и истинное зрение: откуда берётся', () => {
   it('существо: разбор строки чувств статблока', () => {
     const cases = [
-      ['слепое зрение 10 фт., пассивная Внимательность 14', 10, 0],
-      ['Тёмное зрение 120 фт., Слепое зрение 60 фт.', 60, 0],
-      ['истинное зрение 120 футов; пассивная внимательность 20', 0, 120],
-      ['со слепым зрением до 30 фт и истинным зрением (60 фт)', 30, 60],
-      ['Blindsight 60 ft., Truesight 120 ft.; Passive Perception 21', 60, 120],
-      ['слепое зрение 3 м, истинное зрение 1,5 метра', 10, 5],
-      ['слепое зрение 30', 30, 0],
+      ['слепое зрение 10 фт., пассивная Внимательность 14', 10, 0, 0],
+      ['Тёмное зрение 120 фт., Слепое зрение 60 фт.', 60, 0, 0],
+      ['истинное зрение 120 футов; пассивная внимательность 20', 0, 120, 0],
+      ['со слепым зрением до 30 фт и истинным зрением (60 фт)', 30, 60, 0],
+      [
+        'Blindsight 60 ft., Truesight 120 ft.; Passive Perception 21',
+        60,
+        120,
+        0,
+      ],
+      ['слепое зрение 3 м, истинное зрение 1,5 метра', 10, 5, 0],
+      ['слепое зрение 30', 30, 0, 0],
       // Чувство без числа не забирает дальность соседнего
-      ['слепое зрение, тёмное зрение 60 фт.', 0, 0],
-      ['тёмное зрение 60 фт., чувство вибрации 60 фт.', 0, 0],
-      ['слепое зрение 5 клеток', 0, 0],
-      ['слепое зрение', 0, 0],
-      ['', 0, 0],
+      ['слепое зрение, тёмное зрение 60 фт.', 0, 0, 0],
+      ['тёмное зрение 60 фт., чувство вибрации 60 фт.', 0, 0, 60],
+      ['Tremorsense 30 ft.', 0, 0, 30],
+      ['слепое зрение 5 клеток', 0, 0, 0],
+      ['слепое зрение', 0, 0, 0],
+      ['', 0, 0, 0],
     ];
 
-    for (const [text, blindsight, truesight] of cases) {
+    for (const [text, blindsight, truesight, tremorsense] of cases) {
       assert.deepEqual(
-        engine.parseSightSenses(text),
-        { blindsight, truesight },
+        engine.parseSenseText(text),
+        { blindsight, truesight, tremorsense },
         text,
       );
     }
@@ -286,10 +296,11 @@ describe('слепое и истинное зрение: откуда берёт
 
       assert.equal(bat.system.senses, '');
 
-      assert.deepEqual(
-        engine.resolveSightSenses(bat, engine.resolveActorStats(bat).senses),
-        { blindsight: 0, truesight: 0 },
-      );
+      assert.deepEqual(engine.readOwnSenses(bat), {
+        blindsight: 0,
+        truesight: 0,
+        tremorsense: 0,
+      });
     }
 
     const owl = createCreature();
@@ -350,7 +361,7 @@ describe('зрение существа', () => {
 
     assert.deepEqual(
       engine.resolveSightAbility(scout),
-      abilityOf({ range: 120, darkvision: DARKVISION_FEET }),
+      abilityOf({ darkvision: DARKVISION_FEET }),
     );
   });
 
@@ -395,16 +406,16 @@ describe('зрение существа', () => {
       darkvision: DARKVISION_FEET,
     });
 
-    // Клетка 1,5 м — клетка правил: 120/60 фт — ровно 24/12 клеток
+    // Клетка 1,5 м — клетка правил: 60 фт — ровно 12 клеток
     assert.deepEqual(
       engine.resolveSightAbility(scout, METER_GRID),
-      abilityOf({ range: 36, darkvision: 18 }),
+      abilityOf({ darkvision: 18 }),
     );
 
     // 2 м на клетку — точный пересчёт
     assert.deepEqual(
       engine.resolveSightAbility(scout, { ...METER_GRID, scale: 2 }),
-      abilityOf({ range: 36.576, darkvision: 18.288 }),
+      abilityOf({ darkvision: 18.288 }),
     );
 
     // Сетка в футах и сетка без единицы — футы, как раньше

@@ -13,7 +13,12 @@ import type {
   TokenDispositionSetting,
   TokenSettings,
 } from '@vtt/shared';
-import type { DnDSceneEntity, HpDisplayMode } from '@vtt/shared/system/dnd.js';
+import type {
+  DnDSceneEntity,
+  DnDSenseRanges,
+  HpDisplayMode,
+  SenseRanges,
+} from '@vtt/shared/system/dnd.js';
 
 import type { TokenVisionSettings } from '../ui/actor/tokenVision';
 
@@ -25,7 +30,12 @@ import {
   getServerBaseUrl,
   typedObjectEntries,
 } from '@vtt/shared';
-import { resolveCreatureTokenScale } from '@vtt/shared/system/dnd.js';
+import {
+  NO_SENSES,
+  OWN_SENSE_KINDS,
+  readOwnSenses,
+  resolveCreatureTokenScale,
+} from '@vtt/shared/system/dnd.js';
 
 import { TOKEN_IMAGE_ROTATION_DEFAULT } from '../ui/actor/constants';
 import { readTokenVision } from '../ui/actor/tokenVision';
@@ -170,13 +180,20 @@ export function resolveTokenAssetUrl(
 export interface UseTokenSettingsFormReturn {
   tokenSettings: Ref<TokenSettingsForm>;
   visionSettings: Ref<TokenVisionSettings>;
+  /** Свои дальности особых чувств — без черт и эффектов */
+  senseSettings: Ref<SenseRanges>;
   lightSettings: Ref<LightEmitter>;
-  /** Отличается ли форма от токена сущности мира */
+  /** Отличается ли форма от токена и своих чувств сущности мира */
   tokenFormChanged: ComputedRef<boolean>;
   /** Перечитать форму из сущности — при открытии окна */
   resetTokenForm: () => void;
   /** Токен для записи: сохранённый токен сущности поверх полями формы */
   buildTokenUpdate: () => TokenSettings;
+  /**
+   * Свои чувства для записи в `system`; `undefined` — их не меняли, и чувства
+   * существа остаются строкой статблока
+   */
+  buildSenseUpdate: () => DnDSenseRanges | undefined;
 }
 
 /**
@@ -198,10 +215,26 @@ export function useTokenSettingsForm(
 
   const visionSettings = ref<TokenVisionSettings>(readTokenVision(undefined));
 
+  const senseSettings = ref<SenseRanges>({ ...NO_SENSES });
+
   // Свет токена — тот же механизм, что у источников света
   const lightSettings = ref<LightEmitter>(
     createDefaultLightEmitter(measure.value.cell),
   );
+
+  const sensesChanged = computed(() => {
+    const current = entity();
+
+    if (!current) {
+      return false;
+    }
+
+    const saved = readOwnSenses(current);
+
+    return OWN_SENSE_KINDS.some(
+      (kind) => senseSettings.value[kind] !== saved[kind],
+    );
+  });
 
   const tokenFormChanged = computed(() => {
     const current = entity();
@@ -230,7 +263,7 @@ export function useTokenSettingsForm(
         current.token?.light ?? createDefaultLightEmitter(measure.value.cell),
       );
 
-    return tokenChanged || visionChanged || lightChanged;
+    return tokenChanged || visionChanged || lightChanged || sensesChanged.value;
   });
 
   function resetTokenForm(): void {
@@ -242,6 +275,7 @@ export function useTokenSettingsForm(
 
     tokenSettings.value = readTokenSettingsForm(current);
     visionSettings.value = readTokenVision(current.token);
+    senseSettings.value = { ...readOwnSenses(current) };
 
     lightSettings.value = current.token?.light
       ? { ...current.token.light }
@@ -263,12 +297,18 @@ export function useTokenSettingsForm(
     };
   }
 
+  function buildSenseUpdate(): DnDSenseRanges | undefined {
+    return sensesChanged.value ? { ...senseSettings.value } : undefined;
+  }
+
   return {
     tokenSettings,
     visionSettings,
+    senseSettings,
     lightSettings,
     tokenFormChanged,
     resetTokenForm,
     buildTokenUpdate,
+    buildSenseUpdate,
   };
 }

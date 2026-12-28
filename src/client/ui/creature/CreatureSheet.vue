@@ -67,11 +67,13 @@
     isProficiencyLevel,
     isSpell,
     listConditions,
+    listEntitySenses,
     mergeEntityDraft,
     normalizeCreature,
     PASSIVE_SKILL_BASE,
     resolveAbilityCheckRollMode,
     resolveCreatureHitPointsByRules,
+    SENSE_LABELS,
     SKILLS_LIST,
     syncCreatureSpellcastingUses,
     withExhaustionLevel,
@@ -1767,6 +1769,22 @@
   }
 
   /**
+   * Тёмное зрение и особые чувства — итогом вместе с эффектами: те же числа
+   * берёт правило «видит». Своё значение правят во вкладке «Зрение».
+   */
+  const senseRows = computed(() => {
+    const senses = resolvedStats.value?.senses;
+
+    return senses
+      ? listEntitySenses(senses).map(({ type, range }) => ({
+          type,
+          label: `${SENSE_LABELS[type]}:`,
+          range: formatRulesFeet(range, FEET_UNIT_LABEL),
+        }))
+      : [];
+  });
+
+  /**
    * Пассивная Внимательность: основа плюс значение навыка. Значение берётся
    * оттуда же, откуда его берёт строка списка навыков, — расходиться числа в
    * двух местах листа не должны.
@@ -2213,21 +2231,13 @@
             </div>
 
             <div
-              v-if="localCreature.token?.vision?.darkvision"
+              v-for="sense in senseRows"
+              :key="sense.type"
               class="flex items-center justify-between"
             >
-              <span class="text-dimmed">
-                {{ CREATURE_SHEET_LABELS.darkvisionPrefix }}
-              </span>
+              <span class="text-dimmed">{{ sense.label }}</span>
 
-              <span>
-                {{
-                  formatRulesFeet(
-                    localCreature.token.vision.darkvision,
-                    FEET_UNIT_LABEL,
-                  )
-                }}
-              </span>
+              <span>{{ sense.range }}</span>
             </div>
 
             <div class="flex items-center justify-between">

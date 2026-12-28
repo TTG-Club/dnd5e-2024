@@ -34,6 +34,7 @@
     SHEET_HEADER_CLASSES,
     SHEET_INLINE_EDITABLE_CLASS,
   } from '../actor/constants';
+  import EntityVisionBadge from '../actor/EntityVisionBadge.vue';
   import NameEditModal from '../actor/NameEditModal.vue';
   import {
     CREATURE_HEADER_LABELS,
@@ -267,6 +268,8 @@
           draggable="false"
           @error="handleImageError"
         />
+
+        <EntityVisionBadge :entity="creature" />
       </div>
 
       <!-- Основная информация -->

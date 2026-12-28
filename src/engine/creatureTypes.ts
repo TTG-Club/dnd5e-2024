@@ -27,6 +27,7 @@ import type {
   DnDCustomBonus,
   DnDProficiencySettings,
   DnDSavingThrowSettings,
+  DnDSenseRanges,
   DnDSkillSettings,
   DnDUnarmedStrikeSettings,
   MovementType,
@@ -493,8 +494,14 @@ export interface CreatureSystem {
 
   // ── Чувства и языки ─────────────────────────────────────────────────────
 
-  /** Чувства (текст, напр. "тёмное зрение 60 фт., пассивная внимательность 14") */
+  /**
+   * Чувства строкой статблока ("тёмное зрение 60 фт., пассивная внимательность
+   * 14"): так их отдаёт сайт. Пока своих дальностей нет, правила читают их
+   * отсюда (`readOwnSenses`)
+   */
   senses: string;
+  /** Свои дальности чувств, футы: вписаны в настройках существа */
+  senseRanges?: DnDSenseRanges;
   /** Языки (массив строк) */
   languages: string[];
   /**

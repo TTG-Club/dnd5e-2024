@@ -11,8 +11,9 @@
  *   никого;
  * - невидимого (флаг `vision.invisible`) видит только тот, кто видит сквозь
  *   невидимость (ниже);
- * - стена или закрытая дверь на линии взгляда, цель вне сектора обзора или
- *   дальше дальности зрения фишки — не видит;
+ * - стена или закрытая дверь на линии взгляда, цель вне сектора обзора — не
+ *   видит. Дальность обычного зрения фишки в правило не входит: это настройка
+ *   карты, а освещённую цель по правилам видно без предела;
  * - видимая часть цели в темноте — видит, только если до цели дотягивается
  *   тёмное зрение (своё, от эффекта, предмета или умения).
  *
@@ -34,9 +35,9 @@
  * магическую тьму, но не сквозь туман, а отличить одно от другого по области
  * нельзя — README, § «Чего не хватает для полноценного SDK», п. 1.
  *
- * Дальности особых чувств берёт сама система (`sightSenses.ts`). На туман и на
- * то, чья фишка нарисована у игрока, они не влияют: это решает ядро — п. 1
- * § «Чего не хватает для полноценного SDK».
+ * Дальности особых чувств берёт сама система (`baseSenses.ts` и эффекты). На
+ * туман и на то, чья фишка нарисована у игрока, они не влияют: это решает ядро —
+ * п. 1 § «Чего не хватает для полноценного SDK».
  *
  * Фактов может не быть: ядро их не передало, сущность без фишки на сцене, фишки на
  * разных сценах. Тогда ответ — «неизвестно» (`undefined`), и правило, которое
@@ -61,7 +62,7 @@ import { RULES_DISTANCE_UNIT, toSceneFeetLimit } from './attackUtils.js';
 import { resolveActorStats } from './effectPipeline.js';
 import { computeEntityVision } from './entityVision.js';
 import { buildSurroundingsCover, isBehindTotalCover } from './sceneCover.js';
-import { isWithinSense, resolveSightSenses } from './sightSenses.js';
+import { isWithinSense } from './sightSenses.js';
 import {
   isTokenVisionEnabled,
   VISION_BLINDED_FLAG,
@@ -82,8 +83,6 @@ const SEE_INVISIBLE_FLAG: EffectFlagKey = 'vision.seeInvisible';
 export interface SightAbility {
   /** Зрение есть: не выключено настройкой фишки и существо не ослеплено */
   enabled: boolean;
-  /** Дальность обычного зрения в единицах сцены; 0 — без ограничений */
-  range: number;
   /** Дальность тёмного зрения в единицах сцены; 0 — тёмного зрения нет */
   darkvision: number;
   /** Дальность слепого зрения в единицах сцены; 0 — слепого зрения нет */
@@ -117,17 +116,15 @@ export function resolveSightAbility(
 ): SightAbility {
   const byRules = computeEntityVision(viewer);
   const stats = resolveActorStats(viewer);
-  const senses = resolveSightSenses(viewer, stats.senses);
   const scene = gridSettings ?? RULES_DISTANCE_UNIT;
 
   const isEnabled = byRules.enabled ?? isTokenVisionEnabled(viewer.token);
 
   return {
     enabled: isEnabled && !stats.activeFlags.has(VISION_BLINDED_FLAG),
-    range: toSceneFeetLimit(byRules.rangeUnits, scene),
     darkvision: toSceneFeetLimit(byRules.darkvisionUnits, scene),
-    blindsight: toSceneFeetLimit(senses.blindsight, scene),
-    truesight: toSceneFeetLimit(senses.truesight, scene),
+    blindsight: toSceneFeetLimit(stats.senses.blindsight, scene),
+    truesight: toSceneFeetLimit(stats.senses.truesight, scene),
     seesInvisible: stats.activeFlags.has(SEE_INVISIBLE_FLAG),
   };
 }
@@ -186,10 +183,6 @@ export function canSeePair(pair: SightPair, ability: SightAbility): boolean {
   }
 
   if (!ability.enabled || !facts.lineOfSight || !facts.inVisionCone) {
-    return false;
-  }
-
-  if (ability.range > 0 && facts.distance > ability.range) {
     return false;
   }
 

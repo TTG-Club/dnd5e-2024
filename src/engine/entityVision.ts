@@ -60,6 +60,23 @@ export interface DndEntityVision {
   darkvisionUnits: number;
 }
 
+/**
+ * Смотрит ли фишка глазами: зрение включено в её настройках либо его включает
+ * тёмное зрение от эффекта — иначе сцена бы его не увидела, а человек не понял
+ * бы, почему. База при выключенном зрении — ноль, поэтому тёмное зрение такой
+ * фишки — только от правил.
+ *
+ * @param token - настройки фишки
+ * @param darkvision - итоговая дальность тёмного зрения, футы
+ * @returns `true`, если обычное зрение у фишки есть
+ */
+export function hasOrdinaryVision(
+  token: DnDSceneEntity['token'],
+  darkvision: number,
+): boolean {
+  return isTokenVisionEnabled(token) || darkvision > 0;
+}
+
 /** Кэш ответов по объекту сущности — см. описание модуля */
 const visionCache = new WeakMap<DnDSceneEntity, DndEntityVision>();
 
@@ -95,10 +112,8 @@ export function computeEntityVision(entity: DnDSceneEntity): DndEntityVision {
     };
   }
 
-  // Эффект дал тёмное зрение токену с выключенным зрением — зрение включается:
-  // иначе сцена его бы не увидела, а человек не понял бы, почему. База при
-  // выключенном зрении — ноль, поэтому тёмное зрение здесь — только от правил
-  const enablesVision = !isEnabled && darkvision > 0;
+  const enablesVision =
+    !isEnabled && hasOrdinaryVision(entity.token, darkvision);
 
   return {
     rangeUnits,
