@@ -14,12 +14,13 @@
 import type {
   DnDGameItem,
   DnDSceneEntity,
+  SightedAttackRoll,
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackChoiceView } from './attackKindChoice';
-import type { TargetedAttackRoll } from './attackRollMode';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
+import type { RollCommit } from './diceRollWindow';
 import type { BonusPartsRollContext } from './useBonusDamageParts';
 import type { RolledSpellDamagePart } from './useSpellResolution';
 
@@ -74,6 +75,7 @@ import {
 import { isEntityInCombat, resolveCombatRound } from './encounterTurn';
 import { refuseWhilePaused } from './pauseLock';
 import { buildRollBonusEvaluator } from './rollBonusEvaluator';
+import { runRollAction } from './serverRolls';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { openUnarmedManeuverWindow } from './unarmedManeuverRoll';
 import { resolveUnarmedStrikeChatIcon } from './unarmedStrikeIcon';
@@ -256,12 +258,17 @@ export function startWeaponAttack(
             return;
           }
 
-          // Боеприпас и действие хода тратятся, когда бросок пошёл, а не при
+          // Боеприпас и действие хода тратятся, когда кубики выпали, а не при
           // открытии окна. Окно могло простоять: бьющий стал недееспособным,
           // ход заняло другое действие, запас «Шквала» ушёл другим окном —
           // тогда отказ с причиной (ляжет и в само окно), и ничего не
           // тратится. Цена удара уже решена — перепроверяется она же
-          const commit = (): boolean => {
+          /**
+           * Можно ли ещё ударить.
+           *
+           * @returns `false`, если удара не будет: причина сказана
+           */
+          const checkStrike = (): boolean => {
             const current = port.readAttacker();
 
             const blocked = current
@@ -279,6 +286,11 @@ export function startWeaponAttack(
               return false;
             }
 
+            return true;
+          };
+
+          /** Удар состоялся: боеприпас и ход */
+          const spendStrike = (): void => {
             if (ammunitionId) {
               port.spendAmmunition(ammunitionId);
             }
@@ -288,8 +300,11 @@ export function startWeaponAttack(
             } else {
               recordEntityActionSpend(attacker.id, attackCost, true);
             }
+          };
 
-            return true;
+          const commit: RollCommit = {
+            check: checkStrike,
+            spend: spendStrike,
           };
 
           // Захват и толчок: броска атаки нет, цена хода та же, что у удара
@@ -302,9 +317,10 @@ export function startWeaponAttack(
               attackChoice,
               commit,
               // Эффект приёма ложится тем же разбором, что удар оружием
-              apply: (spell, dc) =>
+              apply: (spell, dc, targetId) =>
                 applyWeaponAttackParts(attacker.id, spell, [], dc, {
                   chatIcon: resolveWeaponChatIcon(weapon),
+                  targetId,
                 }),
             });
 
@@ -406,7 +422,7 @@ export function openWeaponAttackRoll(
   port: WeaponAttackPort,
   options: {
     isDisadvantage: boolean;
-    commit?: () => boolean;
+    commit?: RollCommit;
     damageOnly?: boolean;
     attackChoice?: AttackChoiceView;
     flurryStrike?: boolean;
@@ -441,7 +457,7 @@ export function openWeaponAttackRoll(
   // Цель сменили при открытом окне: режим считается по новой цели, и помеха
   // дистанции — тоже по ней. Атакующий перечитывается: окно живёт дольше
   // момента открытия
-  const resolveRollMode = (): TargetedAttackRoll => {
+  const resolveRollMode = (): SightedAttackRoll => {
     const current = port.readAttacker() ?? attacker;
     const { targetTokenId } = useTargetStore();
 
@@ -576,10 +592,12 @@ export function openWeaponAttackRoll(
       onRollParts: (
         parts: RolledSpellDamagePart[],
         attack?: AttackRollSnapshot,
+        targetId?: string | null,
       ) => {
         applyWeaponAttackParts(attacker.id, weaponSpell, parts, weaponSaveDC, {
           attack,
           chatIcon,
+          targetId,
         });
 
         // Урон удара брошен — после попадания можно наложить заклинание
@@ -618,15 +636,21 @@ export function openWeaponAttackRoll(
  *   эффектами, которые бросок израсходовал
  * @param options.chatIcon - значок шапки отдельной карточки итога
  *   ({@link resolveWeaponChatIcon}); нет — шапка без значка
+ * @param options.targetId - цель, по которой бросало окно; `null` — цели не
+ *   было
  */
 export function applyWeaponAttackParts(
   attackerId: string,
   pseudoSpell: Spell,
   parts: RolledSpellDamagePart[],
   spellSaveDC: number,
-  options: { attack?: AttackRollSnapshot; chatIcon?: string } = {},
+  options: {
+    attack?: AttackRollSnapshot;
+    chatIcon?: string;
+    targetId?: string | null;
+  } = {},
 ): void {
-  const { attack, chatIcon } = options;
+  const { attack, chatIcon, targetId } = options;
 
   const socket = useChatStore().getSocket();
   const actors = listAttackResolutionEntities(attack);
@@ -635,18 +659,22 @@ export function applyWeaponAttackParts(
     return;
   }
 
-  void useSpellResolution().resolveSpellDamageWithParts(
-    {
-      spell: pseudoSpell,
-      damageTotal: 0,
-      spellSaveDC,
-      actors,
-      socket,
-      casterId: attackerId,
-      attack,
-      ...(chatIcon ? { chatIcon } : {}),
-    },
-    parts,
-    { scene: useWorldStore().currentScene },
+  // Видимость разбор запоминает сам, на входе: окно ещё держит её на месте
+  runRollAction(
+    useSpellResolution().resolveSpellDamageWithParts(
+      {
+        spell: pseudoSpell,
+        damageTotal: 0,
+        spellSaveDC,
+        actors,
+        socket,
+        casterId: attackerId,
+        attack,
+        targetId,
+        ...(chatIcon ? { chatIcon } : {}),
+      },
+      parts,
+      { scene: useWorldStore().currentScene },
+    ),
   );
 }

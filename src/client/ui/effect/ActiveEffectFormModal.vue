@@ -25,7 +25,6 @@
 
   import { computed, ref, shallowRef, watch } from 'vue';
 
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { generateId } from '@vtt/shared';
   import {
     clearInertEffectFields,
@@ -45,6 +44,7 @@
     ACTIVE_EFFECT_DEFAULTS,
     MODAL_BUTTON_LABELS,
   } from '../actor/constants';
+  import { DetailWindow } from '../detail';
   import { ENTITY_SETTINGS_COLUMN_CLASS } from '../entity-settings';
   import SystemTabs from '../tabs/SystemTabs.vue';
   import {
@@ -84,10 +84,7 @@
     EffectTriggersStep,
     EffectTriggerStep,
   } from './form';
-  import {
-    ACTIVE_EFFECT_FORM_MODAL_UI,
-    EFFECT_FORM_TABS_UI,
-  } from './form/effectFormUi';
+  import { EFFECT_FORM_TABS_UI } from './form/effectFormUi';
 
   /** Вкладка окна: имя слота с содержимым и отметки рядом с подписью */
   interface EffectFormTabItem extends TabsItem {
@@ -371,33 +368,35 @@
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     v-model:open="isOpen"
-    :draggable="true"
-    :resizable="true"
-    :blocking="false"
+    :kind-label="title"
+    :title="draft.name"
     :initial-width="ACTIVE_EFFECT_FORM_MODAL_SIZE.width"
     :initial-height="ACTIVE_EFFECT_FORM_MODAL_SIZE.height"
     :min-width="ACTIVE_EFFECT_FORM_MODAL_SIZE.minWidth"
     :min-height="ACTIVE_EFFECT_FORM_MODAL_SIZE.minHeight"
     :z-index="props.zIndex"
-    :title="title"
     :saved-position="savedPosition"
     :saved-size="savedSize"
-    :ui="ACTIVE_EFFECT_FORM_MODAL_UI"
+    persist-key="ActiveEffectFormModal"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #body>
+    <!-- Название и значок эффекта правятся прямо в шапке окна -->
+    <template #heading>
+      <EffectFormHeader
+        :key="formKey"
+        v-model:effect="draft"
+        :scenario="scenario"
+        :show-status-toggle="layout.showStatusToggle"
+      />
+    </template>
+
+    <template #default>
       <div
         :key="formKey"
         :class="ENTITY_SETTINGS_COLUMN_CLASS"
       >
-        <EffectFormHeader
-          v-model:effect="draft"
-          :scenario="scenario"
-          :show-status-toggle="layout.showStatusToggle"
-        />
-
         <!-- Главные выборы стоят над вкладками: от них зависит, какие
              вкладки есть, и менять их приходится, глядя на остальное окно -->
         <EffectDeliveryChoice
@@ -561,5 +560,5 @@
         />
       </div>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 </template>

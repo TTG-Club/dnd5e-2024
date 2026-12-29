@@ -12,21 +12,17 @@
   import {
     CREATURE_CATEGORIES,
     DEFAULT_ACTOR_CREATURE_TYPE,
-    FEET_UNIT_LABEL,
     isCreatureCategory,
     isDndActor,
-    isTokenVisionEnabled,
     readSneakAttackAutoAdd,
-    resolveTokenDarkvision,
     TOKEN_SCALE_TO_CREATURE_SIZE,
   } from '@vtt/shared/system/dnd.js';
 
   import { saveEntityFields } from '../../composables/useEntityDraftWrite';
   import { useEntityOwnershipSettings } from '../../composables/useEntityOwnershipSettings';
   import { useEntitySettingsAccess } from '../../composables/useEntitySettingsAccess';
-  import { useResolvedStats } from '../../composables/useResolvedStats';
   import { useTokenSettingsForm } from '../../composables/useTokenSettingsForm';
-  import { useWorldDistance } from '../../composables/worldDistance';
+  import { useVisionSummaries } from '../../composables/useVisionSummaries';
   import {
     ENTITY_OWNERSHIP_CONFLICT_TOAST,
     ENTITY_OWNERSHIP_LABELS,
@@ -113,8 +109,6 @@
     },
   });
 
-  const { formatRulesFeet } = useWorldDistance();
-
   /** Путь к папке актера в проводнике файлов (data/actors/<id>) */
   const actorFolderPath = computed(() => {
     const actorId = props.actorId || props.actorData?.id;
@@ -139,43 +133,22 @@
     set: (value) => emit('update:open', value),
   });
 
-  const { resolvedStats } = useResolvedStats(actor);
-
   const {
     tokenSettings,
     visionSettings,
+    senseSettings,
     lightSettings,
     tokenFormChanged,
     resetTokenForm,
     buildTokenUpdate,
+    buildSenseUpdate,
   } = useTokenSettingsForm(() => actor.value);
 
-  /**
-   * Итог тёмного зрения на сцене, если его меняют эффекты, предметы и умения:
-   * поле настроек — только база токена, а сцена видит итог (хук системы
-   * `resolveEntityVision`). Без подсказки кольцо тёмного зрения выглядело бы
-   * так, будто ничего не дало.
-   */
-  const sceneDarkvisionHint = computed(() => {
-    const resolved = resolvedStats.value?.senses.darkvision;
-
-    if (!actor.value || resolved === undefined) {
-      return undefined;
-    }
-
-    const { token } = actor.value;
-
-    if (resolved === resolveTokenDarkvision(token)) {
-      return undefined;
-    }
-
-    const enables =
-      !isTokenVisionEnabled(token) && resolved > 0
-        ? TOKEN_SETTINGS_LABELS.darkvisionSceneEnables
-        : '';
-
-    return `${TOKEN_SETTINGS_LABELS.darkvisionScenePrefix}${formatRulesFeet(resolved, FEET_UNIT_LABEL)}${enables}`;
-  });
+  const visionSummaries = useVisionSummaries(
+    () => actor.value,
+    visionSettings,
+    senseSettings,
+  );
 
   watch(
     () => actor.value,
@@ -326,6 +299,7 @@
           TOKEN_SCALE_TO_CREATURE_SIZE[tokenSettings.value.scale]
           ?? actor.value.system.size,
         creatureType: ownCreatureType,
+        senseRanges: buildSenseUpdate() ?? actor.value.system.senseRanges,
       };
 
       const updates: Partial<DnDActor> = {
@@ -538,17 +512,10 @@
           <template #vision>
             <TokenVisionTab
               v-model="visionSettings"
+              v-model:senses="senseSettings"
               :disabled="isReadOnly"
-            >
-              <template
-                v-if="sceneDarkvisionHint"
-                #darkvision-note
-              >
-                <p class="px-4 py-2.5 text-xs text-primary">
-                  {{ sceneDarkvisionHint }}
-                </p>
-              </template>
-            </TokenVisionTab>
+              :summaries="visionSummaries"
+            />
           </template>
 
           <template #light>

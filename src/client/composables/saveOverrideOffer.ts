@@ -11,9 +11,11 @@
  *   уходит ведущему каналом запросов; ресурс списывает сам ведущий, и «да»
  *   засчитывается, только если ответил ведущий.
  *
- * Бросок в чате остаётся «провалом», следом идёт строка о замене.
+ * Бросок в чате остаётся «провалом», следом идёт строка о замене — с
+ * видимостью каста: у скрытого её видят только мастера и автор.
  */
 
+import type { ChatSendOptions } from '@vtt/shared';
 import type {
   AbilityType,
   AvailableSaveOverride,
@@ -48,11 +50,12 @@ import { EFFECT_QUESTION_PROMPT_MODAL } from '../ui/effect/constants';
 import { changeEntityCombatState } from './entityCombatWrite';
 import { changeEntitySheet } from './entitySheetWrite';
 import { controlsEntityAsUser, isGameMasterUser } from './gmApprovalRequest';
+import { buildTextVisibilityOptions } from './rollVisibility';
 
 /** Кто бросал и что — то, что нужно вопросу */
 export type SaveOverrideTarget = Pick<
   SavingThrowTarget,
-  'entity' | 'ability' | 'sourceEntityId' | 'sourceName'
+  'entity' | 'ability' | 'sourceEntityId' | 'sourceName' | 'visibility'
 >;
 
 /**
@@ -123,10 +126,12 @@ function askLocally(
  *
  * @param entity - носитель
  * @param available - чем платить и сколько осталось
+ * @param chatOptions - кому видна строка; пусто — всем
  */
 export function spendEntitySaveOverride(
   entity: DnDSceneEntity,
   available: AvailableSaveOverride,
+  chatOptions: Pick<ChatSendOptions, 'gmOnly'> = {},
 ): void {
   const chatStore = useChatStore();
 
@@ -155,7 +160,22 @@ export function spendEntitySaveOverride(
       available.remaining - 1,
     ),
     'text',
+    undefined,
+    undefined,
+    chatOptions,
   );
+}
+
+/**
+ * Кому видна строка о замене провала: тем же, кому виден сам каст.
+ *
+ * @param target - кто бросал и что
+ * @returns параметры отправки строки
+ */
+function readOverrideChatOptions(
+  target: SaveOverrideTarget,
+): Pick<ChatSendOptions, 'gmOnly'> {
+  return target.visibility ? buildTextVisibilityOptions(target.visibility) : {};
 }
 
 /**
@@ -177,6 +197,7 @@ async function askGameMaster(target: SaveOverrideTarget): Promise<boolean> {
       kind: SAVE_OVERRIDE_REQUEST_KIND,
       ability,
       ...(sourceName ? { sourceName } : {}),
+      ...(readOverrideChatOptions(target).gmOnly ? { hidden: true } : {}),
     },
   });
 
@@ -273,7 +294,7 @@ export async function offerSaveOverride(
       return result;
     }
 
-    spendEntitySaveOverride(entity, available);
+    spendEntitySaveOverride(entity, available, readOverrideChatOptions(target));
 
     return { ...result, passed: true };
   }

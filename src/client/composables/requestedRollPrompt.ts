@@ -54,10 +54,12 @@ import {
 } from './actionRechargeRoll';
 import { postRequestAnswerToChat } from './requestAnswerChat';
 import { openRequestedCheckModal } from './requestedCheckRoll';
+import { offerRollRepeat } from './rollRepeatOffer';
 import {
   answerWithSaveOverride,
   spendEntitySaveOverride,
 } from './saveOverrideOffer';
+import { runRollAction } from './serverRolls';
 import { useSpellSavingThrows } from './useSpellSavingThrows';
 import { useWorldEntities } from './useWorldEntities';
 
@@ -441,6 +443,7 @@ export function promptRequestedRoll(
     sourceCreatureType: payload.sourceCreatureType,
     sourceSpellSchool: payload.sourceSpellSchool,
     sourceDamageTypes: payload.sourceDamageTypes,
+    cover: payload.cover,
   };
 
   // Прямой запрос — окно броска сразу и карточка центра запросов на случай,
@@ -458,13 +461,19 @@ export function promptRequestedRoll(
   // Запрос без управляющих в сети получают все ведущие: ответил один — у
   // остальных вопрос закрывается, ресурс не тратится
   if (resolveAutoSaves(entity)) {
-    answerWithSaveOverride(
-      target,
-      rollSavingThrow(target),
-      (final) => {
-        reply.answer(final);
+    answerWithRolledSave(
+      () => rollSavingThrow(target),
+      reply,
+      (result) => {
+        answerWithSaveOverride(
+          target,
+          result,
+          (final) => {
+            reply.answer(final);
+          },
+          reply.onCancelled,
+        );
       },
-      reply.onCancelled,
     );
 
     return true;
@@ -645,6 +654,37 @@ function listBatchSaveCards(batchKey: string): PendingSaveCard[] {
 }
 
 /**
+ * Отвечает инициатору итогом автоматического спасброска. Инициатор за своё
+ * действие уже заплатил, поэтому после отказа сервера бросок можно повторить с
+ * плашки стола. Отказались повторять — уходит отказ: без ответа действие
+ * инициатора ждало бы до конца срока. Запрос сняли — плашка уходит сама.
+ *
+ * @param roll - бросок на сервере
+ * @param reply - ответ инициатору
+ * @param onRolled - что сделать с итогом
+ */
+function answerWithRolledSave(
+  roll: () => Promise<SavingThrowResult>,
+  reply: RequestedRollReply,
+  onRolled: (result: SavingThrowResult) => void,
+): void {
+  const cancelled = new AbortController();
+
+  reply.onCancelled(() => cancelled.abort());
+
+  runRollAction(
+    offerRollRepeat(roll, { signal: cancelled.signal }).then(
+      onRolled,
+      (error: unknown) => {
+        reply.answer(SAVING_THROW_DECLINED_ANSWER);
+
+        throw error;
+      },
+    ),
+  );
+}
+
+/**
  * Бросает автоматически за все цели ОДНОГО действия, что ещё ждут решения
  * на карточках. Запросы других инициаторов и других действий не трогаются.
  *
@@ -655,7 +695,14 @@ function rollAllPendingSaves(batchKey: string): void {
 
   for (const entry of listBatchSaveCards(batchKey)) {
     closeSaveWindow(entry.request.requestId);
-    entry.settle(() => answerSaveCard(entry, rollSavingThrow(entry.target)));
+
+    entry.settle(() => {
+      answerWithRolledSave(
+        () => rollSavingThrow(entry.target),
+        entry.reply,
+        (result) => answerSaveCard(entry, result),
+      );
+    });
   }
 }
 
@@ -1006,7 +1053,11 @@ function promptSaveOverride(
     onAction: (optionId) => {
       settle(() => {
         if (optionId === SAVE_OVERRIDE_ACCEPT) {
-          spendEntitySaveOverride(entity, available);
+          spendEntitySaveOverride(
+            entity,
+            available,
+            payload.hidden ? { gmOnly: true } : {},
+          );
         }
 
         reply.answer({ optionId });

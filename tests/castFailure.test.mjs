@@ -19,20 +19,33 @@ const helperPath = 'src/client/composables/castFailure.ts';
  */
 async function loadCastFailure({ roll = 100, save = { passed: true } } = {}) {
   const messages = [];
+  const marks = [];
   const payments = [];
   const saves = [];
 
   const ports = {
     CANTRIP_SPELL_LEVEL: engine.CANTRIP_SPELL_LEVEL,
     formatCastFailureMessage: engine.formatCastFailureMessage,
+    formatCastChancePassedMessage: engine.formatCastChancePassedMessage,
     resolvePublicEntityName: (entity) => entity.name,
     listCastFailureChecks: engine.listCastFailureChecks,
     resolveLostCastSlotLevel: engine.resolveLostCastSlotLevel,
     SOURCE_SAVE_DC: engine.SOURCE_SAVE_DC,
-    rollCastFailChance: (chance) => ({ roll, failed: roll <= chance }),
+    rollCastFailChance: engine.rollCastFailChance,
+    CAST_CHANCE_KEY: 'chance',
+    rollDiceOnce: (_key, start) => start(),
+    rollPercentOnServer: () =>
+      Promise.resolve({
+        total: roll,
+        random: () => (roll - 0.5) / 100,
+        serverRollIds: ['chance'],
+      }),
     listAmbientEffects: () => [],
     useChatStore: () => ({
-      sendMessage: (text) => messages.push(text),
+      sendMessage: (text, _type, _rollData, _cardData, options) => {
+        messages.push(text);
+        marks.push(options?.serverRollIds ?? []);
+      },
     }),
     runWithEffectPay: (request) => payments.push(request),
     useSpellSavingThrows: () => ({
@@ -62,7 +75,7 @@ async function loadCastFailure({ roll = 100, save = { passed: true } } = {}) {
     ports,
   );
 
-  return { runWithCastFailure, messages, payments, saves };
+  return { runWithCastFailure, messages, marks, payments, saves };
 }
 
 /**
@@ -153,6 +166,7 @@ it('шанс провала: неудача — строка в чат и яче
 
   assert.equal(proceeded, false);
   assert.match(failed.messages[0], /не удалось — Замедление \(к100: 10/);
+  assert.deepEqual([...failed.marks[0]], ['chance'], 'карточка несёт бросок');
 
   // Объект собран в чужой области (вынутый обработчик) — сверяем по полям
   assert.equal(failed.payments[0].pay.length, 1);
@@ -182,7 +196,11 @@ it('шанс провала: неудача — строка в чат и яче
 
   await settled();
   assert.equal(proceeded, true);
-  assert.deepEqual(lucky.messages, []);
+
+  // Удачный бросок тоже виден: иначе мастер прочёл бы «бросок без карточки»
+  assert.equal(lucky.messages.length, 1);
+  assert.match(lucky.messages[0], /получилось — Замедление \(к100: 26/);
+  assert.deepEqual([...lucky.marks[0]], ['chance']);
 });
 
 it('спасбросок при попытке каста: провал — действие потрачено, ячейка цела', async () => {

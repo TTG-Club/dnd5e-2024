@@ -3,6 +3,7 @@
   import type {
     AbilityType,
     AttackRollMode,
+    CreatureMythic,
     DnDCreature,
     DnDCustomBonusContext,
     DnDSavingThrowSettings,
@@ -48,6 +49,7 @@
     DEFAULT_CREATURE,
     DEFAULT_PROFICIENCY_BONUS,
     ensureCreatureSpellsInBlocks,
+    formatSavingThrowName,
     formatVisionRange,
     getActorAbilityModifiers,
     getCreatureHitDiceBonusContext,
@@ -55,6 +57,7 @@
     getCustomBonusesValue,
     getCustomSkillValue,
     getEntityExhaustionLevel,
+    getLanguageLabel,
     getProficiencyContribution,
     getSkillCheckBonusKeys,
     getSkillSetting,
@@ -65,11 +68,13 @@
     isProficiencyLevel,
     isSpell,
     listConditions,
+    listEntitySenses,
     mergeEntityDraft,
     normalizeCreature,
     PASSIVE_SKILL_BASE,
     resolveAbilityCheckRollMode,
     resolveCreatureHitPointsByRules,
+    SENSE_LABELS,
     SKILLS_LIST,
     syncCreatureSpellcastingUses,
     withExhaustionLevel,
@@ -78,6 +83,7 @@
   import { runRestWithTriggers } from '../../composables/restTriggerPrompt';
   import { confirmRestWithGm } from '../../composables/restWorldTime';
   import { buildRollBonusEvaluator } from '../../composables/rollBonusEvaluator';
+  import { runRollAction } from '../../composables/serverRolls';
   import {
     refuseWhileSheetEditing,
     useSheetEditLock,
@@ -1323,6 +1329,20 @@
     });
   }
 
+  function handleLegendaryDescriptionUpdate(description: string): void {
+    if (!localCreature.value) {
+      return;
+    }
+
+    handleSystemUpdate({
+      legendary: { ...localCreature.value.system.legendary, description },
+    });
+  }
+
+  function handleMythicUpdate(mythic: CreatureMythic): void {
+    handleSystemUpdate({ mythic });
+  }
+
   function handleActionsUpdate(
     actions: DnDCreature['system']['actions'],
   ): void {
@@ -1375,14 +1395,19 @@
    * владельца, затем сохраняет.
    * @param restType - тип отдыха
    * @param triggerOptions - ответы владельца и сбор сводки срабатываний
+   * @returns `true`, если отдых записан
    */
   function finishRest(
     restType: RestType,
     triggerOptions: RestTriggerOptions,
-  ): void {
-    // Лист перечитывается: пока владелец отвечал на вопросы, он мог измениться
-    if (!localCreature.value) {
-      return;
+  ): boolean {
+    // Лист перечитывается: пока владелец отвечал на вопросы, он мог измениться —
+    // или уйти в правку, где отдых не сохранился бы
+    if (
+      !localCreature.value
+      || refuseWhileSheetEditing(localCreature.value.id)
+    ) {
+      return false;
     }
 
     handleCreatureUpdate(
@@ -1397,6 +1422,8 @@
           : CREATURE_SHEET_LABELS.shortRestDone,
       color: 'success',
     });
+
+    return true;
   }
 
   /**
@@ -1430,11 +1457,10 @@
       return;
     }
 
-    void runRestWithTriggers(
-      localCreature.value,
-      restType,
-      {},
-      (triggerOptions) => finishRest(restType, triggerOptions),
+    runRollAction(
+      runRestWithTriggers(localCreature.value, restType, {}, (triggerOptions) =>
+        finishRest(restType, triggerOptions),
+      ),
     );
   }
 
@@ -1758,6 +1784,22 @@
   }
 
   /**
+   * Тёмное зрение и особые чувства — итогом вместе с эффектами: те же числа
+   * берёт правило «видит». Своё значение правят во вкладке «Зрение».
+   */
+  const senseRows = computed(() => {
+    const senses = resolvedStats.value?.senses;
+
+    return senses
+      ? listEntitySenses(senses).map(({ type, range }) => ({
+          type,
+          label: `${SENSE_LABELS[type]}:`,
+          range: formatRulesFeet(range, FEET_UNIT_LABEL),
+        }))
+      : [];
+  });
+
+  /**
    * Пассивная Внимательность: основа плюс значение навыка. Значение берётся
    * оттуда же, откуда его берёт строка списка навыков, — расходиться числа в
    * двух местах листа не должны.
@@ -1817,7 +1859,7 @@
         `save.${ability.key}`,
       ),
       title: `${SAVING_THROW_ROLL_LABELS.titlePrefix}${ability.label}`,
-      rollLabel: `${SAVING_THROW_ROLL_LABELS.rollPrefix}${ability.label}`,
+      rollLabel: formatSavingThrowName(ability.key),
       rollButtonText: SAVING_THROW_ROLL_LABELS.button,
     });
   }
@@ -2204,21 +2246,13 @@
             </div>
 
             <div
-              v-if="localCreature.token?.vision?.darkvision"
+              v-for="sense in senseRows"
+              :key="sense.type"
               class="flex items-center justify-between"
             >
-              <span class="text-dimmed">
-                {{ CREATURE_SHEET_LABELS.darkvisionPrefix }}
-              </span>
+              <span class="text-dimmed">{{ sense.label }}</span>
 
-              <span>
-                {{
-                  formatRulesFeet(
-                    localCreature.token.vision.darkvision,
-                    FEET_UNIT_LABEL,
-                  )
-                }}
-              </span>
+              <span>{{ sense.range }}</span>
             </div>
 
             <div class="flex items-center justify-between">
@@ -2254,7 +2288,7 @@
             <UBadge
               v-for="language in localCreature.system.languages"
               :key="language"
-              :label="language"
+              :label="getLanguageLabel(language)"
               color="neutral"
               variant="subtle"
               :ui="{
@@ -2457,6 +2491,10 @@
                     @update:reactions="handleReactionsUpdate"
                     @update:legendary-actions="handleLegendaryActionsUpdate"
                     @update:legendary-count="handleLegendaryCountUpdate"
+                    @update:legendary-description="
+                      handleLegendaryDescriptionUpdate
+                    "
+                    @update:mythic="handleMythicUpdate"
                   />
 
                   <!-- Инвентарь -->

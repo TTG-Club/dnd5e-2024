@@ -67,6 +67,7 @@ import {
   pickSneakAttackOptions,
   readSneakAttackAutoAdd,
   resolveBonusDamageParts,
+  resolveCreatureAreaRange,
   resolveCreatureDamageParts,
   resolveCreatureSpellDamageParts,
   resolveCunningStrikeLimit,
@@ -1117,6 +1118,9 @@ export function useBonusDamageParts() {
       saveType: action.saveType ?? 'none',
       saveEffect: action.saveEffect,
       areaOfEffect: action.areaOfEffect,
+      // Область в точке на расстоянии задевает и само существо, если оно в ней
+      // стоит, — это видно по дальности (`areaOriginatesFromCaster`)
+      ...(action.areaOfEffect ? resolveCreatureAreaRange(action) : {}),
       // Автопопадание — тот же флаг, что у заклинания: разбор целей читает
       // его одним правилом для обоих
       autoHit: action.autoHit,

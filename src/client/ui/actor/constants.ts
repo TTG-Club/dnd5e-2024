@@ -21,10 +21,13 @@ import type {
   DnDCustomBonusSourceKind,
   GmApprovalVerdict,
   HitDie,
+  InventoryGroup,
+  InventorySortMode,
   PersonalityTextFieldKey,
   ProficiencyLevel,
   RestType,
   SkillInfluenceTone,
+  SpellAreaShape,
   SpellCastingTimeUnit,
   SpellCastRollKind,
   SpellComponentKey,
@@ -33,12 +36,15 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { SheetColumnsConfig } from '../../composables/useSheetColumnWidths';
+import type { CoverChoice } from './diceRollTypes';
 
 import {
   CASTING_TIME_LABELS,
   COMPENDIUM_CLASS_KIND,
   COMPENDIUM_SPELL_KIND,
   COUNTER_RECOVERY_CHOICE_NONE,
+  COVER_BONUS,
+  COVER_DEGREE_LABELS,
   CUSTOM_SKILLS_MAX,
   DEATH_SAVE_DC,
   DEATH_SAVE_DOUBLE_FAILURE_ROLL,
@@ -503,9 +509,6 @@ export const ABILITY_LABEL_GEAR_SPACE = 18;
  */
 export const DICE_ROLL_DEFAULT_BUTTON = 'Бросить';
 
-/** Формула одной кости для переброса: дальше идёт грань («1d6») */
-export const SINGLE_DIE_PREFIX = '1d';
-
 /** Надпись на кнопке броска урона — она одна у заклинаний и действий */
 export const SPELL_DAMAGE_ROLL_BUTTON = 'Бросить урон';
 
@@ -898,7 +901,7 @@ export const FORM_FIELD_LABELS = {
   /** Способ доставки: рукопашная, дальнобойная, на себя */
   attackType: 'Тип атаки',
   /** Сложность спасброска числом */
-  saveDc: 'Сложность (DC)',
+  saveDc: 'Сложность (Сл)',
   /** Единицы измерения там, где на полную подпись места нет */
   unitShort: 'Ед.',
   /** Количество там, где на полную подпись места нет */
@@ -1070,6 +1073,19 @@ export const AREA_FIELD_LABELS = {
   height: 'Высота',
   resizable: 'Размер можно менять при размещении',
 } as const;
+
+/** Что значит нулевая высота области — у любой формы, где высота есть */
+const AREA_ZERO_HEIGHT_HINT = '0 — только по земле';
+
+/** Высота формы, у которой она не следует из размера: пустая — неизвестна */
+const AREA_OPEN_HEIGHT_HINT = `пусто — зона на карте займёт весь этаж, ${AREA_ZERO_HEIGHT_HINT}`;
+
+/** Что значат пустая и нулевая высота области — подсказка под полями размера */
+export const AREA_HEIGHT_HINTS: Partial<Record<SpellAreaShape, string>> = {
+  cylinder: `Высота: ${AREA_OPEN_HEIGHT_HINT}`,
+  ray: `Высота стены: ${AREA_OPEN_HEIGHT_HINT}`,
+  rect: `Высота: пусто — по стороне куба, ${AREA_ZERO_HEIGHT_HINT}`,
+};
 
 /**
  * Подписи окна несохранённых правок. Окно одно и то же у листа персонажа,
@@ -1284,6 +1300,8 @@ export const SAVING_THROW_ROLL_LABELS = {
    * склонять имена персонажей неоткуда.
    */
   takeoverPrefix: 'За игрока: ',
+  /** Перед пометкой об укрытии: «Ловкости — Арт · Укрытие: наполовину (+2)» */
+  coverSeparator: ' · ',
   /** Хвост подписи броска в чате при успехе */
   successSuffix: ' ✓ Успех',
   /** Хвост подписи броска в чате при провале */
@@ -1428,6 +1446,9 @@ export const SHEET_FILTER_LABELS: Record<
   empty: 'Под отбор ничего не подошло',
 };
 
+/** Значок кнопки, раскрывающей меню в ряду отбора */
+export const SHEET_FILTER_MENU_ICON = 'tabler:filter';
+
 /** Подписи чипов отбора на вкладке заклинаний */
 export const SPELL_FILTER_LABELS: Record<
   | 'prepared'
@@ -1457,14 +1478,12 @@ export const SPELL_FILTER_LABELS: Record<
 };
 
 /**
- * Значки меню отбора на вкладке заклинаний: сам чип, раскрывающий меню, и его
- * категории.
+ * Значки категорий в меню отбора на вкладке заклинаний.
  */
 export const SPELL_FILTER_MENU_ICONS: Record<
-  'menu' | 'castingTime' | 'damageType' | 'components' | 'properties',
+  'castingTime' | 'damageType' | 'components' | 'properties',
   string
 > = {
-  menu: 'tabler:filter',
   castingTime: 'tabler:clock',
   damageType: 'tabler:flame',
   components: 'tabler:components',
@@ -2151,6 +2170,10 @@ export const SPELL_FORM_LABELS = {
     'Полезно, если область заклинания может охватывать разную площадь '
     + '(например, облако)',
   autoHit: 'Автопопадание',
+  ignoresCover: 'Игнорирует укрытие цели',
+  ignoresCoverHint:
+    'Укрытие наполовину и на три четверти не прибавляет цели ни к спасброску, '
+    + 'ни к КД (Священное пламя). Полное укрытие действует',
   /**
    * Заголовок секции способа применения. НЕ переиспользует
    * `FORM_FIELD_LABELS.attackType` («Тип атаки» — общий с оружием и
@@ -2773,24 +2796,20 @@ export const TOKEN_SETTINGS_LABELS = {
   visionEnabledHint: 'Токен будет ограничен зрением',
   vision: 'Зрение',
   visionRangeHint:
-    'Как далеко токен видит днём (0 — без предела). При глобальном освещении '
-    + 'сцены не действует: днём видно всё до стен',
+    'Как далеко токен видит на карте (0 — без предела). При глобальном '
+    + 'освещении сцены не действует: днём видно всё до стен. На броски атаки не '
+    + 'влияет: освещённую цель по правилам видно на любом расстоянии',
   visionAngle: 'Угол обзора',
   visionAngleFull: 'Круговой',
   visionAngleHint:
     'Сектор, который токен видит перед собой. 360° — круговое зрение. Сектор '
     + 'смотрит туда же, куда стрелка направления токена на сцене.',
-  darkvision: 'Тёмное зрение',
   darkvisionRangeHint:
     'Как далеко токен видит в темноте (эльфы, дварфы). Без тёмного зрения '
     + 'ночью видны только освещённые области',
-  /**
-   * Итог тёмного зрения на сцене, когда его меняют эффекты: поле выше — база
-   * токена, а сцена видит базу вместе с эффектами, предметами и умениями
-   */
-  darkvisionScenePrefix: 'На сцене с эффектами, предметами и умениями: ',
   /** Эффект дал тёмное зрение токену с выключенным зрением */
-  darkvisionSceneEnables: ' Зрение на сцене включают эффекты.',
+  darkvisionSceneEnables:
+    'Зрение на сцене включают эффекты: они дают тёмное зрение',
 } as const;
 
 /** Значок на месте картинки токена персонажа, когда картинки нет */
@@ -3468,6 +3487,70 @@ export const PAUSE_LOCK_LABELS = {
   description: 'Мастер поставил игру на паузу — действие подождёт.',
 } as const;
 
+/** Строка чата с отметками, не вошедшими в карточку: «Град: кубики» */
+export const ROLL_IDS_CARD_SUFFIX = ': кубики';
+
+/** Уведомление о том, что сервер бросать отказался */
+export const ROLL_REFUSED_TOAST = {
+  title: 'Бросок не состоялся',
+  icon: 'tabler:cube-off',
+  color: 'warning',
+} as const;
+
+/** Уведомление о том, что отказанный бросок повторится сам */
+export const ROLL_RETRY_TOAST = {
+  // Пачка бросков повторяется вместе — уведомление одно
+  id: 'dnd5e-roll-retry',
+  title: 'Повторяем бросок',
+  description: 'Действие не потеряно: кубики бросим ещё раз через пару секунд.',
+  icon: 'tabler:refresh',
+  color: 'warning',
+} as const;
+
+/** Пояснение в окне броска, которому сервер отказал */
+export const ROLL_REFUSED_WINDOW_LABELS = {
+  title: 'Кубики не брошены',
+  icon: 'tabler:cube-off',
+  /** Ничего ещё не выпало: всё в окне можно поменять */
+  startOver: 'Ничего не применено. Нажмите кнопку броска ещё раз.',
+  /** Попадание уже выпало: меняться условиям броска поздно */
+  resume:
+    'Часть кубиков уже выпала. Нажмите кнопку ещё раз — бросок продолжится с того же места.',
+} as const;
+
+/**
+ * Плашка стола об оплаченном броске, которому сервер отказал: повторить его
+ * или отказаться от остатка действия
+ */
+export const ROLL_REPEAT_PROMPT = {
+  id: 'dnd5e-roll-repeat',
+  title: 'Кубики не брошены — действие ждёт',
+  icon: 'tabler:cube-off',
+  color: 'amber',
+  repeat: {
+    label: 'Бросить ещё раз',
+    icon: 'tabler:refresh',
+    color: 'primary',
+  },
+  giveUp: {
+    label: 'Отказаться',
+    icon: 'tabler:x',
+    color: 'neutral',
+    variant: 'ghost',
+  },
+} as const;
+
+/** Напоминание: кубики этого действия уже ждут ответа на плашке стола */
+export const ROLL_WAITING_TOAST = {
+  // Повторные щелчки не копят уведомлений
+  id: 'dnd5e-roll-waiting',
+  title: 'Кубики ещё ждут',
+  description:
+    'Ответьте на плашку «Кубики не брошены»: бросить ещё раз или отказаться.',
+  icon: 'tabler:cube-off',
+  color: 'warning',
+} as const;
+
 export const ACTOR_SHEET_LABELS = {
   confirmSave: 'Сохранить изменения перед закрытием?',
   /** Итог передачи предмета с другого листа — тот же жест, что у существа */
@@ -3555,10 +3638,10 @@ export const BACKGROUND_DETAIL_LABELS = {
   /** Хвост строки выбора инструментов — перед ним идёт их число */
   toolChoiceSuffix: ' на выбор из списка',
   abilities: 'Характеристики',
-  featTitle: 'ЧЕРТА',
+  featTitle: 'Черта',
   featChoicePrefix: 'На выбор одна из черт:',
-  extraGrantsTitle: 'ДОПОЛНИТЕЛЬНЫЕ ДАРЫ',
-  equipmentTitle: 'СНАРЯЖЕНИЕ',
+  extraGrantsTitle: 'Дополнительные дары',
+  equipmentTitle: 'Снаряжение',
   /** Буквы вариантов стартового снаряжения */
   equipmentOptionA: 'А',
   equipmentOptionB: 'Б',
@@ -4341,10 +4424,15 @@ export const SPELL_NO_TARGETS_LABELS = {
 
 /** Подписи карточки чата со сводкой заклинания */
 export const SPELL_SUMMARY_LABELS = {
+  /** Каст без урона и эффектов: «Маг накладывает «Опознание»» */
+  castPrefix: ' накладывает «',
+  castSuffix: '»',
   /** Строка о бонус-части урона от эффекта под шапкой сводки */
   bonusDamagePrefix: 'Бонус-урон: ',
   /** Пометка броска атаки одного снаряда из серии: «Снаряд 2/3» */
   projectile: 'Снаряд',
+  /** Бонус-часть серии атак катается заново на каждое попадание */
+  perHitSuffix: ' за каждое попадание',
   /** Пометка части урона от наложенного эффекта */
   effectDamageSuffix: ' (эффект)',
   /** Значок и название блока наложенных эффектов без урона */
@@ -4369,8 +4457,11 @@ export const OUT_OF_RANGE_LABELS = {
   outOfSpellRange: 'Цель вне дистанции (до цели ',
   /** Предел заклинания — показывается, чтобы расстояние не читалось требованием */
   spellRangePrefix: ', дистанция заклинания — ',
-  /** Вместо расстояния: между фишками стена или перекрытие без проёма */
-  behindBarrier: 'за стеной или перекрытием',
+  /**
+   * Вместо расстояния: между фишками стена, перекрытие без проёма или туман, а
+   * цель надо видеть
+   */
+  behindBarrier: 'за стеной, перекрытием или в тумане',
   close: ')',
 } as const;
 
@@ -4451,6 +4542,8 @@ export const PROJECTILE_PROMPT_LABELS = {
    * галочку с нулём снарядов и не понимает, почему ничего не произошло.
    */
   targetingHint: 'Выберите цели — щёлкайте по фишкам на карте',
+  /** Отказ броска: снаряды ни в кого не летят */
+  noTargets: 'Снарядам не назначены цели — щёлкайте по фишкам на карте.',
 } as const;
 
 /**
@@ -4937,6 +5030,9 @@ export const LONG_REST_LABELS = {
   temporaryHitPointsCleared: 'Временные хиты сброшены',
   /** Строка предпросмотра: продолжительный отдых снимает степень Истощения */
   exhaustionReduced: 'Истощение',
+  /** Начало строки чата с бросками возврата зарядов */
+  itemChargesRolled: 'Возврат зарядов: ',
+  itemChargesSeparator: '; ',
   finish: 'Завершить отдых',
   /** Разбор потраченных костей хитов: «(потрачено 2 из 5)» */
   hitDiceSpentPrefix: '(потрачено ',
@@ -5266,25 +5362,30 @@ export const WIZARD_OVERVIEW_LABELS = {
 /** Иконка значка подкласса рядом с классом в шапке листа */
 export const ACTOR_HEADER_SUBCLASS_ICON = 'tabler:hierarchy-2';
 
-/** Подписи шапки листа персонажа */
-export const ACTOR_HEADER_LABELS = {
+/** Подписи значка зрения на портрете персонажа и существа */
+export const ENTITY_VISION_LABELS = {
   normalVision: 'Обычное зрение',
-  darkvision: 'Тёмное зрение',
   /**
-   * Телепатия. Стоит рядом со зрением: это тоже «на какой дистанции персонаж
+   * Телепатия. Стоит рядом со зрением: это тоже «на какой дистанции существо
    * чувствует», и в одном списке их проще держать в голове.
    */
   telepathy: 'Телепатия',
+  /**
+   * Пояснение к чувствам, помеченным звёздочкой. Туман и темноту приложение
+   * рисует только по обычному и тёмному зрению — без пометки фишка посреди
+   * неоткрытого места у хозяина слепого зрения выглядела бы поломкой.
+   */
+  informationalHint:
+    'Чувства со звёздочкой не открывают карту: туман и темнота на ней — по '
+    + 'обычному и тёмному зрению. Слепое и истинное зрение показывают фишки в '
+    + 'своей дальности, даже невидимые, и действуют в бросках атаки и при '
+    + 'поиске спрятавшихся.',
+} as const;
+
+/** Подписи шапки листа персонажа */
+export const ACTOR_HEADER_LABELS = {
   /** Заголовок тултипа значка подкласса рядом с классом */
   subclassTitle: 'Подкласс',
-  /**
-   * Пояснение к чувствам, помеченным звёздочкой. Приложение считает по зрению
-   * токена только обычное и тёмное зрение, поэтому остальные пока показываются
-   * справкой — без пометки это выглядело бы поломкой.
-   */
-  senseInformationalHint:
-    'Чувства со звёздочкой пока только справочные: на видимость и освещение '
-    + 'сцены они не влияют.',
   /** Пометка предела опыта: персонаж уже на двадцатом уровне */
   experienceMax: 'Максимум',
   /**
@@ -5334,10 +5435,6 @@ export const ACTOR_EQUIPMENT_TAB_LABELS = {
   attackBlockedTitle: 'Сейчас не ударить',
   weaponsSimple: 'Простое оружие',
   weaponsMartial: 'Воинское оружие',
-  sectionWeapons: 'Оружие',
-  sectionEquipment: 'Экипировка',
-  sectionTools: 'Инструменты',
-  sectionOther: 'Прочее',
   /** Заголовок броска атаки — дальше идёт название оружия */
   attackRollPrefix: 'Атака — ',
   healing: 'Лечение',
@@ -5358,6 +5455,39 @@ export const ACTOR_EQUIPMENT_TAB_LABELS = {
   buy: 'Купить',
   /** Цена в строке окна у записи без цены */
   noCost: '—',
+} as const;
+
+/** Заголовки групп инвентаря (`getInventoryGroup` движка) */
+export const INVENTORY_GROUP_LABELS: Record<InventoryGroup, string> = {
+  meleeWeapon: 'Рукопашное оружие',
+  rangedWeapon: 'Дальнобойное оружие',
+  armor: 'Броня и щиты',
+  ammunition: 'Боеприпасы',
+  consumable: 'Расходники',
+  gear: 'Снаряжение',
+  tool: 'Инструменты',
+};
+
+/** Порядок показа инвентаря: подписи пунктов меню вида */
+export const INVENTORY_SORT_LABELS: Record<InventorySortMode, string> = {
+  manual: 'Вручную',
+  name: 'По имени',
+  weight: 'По весу',
+  cost: 'По цене',
+};
+
+/** Подписи меню вида инвентаря: сортировка и деление на группы */
+export const INVENTORY_VIEW_LABELS = {
+  menu: 'Вид списка снаряжения',
+  menuHint: 'Сортировка и группировка снаряжения',
+  sorting: 'Сортировка',
+  grouping: 'Группировать',
+} as const;
+
+/** Значки пунктов меню вида инвентаря */
+export const INVENTORY_VIEW_ICONS = {
+  sorting: 'tabler:arrows-sort',
+  grouping: 'tabler:layout-list',
 } as const;
 
 /**
@@ -5743,6 +5873,10 @@ export const CLASS_DETAIL_LABELS = {
   /** Между названием подкласса и его книгой в списке выбора: «Чемпион · PHB» */
   subclassSourceSeparator: ' · ',
   featuresTitle: 'Умения класса',
+  /** Вкладка с таблицей уровней и умениями класса */
+  tabProgression: 'Таблица и умения',
+  tabSubclasses: 'Подклассы',
+  levelTableTitle: 'Таблица уровней',
   /** Заголовок списка вариантов умения, когда своей подписи у выбора нет */
   choicesTitle: 'Варианты',
   /** Сколько вариантов берут из списка — дальше идёт число или диапазон */
@@ -5949,6 +6083,9 @@ export const CHOICE_REPLACEMENT_NONE = 'none';
 
 /** Подписи карточки заклинания — окна просмотра записи */
 export const SPELL_DETAIL_LABELS = {
+  /** Плитка «Укрытие цели: не помогает» */
+  cover: 'Укрытие цели',
+  ignoresCover: 'Не помогает',
   /** Заголовок окна, когда заклинания в окне ещё нет */
   fallbackTitle: 'Заклинание',
   /** Хвост подписи круга у заговора */
@@ -5976,7 +6113,9 @@ export const SPELL_DETAIL_LABELS = {
   scalingDamagePrefix: 'Урон:',
   scalingTargetsPrefix: 'Цели:',
   scalingAreaSizePrefix: 'Область за круг:',
-  classesPrefix: 'Классы:',
+  classesTitle: 'Классы',
+  /** Между английским названием и кругом в строке под названием */
+  subtitleSeparator: ' · ',
   /** Приставка добавки снарядов за круг ячейки */
   projectilesPerSlotPrefix: ' (+',
   projectilesPerSlotSuffix: ' за круг)',
@@ -6115,6 +6254,24 @@ export const DICE_ROLL_LABELS = {
   rollModeDisadvantage: 'Помеха',
   /** Хвост заголовка строки причин: «Помеха» + это, дальше идут источники */
   rollModeReasonTitleSuffix: ':',
+  /** Заголовок выбора укрытия цели в окне атаки */
+  cover: 'Укрытие цели',
+  /** Кнопка «как показывает карта» */
+  coverAuto: 'По карте',
+  /** Строка под кнопками: «По карте: наполовину (+2 к КД)» */
+  coverDetectedPrefix: 'По карте: ',
+  coverBonusPrefix: ' (+',
+  coverBonusSuffix: ' к КД)',
+  /** По карте ничего не мешает */
+  coverDetectedNone: 'По карте: цель открыта',
+  /** Сцена не открыта либо фишки на ней нет */
+  coverDetectedUnknown: 'По карте не определить: нет сцены, цели или фишки',
+  /** Полное укрытие при открытом окне: цель сменили или она ушла */
+  coverDetectedTotal: 'По карте: полное укрытие — выбрать цель напрямую нельзя',
+  /** Черта атакующего: «Меткий стрелок», «Меткие заклинания» */
+  coverIgnoredSuffix: ' — эта атака его игнорирует',
+  /** Серия снарядов: у каждой цели укрытие своё */
+  coverPerTarget: 'По карте — своё у каждой цели',
   visibility: 'Кто увидит',
   visibilityAll: 'Все',
   visibilityGm: 'ГМ',
@@ -6153,6 +6310,19 @@ export const CHECK_OUTCOME_BADGES = {
   fail: { label: 'Провал', accent: 'error' },
   autoFail: { label: 'Автопровал', accent: 'error' },
 } as const satisfies Record<string, ChatBadge>;
+
+/**
+ * Кнопки выбора укрытия в окне атаки. Полного нет: за ним цель не выбирают.
+ */
+export const COVER_CHOICE_OPTIONS: ReadonlyArray<{
+  value: CoverChoice;
+  label: string;
+}> = [
+  { value: 'auto', label: DICE_ROLL_LABELS.coverAuto },
+  { value: 'none', label: COVER_DEGREE_LABELS.none },
+  { value: 'half', label: `½ (+${COVER_BONUS.half})` },
+  { value: 'threeQuarters', label: `¾ (+${COVER_BONUS.threeQuarters})` },
+];
 
 /**
  * Значок и цвет строки «откуда режим броска»: преимущество — как кнопка
@@ -6860,6 +7030,34 @@ export const DEATH_SAVE_STATUS_CLASS = {
 
 /** Итог спасброска согласной цели: провал с натуральной единицей */
 export const WILLING_SAVE_TOTAL = 1;
+
+/**
+ * Рамка блока в окнах правки. Плотнее рамки групп в окнах настроек
+ * (`SETTINGS_FRAME_CLASS`): там блок держат разделители строк, а здесь внутри
+ * свободная сетка полей, и бледная рамка её не собирала.
+ */
+export const FORM_SECTION_FRAME_CLASS =
+  'rounded-lg border border-default bg-elevated/40';
+
+/**
+ * Содержимое блока под шапкой: отделено от неё линией и видно, только когда в
+ * нём есть что показать — поле, кнопка, текст или таблица.
+ */
+export const FORM_SECTION_CONTENT_CLASS =
+  'hidden w-full border-t border-default px-4 py-3 has-[:is(button,input,textarea,p,span,table)]:block';
+
+/**
+ * Содержимое во всю площадь блока: редактор текста, поле или таблица занимают
+ * его целиком, без отступов.
+ */
+export const FORM_SECTION_FLUSH_CONTENT_CLASS =
+  'w-full overflow-hidden rounded-b-lg border-t border-default';
+
+/**
+ * Редактор текста во всю площадь блока: своей рамки, скругления и подложки у
+ * него нет — иначе выходила рамка в рамке.
+ */
+export const FORM_SECTION_EDITOR_CLASS = 'rounded-none border-0 bg-transparent';
 
 /**
  * Классы содержимого вкладок в окне: длинное содержимое прокручивается внутри

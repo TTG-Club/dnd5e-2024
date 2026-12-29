@@ -10,8 +10,9 @@
 import type {
   ActionLimit,
   AttackKind,
-  CreatureAction,
+  CreatureActionRangeType,
   CreatureActionSectionKey,
+  CreatureExtraExperienceKind,
   CreatureRecharge,
   CreatureSpellGroup,
   CreatureSpellRestKind,
@@ -22,9 +23,11 @@ import type {
 import type { SheetColumnsConfig } from '../../composables/useSheetColumnWidths';
 
 import {
+  capitalize,
   isCreatureSpellPoolMode,
   isCreatureSpellRestMode,
   pluralizePrice,
+  SPELL_ICON,
 } from '@vtt/shared/system/dnd.js';
 
 import {
@@ -113,6 +116,16 @@ export interface CreatureActionSection {
   chipLabel: string;
   /** Подсказка чипа — она же полное название отбора */
   chipHint: string;
+  /**
+   * У раздела есть вводный текст: когда и как существо тратит эти действия.
+   * Лежит он в блоке раздела рядом со списком.
+   */
+  hasDescription?: boolean;
+  /**
+   * Раздел есть у единиц существ: его чип встаёт в ряд, только когда разделу
+   * есть что показать, — у остальных он лишь занимал бы место.
+   */
+  isRare?: boolean;
 }
 
 /**
@@ -143,17 +156,52 @@ export const CREATURE_ACTION_SECTIONS: CreatureActionSection[] = [
     title: 'Легендарные действия',
     chipLabel: 'Легендарные',
     chipHint: 'Оставить на вкладке только легендарные действия',
+    hasDescription: true,
+  },
+  {
+    key: 'mythic',
+    title: 'Мифические действия',
+    chipLabel: 'Мифические',
+    chipHint: 'Оставить на вкладке только мифические действия',
+    hasDescription: true,
+    isRare: true,
   },
 ];
 
 /** Подпись вида дальности — первая часть подписи под названием действия */
 export const CREATURE_RANGE_TYPE_LABELS: Record<
-  NonNullable<CreatureAction['rangeType']>,
+  CreatureActionRangeType,
   string
 > = {
   melee: 'Ближний бой',
   ranged: 'Дальний бой',
   meleeOrRanged: 'Рукопашная или дальнобойная',
+};
+
+/** Вид атаки в форме действия; `none` — не атака, в записи вида нет */
+export type CreatureActionRangeTypeKey = CreatureActionRangeType | 'none';
+
+/** Варианты вида атаки в форме действия */
+export const CREATURE_ACTION_RANGE_TYPE_OPTIONS: {
+  label: string;
+  value: CreatureActionRangeTypeKey;
+}[] = [
+  { label: 'Не атака', value: 'none' },
+  { label: CREATURE_RANGE_TYPE_LABELS.melee, value: 'melee' },
+  { label: CREATURE_RANGE_TYPE_LABELS.ranged, value: 'ranged' },
+  { label: CREATURE_RANGE_TYPE_LABELS.meleeOrRanged, value: 'meleeOrRanged' },
+];
+
+/** Пояснение под дальностями там, где вид атаки меняет их смысл */
+export const CREATURE_DISTANCE_HINTS: Partial<
+  Record<CreatureActionRangeTypeKey, string>
+> = {
+  none:
+    'Дистанция — как далеко может стоять цель: дальше действие не достаёт. '
+    + 'Без неё действует досягаемость.',
+  meleeOrRanged:
+    'Досягаемость — для рукопашной атаки, дистанция — для дальнобойной. Вид '
+    + 'атаки выбирается при броске; цель за досягаемостью — сразу дальнобойная.',
 };
 
 /** Кнопки вида атаки «рукопашная или дальнобойная» в окне броска */
@@ -272,7 +320,7 @@ export const CREATURE_ROW_ICONS: Record<
   save: 'tabler:shield-half',
   area: 'tabler:flame',
   plain: 'tabler:bolt',
-  spell: 'tabler:wand',
+  spell: SPELL_ICON,
 };
 
 /** Короткие подписи плиток параметров в строке действия */
@@ -560,6 +608,8 @@ export const CREATURE_SPELL_BLOCK_FORM_LABELS = {
 
 /** Подписи окна настройки группы */
 export const CREATURE_SPELL_GROUP_FORM_LABELS = {
+  /** Подпись над названием окна: своего имени у группы нет */
+  owner: 'Заклинания существа',
   title: 'Группа заклинаний',
   hint:
     'Ограничение задаёт и заряды заклинаний группы, и то, чем они '
@@ -614,6 +664,9 @@ export const CREATURE_ACTIONS_BLOCK_LABELS = {
   reachPrefix: ', досягаемость ',
   /** Хвост счётчика легендарных действий — перед ним идёт их число за раунд */
   legendaryPerRoundSuffix: '/раунд',
+  /** Кнопка вводного текста раздела — видна в режиме правки */
+  description: 'Вводный текст',
+  descriptionPlaceholder: 'Когда и как существо использует эти действия...',
 } as const;
 
 /** Подписи шапки листа существа */
@@ -623,6 +676,8 @@ export const CREATURE_HEADER_LABELS = {
   type: 'Вид',
   alignment: 'Мировоззрение',
   challengeRating: 'Уровень (ПО)',
+  /** Перед дополнительным опытом: «или 30 000 XP в логове» */
+  extraExperiencePrefix: 'или',
   create: 'Создать существо',
   backToList: 'Вернуть в список существ',
   tokenSettings: 'Настройки токена',
@@ -647,16 +702,54 @@ export const CREATURE_CHALLENGE_LABELS = {
   hint:
     'Уровень опасности задаёт опыт за победу над существом и его бонус '
     + 'мастерства.',
+  /** За что существо даёт другой опыт вместо обычного */
+  extraExperience: 'Дополнительный опыт',
+  extraExperienceValue: 'Сколько опыта',
 } as const;
+
+/**
+ * Число опыта в поле — без разделителя тысяч: поле ставит его по языку
+ * приложения запятой, и «66,000» читалось бы дробью.
+ */
+export const EXTRA_EXPERIENCE_FORMAT_OPTIONS: Intl.NumberFormatOptions = {
+  useGrouping: false,
+};
+
+/** «Нет» в списке дополнительного опыта: пустой ключ `USelect` не показывает */
+export const NO_EXTRA_EXPERIENCE = 'none';
+
+/** За что дополнительный опыт — хвост подписи в шапке листа */
+export const CREATURE_EXTRA_EXPERIENCE_LABELS: Record<
+  CreatureExtraExperienceKind,
+  string
+> = {
+  lair: 'в логове',
+  mythic: 'за мифическое столкновение',
+};
+
+/** Выбор дополнительного опыта в окне уровня опасности */
+export const CREATURE_EXTRA_EXPERIENCE_OPTIONS: {
+  label: string;
+  value: CreatureExtraExperienceKind | typeof NO_EXTRA_EXPERIENCE;
+}[] = [
+  { label: 'Нет', value: NO_EXTRA_EXPERIENCE },
+  { label: capitalize(CREATURE_EXTRA_EXPERIENCE_LABELS.lair), value: 'lair' },
+  {
+    label: capitalize(CREATURE_EXTRA_EXPERIENCE_LABELS.mythic),
+    value: 'mythic',
+  },
+];
 
 /** Подписи карточки записи существа — окна просмотра действия или особенности */
 export const CREATURE_ACTION_DETAIL_LABELS = {
   /** Заголовок окна, когда записи в окне ещё нет */
   fallbackTitle: 'Действие',
-  areaPrefix: 'Область:',
-  rangePrefix: 'Дальность:',
-  reachPrefix: 'Досягаемость:',
-  rechargePrefix: 'Перезарядка:',
+  area: 'Область',
+  range: 'Дальность',
+  reach: 'Досягаемость',
+  recharge: 'Перезарядка',
+  /** Плитка «раз в N ходов» — у записи без броска перезарядки */
+  limit: 'Ограничение',
   /** Вид броска записи «рукопашная или дальнобойная» */
   attackMeleeOrRanged: 'Рукопашная или дальнобойная атака',
 } as const;
@@ -667,6 +760,8 @@ export const CREATURE_COMBAT_LABELS = {
   hitPointsOpen: 'Настроить здоровье',
   hoverBadge: '(зависание)',
   generateHitPoints: 'Сгенерировать здоровье по формуле',
+  /** Строка чата для мастера: дальше формула и итог */
+  hitPointsRolled: 'Хиты существа по формуле: ',
   formulaPrefix: 'Формула:',
   /** Приставка среднего по формуле — дальше идёт само число */
   averagePrefix: 'Среднее:',
@@ -771,7 +866,6 @@ export const CREATURE_SHEET_LABELS = {
   bypassSilvered: 'Пробивание: Посеребрённое',
   perception: 'Восприятие',
   visionPrefix: 'Зрение:',
-  darkvisionPrefix: 'Тёмное зрение:',
   passivePerceptionPrefix: 'Пассивное Внимание:',
   environments: 'Среда обитания',
   environmentSpecialPrefix: 'Особая:',
@@ -805,9 +899,19 @@ export const CREATURE_SHEET_LABELS = {
   itemDropFailed: 'Не удалось разобрать предмет при перетаскивании',
 } as const;
 
+/** Начало строки консоли о сорванном броске хитов существа */
+export const CREATURE_HIT_POINTS_ROLL_LOG_PREFIX =
+  '[CreatureCombatBlock] бросок хитов:';
+
 /** Приставка сообщений листа существа в консоли — она одна на весь файл */
 export const CREATURE_SHEET_LOG_PREFIX =
   '[CreatureSheet] Не удалось привести существо к форме D&D:';
+
+/** Подпись в шапке формы черты и действия существа */
+export const CREATURE_ACTION_FORM_TITLES = {
+  trait: { create: 'Новая черта', edit: 'Редактировать черту' },
+  action: { create: 'Новое действие', edit: 'Редактировать действие' },
+} as const;
 
 /**
  * Подписи окна правки записи существа — действия или особенности. Общие с
@@ -815,13 +919,9 @@ export const CREATURE_SHEET_LOG_PREFIX =
  * берутся из `../actor/constants`.
  */
 export const CREATURE_ACTION_FORM_LABELS = {
-  /** Заголовок окна правки: дальше дописывается название записи */
-  editTitlePrefix: 'Редактирование: ',
-  /** Заголовок окна создания новой особенности */
-  createTraitTitle: 'Новая черта',
-  /** Заголовок окна создания нового действия */
-  createActionTitle: 'Новое действие',
   tabCombat: 'Боевые параметры',
+  /** Блок вида атаки, её бонуса и автопопадания */
+  attackTitle: 'Атака',
   namePlaceholder: 'Название действия или черты',
   descriptionPlaceholder: 'Описание...',
   recharge: 'Перезарядка',
@@ -833,13 +933,10 @@ export const CREATURE_ACTION_FORM_LABELS = {
     '«Легендарное сопротивление (3/день)»: провалив спасбросок, существо '
     + 'может преуспеть — ведущий решает в окне после броска. Счёт '
     + 'восстанавливает долгий отдых.',
-  rangeTypeMelee: 'Ближний бой',
-  rangeTypeRanged: 'Дальний бой',
-  rangeTypeMeleeOrRanged: 'Рукопашная или дальнобойная',
-  /** Пояснение под дальностями «рукопашной или дальнобойной» атаки */
-  meleeOrRangedHint:
-    'Досягаемость — для рукопашной атаки, дистанция — для дальнобойной. Вид '
-    + 'атаки выбирается при броске; цель за досягаемостью — сразу дальнобойная.',
+  /** Пояснение под дальностями действия с областью */
+  areaDistanceHint:
+    'Дистанция — как далеко от существа можно поставить область. Без неё '
+    + 'область исходит от самого существа (дыхание).',
   attackBonus: '+ к попаданию',
   attackBonusPlaceholder: '+0',
   autoHit: 'Автопопадание',

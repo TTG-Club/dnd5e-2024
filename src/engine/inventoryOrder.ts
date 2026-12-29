@@ -7,6 +7,10 @@
  * перестановка в списке.
  */
 
+import type { DnDGameItem } from './dndEntities.js';
+
+import { itemCostInCopper } from './purchase.js';
+
 /** Куда встаёт перенесённый предмет относительно предмета-ориентира */
 export type InventoryDropPosition = 'before' | 'after';
 
@@ -60,4 +64,60 @@ export function moveInventoryItem<Item extends { id: string }>(
   );
 
   return isSameOrder ? undefined : reordered;
+}
+
+/** Порядок показа инвентаря; `manual` — как предметы расставил игрок */
+export const INVENTORY_SORT_MODES = [
+  'manual',
+  'name',
+  'weight',
+  'cost',
+] as const;
+
+/** Порядок показа инвентаря */
+export type InventorySortMode = (typeof INVENTORY_SORT_MODES)[number];
+
+/** Сравнение названий: по-русски, без учёта регистра, числа — по величине */
+const NAME_COLLATOR = new Intl.Collator('ru', {
+  numeric: true,
+  sensitivity: 'base',
+});
+
+/**
+ * Раскладывает предметы для показа: по имени — от А до Я, по весу и цене — от
+ * большего к меньшему. Вес и цена берутся за единицу, как в строке листа:
+ * иначе строка прыгала бы под курсором при каждом «плюс один».
+ *
+ * Это только вид списка — сам инвентарь не меняется, и ручной порядок
+ * возвращается вместе с режимом `manual`. Равные предметы остаются в нём же.
+ *
+ * @param items - предметы одной группы в порядке инвентаря
+ * @param mode - порядок показа
+ * @param getWeight - вес, показанный в строке предмета
+ * @returns новый массив в нужном порядке
+ */
+export function sortInventoryItems<
+  Item extends Pick<DnDGameItem, 'name' | 'cost'>,
+>(
+  items: readonly Item[],
+  mode: InventorySortMode,
+  getWeight: (item: Item) => number,
+): Item[] {
+  switch (mode) {
+    case 'name':
+      return [...items].sort((left, right) =>
+        NAME_COLLATOR.compare(left.name, right.name),
+      );
+    case 'weight':
+      return [...items].sort(
+        (left, right) => getWeight(right) - getWeight(left),
+      );
+    case 'cost':
+      return [...items].sort(
+        (left, right) =>
+          itemCostInCopper(right.cost) - itemCostInCopper(left.cost),
+      );
+    default:
+      return [...items];
+  }
 }

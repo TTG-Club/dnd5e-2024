@@ -4,6 +4,9 @@
  * @module systems/dnd5e/ui/condition/conditionConsts
  */
 
+/** Размер значка состояния в рамке шапки окна, в пикселях */
+export const CONDITION_HEADER_BADGE_SIZE = 28;
+
 /**
  * Значки, предлагаемые формой состояния.
  *
@@ -106,7 +109,7 @@ export const CONDITION_FORM_LABELS = {
   /** Заголовок создания */
   createTitle: 'Новое состояние',
   /** Заголовок правки */
-  editTitle: 'Правка состояния',
+  editTitle: 'Редактировать состояние',
   /** Поле названия */
   name: 'Название',
   /** Плейсхолдер названия */

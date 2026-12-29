@@ -19,6 +19,7 @@ import {
   createToken,
   createZone,
   engine,
+  FEET_PER_CELL,
   GRID,
   MAX_ROLL,
   MIN_ROLL,
@@ -538,6 +539,7 @@ describe('каталог: заклинания', () => {
       saveDc: CASTER_DC,
       formulaContext: engine.buildFormulaContext(createActor()),
       gridSize: CELL_SIZE,
+      pixelsPerUnit: CELL_SIZE / FEET_PER_CELL,
     });
 
     assert.equal(draft.rounds, 10);
@@ -590,7 +592,7 @@ describe('каталог: заклинания', () => {
     assert.ok(engine.resolveActorStats(orc).activeFlags.has('vision.blinded'));
   });
 
-  it('[S18] Шипастая поросль [≈]: труднопроходимая зона', () => {
+  it('[S18] Шипастая поросль: труднопроходимая зона', () => {
     const spikes = createEffect('Шипастая поросль', {
       effectTarget: 'zone',
       changes: [change('terrain.movementCost', '2', { mode: 'override' })],
@@ -604,9 +606,69 @@ describe('каталог: заклинания', () => {
     );
   });
 
-  it.todo(
-    '[S18b] Шипастая поросль: урон за каждые 5 фт пути в зоне — пробел модели',
-  );
+  it('[S18b] Шипастая поросль: 2к4 за каждые 5 фт пути в зоне', () => {
+    const spikes = createEffect('Шипастая поросль', {
+      effectTarget: 'zone',
+      triggers: [
+        {
+          id: 'trigger_spikes_path',
+          event: 'moved',
+          everyFeet: 5,
+          actions: [
+            { type: 'damage', parts: [{ formula: '2к4@dmg.piercing' }] },
+          ],
+        },
+      ],
+    });
+
+    authoredScenario(spikes, 'spell');
+
+    // Две клетки шипов: колонки 2 и 3
+    const zone = createZone('ca_spikes', [spikes], {
+      points: [
+        { x: 2 * CELL_SIZE, y: 0 },
+        { x: 4 * CELL_SIZE, y: 0 },
+        { x: 4 * CELL_SIZE, y: CELL_SIZE },
+        { x: 2 * CELL_SIZE, y: CELL_SIZE },
+      ],
+    });
+
+    const orc = withHp(createCreature, 50);
+    const to = createToken('orc', 5, 0);
+
+    // Пробежал насквозь: пять клеток, в шипах — две
+    withRandom([MAX_ROLL], () =>
+      new engine.Dnd5eVttSystem().applyMovementEffects(
+        orc,
+        {
+          from: createToken('orc', 0, 0),
+          to,
+          distance: 5 * FEET_PER_CELL,
+          steps: [1, 2, 3, 4, 5].map((column) => ({
+            x: (column + 0.5) * CELL_SIZE,
+            y: 0.5 * CELL_SIZE,
+          })),
+          forced: false,
+          stopped: false,
+          gridSettings: GRID,
+        },
+        {
+          getSceneSurroundings: () => ({
+            token: to,
+            gridSettings: GRID,
+            neighbors: [],
+            areas: [zone],
+          }),
+        },
+      ),
+    );
+
+    assert.equal(
+      engine.resolveEntityCurrentHp(orc),
+      50 - 2 * 8,
+      'две клетки по 2к4, все кости — на максимум',
+    );
+  });
 
   it('[S19] Потеря концентрации от урона снимает эффекты каста со всех целей', () => {
     const system = new engine.Dnd5eVttSystem();
@@ -688,6 +750,7 @@ describe('каталог: заклинания', () => {
         saveDc,
         formulaContext: engine.buildFormulaContext(caster),
         gridSize: CELL_SIZE,
+        pixelsPerUnit: CELL_SIZE / FEET_PER_CELL,
       });
 
       assert.equal(saveDc, 15);
@@ -1764,12 +1827,18 @@ describe('каталог: заклинания, меняющие оружие', 
       resistances: ['radiant'],
     };
 
-    const rolled = engine.rollEffectDamageParts(
-      picked.activeEffects[0].recurringDamage.damageParts,
-      engine.resolveActorStats(enemy),
-      enemy,
-      { rollFormula: () => ({ total: 12, values: [] }) },
-    );
+    /** Урон за ход, когда на костях выпало 12 */
+    const settleTurnDamage = (source) =>
+      engine.settleEffectDamage(
+        engine.listEffectDamageSegments(
+          source.activeEffects[0].recurringDamage.damageParts,
+          enemy,
+        ),
+        [{ total: 12, values: [] }],
+        engine.resolveActorStats(enemy),
+      );
+
+    const rolled = settleTurnDamage(picked);
 
     assert.deepEqual(rolled.types, ['necrotic']);
     assert.equal(rolled.total, 12);
@@ -1780,12 +1849,7 @@ describe('каталог: заклинания, меняющие оружие', 
     );
 
     assert.equal(
-      engine.rollEffectDamageParts(
-        radiant.activeEffects[0].recurringDamage.damageParts,
-        engine.resolveActorStats(enemy),
-        enemy,
-        { rollFormula: () => ({ total: 12, values: [] }) },
-      ).total,
+      settleTurnDamage(radiant).total,
       6,
       'излучение — с сопротивлением',
     );

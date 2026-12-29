@@ -3,7 +3,6 @@
 
   import { computed, reactive, watch } from 'vue';
 
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { Z_INDEX } from '@/shared_ui/consts';
   import {
     MAX_SPELL_SLOT_LEVEL,
@@ -11,6 +10,7 @@
   } from '@vtt/shared/system/dnd.js';
 
   import { MODAL_BUTTON_LABELS } from '../actor/constants';
+  import { DETAIL_KINDS, DETAIL_SCROLL_CLASS, DetailWindow } from '../detail';
   import { CREATURE_SPELL_REF_FORM_LABELS } from './constants';
 
   interface Props {
@@ -55,13 +55,6 @@
     { immediate: true },
   );
 
-  /** Заголовок окна: круг и оговорка — всегда чьи-то, и чьи именно, видно сразу */
-  const title = computed(() =>
-    props.spellName
-      ? `${CREATURE_SPELL_REF_FORM_LABELS.title} — ${props.spellName}`
-      : CREATURE_SPELL_REF_FORM_LABELS.title,
-  );
-
   function applyRef(): void {
     if (!props.spellRef) {
       return;
@@ -80,18 +73,22 @@
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     v-model:open="isOpen"
-    :draggable="false"
-    :resizable="false"
-    :blocking="true"
+    :kind="DETAIL_KINDS.spell"
+    :kind-label="CREATURE_SPELL_REF_FORM_LABELS.title"
+    :title="spellName"
+    persist-key="CreatureSpellRefModal"
+    blocking
     :min-width="420"
     :min-height="260"
-    :title="title"
     :z-index="Z_INDEX.MODAL_ELEVATED"
   >
-    <template #body>
-      <div class="space-y-3">
+    <template #default>
+      <div
+        class="space-y-3"
+        :class="DETAIL_SCROLL_CLASS"
+      >
         <p class="text-xs leading-relaxed text-dimmed">
           {{ CREATURE_SPELL_REF_FORM_LABELS.hint }}
         </p>
@@ -136,26 +133,26 @@
             {{ CREATURE_SPELL_REF_FORM_LABELS.noteHint }}
           </p>
         </div>
-
-        <div class="flex justify-end gap-2 pt-2">
-          <UButton
-            variant="ghost"
-            color="neutral"
-            size="sm"
-            @click.left.exact.prevent="isOpen = false"
-          >
-            {{ MODAL_BUTTON_LABELS.cancel }}
-          </UButton>
-
-          <UButton
-            color="primary"
-            size="sm"
-            @click.left.exact.prevent="applyRef"
-          >
-            {{ MODAL_BUTTON_LABELS.apply }}
-          </UButton>
-        </div>
       </div>
     </template>
-  </UDraggableModal>
+
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <UButton
+          variant="ghost"
+          color="neutral"
+          @click.left.exact.prevent="isOpen = false"
+        >
+          {{ MODAL_BUTTON_LABELS.cancel }}
+        </UButton>
+
+        <UButton
+          color="primary"
+          @click.left.exact.prevent="applyRef"
+        >
+          {{ MODAL_BUTTON_LABELS.apply }}
+        </UButton>
+      </div>
+    </template>
+  </DetailWindow>
 </template>

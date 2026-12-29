@@ -55,8 +55,10 @@
     parseSpellSlotSettings,
     PREPARED_LIMIT_EMPTY_VALUE,
     resolveEntityActionBlocks,
+    resolveHotbarIcon,
     resolveSpellSaveDC,
     settleBookCantrips,
+    SPELL_ICON,
     SPELL_LEVEL_LABELS,
     SPELL_SCHOOL_LABELS,
     SPELL_USES_RECOVERY_LABELS,
@@ -108,12 +110,15 @@
   import FilterChip from '../FilterChip.vue';
   import FilterResetButton from '../FilterResetButton.vue';
   import PreparedSpellsModal from '../PreparedSpellsModal.vue';
+  import SheetFilterMenu from '../SheetFilterMenu.vue';
+  import SheetSearchInput from '../SheetSearchInput.vue';
   import SheetStatTile from '../SheetStatTile.vue';
   import SpellcastingSettingsModal from '../SpellcastingSettingsModal.vue';
   import SpellSlotsModal from '../SpellSlotsModal.vue';
   import { getFilterChipClass } from '../utils/filterChipClass';
   import { formatSignedNumber } from '../utils/formatSignedNumber';
   import { describeSpellDamageDisplay } from '../utils/formatSpellDamageDisplay';
+  import { keepMenuOpen } from '../utils/keepMenuOpen';
   import { toggleSetEntry } from '../utils/toggleSetEntry';
 
   const props = defineProps<{
@@ -745,11 +750,6 @@
     };
   }
 
-  /** Очистка поля поиска крестиком */
-  function clearSearch(): void {
-    searchQuery.value = '';
-  }
-
   /** Нажатие на чип подготовленных: тем же чипом отбор и снимается */
   function togglePreparedFilter(): void {
     filterPrepared.value = !filterPrepared.value;
@@ -886,29 +886,14 @@
     Object.values(propertyFilters.value).some((isPicked) => isPicked),
   );
 
-  /**
-   * Чип, раскрывающий меню отбора: квадрат со значком, горит тёплым, пока в
-   * меню отмечено хоть что-то — время накладывания либо свойство.
-   */
-  const filterMenuChipClass = computed(() =>
-    getFilterChipClass(
+  /** Отмечено ли в меню отбора хоть что-то — время накладывания, свойство и т. п. */
+  const hasMenuFilter = computed(
+    () =>
       hasPropertyFilter.value
-        || filterCastingTimes.value.size > 0
-        || filterDamageTypes.value.size > 0
-        || filterComponents.value.size > 0,
-      'icon',
-    ),
+      || filterCastingTimes.value.size > 0
+      || filterDamageTypes.value.size > 0
+      || filterComponents.value.size > 0,
   );
-
-  /**
-   * Отметка не закрывает меню: пунктов несколько, и ставят их обычно подряд —
-   * закрытие после каждой галочки заставляло бы открывать меню заново.
-   *
-   * @param event - событие выбора пункта меню
-   */
-  function keepMenuOpen(event: Event): void {
-    event.preventDefault();
-  }
 
   /** Пункты меню свойств: отметка держится галочкой в самом меню */
   const propertyMenuItems = computed<DropdownMenuItem[]>(() =>
@@ -1559,7 +1544,7 @@
       id: spell.id,
       type: 'spell-cast',
       label: spell.name,
-      icon: 'tabler:wand',
+      icon: resolveHotbarIcon(spell, SPELL_ICON),
       ref: spell.id,
       actorId: props.actor.id,
     });
@@ -1699,53 +1684,21 @@
             @toggle="toggleLevelFilter(levelChip.level)"
           />
 
-          <UInput
+          <SheetSearchInput
             v-model="searchQuery"
-            icon="tabler:search"
-            :placeholder="SHEET_FILTER_LABELS.search"
-            :size="FILTER_ROW_CONTROL_SIZE"
-            class="ml-auto w-40 shrink-0"
-            :ui="{ trailing: 'pe-0.5' }"
-          >
-            <template
-              v-if="searchQuery"
-              #trailing
-            >
-              <UButton
-                icon="tabler:x"
-                color="neutral"
-                variant="link"
-                :size="FILTER_ROW_CONTROL_SIZE"
-                :aria-label="SHEET_FILTER_LABELS.clear"
-                @click.left.exact.prevent="clearSearch"
-              />
-            </template>
-          </UInput>
+            class="ml-auto"
+          />
 
           <!-- Время накладывания и свойства живут под одним значком: обращаются
         к ним реже, чем к кругам, а места чипами занимали бы столько же. Внутри
         — категории, у каждой свой раскрывающийся список; отметки стоят
         галочками, и меню не закрывается после каждой -->
-          <UDropdownMenu
+          <SheetFilterMenu
             :items="filterMenuItems"
-            :content="{ align: 'end' }"
-            :ui="{ item: 'cursor-pointer' }"
-          >
-            <!-- Отметку несут галочки пунктов меню, а не сама кнопка:
-          `aria-pressed` на ней спорил бы с ролью кнопки, раскрывающей меню -->
-            <UTooltip :text="SPELL_FILTER_LABELS.filtersHint">
-              <button
-                type="button"
-                :class="filterMenuChipClass"
-                :aria-label="SPELL_FILTER_LABELS.filters"
-              >
-                <UIcon
-                  :name="SPELL_FILTER_MENU_ICONS.menu"
-                  class="size-4"
-                />
-              </button>
-            </UTooltip>
-          </UDropdownMenu>
+            :label="SPELL_FILTER_LABELS.filters"
+            :tooltip="SPELL_FILTER_LABELS.filtersHint"
+            :active="hasMenuFilter"
+          />
         </template>
 
         <!-- Своя прибавка к ячейкам: настройка листа, а не отбор, но живёт

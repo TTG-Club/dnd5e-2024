@@ -32,6 +32,7 @@ import {
   HIDDEN_CONDITION_KEY,
   SURPRISED_CONDITION_KEY,
 } from './conditionKeys.js';
+import { formatExperience } from './creatureExtraExperience.js';
 import { DEFAULT_PREPARED_LIMIT } from './preparedSpells.js';
 
 /** Общий предел бонусных костей одной d20-проверки; соответствует пределу группы клиентского роллера. */
@@ -543,6 +544,10 @@ export const TOOLS_LABELS: Record<string, string> = {
 // больше нет: друидический и язык воров стоят среди редких, а драконий перешёл
 // в стандартные. Язык хранится на листе названием, группа нужна только окну
 // выбора — поэтому перестановка между группами владений не трогает.
+//
+// Строки ниже — значения для хранения: ими языки записаны в мирах и в выгрузке
+// компендиума, переименовать их нельзя — галочки и откат владений перестанут
+// находить свою запись. Название для показа даёт `getLanguageLabel`.
 
 /** Стандартные языки */
 export const STANDARD_LANGUAGES = [
@@ -573,6 +578,77 @@ export const RARE_LANGUAGES = [
 
 /** Все языки справочника: стандартные, затем редкие */
 export const LANGUAGE_TYPES = [...STANDARD_LANGUAGES, ...RARE_LANGUAGES];
+
+/**
+ * Названия языков из справочника сайта TTG Club там, где они расходятся со
+ * значением для хранения
+ */
+const LANGUAGE_SITE_LABELS: ReadonlyMap<string, string> = new Map([
+  ['Дварфийский', 'Дварфский'],
+  ['Гигантский', 'Великаний'],
+  ['Гномский', 'Гномий'],
+  ['Полуросликовский', 'Полуросликов'],
+  ['Оркский', 'Орочий'],
+  ['Абиссальный', 'Бездны'],
+  ['Первоязык', 'Первичный'],
+  ['Язык воров', 'Воровской жаргон'],
+]);
+
+/**
+ * Языки, записанные английским ключом: так они приходят со статблоками из
+ * чужих выгрузок
+ */
+const LANGUAGE_BY_ENGLISH_KEY: ReadonlyMap<string, string> = new Map([
+  ['common', 'Общий'],
+  ['common-sign-language', 'Общий язык жестов'],
+  ['draconic', 'Драконий'],
+  ['dwarvish', 'Дварфийский'],
+  ['elvish', 'Эльфийский'],
+  ['giant', 'Гигантский'],
+  ['gnomish', 'Гномский'],
+  ['goblin', 'Гоблинский'],
+  ['halfling', 'Полуросликовский'],
+  ['orc', 'Оркский'],
+  ['abyssal', 'Абиссальный'],
+  ['celestial', 'Небесный'],
+  ['deep-speech', 'Глубинная речь'],
+  ['druidic', 'Друидический'],
+  ['infernal', 'Инфернальный'],
+  ['primordial', 'Первоязык'],
+  ['sylvan', 'Сильван'],
+  ['thieves', 'Язык воров'],
+  ['thieves-cant', 'Язык воров'],
+  ['undercommon', 'Подземный'],
+]);
+
+/**
+ * Язык справочника по английскому ключу: `common`, `thieves’ cant`.
+ *
+ * @param language - язык, как он записан
+ * @returns хранимое название; `undefined` — это не ключ
+ */
+export function findLanguageByEnglishKey(language: string): string | undefined {
+  return LANGUAGE_BY_ENGLISH_KEY.get(
+    language
+      .trim()
+      .toLowerCase()
+      .replace(/['’]/gu, '')
+      .replace(/[\s_]+/gu, '-'),
+  );
+}
+
+/**
+ * Название языка для показа — как в справочнике сайта. Свой язык, которого в
+ * справочнике нет, показывается как записан.
+ *
+ * @param language - язык в том виде, в каком он хранится
+ * @returns название для показа
+ */
+export function getLanguageLabel(language: string): string {
+  const stored = findLanguageByEnglishKey(language) ?? language;
+
+  return LANGUAGE_SITE_LABELS.get(stored) ?? stored;
+}
 
 // ============================================================
 // Опыт и уровни
@@ -662,6 +738,9 @@ export const RARITY_LABELS: Record<string, string> = Object.fromEntries(
  * снаряжение, которое категория отличает значком и пунктом меню создания.
  */
 export const POTION_EQUIPMENT_CATEGORY: DnDEquipmentCategory = 'potion';
+
+/** Категория снаряжения «Еда»: в инвентаре она лежит среди расходников */
+export const FOOD_EQUIPMENT_CATEGORY: DnDEquipmentCategory = 'food';
 
 /** Иконка экипировки по умолчанию (Iconify, формат `tabler:*`) */
 export const DEFAULT_EQUIPMENT_ICON = 'tabler:shirt';
@@ -1540,7 +1619,7 @@ export const CR_TABLE: ReadonlyArray<{
 /** Опции CR для UI-селектов */
 export const CR_OPTIONS = CR_TABLE.map((entry) => ({
   value: entry.cr,
-  label: `${entry.cr} (${entry.xp.toLocaleString('ru-RU')} XP)`,
+  label: `${entry.cr} (${formatExperience(entry.xp)})`,
 }));
 
 // ============================================================

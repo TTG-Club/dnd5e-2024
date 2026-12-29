@@ -19,11 +19,16 @@ export interface DamageHit extends TriggerDamageData {
   /** Кто нанёс урон — другая сторона события */
   sourceId?: string;
   /**
-   * Урон после защит, до временных хитов и нуля хитов: у лежащего на нуле
-   * потеря хитов — ноль, а спасброскам от смерти нужен сам урон. Нет поля —
-   * равен `amount`
+   * Урон после защит без того, что приняли временные хиты, и без среза нулём:
+   * у лежащего на нуле потеря хитов — ноль, а спасброскам от смерти нужен сам
+   * урон. Нет поля — равен `amount`
    */
   dealt?: number;
+  /**
+   * Хиты цели прямо перед этим уроном. Знает только сервер о своём уроне:
+   * удар из снимка клиента поля не несёт
+   */
+  hpBefore?: number;
   /**
    * Действие, которым нанесён удар: один бросок атаки, один каст. По нему
    * событие «носитель нанёс урон» срабатывает у нанёсшего один раз на
@@ -77,14 +82,57 @@ export function parseDamageHits(value: unknown): DamageHit[] {
  */
 const recordedHits = new WeakMap<DnDSceneEntity, DamageHit[]>();
 
+/** Хиты цели вокруг удара и сам урон после защит */
+export interface HitPointsAroundHit {
+  hpBefore: number;
+  tempBefore: number;
+  hpAfter: number;
+  tempAfter: number;
+  /** Сколько урона приняли временные хиты */
+  tempAbsorbed: number;
+  /** Урон после защит */
+  damage: number;
+}
+
+/** Сила удара: потеря хитов, урон по хитам и урон целиком */
+export type DamageHitLoss = Required<
+  Pick<DamageHit, 'amount' | 'dealt' | 'taken'>
+>;
+
 /**
- * Записывает удар в копию сущности: боевой снимок увезёт его на сервер.
+ * Сила удара по хитам цели. Урон по хитам (`dealt`) считается без того, что
+ * приняли временные: на нуле хитов потеря — ноль, а спасброски от смерти
+ * считают удар.
+ *
+ * @param change - хиты вокруг удара
+ * @returns поля удара
+ */
+export function describeHitLoss(change: HitPointsAroundHit): DamageHitLoss {
+  const taken = Math.max(0, change.damage);
+
+  return {
+    // Хиты сверх максимума срезаются вместе с ударом, но это не его урон
+    amount: Math.min(
+      taken,
+      change.hpBefore + change.tempBefore - change.hpAfter - change.tempAfter,
+    ),
+    dealt: Math.max(0, taken - change.tempAbsorbed),
+    taken,
+  };
+}
+
+/**
+ * Записывает удар в копию сущности: боевой снимок увезёт его на сервер. Урон
+ * по хитам обязателен: без него удар по лежащему на нуле не ушёл бы вовсе.
  *
  * @param entity - копия цели, в которую уже записан урон
  * @param hit - удар
  */
-export function recordDamageHit(entity: DnDSceneEntity, hit: DamageHit): void {
-  if (hit.amount <= 0 && (hit.dealt ?? 0) <= 0) {
+export function recordDamageHit(
+  entity: DnDSceneEntity,
+  hit: DamageHit & Pick<DamageHitLoss, 'dealt'>,
+): void {
+  if (hit.amount <= 0 && hit.dealt <= 0) {
     return;
   }
 
@@ -155,6 +203,7 @@ export function toDamageHits(
     amount: outcome.total,
     types: outcome.types,
     critical: false,
+    ...outcome.landed,
   }));
 }
 

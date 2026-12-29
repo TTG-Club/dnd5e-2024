@@ -181,7 +181,6 @@ describe('безоружный удар: вид атаки событий', () =
 
     const ports = {
       findDndWorldEntity: () => hero,
-      listAttackTargetIds: () => [],
       runAttackRollTriggers: (_entity, _role, data) => {
         seen.push(data.attack?.kinds);
 
@@ -215,14 +214,14 @@ describe('безоружный удар: вид атаки событий', () =
     );
 
     dispatch(hero.id, {
-      projectile: false,
+      targetIds: [],
       rollMode: 'normal',
       attackType: 'melee',
       unarmed: true,
     });
 
     dispatch(hero.id, {
-      projectile: false,
+      targetIds: [],
       rollMode: 'normal',
       attackType: 'melee',
     });

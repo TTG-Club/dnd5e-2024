@@ -23,7 +23,6 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import { useChatStore } from '@/stores/chatStore';
-import { useDiceRollerStore } from '@/stores/diceRollerStore';
 import { useWorldStore } from '@/stores/worldStore';
 import { getEntityOwnerIds, isEntityOwner } from '@vtt/shared';
 import {
@@ -32,6 +31,7 @@ import {
   formatRechargeRequestTitle,
   getRechargeThreshold,
   RECHARGE_ROLL_FORMULA,
+  resolvePublicEntityName,
 } from '@vtt/shared/system/dnd.js';
 
 import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
@@ -42,6 +42,7 @@ import {
   hasPlayerOwner,
   isGameMasterUser,
 } from './gmApprovalRequest';
+import { retryRefusedRoll, rollOnServer, runRollAction } from './serverRolls';
 
 /** Шаг очереди автоматического броска между адресатами, мс */
 const AUTO_ROLL_QUEUE_STEP_MS = 1500;
@@ -100,9 +101,11 @@ export function openActionRechargeModal(
       title: options.takeover
         ? `${SAVING_THROW_ROLL_LABELS.takeoverPrefix}${title}`
         : title,
-      rollLabel: `${title}${SAVING_THROW_ROLL_LABELS.nameSeparator}${entity.name}`,
+      rollLabel: `${title}${SAVING_THROW_ROLL_LABELS.nameSeparator}${resolvePublicEntityName(entity)}`,
       rollButtonText: CREATURE_RECHARGE_ROLL_LABELS.button,
       actorName: entity.name,
+      // Карточку подписывает бросающий, а не тот, чья фишка выделена
+      attackerId: entity.id,
       formula: RECHARGE_ROLL_FORMULA,
       // Порог перезарядки как Сл: подпись броска в чате сама скажет, успех
       // это или провал
@@ -128,12 +131,15 @@ export function openActionRechargeModal(
  * @param entity - существо
  * @param payload - нагрузка запроса
  * @returns ответ инициатору
+ * @throws RollRefusedError - сервер отказал и после повторов
  */
-export function rollActionRecharge(
+export async function rollActionRecharge(
   entity: DnDSceneEntity,
   payload: ActionRechargeRequestPayload,
-): ActionRechargeAnswer {
-  const rollData = useDiceRollerStore().parseAndRoll(RECHARGE_ROLL_FORMULA);
+): Promise<ActionRechargeAnswer> {
+  const rollData = await retryRefusedRoll(() =>
+    rollOnServer(RECHARGE_ROLL_FORMULA, payload.actionName),
+  );
 
   const outcome = formatRechargeOutcome(
     entity.name,
@@ -182,7 +188,9 @@ function resolveAutoRollQueuePlace(entity: DnDSceneEntity): number {
 
 /**
  * Автоматический бросок по запросу — в свою очередь: первый адресат бросает
- * сразу, остальные ждут и бросают, только если запрос никто не снял.
+ * сразу, остальные ждут и бросают, только если запрос никто не снял. Сервер
+ * отказал в кубиках — инициатор получает отказ: без ответа начало хода ждало
+ * бы до конца срока.
  *
  * @param entity - существо
  * @param payload - нагрузка запроса
@@ -202,7 +210,18 @@ export function answerActionRechargeInTurn(
   setTimeout(
     () => {
       if (!isCancelled) {
-        reply.answer(rollActionRecharge(entity, payload));
+        runRollAction(
+          rollActionRecharge(entity, payload).then(
+            (answer) => {
+              reply.answer(answer);
+            },
+            (error: unknown) => {
+              reply.decline();
+
+              throw error;
+            },
+          ),
+        );
       }
     },
     resolveAutoRollQueuePlace(entity) * AUTO_ROLL_QUEUE_STEP_MS,

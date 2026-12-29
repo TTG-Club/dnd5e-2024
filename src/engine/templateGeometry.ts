@@ -7,6 +7,7 @@
  */
 
 import type {
+  AreaVerticalExtent,
   DiagonalRule,
   MeasurementTemplate,
   PreparedSight3d,
@@ -17,7 +18,7 @@ import type {
 } from '@vtt/shared';
 
 import type { SceneDistanceScale } from './attackUtils.js';
-import type { SpellAreaOfEffect } from './spellTypes.js';
+import type { SpellAreaFigure, SpellAreaOfEffect } from './spellTypes.js';
 
 import {
   getPointVerticalRange,
@@ -231,6 +232,22 @@ export function isPointInRect(
 }
 
 /**
+ * Ширина, на которой линия задевает, — не меньше клетки. Попадание меряется по
+ * центру клетки, и стена толщиной в фут («Стена огня») задевала бы только
+ * того, чей центр лёг точно на её линию, хотя идёт через его пространство.
+ *
+ * @param template - шаблон линии
+ * @param gridSize - размер клетки в пикселях
+ * @returns ширина в пикселях
+ */
+function getRayCoverWidthPx(
+  template: Pick<MeasurementTemplate, 'width'>,
+  gridSize: number,
+): number {
+  return Math.max(template.width ?? gridSize, gridSize);
+}
+
+/**
  * Проверяет, попадает ли точка внутрь области шаблона.
  *
  * @param pointX - X координата точки
@@ -283,9 +300,7 @@ export function isPointInTemplate(
         template.targetX,
         template.targetY,
       );
-    case 'ray': {
-      const rayWidth = template.width ?? gridSize;
-
+    case 'ray':
       return isPointInRay(
         pointX,
         pointY,
@@ -293,9 +308,8 @@ export function isPointInTemplate(
         template.originY,
         direction,
         distance,
-        rayWidth,
+        getRayCoverWidthPx(template, gridSize),
       );
-    }
     case 'cylinder':
       return isPointInCircle(
         pointX,
@@ -316,17 +330,129 @@ export function isPointInTemplate(
 const TEMPLATE_VOLUME_EPSILON_PX = 0.1;
 
 /**
+ * На сколько единиц сцены пробные точки роста отступают внутрь отрезка фишки:
+ * ступни лежат ровно на плоскости пола, и без отступа пол под ними не
+ * считался бы преградой.
+ */
+const TEMPLATE_BODY_INSET = 0.01;
+
+/**
+ * Тянется ли шаблон от точки начала вверх на свою высоту: цилиндр всегда,
+ * круг (так сайт отдаёт цилиндры), линия (стена) и куб — если высота записана.
+ * Конус объёмный сам по себе, высоты у него нет.
+ *
+ * @param template - шаблон
+ * @returns `true`, если по высоте шаблон — отрезок от точки начала вверх
+ */
+function isUprightTemplate(
+  template: Pick<MeasurementTemplate, 'type' | 'height'>,
+): boolean {
+  return (
+    template.type === 'cylinder'
+    || (template.type !== 'cone' && template.height !== undefined)
+  );
+}
+
+/**
+ * Сторона куба в пикселях: прямоугольный шаблон в объёме — куб.
+ *
+ * @param template - шаблон
+ * @returns сторона
+ */
+function getCubeSidePx(template: MeasurementTemplate): number {
+  return Math.max(
+    Math.abs(template.targetX - template.originX),
+    Math.abs(template.targetY - template.originY),
+  );
+}
+
+/** Точность высоты зоны: сотые единицы, чтобы пиксели не дали 5,0000001 фута */
+const ZONE_HEIGHT_PRECISION = 100;
+
+/**
+ * Размер шаблона из пикселей в единицы сцены.
+ *
+ * @param pixels - размер в пикселях
+ * @param pixelsPerUnit - пикселей в единице сцены
+ * @returns размер в единицах сцены, до сотых
+ */
+function toZoneUnits(pixels: number, pixelsPerUnit: number): number {
+  return (
+    Math.round((pixels / pixelsPerUnit) * ZONE_HEIGHT_PRECISION)
+    / ZONE_HEIGHT_PRECISION
+  );
+}
+
+/**
+ * От какой до какой высоты действует зона на месте шаблона — от пола его
+ * этажа, в единицах сцены. Записанная высота главнее; без неё она известна у
+ * куба (его сторона) и у сферы (радиус вверх и вниз).
+ *
+ * Круг, о котором запись не говорит, что он сфера, ответа не получает
+ * намеренно: старые записи с сайта отдают кругом и цилиндры, и «Лунный луч»
+ * высотой 40 футов, понятый сферой, перестал бы доставать летуна. У линии без
+ * высоты её неоткуда взять: стены бывают и 10 футов, и 300.
+ *
+ * @param template - размещённый шаблон
+ * @param pixelsPerUnit - пикселей в единице сцены
+ * @param figure - фигура круга из записи заклинания; нет — неизвестна
+ * @returns отрезок высоты либо `null` — зона занимает весь этаж
+ */
+export function resolveTemplateZoneExtent(
+  template: MeasurementTemplate,
+  pixelsPerUnit: number,
+  figure?: SpellAreaFigure,
+): AreaVerticalExtent | null {
+  const origin = template.aboveFloor ?? 0;
+
+  if (template.height !== undefined && isUprightTemplate(template)) {
+    return { bottom: origin, top: origin + template.height };
+  }
+
+  if (pixelsPerUnit <= 0) {
+    return null;
+  }
+
+  if (template.type === 'rect') {
+    const side = toZoneUnits(getCubeSidePx(template), pixelsPerUnit);
+
+    return { bottom: origin, top: origin + side };
+  }
+
+  if (template.type === 'circle' && figure === 'sphere') {
+    const radius = toZoneUnits(
+      Math.hypot(
+        template.targetX - template.originX,
+        template.targetY - template.originY,
+      ),
+      pixelsPerUnit,
+    );
+
+    // Ниже пола не опускаем: сверху зону режет потолок, а снизу ядро её не
+    // режет, и шар на втором этаже задел бы комнату под собой
+    return {
+      bottom: Math.max(Math.min(origin, 0), origin - radius),
+      top: origin + radius,
+    };
+  }
+
+  return null;
+}
+
+/**
  * Попадает ли точка в ОБЪЁМ шаблона по правилам D&D 5e (PHB 2024, «Области
  * воздействия»):
  * - круг (`circle`) — **сфера** с центром в точке начала: огненный шар
  *   задевает и балкон над двором, и летуна;
  * - цилиндр — круг от точки начала вверх на свою высоту
  *   (`template.height`, из `areaOfEffect.height`); без высоты — вверх без
- *   предела (до потолка, его режет ядро);
- * - куб (`rect`) — от пола точки начала вверх на свою сторону;
+ *   предела (до потолка, его режет ядро). Круг с высотой — тоже цилиндр;
+ * - куб (`rect`) — от пола точки начала вверх на свою сторону либо на
+ *   записанную высоту («квадрат на земле» — ноль);
  * - конус — объёмный, с горизонтальной осью: угол к оси меряется в 3D, и
  *   ширина у основания равна длине и вверх, и вниз;
- * - линия (`ray`) — брус своей ширины, по высоте — полширины вверх и вниз.
+ * - линия (`ray`) — брус своей ширины, по высоте — полширины вверх и вниз;
+ *   стена — от точки начала вверх на записанную высоту.
  *
  * На высоте точки начала ответ тот же, что у плоского
  * {@link isPointInTemplate}.
@@ -364,27 +490,30 @@ export function isPointInTemplateVolume(
   const axisY = template.targetY - template.originY;
   const length = Math.hypot(axisX, axisY);
 
+  if (isUprightTemplate(template)) {
+    const heightPx =
+      template.height === undefined
+        ? Number.POSITIVE_INFINITY
+        : template.height * pixelsPerUnit;
+
+    // Запас — ещё и на отступ пробных точек роста: область нулевой высоты
+    // («скользкий пол») обязана задевать того, кто на нём стоит
+    const topPx =
+      heightPx
+      + TEMPLATE_BODY_INSET * pixelsPerUnit
+      + TEMPLATE_VOLUME_EPSILON_PX;
+
+    return dz >= -TEMPLATE_VOLUME_EPSILON_PX && dz <= topPx;
+  }
+
   switch (template.type) {
     case 'circle': {
       return Math.hypot(dx, dy, dz) <= length + TEMPLATE_VOLUME_EPSILON_PX;
     }
-    case 'cylinder': {
-      const heightPx =
-        template.height === undefined
-          ? Number.POSITIVE_INFINITY
-          : template.height * pixelsPerUnit;
-
-      return (
-        dz >= -TEMPLATE_VOLUME_EPSILON_PX
-        && dz <= heightPx + TEMPLATE_VOLUME_EPSILON_PX
-      );
-    }
     case 'rect': {
-      const sidePx = Math.max(Math.abs(axisX), Math.abs(axisY));
-
       return (
         dz >= -TEMPLATE_VOLUME_EPSILON_PX
-        && dz <= sidePx + TEMPLATE_VOLUME_EPSILON_PX
+        && dz <= getCubeSidePx(template) + TEMPLATE_VOLUME_EPSILON_PX
       );
     }
     case 'cone': {
@@ -414,27 +543,24 @@ export function isPointInTemplateVolume(
 }
 
 /**
- * Шаблон с высотой цилиндра из записи заклинания. Хост при размещении
- * переносит в шаблон только форму, размер и ширину, а высота цилиндра живёт
- * в `areaOfEffect.height`; без неё цилиндр («Лунный луч», «Огненная стена»
- * кольцом) был бы бесконечно высоким. Высота переводится в единицы сцены.
+ * Шаблон с высотой из записи заклинания. VTTG 1.0.220 переносит высоту в шаблон
+ * сам, а ядро старше — только форму, размер и ширину: высота тогда берётся из
+ * `areaOfEffect.height`, иначе цилиндр («Лунный луч») был бы бесконечно
+ * высоким, а стена — толщиной в свою ширину. Высота переводится в единицы
+ * сцены.
  *
  * @param template - размещённый шаблон
  * @param area - область заклинания; нет — шаблон как есть
  * @param scene - сетка сцены (единица и масштаб) либо единица; нет — высота в
  *   единицах записи. Пересчёт — тот же, каким ядро ставит размер шаблона
- * @returns шаблон с высотой цилиндра
+ * @returns шаблон с высотой
  */
 export function withTemplateAreaHeight(
   template: MeasurementTemplate,
   area: SpellAreaOfEffect | undefined,
   scene: SceneDistanceScale | undefined,
 ): MeasurementTemplate {
-  if (
-    template.type !== 'cylinder'
-    || template.height !== undefined
-    || area?.height === undefined
-  ) {
+  if (template.height !== undefined || area?.height === undefined) {
     return template;
   }
 
@@ -469,7 +595,10 @@ export interface TemplateLevelContext {
  */
 export function resolveTemplateOrigin(
   model: SceneVerticalModel,
-  template: MeasurementTemplate,
+  template: Pick<
+    MeasurementTemplate,
+    'originX' | 'originY' | 'floorId' | 'aboveFloor'
+  >,
 ): ScenePoint3d {
   return {
     x: template.originX,
@@ -483,13 +612,6 @@ export function resolveTemplateOrigin(
     ).bottom,
   };
 }
-
-/**
- * На сколько единиц сцены пробные точки роста отступают внутрь отрезка фишки:
- * ступни лежат ровно на плоскости пола, и без отступа пол под ними не
- * считался бы преградой.
- */
-const TEMPLATE_BODY_INSET = 0.01;
 
 /**
  * Пробные высоты на росте фишки: ближайшая к точке начала шаблона, ступни,
@@ -664,6 +786,8 @@ function polarPoint(
  *
  * Дуги описаны снаружи (круг, конус), рёбра вынесены на {@link
  * TEMPLATE_POLYGON_PAD}: всё, что шаблон считал внутри, остаётся внутри зоны.
+ * Тонкая стена поэтому рисуется полосой в клетку: ядро задевает зоной того,
+ * чей центр в её контуре.
  *
  * @param template - размещённый шаблон
  * @param gridSize - размер клетки в пикселях (ширина луча по умолчанию)
@@ -740,7 +864,7 @@ export function templateToPolygon(
     case 'ray': {
       // Допуск проверки луча — 0.5 с каждой стороны; запас сверх него
       const margin = 2 * TEMPLATE_POLYGON_PAD;
-      const halfWidth = (template.width ?? gridSize) / 2 + margin;
+      const halfWidth = getRayCoverWidthPx(template, gridSize) / 2 + margin;
       const along = { x: Math.cos(direction), y: Math.sin(direction) };
       const across = { x: -along.y, y: along.x };
       const start = -margin;

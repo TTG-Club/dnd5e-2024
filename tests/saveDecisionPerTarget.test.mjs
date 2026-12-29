@@ -22,7 +22,7 @@ const FIREBALL = {
 
 /**
  * Настоящий разбор целей с запрошенными спасбросками: исходы спасбросков
- * подменены, применение (`processTarget`) записывает, кому что легло.
+ * подменены, применение (`applyPreparedTarget`) записывает, кому что легло.
  *
  * @param {Map<string, object | null>} saves - исход спасброска по цели
  * @param {Map<string, object | null>} [effectSaves] - исход спасбросков эффектов
@@ -32,32 +32,50 @@ async function loadResolver(saves, effectSaves = new Map()) {
   const applied = [];
   const summaries = [];
 
-  const run = await loadHandler(singlePath, 'processTargetsWithResolvedSaves', {
+  const ports = {
+    console,
+    RESOLUTION_LOG_PREFIX: '[test]',
     isSaveAbility: (value) => typeof value === 'string' && value !== 'none',
     targetNeedsSpellSave: () => true,
     resolveSavingThrowsForTargets: () => Promise.resolve(saves),
     getSpellSaveCondition: () => undefined,
+    createSpellSaveCover: () => () => undefined,
     isSpellRoll: () => true,
     describeSpellSaveSource: () => ({}),
     resolveEffectSaves: ({ entity }) =>
       Promise.resolve(
         effectSaves.has(entity.id) ? effectSaves.get(entity.id) : new Map(),
       ),
-    processTarget: (entity, context, options) => {
-      const passed = options.saveResult?.passed ?? false;
+    prepareTarget: (entity, context, { saveResult }) =>
+      Promise.resolve({ entity, context, saveResult }),
+    applyPreparedTarget: ({ entity, context, saveResult }) => {
+      const passed = saveResult?.passed ?? false;
 
       const damage = passed
         ? Math.floor(context.damageTotal / 2)
         : context.damageTotal;
 
-      applied.push({ id: entity.id, damage, save: options.saveResult });
+      applied.push({ id: entity.id, damage, save: saveResult });
 
       return { actorId: entity.id, damageApplied: damage };
     },
     sendSingleTargetSummary: () => summaries.push('single'),
     sendAoeSummary: () => summaries.push('aoe'),
-    console,
-  });
+  };
+
+  for (const name of [
+    'prepareTargetsTogether',
+    'settlePreparedTarget',
+    'processTargetsTogether',
+  ]) {
+    ports[name] = await loadHandler(singlePath, name, ports);
+  }
+
+  const run = await loadHandler(
+    singlePath,
+    'processTargetsWithResolvedSaves',
+    ports,
+  );
 
   return { run, applied, summaries };
 }

@@ -24,6 +24,8 @@ export function extractSpellFromGameItem(item: DnDGameItem): Spell | null {
     id: item.id,
     name: item.name,
     nameEn: item.nameEn,
+    // Без своей картинки обёртки остаётся картинка самого заклинания
+    ...(item.image ? { image: item.image } : {}),
     description: item.description,
     isSRD: item.isSRD,
     sourceKey: item.sourceKey,

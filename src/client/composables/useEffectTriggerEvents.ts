@@ -9,11 +9,9 @@ import type {
 
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 
-import { useProjectileStore } from '@/stores/projectileStore';
-import { useTargetStore } from '@/stores/targetStore';
-import { useWorldStore } from '@/stores/worldStore';
 import {
   buildAttackRollEvent,
+  buildSpellCastEvent,
   cloneEntityData,
   hasServerAttackRollTriggers,
   isDndSceneEntity,
@@ -41,8 +39,8 @@ import { useWorldEntities } from './useWorldEntities';
  * Бросок атаки делает окно броска (`DiceRollModal`). Простые срабатывания («на
  * своей следующей атаке», «на следующей атаке по носителю» — снятие и
  * наложения) расходуются здесь до броска, одной точкой для макросов хотбара и
- * листов. Срабатывания со спасброском, уроном и действиями другой стороне
- * выполняет сервер: окно сообщает о броске, когда урон атаки уже записан.
+ * листов. Срабатывания с шансом, костями, спасброском, уроном и действиями
+ * другой стороне выполняет сервер: окно сообщает о броске, когда урон атаки уже записан.
  *
  * Израсходованный эффект действует на саму эту атаку и уходит после неё:
  * расход уезжает на сервер сразу, а бросок запоминает израсходованные эффекты
@@ -52,40 +50,6 @@ import { useWorldEntities } from './useWorldEntities';
 
 /** Лог-префикс событий срабатываний */
 const TRIGGER_EVENTS_LOG_PREFIX = '[EffectTriggers]';
-
-/**
- * Цели броска атаки: назначенные цели серии снарядов либо выбранная цель.
- *
- * @param projectile - бросок серии снарядов
- * @returns id сущностей-целей без повторов
- */
-function listAttackTargetIds(projectile: boolean): string[] {
-  if (!projectile) {
-    const target = useTargetStore().getTargetActor();
-
-    return target ? [target.id] : [];
-  }
-
-  const projectileStore = useProjectileStore();
-  const scene = useWorldStore().currentScene;
-
-  if (!projectileStore.isActive || !scene) {
-    return [];
-  }
-
-  const tokensById = new Map(scene.tokens.map((token) => [token.id, token]));
-  const targetIds = new Set<string>();
-
-  for (const tokenId of projectileStore.assignedTargets.keys()) {
-    const actorId = tokensById.get(tokenId)?.actorId;
-
-    if (actorId) {
-      targetIds.add(actorId);
-    }
-  }
-
-  return [...targetIds];
-}
 
 /**
  * D&D-сущность мира по id в момент броска.
@@ -199,8 +163,9 @@ function settleAttackRollSide(
  * Сбой расхода не срывает сам бросок: эффект останется, а атака пройдёт.
  *
  * @param attackerId - атакующая сущность
- * @param options - бросок серии снарядов и режим броска
- * @param options.projectile - цели — назначенные цели снарядов
+ * @param options - цели и режим броска
+ * @param options.targetIds - по кому бросали: цель окна в момент нажатия либо
+ *   назначенные цели снарядов
  * @param options.rollMode - режим броска атаки
  * @param options.attackType - чем бьют: условия об атаке читают вид
  * @param options.unarmed - безоружный удар: вид атаки «безоружная», а не
@@ -213,7 +178,7 @@ function settleAttackRollSide(
 export function dispatchAttackRollTriggers(
   attackerId: string,
   options: {
-    projectile: boolean;
+    targetIds: readonly string[];
     rollMode: AttackRollMode;
     attackType?: IncomingAttackContext['attackType'];
     unarmed?: boolean;
@@ -221,7 +186,7 @@ export function dispatchAttackRollTriggers(
     flurry?: boolean;
   },
 ): AttackRollSnapshot {
-  const targetIds = listAttackTargetIds(options.projectile);
+  const { targetIds } = options;
   const held = new Map<string, HeldAttackEffect[]>();
 
   /**
@@ -329,6 +294,8 @@ export function reportAttackRoll(
  * «Невидимость» 2024 — любым. Зовётся в момент, когда каст состоялся (ход и
  * ячейка потрачены), до спасбросков и урона.
  *
+ * Срабатывания с шансом и костями выполняет сервер — по событию каста.
+ *
  * Сбой не срывает каст: эффект останется, а заклинание пройдёт.
  *
  * @param casterId - заклинатель
@@ -341,8 +308,30 @@ export function dispatchSpellCastTriggers(
 ): void {
   const caster = casterId ? findDndWorldEntity(casterId) : undefined;
 
+  if (!caster) {
+    return;
+  }
+
+  runClientSpellCastTriggers(caster, verbal);
+
+  if (listSpellCastSources(caster, 'server').length > 0) {
+    emitSystemClientEvent(buildSpellCastEvent(caster.id, verbal));
+  }
+}
+
+/**
+ * Выполняет срабатывания каста без случайности: снятие и наложения на самом
+ * заклинателе.
+ *
+ * @param caster - заклинатель
+ * @param verbal - был ли вербальный компонент
+ */
+function runClientSpellCastTriggers(
+  caster: DnDSceneEntity,
+  verbal: boolean,
+): void {
   // Слушать некому — снимок не шлётся вовсе
-  if (!caster || listSpellCastSources(caster).length === 0) {
+  if (listSpellCastSources(caster).length === 0) {
     return;
   }
 

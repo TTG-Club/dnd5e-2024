@@ -13,6 +13,7 @@
   import { computed, ref } from 'vue';
 
   import FieldsetLabel from '@/shared_ui/components/FieldsetLabel.vue';
+  import { useChatStore } from '@/stores/chatStore';
   import {
     BASE_UNARMORED_AC,
     buildCreatureInitiativeSummary,
@@ -22,11 +23,17 @@
     getDisplayMovement,
     getMovementList,
     resolveInitiativeRollMode,
-    rollDamageFormula,
     RULES_DISTANCE_UNIT,
   } from '@vtt/shared/system/dnd.js';
 
+  import { rollEngineFormula } from '../../composables/serverDice';
+  import {
+    pickServerRollIds,
+    reportRollFailure,
+    ROLL_TOTAL_SEPARATOR,
+  } from '../../composables/serverRolls';
   import { useProficiencyBonus } from '../../composables/useProficiencyBonus';
+  import { useRollLock } from '../../composables/useRollLock';
   import { useWorldSpeed } from '../../composables/worldDistance';
   import ArmorClassModal from '../actor/ArmorClassModal.vue';
   import {
@@ -49,6 +56,7 @@
   import { getSheetBlockClass } from '../actor/utils/sheetBlockClass';
   import {
     CREATURE_COMBAT_LABELS,
+    CREATURE_HIT_POINTS_ROLL_LOG_PREFIX,
     CREATURE_MOVEMENT_EMPTY,
     CREATURE_PROFICIENCY_RULE_TITLE,
   } from './constants';
@@ -284,19 +292,39 @@
     });
   }
 
+  const { isRolling: isRollingHitPoints, runLocked } = useRollLock();
+
   /**
-   * Бросает формулу здоровья и выставляет результат в максимум И в текущее
-   * значение ХП. Минимум 1 (формула вроде «1к4 - 1» может дать 0).
+   * Бросает формулу здоровья на сервере и выставляет результат в максимум И в
+   * текущее значение ХП. Минимум 1 (формула вроде «1к4 - 1» может дать 0).
+   * Бросок видят только мастера: хиты существа игрокам знать не положено.
    */
-  function rollHitPointsFromFormula() {
+  async function rollHitPointsFromFormula(): Promise<void> {
     const formula = props.system.hitPoints?.formula;
 
     if (!formula) {
       return;
     }
 
-    const { total } = rollDamageFormula(formula);
-    const rolled = Math.max(1, total);
+    const roll = await rollEngineFormula(
+      formula,
+      CREATURE_COMBAT_LABELS.generateHitPoints,
+    );
+
+    const rolled = Math.max(1, roll.total);
+
+    useChatStore().sendMessage(
+      `${CREATURE_COMBAT_LABELS.hitPointsRolled}${formula}${ROLL_TOTAL_SEPARATOR}${rolled}`,
+      'text',
+      undefined,
+      undefined,
+      { gmOnly: true, ...pickServerRollIds([roll]) },
+    );
+
+    // Из правки могли выйти, пока сервер бросал: лист уже не меняется
+    if (!props.isEditMode) {
+      return;
+    }
 
     emit('update:system', {
       hitPoints: {
@@ -304,6 +332,13 @@
         max: rolled,
         current: rolled,
       },
+    });
+  }
+
+  /** Щелчок по кнопке броска хитов: отказ сервера показан уведомлением */
+  function handleHitPointsRoll(): void {
+    runLocked(rollHitPointsFromFormula).catch((error: unknown) => {
+      reportRollFailure(error, CREATURE_HIT_POINTS_ROLL_LOG_PREFIX);
     });
   }
 
@@ -677,7 +712,8 @@
               color="primary"
               size="xs"
               class="absolute top-1/2 left-0 -translate-y-1/2"
-              @click.left.exact.stop.prevent="rollHitPointsFromFormula"
+              :loading="isRollingHitPoints"
+              @click.left.exact.stop.prevent="handleHitPointsRoll"
             />
           </UTooltip>
 

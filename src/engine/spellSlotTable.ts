@@ -653,6 +653,43 @@ export function getPactSlotInfo(
   return { max: pactInfo.count, level: pactInfo.level };
 }
 
+/** Какой ячейкой платит каст */
+export interface CastSlot {
+  /** Ячейка договора колдуна; иначе — обычная */
+  isPactSlot: boolean;
+}
+
+/**
+ * Какой ячейкой оплатить каст этого круга. Выбранного вида — если она есть;
+ * обычной нет, а ячейка договора этого круга осталась — ею: круг попал в список
+ * только благодаря ей, и другой оплаты у него нет. Лист совсем без ячеек (НПС)
+ * накладывает любым кругом — как и в списке кругов
+ * ({@link getAvailableSpellLevels}).
+ *
+ * @param actor - лист персонажа сейчас
+ * @param castLevel - круг ячейки (1–9)
+ * @param isPactSlot - просят потратить ячейку договора
+ * @param context - числа листа для своих бонусов к ячейкам; нет — по записи
+ * @returns ячейка; `null` — платить нечем
+ */
+export function resolveCastSlot(
+  actor: DnDActor,
+  castLevel: number,
+  isPactSlot: boolean,
+  context?: DnDCustomBonusContext,
+): CastSlot | null {
+  if (
+    hasAvailableSpellSlot(actor, castLevel, isPactSlot, context)
+    || getMaxSpellSlotLevel(actor, context) === 0
+  ) {
+    return { isPactSlot };
+  }
+
+  return !isPactSlot && hasAvailableSpellSlot(actor, castLevel, true, context)
+    ? { isPactSlot: true }
+    : null;
+}
+
 /** Сколько кругов ячеек у персонажа: счётчик потраченных — по одному на круг */
 const SPELL_SLOT_LEVEL_COUNT = 9;
 

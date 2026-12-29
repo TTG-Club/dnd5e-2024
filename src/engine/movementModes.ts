@@ -36,8 +36,9 @@
  *   если не парит (PHB 2024, «Скорость полёта»);
  * - левитация (флаг `movement.levitate`) — только вверх и вниз, до 20 футов за
  *   перемещение, по плану не двигает;
- * - плавание и лазание — своей Скоростью, без неё фут стоит два; в воздухе
- *   лазание не держит — за стену держит область ядра «Подъём»;
+ * - плавание и лазание — своей Скоростью либо ходьбой, где фут стоит два (что
+ *   больше); в воздухе лазание не держит — за стену держит постройка ядра
+ *   «Подъём», на ней вид включается сам (`movementModeSync.ts`);
  * - копание — только со Скоростью копания, в том числе ниже пола.
  * Лестница-пандус — обычная местность (в PHB 2024 ступени не труднопроходимы),
  * приставная лестница и стена — лазание.
@@ -349,14 +350,17 @@ export function resolveMovementModesState(
 }
 
 /**
- * Скорость вида без своей Скорости: ходьба, где каждый фут стоит два.
+ * Скорость лазания или плавания: своя либо ходьба, где каждый фут стоит два,
+ * — что больше. Своя Скорость избавляет от лишнего фута, но не запрещает
+ * лезть Скоростью ходьбы: со Скоростью лазания 10 и ходьбой 30 дальше уйти
+ * ходьбой — 15 футов.
  *
  * @param own - своя Скорость вида
  * @param walk - Скорость ходьбы
  * @returns Скорость вида
  */
-function resolveUntrainedSpeed(own: number, walk: number): number {
-  return own > 0 ? own : Math.floor(walk / UNTRAINED_MOVE_COST);
+function resolveSlowMoveSpeed(own: number, walk: number): number {
+  return Math.max(own, Math.floor(walk / UNTRAINED_MOVE_COST));
 }
 
 /**
@@ -421,7 +425,7 @@ export function buildVerticalMovementModes(
       label: MOVEMENT_MODE_LABELS.swim,
       measure: 'path',
       bands: buildSpeedBands(
-        turn(resolveUntrainedSpeed(movement.swim, movement.walk)),
+        turn(resolveSlowMoveSpeed(movement.swim, movement.walk)),
       ),
       beyondLabel: MOVEMENT_MODE_LABELS.slowBeyond,
       persistent: true,
@@ -433,7 +437,7 @@ export function buildVerticalMovementModes(
       label: MOVEMENT_MODE_LABELS.climb,
       measure: 'path',
       bands: buildSpeedBands(
-        turn(resolveUntrainedSpeed(movement.climb, movement.walk)),
+        turn(resolveSlowMoveSpeed(movement.climb, movement.walk)),
       ),
       beyondLabel: MOVEMENT_MODE_LABELS.slowBeyond,
       persistent: true,

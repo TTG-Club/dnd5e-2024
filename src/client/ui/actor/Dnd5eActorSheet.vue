@@ -91,6 +91,7 @@
   import { changeEntityCombatState } from '../../composables/entityCombatWrite';
   import { runRestWithTriggers } from '../../composables/restTriggerPrompt';
   import { confirmRestWithGm } from '../../composables/restWorldTime';
+  import { runRollAction } from '../../composables/serverRolls';
   import {
     refuseWhileSheetEditing,
     useSheetEditLock,
@@ -1019,11 +1020,13 @@
    * кости хитов (половину по правилам или все — по выбору в модалке), затем
    * выполняет срабатывания «после отдыха» по ответам владельца.
    * @param options - параметры долгого отдыха из модалки и ответы владельца
+   * @returns `true`, если отдых записан
    */
-  function finishLongRest(options: LongRestOptions): void {
-    // Лист перечитывается: пока владелец отвечал на вопросы, он мог измениться
-    if (!localActor.value) {
-      return;
+  function finishLongRest(options: LongRestOptions): boolean {
+    // Лист перечитывается: пока владелец отвечал на вопросы, он мог измениться —
+    // или уйти в правку, где отдых не сохранился бы
+    if (!localActor.value || refuseWhileSheetEditing(localActor.value.id)) {
+      return false;
     }
 
     handleActorUpdate(applyActorRest(localActor.value, 'long', options));
@@ -1042,6 +1045,8 @@
       featsAwaitingLeveledChoices.value = null;
       isFeatRechooseOpen.value = true;
     }
+
+    return true;
   }
 
   /**
@@ -1059,11 +1064,10 @@
       return;
     }
 
-    void runRestWithTriggers(
-      localActor.value,
-      'long',
-      options,
-      (triggerOptions) => finishLongRest({ ...options, ...triggerOptions }),
+    runRollAction(
+      runRestWithTriggers(localActor.value, 'long', options, (triggerOptions) =>
+        finishLongRest({ ...options, ...triggerOptions }),
+      ),
     );
   }
 
@@ -1073,14 +1077,16 @@
    * выполняет срабатывания «после отдыха» по ответам владельца.
    * @param result - результат броска костей хитов из модалки
    * @param triggerOptions - ответы владельца и сбор сводки срабатываний
+   * @returns `true`, если отдых записан
    */
   function finishShortRest(
     result: ShortRestHitDiceResult,
     triggerOptions: RestTriggerOptions,
-  ): void {
-    // Лист перечитывается: пока владелец отвечал на вопросы, он мог измениться
-    if (!localActor.value) {
-      return;
+  ): boolean {
+    // Лист перечитывается: пока владелец отвечал на вопросы, он мог измениться —
+    // или уйти в правку, где отдых не сохранился бы
+    if (!localActor.value || refuseWhileSheetEditing(localActor.value.id)) {
+      return false;
     }
 
     handleActorUpdate(
@@ -1092,6 +1098,8 @@
       description: ACTOR_SHEET_LABELS.shortRestDone,
       color: 'success',
     });
+
+    return true;
   }
 
   /**
@@ -1110,11 +1118,13 @@
       return;
     }
 
-    void runRestWithTriggers(
-      spendShortRestHitDice(localActor.value, result),
-      'short',
-      {},
-      (triggerOptions) => finishShortRest(result, triggerOptions),
+    runRollAction(
+      runRestWithTriggers(
+        spendShortRestHitDice(localActor.value, result),
+        'short',
+        {},
+        (triggerOptions) => finishShortRest(result, triggerOptions),
+      ),
     );
   }
 

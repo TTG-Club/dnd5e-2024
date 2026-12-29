@@ -9,7 +9,7 @@
 
   import { computed } from 'vue';
 
-  import { SKILLS_LIST } from '@vtt/shared/system/dnd.js';
+  import { getLanguageLabel, SKILLS_LIST } from '@vtt/shared/system/dnd.js';
 
   import { GRANT_SECTION_LABELS, WIZARD_GRANTS_LABELS } from '../constants';
 
@@ -65,7 +65,7 @@
     if ('choices' in grant && grant.choices?.from) {
       return grant.choices.from.map((val) => ({
         value: val,
-        label: val,
+        label: grant.type === 'language' ? getLanguageLabel(val) : val,
       })); // todo: translation
     }
 

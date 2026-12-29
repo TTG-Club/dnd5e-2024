@@ -1,13 +1,23 @@
 <script setup lang="ts">
   /**
-   * Вкладка «Зрение»: включено ли зрение токена, как далеко он видит и в каком
-   * секторе. Угол показан схемой — по числу градусов сектор не представить.
+   * Вкладка «Зрение» персонажа и существа: включено ли зрение токена, как далеко
+   * он видит и в каком секторе, и какие у сущности особые чувства. Угол показан
+   * схемой — по числу градусов сектор не представить.
+   *
+   * Поля правят только СВОЁ значение. Черты и эффекты его не переписывают —
+   * иначе после них прежнее число пропало бы, — а складываются с ним в итог,
+   * который показан под полем вместе с источниками.
    */
+  import type { SenseRanges } from '@vtt/shared/system/dnd.js';
+
+  import type { VisionSummaries } from '../../composables/useVisionSummaries';
   import type { TokenVisionSettings } from '../actor/tokenVision';
 
   import { computed } from 'vue';
 
   import {
+    OWN_SENSE_KINDS,
+    SENSE_LABELS,
     TOKEN_DARKVISION_MIN_FEET,
     TOKEN_DARKVISION_STEP_FEET,
     TOKEN_VISION_RANGE_MIN_FEET,
@@ -23,17 +33,23 @@
     TOKEN_VISION_ANGLE_STEP,
   } from '../actor/constants';
   import WorldDistanceInput from '../actor/WorldDistanceInput.vue';
-  import { TOKEN_VISION_ANGLE_SEGMENTS } from './constants';
+  import { SENSE_HINTS, TOKEN_VISION_ANGLE_SEGMENTS } from './constants';
   import SegmentedChoice from './SegmentedChoice.vue';
   import SettingsGroup from './SettingsGroup.vue';
+  import SettingsNote from './SettingsNote.vue';
   import SettingsRow from './SettingsRow.vue';
   import VisionAngleDial from './VisionAngleDial.vue';
 
-  defineProps<{
+  const props = defineProps<{
     disabled: boolean;
+    /** Итоги с источниками; у чувства без черт и эффектов итога нет */
+    summaries: VisionSummaries;
   }>();
 
   const vision = defineModel<TokenVisionSettings>({ required: true });
+
+  /** Свои дальности особых чувств, футы */
+  const senses = defineModel<SenseRanges>('senses', { required: true });
 
   const { fieldLabel } = useWorldDistance();
 
@@ -45,6 +61,26 @@
   function patchVision(changes: Partial<TokenVisionSettings>): void {
     vision.value = { ...vision.value, ...changes };
   }
+
+  /**
+   * Меняет своё значение чувства новым объектом — форма принадлежит окну.
+   *
+   * @param changes - изменённые дальности
+   */
+  function patchSenses(changes: Partial<SenseRanges>): void {
+    senses.value = { ...senses.value, ...changes };
+  }
+
+  /** Строки особых чувств: подпись, пояснение, своё значение и итог */
+  const senseRows = computed(() =>
+    OWN_SENSE_KINDS.map((kind) => ({
+      kind,
+      label: fieldLabel(SENSE_LABELS[kind]),
+      hint: SENSE_HINTS[kind],
+      range: senses.value[kind],
+      summary: props.summaries.senses[kind],
+    })),
+  );
 
   const angle = computed({
     get: () => vision.value.angle,
@@ -75,6 +111,11 @@
           @update:model-value="patchVision({ enabled: $event })"
         />
       </SettingsRow>
+
+      <SettingsNote
+        v-if="summaries.enablesVision"
+        :text="TOKEN_SETTINGS_LABELS.darkvisionSceneEnables"
+      />
     </SettingsGroup>
 
     <template v-if="vision.enabled">
@@ -95,7 +136,7 @@
         </SettingsRow>
 
         <SettingsRow
-          :label="fieldLabel(TOKEN_SETTINGS_LABELS.darkvision)"
+          :label="fieldLabel(SENSE_LABELS.darkvision)"
           :hint="TOKEN_SETTINGS_LABELS.darkvisionRangeHint"
         >
           <div class="w-32">
@@ -109,8 +150,10 @@
           </div>
         </SettingsRow>
 
-        <!-- Итог тёмного зрения с эффектами — есть только у персонажа -->
-        <slot name="darkvision-note" />
+        <SettingsNote
+          v-if="summaries.senses.darkvision"
+          :text="summaries.senses.darkvision"
+        />
       </SettingsGroup>
 
       <SettingsGroup>
@@ -155,5 +198,34 @@
         </SettingsRow>
       </SettingsGroup>
     </template>
+
+    <!-- Особые чувства — и при выключенном зрении: слепому зрению глаза не
+         нужны -->
+    <SettingsGroup>
+      <template
+        v-for="row in senseRows"
+        :key="row.kind"
+      >
+        <SettingsRow
+          :label="row.label"
+          :hint="row.hint"
+        >
+          <div class="w-32">
+            <WorldDistanceInput
+              :model-value="row.range"
+              :min="TOKEN_DARKVISION_MIN_FEET"
+              :step="TOKEN_DARKVISION_STEP_FEET"
+              :disabled="disabled"
+              @update:model-value="patchSenses({ [row.kind]: $event })"
+            />
+          </div>
+        </SettingsRow>
+
+        <SettingsNote
+          v-if="row.summary"
+          :text="row.summary"
+        />
+      </template>
+    </SettingsGroup>
   </div>
 </template>

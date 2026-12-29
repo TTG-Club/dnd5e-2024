@@ -26,8 +26,11 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
     // Числа наложившего в фикстуре уже подставлены
     bindTargetEffectsToCaster: (effects) => [...effects],
     // У фикстур нет урона при наложении — бросать нечего
-    rollEffectDamage: () => ({ damage: 0, outcome: 'normal', lines: [] }),
+    rollTargetEffectDamage: () =>
+      Promise.resolve({ damage: 0, outcome: 'normal', lines: [] }),
     stampEffectOnApply: (effect) => effect,
+    // Сцены у фикстур нет — укрываться не за чем
+    createSpellSaveCover: () => () => undefined,
     resolveSpellCastId: () => undefined,
     resolveSpellCastLevel: () => 0,
     warnUnresolvedSaveDc: () => {},
@@ -39,10 +42,17 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
     resolveActorStats: engine.resolveActorStats,
     passesLandingCondition: engine.passesLandingCondition,
     resolveEffectApplication: engine.resolveEffectApplication,
+    resolveEffectSaveDc: engine.resolveEffectSaveDc,
+    missesSaveFailThreshold: engine.missesSaveFailThreshold,
+    groupEffectsBySharedSave: engine.groupEffectsBySharedSave,
+    isSpellRoll: engine.isSpellRoll,
+    describeSpellSaveSource: engine.describeSpellSaveSource,
+    pickTargetSaveAbility: (entity, save) =>
+      engine.pickSaveAbility(entity, save),
     isMagicRoll: engine.isMagicRoll,
     isMagicalEffect: engine.isMagicalEffect,
     hasLastingEffectPayload: engine.hasLastingEffectPayload,
-    isImmuneToCondition: engine.isImmuneToCondition,
+    isEffectBlockedByImmunity: engine.isEffectBlockedByImmunity,
     stampSourceTurnSaveDc: engine.stampSourceTurnSaveDc,
     ...ports,
   };
@@ -67,15 +77,40 @@ export async function loadTargetEffectResolution(engine, ports = {}) {
   const shared = {
     listEffectsWithOwnSave,
     listLandingTargetEffects,
+    usesActionSave: await load('usesActionSave'),
     resolveTargetConditionImmunities,
   };
 
+  const listLandingEffectsWithOwnSave = await load(
+    'listLandingEffectsWithOwnSave',
+    shared,
+  );
+
+  const listEffectSaveRolls = await load('listEffectSaveRolls', {
+    ...shared,
+    listLandingEffectsWithOwnSave,
+  });
+
+  const rollTargetEffects = await load('rollTargetEffects', shared);
+
   return {
-    listLandingEffectsWithOwnSave: await load(
-      'listLandingEffectsWithOwnSave',
-      shared,
-    ),
+    listLandingEffectsWithOwnSave,
+    resolveEffectSaves: await load('resolveEffectSaves', {
+      ...shared,
+      listEffectSaveRolls,
+    }),
+    rollEffectSaves: await load('rollEffectSaves', {
+      ...shared,
+      listEffectSaveRolls,
+    }),
     targetEffectsCanLand: await load('targetEffectsCanLand', shared),
-    collectTargetEffects: await load('collectTargetEffects', shared),
+    collectTargetEffects: await load('collectTargetEffects', {
+      rollTargetEffects,
+      TARGET_EFFECTS_LOG_PREFIX: '[test]',
+      // Сбой разбора не глотается: тест обязан упасть
+      reportRollFailure: (error) => {
+        throw error;
+      },
+    }),
   };
 }

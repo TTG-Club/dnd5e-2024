@@ -95,6 +95,8 @@ function unwrapDefinition(
     type: kind,
     name: item.name,
     nameEn: item.nameEn,
+    // Без своей картинки обёртки остаётся картинка определения
+    ...(item.image ? { image: item.image } : {}),
     description: item.description,
     sourceKey: item.sourceKey,
     source: item.source,
@@ -213,6 +215,7 @@ function buildDefinitionWrapper(
     id: entryKey,
     name: readEntryText(entry, 'name') ?? '',
     nameEn: readEntryText(entry, 'nameEn'),
+    image: readEntryText(entry, 'image'),
     description: readEntryText(entry, 'description') ?? '',
     type: kind,
     quantity: 1,

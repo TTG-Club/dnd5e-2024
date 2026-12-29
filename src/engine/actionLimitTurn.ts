@@ -3,14 +3,14 @@
  * ход, потраченные перезарядки просят бросок к6.
  *
  * Бросок перезарядки не кидает сервер: его кидает мастер или хозяин существа
- * в своём окне и сам выбирает, кому показать результат. Сводку срабатывания
- * (`chatSummary`/`chatRolls`) ядро пишет всем, а у существа мастера бросок
- * должен видеть только мастер. Скрыть его система сможет, когда станет писать
- * такие сообщения сама через `api.chat.post` с `isGmOnly` — ручка у ядра есть,
- * это задача системы (README, § «Чего не хватает для полноценного SDK»,
- * подраздел «Что ядро уже даёт, а система ещё не использует»). Поэтому даже «кидать
- * автоматически» отвечает клиент адресата, без окна. Сервер бросает сам, только
- * когда спросить некого.
+ * в своём окне и сам выбирает, кому показать результат. Поэтому даже «кидать
+ * автоматически» отвечает клиент адресата, без окна.
+ *
+ * Сервер бросает сам, только когда спросить некого. Сводку срабатывания
+ * (`chatSummary`) ядро пишет всем, а бросок существа мастера должен видеть
+ * только мастер — поэтому строка идёт отдельным полем `guardedSummary`, и в чат
+ * её пишет сама система (`triggerChatPost.ts`): у существа мастера — «только
+ * мастеру», у существа игрока — всем.
  */
 
 import type {
@@ -18,12 +18,12 @@ import type {
   SceneEntity,
   ServerRollRequester,
   SystemDeferredTrigger,
-  SystemDeferredTriggerResult,
   SystemTriggerContext,
 } from '@vtt/shared';
 
 import type { SpentRecharge } from './actionLimit.js';
 import type { DnDCreature } from './dndEntities.js';
+import type { DndTriggerResult } from './triggerChat.js';
 
 import {
   advanceActionCooldowns,
@@ -39,6 +39,7 @@ import { resolvePublicEntityName } from './chatTargets.js';
 import { rollDamageFormula } from './diceFormula.js';
 import { readTriggerUsage, writeTriggerUsage } from './effectTriggerUsage.js';
 import { isDndCreature } from './entityGuards.js';
+import { joinChatSummary } from './triggerChat.js';
 
 /** Разделитель частей ключа ожидания ответа */
 const PENDING_KEY_SEPARATOR = ':';
@@ -92,7 +93,7 @@ function applyRechargeRoll(
   spent: SpentRecharge,
   total: number,
   byServer: boolean,
-): SystemDeferredTriggerResult {
+): DndTriggerResult {
   if (!isDndCreature(entity)) {
     return { changed: false, chatSummary: null };
   }
@@ -111,9 +112,12 @@ function applyRechargeRoll(
   // свой бросок тем, кому выбрал, — общая строка раскрыла бы его всем
   return {
     changed: restored !== null,
-    chatSummary: byServer
-      ? `${formatRechargeOutcome(resolvePublicEntityName(entity), spent.name, spent.recharge, total)}${SERVER_ROLL_NOTE}`
-      : null,
+    chatSummary: null,
+    ...(byServer
+      ? {
+          guardedSummary: `${formatRechargeOutcome(resolvePublicEntityName(entity), spent.name, spent.recharge, total)}${SERVER_ROLL_NOTE}`,
+        }
+      : {}),
   };
 }
 
@@ -162,7 +166,7 @@ export function settleActionLimitsOnTurnStart(
   entity: SceneEntity,
   context: SystemTriggerContext | undefined,
   pendingKeys: Set<string>,
-): SystemDeferredTriggerResult {
+): DndTriggerResult {
   if (!isDndCreature(entity)) {
     return { changed: false, chatSummary: null };
   }
@@ -186,13 +190,14 @@ export function settleActionLimitsOnTurnStart(
       ),
     );
 
-    const summaries = results.flatMap((result) =>
-      result.chatSummary ? [result.chatSummary] : [],
+    const guardedSummary = joinChatSummary(
+      results.map((result) => result.guardedSummary),
     );
 
     return {
       changed: advanced !== null || results.some((result) => result.changed),
-      chatSummary: summaries.join('\n') || null,
+      chatSummary: null,
+      ...(guardedSummary ? { guardedSummary } : {}),
     };
   }
 

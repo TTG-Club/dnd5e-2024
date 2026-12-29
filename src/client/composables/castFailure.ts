@@ -6,7 +6,8 @@
  * когда каст уже точно идёт и действие потрачено: «Замедление» с шансом 25 %
  * у заклинаний с соматическим компонентом, «Слово силы: Боль» со спасброском
  * Телосложения. Провал — строка в чат и конец каста; ячейку списывают, только
- * если так велит правило.
+ * если так велит правило. Кость на шанс бросает сервер, и её исход виден в чате
+ * всегда — и когда каст удался.
  */
 
 import type {
@@ -17,10 +18,13 @@ import type {
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
+import type { DeferredPay } from './deferredPay';
 import type { PayableSource } from './effectPayChoice';
+import type { RollVisibilitySwitches } from './rollVisibility';
 
 import { useChatStore } from '@/stores/chatStore';
 import {
+  formatCastChancePassedMessage,
   formatCastFailureMessage,
   listCastFailureChecks,
   resolveLostCastSlotLevel,
@@ -30,8 +34,15 @@ import {
 } from '@vtt/shared/system/dnd.js';
 
 import { runWithEffectPay, runWithSpellCastPay } from './effectPayChoice';
+import { sendRollText } from './rollChatText';
+import { readRollVisibility } from './rollVisibility';
+import { rollDiceOnce, rollPercentOnServer } from './serverDice';
+import { pickServerRollIds, runRollAction } from './serverRolls';
 import { listAmbientEffects } from './useResolvedStats';
 import { useSpellSavingThrows } from './useSpellSavingThrows';
+
+/** Приставка ключа каста, чей шанс провала сейчас бросает сервер */
+const CAST_CHANCE_KEY = 'cast-chance';
 
 /** Что проверка провала читает у заклинания */
 export type CastFailureSource = CastFailureSpell
@@ -58,6 +69,11 @@ export interface CastFailureOptions {
   spendTurn?: () => void;
 }
 
+/** Исход проверки вместе с отметками серверного броска на шанс */
+interface RolledCastFailure extends CastFailureOutcome {
+  serverRollIds?: string[];
+}
+
 /**
  * Сообщает о провале каста и списывает ячейку, если так велит правило.
  *
@@ -65,12 +81,14 @@ export interface CastFailureOptions {
  * @param caster - заклинатель
  * @param options - с чем идёт каст
  * @param outcome - чем провалился каст
+ * @param visibility - кому видна строка
  */
 function settleCastFailure(
   spell: CastFailureSource,
   caster: DnDSceneEntity,
   options: CastFailureOptions,
-  outcome: CastFailureOutcome,
+  outcome: RolledCastFailure,
+  visibility: RollVisibilitySwitches,
 ): void {
   const { losesSlot } = outcome.check;
   const loseUse = losesSlot ? options.loseUse : undefined;
@@ -80,14 +98,14 @@ function settleCastFailure(
       ? resolveLostCastSlotLevel(spell, options)
       : undefined;
 
-  useChatStore().sendMessage(
+  sendRollText(
     formatCastFailureMessage(
       resolvePublicEntityName(caster),
       spell.name,
       outcome,
       loseUse !== undefined || slotLevel !== undefined,
     ),
-    'text',
+    { visibility, rolls: [outcome] },
   );
 
   options.spendTurn?.();
@@ -113,20 +131,49 @@ function settleCastFailure(
  * Проходит одну проверку провала.
  *
  * @param check - проверка
+ * @param spell - заклинание
  * @param caster - заклинатель
+ * @param visibility - кому видна строка о пройденном шансе
  * @returns чем провалился каст; `null` — проверка пройдена; `undefined` —
- *   окно спасброска закрыли, каст сворачивается без сообщения
+ *   окно спасброска закрыли или шанс этого каста уже бросают: каст
+ *   сворачивается без сообщения
  */
 async function runCastFailureCheck(
   check: CastFailureCheck,
+  spell: CastFailureSource,
   caster: DnDSceneEntity,
-): Promise<CastFailureOutcome | null | undefined> {
+  visibility: RollVisibilitySwitches,
+): Promise<RolledCastFailure | null | undefined> {
   if (check.chance !== undefined) {
-    const { roll, failed } = rollCastFailChance(check.chance);
+    const label = `${check.sourceName}: ${spell.name}`;
+
+    const rolling = rollDiceOnce(
+      `${CAST_CHANCE_KEY}|${caster.id}|${label}`,
+      () => rollPercentOnServer(label),
+    );
+
+    // Этот же каст уже бросает шанс: второй щелчок каста не даёт
+    if (!rolling) {
+      return undefined;
+    }
+
+    const die = await rolling;
+
+    const { roll, failed } = rollCastFailChance(check.chance, die.random);
 
     if (failed) {
-      return { check, roll };
+      return { check, roll, ...pickServerRollIds([die]) };
     }
+
+    sendRollText(
+      formatCastChancePassedMessage(
+        resolvePublicEntityName(caster),
+        spell.name,
+        check,
+        roll,
+      ),
+      { visibility, rolls: [die] },
+    );
   }
 
   // Сл 0 — Сл источника, которую не проставили: спасбросок против нуля прошёл
@@ -177,6 +224,10 @@ export function runWithCastFailure(
     return;
   }
 
+  // Скрытый каст и строки о провале игрокам не показывает; пока сервер бросает,
+  // переключатели могли бы смениться
+  const visibility = readRollVisibility(useChatStore());
+
   /**
    * Проверки по очереди: первая проваленная заканчивает каст.
    */
@@ -184,14 +235,19 @@ export function runWithCastFailure(
     for (const check of checks) {
       // Проверки идут строго по очереди: окно спасброска одно
 
-      const outcome = await runCastFailureCheck(check, caster);
+      const outcome = await runCastFailureCheck(
+        check,
+        spell,
+        caster,
+        visibility,
+      );
 
       if (outcome === undefined) {
         return;
       }
 
       if (outcome !== null) {
-        settleCastFailure(spell, caster, options, outcome);
+        settleCastFailure(spell, caster, options, outcome, visibility);
 
         return;
       }
@@ -200,19 +256,19 @@ export function runWithCastFailure(
     proceed();
   };
 
-  void runChecks();
+  runRollAction(runChecks());
 }
 
 /**
- * Каст заклинания листа от проверки провала до оплаты: сперва провал
+ * Каст заклинания листа от проверки провала до выбора цены: сперва провал
  * («Замедление», «Слово силы: Боль») — неудавшееся заклинание цену сверх
  * ячейки не берёт, — затем цена ресурсом, затем сам каст.
  *
  * @param spell - заклинание
  * @param caster - заклинатель
  * @param options - закреплённый круг, доступные круги и запись оплаты
- * @param proceed - продолжение каста: оплаченное заклинание, закреплённый
- *   круг и заклинатель после оплаты
+ * @param proceed - продолжение каста: заклинание с потраченным в формулах,
+ *   закреплённый круг и цена, которую каст ещё должен списать
  */
 export function runWithCastFailureAndPay<
   Source extends CastFailureSource & PayableSource,
@@ -223,7 +279,7 @@ export function runWithCastFailureAndPay<
   proceed: (
     paidSpell: Source,
     lockedLevel: number | undefined,
-    paidCaster: DnDSceneEntity,
+    pay?: DeferredPay,
   ) => void,
 ): void {
   runWithCastFailure(spell, caster, options, () => {

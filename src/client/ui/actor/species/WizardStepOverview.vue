@@ -14,6 +14,7 @@
     DAMAGE_TYPE_LABELS,
     formatSpeciesSizeWithHeight,
     getConditionEntry,
+    getLanguageLabel,
   } from '@vtt/shared/system/dnd.js';
 
   import { useWorldDistance } from '../../../composables/worldDistance';
@@ -124,7 +125,7 @@
         if (group.items.length > 0) {
           grants.push({
             title: GRANT_SECTION_LABELS.languages,
-            desc: group.items.join(', '),
+            desc: group.items.map(getLanguageLabel).join(', '),
           });
         }
       } else if (

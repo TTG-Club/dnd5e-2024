@@ -1,6 +1,6 @@
 /**
  * `id` записей боевого блока существа: особенностей, действий, бонусных
- * действий, реакций, легендарных действий и эффектов логова.
+ * действий, реакций, легендарных и мифических действий, эффектов логова.
  *
  * Частичная запись сущности (`entity:patch` ядра) правит списки по записям,
  * только если у каждой записи есть свой `id`: список без него уезжает на
@@ -61,6 +61,7 @@ function collectActionLists(
   system: Record<string, unknown>,
 ): NamedActionList[] {
   const legendary = isRecord(system.legendary) ? system.legendary : {};
+  const mythic = isRecord(system.mythic) ? system.mythic : {};
   const lair = isRecord(system.lair) ? system.lair : {};
 
   const lists: Array<[string, unknown]> = [
@@ -69,6 +70,7 @@ function collectActionLists(
     ['bonusActions', system.bonusActions],
     ['reactions', system.reactions],
     ['legendary', legendary.actions],
+    ['mythic', mythic.actions],
     ['lair', lair.effects],
   ];
 

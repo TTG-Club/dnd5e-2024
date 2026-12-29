@@ -1,7 +1,20 @@
-import type { ForcedSaveOutcome } from '@vtt/shared/system/dnd.js';
+import type { DiceRollData } from '@vtt/shared';
+import type {
+  AttackRollMode,
+  DamageTypeChoice,
+  DamageTypeChoicePicks,
+  ForcedSaveOutcome,
+  GrantedCover,
+  PerformAttackParams,
+} from '@vtt/shared/system/dnd.js';
 
 import type { AttackRollSnapshot } from '../../composables/attackRollSnapshot';
-import type { DamageTypeChoiceRequest } from '../../composables/damageTypeChoice';
+import type { CastDicePlan } from '../../composables/castDice';
+import type {
+  DamageTypeChoiceRequest,
+  RolledDamageTypes,
+} from '../../composables/damageTypeChoice';
+import type { RollVisibilitySwitches } from '../../composables/rollVisibility';
 import type { BonusPartsRollContext } from '../../composables/useBonusDamageParts';
 import type {
   RolledSpellDamagePart,
@@ -10,6 +23,9 @@ import type {
 
 /** Кому виден бросок: всем, только ведущему или только себе */
 export type RollVisibility = 'public' | 'gm' | 'private';
+
+/** Укрытие цели в окне атаки: как показывает карта либо выбранное руками */
+export type CoverChoice = 'auto' | 'none' | GrantedCover;
 
 /**
  * Результат чистой d20-проверки из окна броска — в разбивке.
@@ -103,12 +119,103 @@ export interface RollDamageVariant {
   damageTypeChoice?: DamageTypeChoiceRequest;
   /**
    * Применение брошенных частей; снимок броска атаки — если бросок
-   * попадания был: по нему разбор считает удар
+   * попадания был: по нему разбор считает удар. Третьим — цель броска
    */
   onRollParts: (
     parts: RolledSpellDamagePart[],
     attack?: AttackRollSnapshot,
+    targetId?: string | null,
   ) => void;
   /** Набор выбран — зовётся в начале броска (строка чата) */
   onSelect: () => void;
+}
+
+/** Бросок атаки окна: по каким параметрам бросали и что выпало */
+export interface AttackDice {
+  params: PerformAttackParams;
+  /** Попадание, а за ним урон, если атака попала и он есть в параметрах */
+  rolls: DiceRollData[];
+}
+
+/** Обычный бросок окна: проверка, лечение или урон без броска атаки */
+export interface SimpleDice {
+  formula: string;
+  rollData: DiceRollData;
+}
+
+/** Брошенная часть урона и сам бросок — для показа 3D-кубиков */
+export interface RolledWindowPart {
+  part: RolledSpellDamagePart;
+  rollData: DiceRollData;
+}
+
+/** Что окно бросило до применения; ничего, кроме типов, — бросать было нечего */
+export interface WindowDice {
+  attack?: AttackDice;
+  simple?: SimpleDice;
+  /** Части урона; у промаха и у окна без частей — пусто */
+  parts: RolledWindowPart[];
+  /** Случайные типы урона */
+  types: RolledDamageTypes;
+}
+
+/** Подставляет в формулу сумму костей цены, когда они выпали */
+export type PriceFormulaFiller = (formula: string) => string;
+
+/**
+ * Кости цены, чья сумма входит в формулы окна («урон равен броску потраченных
+ * Костей Хитов»). Бросаются первыми: остальные кубики зависят от суммы
+ */
+export interface RollWindowPrice {
+  /** Что показать в формуле до броска: «сумма 2к6 (Кости Хитов)» */
+  label: string;
+  /**
+   * Бросает кости цены, ничего не списывая.
+   *
+   * @throws RollRefusedError - сервер отказал
+   */
+  roll: () => Promise<PriceFormulaFiller>;
+}
+
+/**
+ * Всё, что окно знало в момент нажатия «Бросить». Пока сервер бросает кубики,
+ * цель и поля окна могут смениться, поэтому итог считается только отсюда.
+ */
+export interface WindowRollSnapshot {
+  /** По кому бьют; `null` — цели нет */
+  targetId: string | null;
+  /** Кому виден бросок и всё, что из него следует */
+  visibility: RollVisibilitySwitches;
+  /** Режим броска */
+  rollMode: AttackRollMode;
+  /** Круг и ячейка каста */
+  castLevel: number;
+  consumeSlot: boolean;
+  isPactSlot: boolean;
+  /** Кубики каста, которые бросает не окно: залп, кости наложения */
+  castDice?: CastDicePlan;
+  /** Кости цены: до их броска в формулах снимка стоит метка суммы */
+  price?: RollWindowPrice;
+  /** Бросок попадания; нет — окно его не бросает */
+  attack?: PerformAttackParams;
+  /** Формула обычного броска; нет — бросать её нечего */
+  formula?: string;
+  /** Окну дали формулу: это урон или лечение, а не проверка */
+  hasFormula: boolean;
+  /** Тип урона одночастного броска */
+  damageType?: string;
+  /** Части урона с усилением круга и бонусами; тип на выбор ещё не решён */
+  parts: SpellDamagePartInput[];
+  /** Кости частей удваиваются без броска попадания (урон после крита) */
+  criticalParts: boolean;
+  /** Типы урона, выбранные в полях окна */
+  chosenTypes: DamageTypeChoicePicks;
+  /** Типы урона, которые решит бросок */
+  randomTypes: DamageTypeChoice[];
+  /** Вопрос источника о типе урона: ему отдаётся итог */
+  typeRequest?: DamageTypeChoiceRequest;
+  /** Набор урона «или», выбранный в окне */
+  damageVariant?: RollDamageVariant;
+  /** Применение брошенных частей */
+  onRollParts?: RollDamageVariant['onRollParts'];
 }

@@ -576,12 +576,11 @@ function buildSurroundingsAuraLevels(
     }
   }
 
-  // Построек этажей (люки, балконы) ядро в окружении не отдаёт — README,
-  // § «Чего не хватает для полноценного SDK», п. 4
   return {
     model: buildLevelModel({
       gridSettings: surroundings.gridSettings,
       floors: surroundings.floors,
+      structures: surroundings.structures,
       customAreas: surroundings.areas,
     }),
     resolveHeight: (token) => {

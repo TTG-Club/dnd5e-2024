@@ -143,14 +143,18 @@ export function describeEffectChangeKey(
 }
 
 /** Приставки ключей модификаторов, значение которых — расстояние в футах */
-const DISTANCE_CHANGE_KEY_PREFIXES: readonly string[] = ['movement.', 'jump.'];
+const DISTANCE_CHANGE_KEY_PREFIXES: readonly string[] = [
+  'movement.',
+  'jump.',
+  'sense.',
+];
 
 /**
- * Расстояние ли значение модификатора (скорость, прыжок): его число
+ * Расстояние ли значение модификатора (скорость, прыжок, чувство): его число
  * показывается в единице мира.
  *
  * @param key - ключ строки модификатора
- * @returns `true` для скоростей и прыжков
+ * @returns `true` для скоростей, прыжков и чувств
  */
 export function isDistanceEffectChangeKey(key: string): boolean {
   return DISTANCE_CHANGE_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
@@ -292,7 +296,7 @@ export function prettifyFormula(value: string): string {
  * именно этой подписью — общей с описанием самого эффекта, чтобы две подписи
  * одного и того же не разошлись.
  *
- * Расстояние (скорость, прыжок) в метрическом мире показывается в метрах:
+ * Расстояние (скорость, прыжок, чувство) в метрическом мире — в метрах:
  * число пересчитывается, формула остаётся в футах правил и подписывается
  * футами — движок считает её в футах.
  *
@@ -670,7 +674,7 @@ export function describeActiveEffect(
         : 'при успехе эффект отменяется';
 
     clauses.push(
-      `спасбросок (${ability}, ${formatEffectSaveDc(effect.applySave)}), ${onSuccess}`,
+      `спасбросок (${ability}, ${formatEffectSaveDc(effect.applySave)}${describeSharedSave(effect.applySave)}), ${describeSaveFailThreshold(effect.applySave)}${onSuccess}`,
     );
   }
 
@@ -1015,6 +1019,28 @@ function durationLines(
   return lines;
 }
 
+/**
+ * Приписка об общем спасброске.
+ *
+ * @param save - спасбросок эффекта
+ * @returns приписка либо пустая строка
+ */
+export function describeSharedSave(save: Pick<EffectSave, 'shared'>): string {
+  return save.shared ? ', общий с другими эффектами' : '';
+}
+
+/**
+ * Оговорка о пороге провала.
+ *
+ * @param save - спасбросок эффекта
+ * @returns оговорка с запятой либо пустая строка
+ */
+function describeSaveFailThreshold(save: Pick<EffectSave, 'failBy'>): string {
+  return save.failBy === undefined
+    ? ''
+    : `только при провале на ${save.failBy} или больше, `;
+}
+
 /** Строки раздела «Спасбросок при наложении» вместе с оговорками об исходе. */
 function applySaveLines(effect: ActiveEffect): string[] {
   const lines: string[] = [];
@@ -1028,7 +1054,7 @@ function applySaveLines(effect: ActiveEffect): string[] {
         : 'при успехе эффект отменяется';
 
     lines.push(
-      `${ability}, ${formatEffectSaveDc(effect.applySave)} — ${onSuccess}`,
+      `${ability}, ${formatEffectSaveDc(effect.applySave)}${describeSharedSave(effect.applySave)} — ${describeSaveFailThreshold(effect.applySave)}${onSuccess}`,
     );
   }
 

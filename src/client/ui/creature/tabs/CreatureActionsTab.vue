@@ -1,16 +1,23 @@
 <script setup lang="ts">
-  import type { CreatureAction, DnDCreature } from '@vtt/shared/system/dnd.js';
+  import type {
+    CreatureAction,
+    CreatureMythic,
+    DnDCreature,
+  } from '@vtt/shared/system/dnd.js';
 
-  import type { CreatureActionSectionKey } from '../constants';
+  import type {
+    CreatureActionSection,
+    CreatureActionSectionKey,
+  } from '../constants';
 
   import { computed, ref } from 'vue';
 
-  import {
-    FILTER_ROW_CONTROL_SIZE,
-    SHEET_FILTER_LABELS,
-  } from '../../actor/constants';
+  import { patchCreatureMythic } from '@vtt/shared/system/dnd.js';
+
+  import { SHEET_FILTER_LABELS } from '../../actor/constants';
   import FilterChip from '../../actor/FilterChip.vue';
   import FilterResetButton from '../../actor/FilterResetButton.vue';
+  import SheetSearchInput from '../../actor/SheetSearchInput.vue';
   import {
     CREATURE_ACTION_SECTIONS,
     CREATURE_EMPTY_LABELS,
@@ -34,6 +41,8 @@
     'update:reactions': [actions: CreatureAction[]];
     'update:legendaryActions': [actions: CreatureAction[]];
     'update:legendaryCount': [count: number];
+    'update:legendaryDescription': [description: string];
+    'update:mythic': [mythic: CreatureMythic];
   }>();
 
   const searchQuery = ref('');
@@ -41,7 +50,10 @@
   /** Отмеченные чипами разделы; пусто — вкладка показывает все */
   const pickedSections = ref<Set<CreatureActionSectionKey>>(new Set());
 
-  /** Записи раздела: легендарные лежат внутри своего блока данных */
+  /**
+   * Записи раздела: легендарные и мифические лежат внутри своих блоков данных,
+   * и блока мифических у большинства существ нет.
+   */
   function getSectionActions(key: CreatureActionSectionKey): CreatureAction[] {
     const system = props.creature.system;
 
@@ -49,7 +61,33 @@
       return system.legendary.actions;
     }
 
+    if (key === 'mythic') {
+      return system.mythic?.actions ?? [];
+    }
+
     return system[key];
+  }
+
+  /** Вводный текст раздела; у раздела без него — пустая строка */
+  function getSectionDescription(key: CreatureActionSectionKey): string {
+    const { legendary, mythic } = props.creature.system;
+
+    if (key === 'legendary') {
+      return legendary.description ?? '';
+    }
+
+    if (key === 'mythic') {
+      return mythic?.description ?? '';
+    }
+
+    return '';
+  }
+
+  /** Есть ли разделу что показать: записи либо один вводный текст */
+  function hasSectionContent(key: CreatureActionSectionKey): boolean {
+    return (
+      getSectionActions(key).length > 0 || getSectionDescription(key) !== ''
+    );
   }
 
   /**
@@ -58,16 +96,31 @@
    */
   const availableSections = computed(() =>
     CREATURE_ACTION_SECTIONS.filter(
-      (section) =>
-        props.isEditMode || getSectionActions(section.key).length > 0,
+      (section) => props.isEditMode || hasSectionContent(section.key),
     ),
   );
 
-  /** Действующий отбор: отмеченные чипами разделы */
+  /** Стоит ли чип раздела в ряду: редкий раздел занимает место, только когда есть */
+  function hasSectionChip(section: CreatureActionSection): boolean {
+    return (
+      !section.isRare || props.isEditMode || hasSectionContent(section.key)
+    );
+  }
+
+  /** Разделы, чипы которых стоят в ряду отбора */
+  const chipSections = computed(() =>
+    CREATURE_ACTION_SECTIONS.filter(hasSectionChip),
+  );
+
+  /**
+   * Действующий отбор: отмеченные чипами разделы. Раздел, чей чип ушёл из ряда
+   * вместе с последней записью, вкладку больше не сужает — снять его было бы
+   * нечем.
+   */
   const activeSections = computed(() =>
-    CREATURE_ACTION_SECTIONS.map((section) => section.key).filter((key) =>
-      pickedSections.value.has(key),
-    ),
+    chipSections.value
+      .map((section) => section.key)
+      .filter((key) => pickedSections.value.has(key)),
   );
 
   /** Вкладка сужена: отбор есть что сбросить */
@@ -76,12 +129,12 @@
   );
 
   /**
-   * Чипы разделов. Их всегда четыре, и стоят они в постоянном порядке: разделы
-   * задаёт не запись существа, а сами правила, поэтому чип остаётся в ряду и у
-   * пустого раздела — иначе ряд отбора менялся бы от существа к существу.
+   * Чипы разделов в постоянном порядке: разделы задаёт не запись существа, а
+   * сами правила, поэтому чип остаётся в ряду и у пустого раздела — иначе ряд
+   * отбора менялся бы от существа к существу. Исключение — редкие разделы.
    */
   const sectionChips = computed(() =>
-    CREATURE_ACTION_SECTIONS.map((section) => ({
+    chipSections.value.map((section) => ({
       ...section,
       isPicked: activeSections.value.includes(section.key),
     })),
@@ -106,35 +159,38 @@
         section.key === 'legendary'
           ? props.creature.system.legendary.count
           : undefined,
-      sectionDescription:
-        section.key === 'legendary'
-          ? (props.creature.system.legendary.description ?? '')
-          : '',
+      sectionDescription: getSectionDescription(section.key),
     }));
   });
 
   /**
-   * Нашлась ли хоть одна запись под поиском. Считается по видимым разделам:
+   * Осталось ли на вкладке что-то под отбором. Считается по видимым разделам:
    * подпись «под отбор ничего не подошло» ставит вкладка, а не каждый раздел.
    */
   const hasVisibleRows = computed(() => {
     const query = searchQuery.value.trim().toLowerCase();
 
+    if (!query) {
+      return visibleSections.value.some((section) =>
+        hasSectionContent(section.key),
+      );
+    }
+
     return visibleSections.value.some((section) =>
       getSectionActions(section.key).some(
         (action) =>
-          !query
-          || action.name.toLowerCase().includes(query)
+          action.name.toLowerCase().includes(query)
           || (action.nameEn ?? '').toLowerCase().includes(query),
       ),
     );
   });
 
-  /** Вкладка пуста: у существа нет ни одной записи */
-  const isEmpty = computed(() =>
-    CREATURE_ACTION_SECTIONS.every(
-      (section) => getSectionActions(section.key).length === 0,
-    ),
+  /** Вкладка пуста: у существа нет ни одной записи и ни одного вводного текста */
+  const isEmpty = computed(
+    () =>
+      !CREATURE_ACTION_SECTIONS.some((section) =>
+        hasSectionContent(section.key),
+      ),
   );
 
   /** Ряд отбора: пустой вкладке он не нужен — ни отбирать, ни искать нечего */
@@ -158,14 +214,40 @@
     pickedSections.value = next;
   }
 
-  function clearSearch(): void {
-    searchQuery.value = '';
-  }
-
   /** Нажатие на «Сбросить»: вкладка возвращается целиком */
   function resetFilters(): void {
     pickedSections.value = new Set();
     searchQuery.value = '';
+  }
+
+  /**
+   * Передаёт наверх блок мифических действий целиком: до первой правки его у
+   * существа может не быть вовсе.
+   *
+   * @param changes - изменившиеся поля блока
+   */
+  function updateMythic(changes: Partial<CreatureMythic>): void {
+    emit(
+      'update:mythic',
+      patchCreatureMythic(props.creature.system.mythic, changes),
+    );
+  }
+
+  /**
+   * Передаёт наверх вводный текст раздела.
+   *
+   * @param key - раздел вкладки
+   * @param description - новый вводный текст
+   */
+  function handleSectionDescriptionUpdate(
+    key: CreatureActionSectionKey,
+    description: string,
+  ): void {
+    if (key === 'legendary') {
+      emit('update:legendaryDescription', description);
+    } else if (key === 'mythic') {
+      updateMythic({ description });
+    }
   }
 
   /**
@@ -185,6 +267,8 @@
       emit('update:bonusActions', actions);
     } else if (key === 'reactions') {
       emit('update:reactions', actions);
+    } else if (key === 'mythic') {
+      updateMythic({ actions });
     } else {
       emit('update:legendaryActions', actions);
     }
@@ -208,28 +292,10 @@
         @toggle="toggleSectionFilter(chip.key)"
       />
 
-      <UInput
+      <SheetSearchInput
         v-model="searchQuery"
-        icon="tabler:search"
-        :placeholder="SHEET_FILTER_LABELS.search"
-        :size="FILTER_ROW_CONTROL_SIZE"
-        class="ml-auto w-40 shrink-0"
-        :ui="{ trailing: 'pe-0.5' }"
-      >
-        <template
-          v-if="searchQuery"
-          #trailing
-        >
-          <UButton
-            icon="tabler:x"
-            color="neutral"
-            variant="link"
-            :size="FILTER_ROW_CONTROL_SIZE"
-            :aria-label="SHEET_FILTER_LABELS.clear"
-            @click.left.exact.prevent="clearSearch"
-          />
-        </template>
-      </UInput>
+        class="ml-auto"
+      />
 
       <FilterResetButton
         v-if="hasAnyFilter"
@@ -254,8 +320,12 @@
         :search="searchQuery"
         :legendary-count="section.legendaryCount"
         :section-description="section.sectionDescription"
+        :has-description="section.hasDescription"
         @update="handleSectionUpdate(section.key, $event)"
         @update:legendary-count="emit('update:legendaryCount', $event)"
+        @update:section-description="
+          handleSectionDescriptionUpdate(section.key, $event)
+        "
       />
     </div>
 

@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { join } from 'node:path';
 
 import { it } from 'vitest';
 
 import { loadPerformRoll } from './helpers/diceRollWindow.mjs';
-import { loadEngineBundle, systemRoot } from './helpers/engineBundle.mjs';
+import { loadEngineBundle } from './helpers/engineBundle.mjs';
 import { loadHandler } from './helpers/sourceHandler.mjs';
 
 const engine = await loadEngineBundle(
-  `export * from './src/engine/attackUtils.ts'; export * from './src/engine/effectPipeline.ts'; export * from './src/engine/formulaParser.ts'; export { rollEffectSavingThrow } from './src/engine/turnEffects.ts'; export { DEFAULT_ACTOR, MAX_ROLL_BONUS_DICE, MAX_ROLL_BONUS_DIE_SIDES } from './src/engine/consts.ts';`,
+  `export * from './src/engine/attackUtils.ts'; export * from './src/engine/effectPipeline.ts'; export * from './src/engine/formulaParser.ts'; export { rollDiceFormula } from '@vtt/shared'; export { rollEffectSavingThrow } from './src/engine/turnEffects.ts'; export { DEFAULT_ACTOR, MAX_ROLL_BONUS_DICE, MAX_ROLL_BONUS_DIE_SIDES } from './src/engine/consts.ts';`,
 );
 
 const normalContext = { hasAdvantage: false, hasDisadvantage: false };
@@ -296,24 +294,42 @@ it('actual save modal reports natural d20 and complete bonus without adding d4 t
     },
   };
 
+  const modalPath = 'src/client/ui/actor/DiceRollModal.vue';
+
+  const buildFormula = await loadHandler(
+    modalPath,
+    'buildSimpleRollFormula',
+    ports,
+  );
+
   const performSimpleRoll = await loadHandler(
-    'src/client/ui/actor/DiceRollModal.vue',
+    modalPath,
     'performSimpleRoll',
     ports,
   );
 
-  assert.equal(performSimpleRoll(['1d4']), 25);
+  /** Собирает формулу окна, бросает её и применяет — как бросок окна. */
+  const roll = async () => {
+    const formula = buildFormula(['1d4']);
+
+    return performSimpleRoll(
+      { target: null, hasFormula: Boolean(ports.rollFormula.value) },
+      { formula, rollData: await ports.rollOnServer(formula) },
+    );
+  };
+
+  assert.equal(await roll(), 25);
   assert.equal(formulas[0], '2к20kh1+5+1d4');
   assert.equal(checks[0].natural, 16);
   assert.equal(checks[0].modifier, 9);
   ports.rollFormula.value = '1к8+3';
   ports.effectiveFormula.value = '1к8+3';
-  performSimpleRoll(['1d4']);
+  await roll();
   assert.equal(formulas[1], '1к8+3');
   assert.equal(checks.length, 1);
 });
 
-it('actual cast snapshots attack dice before consumeOn and forwards them to projectile resolution', async () => {
+it('actual cast snapshots attack dice before consumeOn and hands them to the volley', async () => {
   const bonuses = { value: ['1d4'] };
 
   let received;
@@ -325,30 +341,37 @@ it('actual cast snapshots attack dice before consumeOn and forwards them to proj
       attackerId: 'hero',
       evaluateProjectileBonusRollFormulas: () =>
         new Map([['target', bonuses.value]]),
-      onProjectileAttack: (context) => {
-        received = context;
+      planCastDice: (setup) => {
+        received = setup;
+
+        return { targetIds: ['target'], roll: () => Promise.resolve() };
       },
+      onProjectileAttack: () => {},
     },
     announceAttackRoll: () => {
       bonuses.value = [];
     },
+    finishAttackRoll: () => {},
     selectedSpellLevel: { value: 1 },
     consumeSpellSlot: { value: true },
     usePactSlot: { value: false },
     hasSpellCast: { value: false },
     rollType: { value: 'public' },
     attackRollMode: { value: 'normal' },
+    coverChoice: { value: 'half' },
     bonusValue: { value: 0 },
     currentConditionalBonuses: { value: { attackBonus: 0, damageBonus: 0 } },
     currentBonusRollFormulas: bonuses,
-    settleRollDamageTypeChoices: () => new Map(),
     activeDamageVariant: { value: undefined },
     isOpen: { value: true },
     chatStore: { isPrivateRoll: false, isGmOnlyRoll: false },
     DICE_ROLL_LOG_PREFIX: 'test-roll',
   });
 
-  performRoll();
+  await performRoll();
+
+  // Выбранное в окне укрытие едет в серию вместе с бонусами
+  assert.equal(received.coverChoice, 'half');
 
   assert.deepEqual(
     [...received.bonusDiceFormulasByTarget.get('target')],
@@ -358,34 +381,13 @@ it('actual cast snapshots attack dice before consumeOn and forwards them to proj
   assert.deepEqual(bonuses.value, []);
 });
 
-it('host parser and real dice serialization keep Bless separate from advantage and disadvantage', async () => {
-  const hostRequire = createRequire(
-    join(systemRoot, '../vttg/packages/client/package.json'),
-  );
-
-  const { DiceRoller } = hostRequire('@ttg-club/dice-roller-parser');
-  const hostPath = '../vttg/packages/client/src/stores/diceRollerStore.ts';
-
-  const collectDiceGroups = await loadHandler(
-    hostPath,
-    'collectDiceGroups',
-    {},
-  );
-
-  const extractDiceGroups = await loadHandler(hostPath, 'extractDiceGroups', {
-    collectDiceGroups,
-  });
-
-  const parseAndRoll = await loadHandler(hostPath, 'parseAndRoll', {
-    roller: new DiceRoller(),
-    extractDiceGroups,
-    renderDetails: () => '',
-    lastRollResult: { value: undefined },
-  });
-
+it('host dice keep Bless separate from advantage and disadvantage', () => {
   for (const mode of ['normal', 'advantage', 'disadvantage']) {
     for (let rollIndex = 0; rollIndex < 12; rollIndex++) {
-      const result = parseAndRoll(engine.buildAttackFormula(5, mode, ['1d4']));
+      const result = engine.rollDiceFormula(
+        engine.buildAttackFormula(5, mode, ['1d4']),
+      );
+
       const natural = engine.getNaturalD20Roll(result);
 
       assert.equal(result.dice[1].sides, 4);

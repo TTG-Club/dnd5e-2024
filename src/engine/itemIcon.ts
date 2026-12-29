@@ -88,21 +88,48 @@ export function resolveItemIcon(item: DnDGameItem): string {
 }
 
 /**
- * Значок оружия. Всего два: меч для ближнего боя и лук для дальнобойного.
- * Дальность берётся у самого оружия, а если её нет — у его базового типа;
- * неизвестная дальность считается ближним боем.
+ * Дальнобойное ли оружие. Дальность берётся у самого оружия, а если её нет —
+ * у его базового типа; неизвестная дальность считается ближним боем.
  *
  * @param weapon - дальность и базовый тип оружия
- * @returns имя иконки в формате `tabler:*`
+ * @returns `true` у лука, арбалета, пращи, огнестрела
  */
-export function resolveWeaponIcon(weapon: WeaponIconSource): string {
+export function isRangedWeapon(weapon: WeaponIconSource): boolean {
   const rangeType =
     weapon.rangeType
     ?? (weapon.baseType
       ? WEAPON_BASE_TYPE_RANGES.get(weapon.baseType)
       : undefined);
 
-  return rangeType === 'ranged' ? RANGED_WEAPON_ICON : MELEE_WEAPON_ICON;
+  return rangeType === 'ranged';
+}
+
+/**
+ * Значок оружия. Всего два: меч для ближнего боя и лук для дальнобойного
+ * ({@link isRangedWeapon}).
+ *
+ * @param weapon - дальность и базовый тип оружия
+ * @returns имя иконки в формате `tabler:*`
+ */
+export function resolveWeaponIcon(weapon: WeaponIconSource): string {
+  return isRangedWeapon(weapon) ? RANGED_WEAPON_ICON : MELEE_WEAPON_ICON;
+}
+
+/**
+ * Чем нарисовать запись на кнопке панели быстрого доступа: своя картинка, а
+ * без неё значок. Слот ядра принимает и адрес картинки, и имя значка, а сам
+ * адрес проверяет и приводит к полному ядро.
+ *
+ * @param record - предмет или заклинание
+ * @param record.image - своя картинка записи
+ * @param icon - значок записи без картинки
+ * @returns адрес картинки либо имя значка
+ */
+export function resolveHotbarIcon(
+  record: { image?: string },
+  icon: string,
+): string {
+  return record.image?.trim() || icon;
 }
 
 /**

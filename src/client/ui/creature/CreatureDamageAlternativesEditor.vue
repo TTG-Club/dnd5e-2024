@@ -27,6 +27,7 @@
   } from '@vtt/shared/system/dnd.js';
 
   import DamagePartsEditor from '../actor/DamagePartsEditor.vue';
+  import FormSection from '../actor/FormSection.vue';
   import { CREATURE_DAMAGE_ALTERNATIVE_LABELS } from './constants';
 
   const props = defineProps<{
@@ -188,104 +189,102 @@
 </script>
 
 <template>
-  <div class="space-y-2">
-    <span class="text-xs font-semibold tracking-wide text-warning">
-      {{ CREATURE_DAMAGE_ALTERNATIVE_LABELS.title }}
-    </span>
+  <FormSection
+    :title="CREATURE_DAMAGE_ALTERNATIVE_LABELS.title"
+    icon="tabler:arrows-split"
+    :hint="CREATURE_DAMAGE_ALTERNATIVE_LABELS.hint"
+  >
+    <div class="flex flex-col gap-3">
+      <div
+        v-for="(row, alternativeIndex) in rows"
+        :key="alternativeIndex"
+        class="space-y-2 rounded-lg border border-default bg-elevated/40 p-3"
+      >
+        <div class="flex items-center gap-2">
+          <span
+            class="shrink-0 text-xs font-semibold tracking-wide text-warning uppercase"
+          >
+            {{ CREATURE_DAMAGE_ALTERNATIVE_LABELS.or }}
+          </span>
 
-    <p class="text-xs text-muted">
-      {{ CREATURE_DAMAGE_ALTERNATIVE_LABELS.hint }}
-    </p>
+          <!-- Вариант с состоянием в формуле берётся сам — способ ему не нужен -->
+          <span
+            v-if="row.isAutomatic"
+            class="min-w-0 flex-1 text-sm text-toned"
+          >
+            {{ row.autoCaption }}
+          </span>
 
-    <div
-      v-for="(row, alternativeIndex) in rows"
-      :key="alternativeIndex"
-      class="space-y-2 rounded-lg border border-muted/60 bg-elevated/20 p-3"
-    >
-      <div class="flex items-center gap-2">
-        <span
-          class="shrink-0 text-xs font-semibold tracking-wide text-warning uppercase"
+          <USelect
+            v-else
+            :model-value="row.alternative.condition"
+            :items="conditionItems"
+            value-key="value"
+            size="sm"
+            class="min-w-0 flex-1"
+            :portal="false"
+            :aria-label="CREATURE_DAMAGE_ALTERNATIVE_LABELS.condition"
+            @update:model-value="updateCondition(alternativeIndex, $event)"
+          />
+
+          <UButton
+            color="error"
+            variant="ghost"
+            icon="tabler:trash"
+            size="xs"
+            :title="CREATURE_DAMAGE_ALTERNATIVE_LABELS.remove"
+            @click.left.exact.prevent="removeAlternative(alternativeIndex)"
+          />
+        </div>
+
+        <p
+          v-if="row.warnsArea"
+          class="text-xs text-warning"
         >
-          {{ CREATURE_DAMAGE_ALTERNATIVE_LABELS.or }}
-        </span>
+          {{ CREATURE_DAMAGE_ALTERNATIVE_LABELS.areaTargetWarning }}
+        </p>
 
-        <!-- Вариант с состоянием в формуле берётся сам — способ ему не нужен -->
-        <span
-          v-if="row.isAutomatic"
-          class="min-w-0 flex-1 text-sm text-toned"
+        <p
+          v-if="row.lacksStatus"
+          class="text-xs text-warning"
         >
-          {{ row.autoCaption }}
-        </span>
+          {{ CREATURE_DAMAGE_ALTERNATIVE_LABELS.formulaWithoutStatus }}
+        </p>
 
-        <USelect
-          v-else
-          :model-value="row.alternative.condition"
-          :items="conditionItems"
-          value-key="value"
+        <!-- Подпись называет вариант в вопросе и в чате -->
+        <UFormField
+          :label="CREATURE_DAMAGE_ALTERNATIVE_LABELS.label"
           size="sm"
-          class="min-w-0 flex-1"
-          :portal="false"
-          :aria-label="CREATURE_DAMAGE_ALTERNATIVE_LABELS.condition"
-          @update:model-value="updateCondition(alternativeIndex, $event)"
-        />
+        >
+          <UInput
+            :model-value="row.alternative.label ?? ''"
+            :placeholder="CREATURE_DAMAGE_ALTERNATIVE_LABELS.labelPlaceholder"
+            size="sm"
+            class="w-full"
+            @update:model-value="updateLabel(alternativeIndex, $event)"
+          />
+        </UFormField>
 
-        <UButton
-          color="error"
-          variant="ghost"
-          icon="tabler:trash"
-          size="xs"
-          :title="CREATURE_DAMAGE_ALTERNATIVE_LABELS.remove"
-          @click.left.exact.prevent="removeAlternative(alternativeIndex)"
+        <DamagePartsEditor
+          :model-value="row.alternative.damageParts"
+          :damage-type-options="damageTypeOptions"
+          :include-spell-modifier="false"
+          :hide-modifiers="true"
+          :assume-statuses="row.isAutomatic"
+          @update:model-value="updateParts(alternativeIndex, $event)"
         />
       </div>
 
-      <p
-        v-if="row.warnsArea"
-        class="text-xs text-warning"
+      <UButton
+        v-if="canAdd"
+        color="primary"
+        variant="ghost"
+        size="xs"
+        icon="tabler:plus"
+        @click.left.exact.prevent="addAlternative"
       >
-        {{ CREATURE_DAMAGE_ALTERNATIVE_LABELS.areaTargetWarning }}
-      </p>
-
-      <p
-        v-if="row.lacksStatus"
-        class="text-xs text-warning"
-      >
-        {{ CREATURE_DAMAGE_ALTERNATIVE_LABELS.formulaWithoutStatus }}
-      </p>
-
-      <!-- Подпись называет вариант в вопросе и в чате -->
-      <UFormField
-        :label="CREATURE_DAMAGE_ALTERNATIVE_LABELS.label"
-        size="sm"
-      >
-        <UInput
-          :model-value="row.alternative.label ?? ''"
-          :placeholder="CREATURE_DAMAGE_ALTERNATIVE_LABELS.labelPlaceholder"
-          size="sm"
-          class="w-full"
-          @update:model-value="updateLabel(alternativeIndex, $event)"
-        />
-      </UFormField>
-
-      <DamagePartsEditor
-        :model-value="row.alternative.damageParts"
-        :damage-type-options="damageTypeOptions"
-        :include-spell-modifier="false"
-        :hide-modifiers="true"
-        :assume-statuses="row.isAutomatic"
-        @update:model-value="updateParts(alternativeIndex, $event)"
-      />
+        {{ CREATURE_DAMAGE_ALTERNATIVE_LABELS.add }}
+      </UButton>
     </div>
-
-    <UButton
-      v-if="canAdd"
-      color="primary"
-      variant="ghost"
-      size="xs"
-      icon="tabler:plus"
-      @click.left.exact.prevent="addAlternative"
-    >
-      {{ CREATURE_DAMAGE_ALTERNATIVE_LABELS.add }}
-    </UButton>
-  </div>
+  </FormSection>
 </template>

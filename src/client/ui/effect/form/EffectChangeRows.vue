@@ -174,7 +174,7 @@
    * футах правил, и форма это поясняет.
    *
    * @param change - строка модификатора
-   * @returns `true` для скоростей и прыжков в метрическом мире
+   * @returns `true` для скоростей, прыжков и чувств в метрическом мире
    */
   function isDistanceInOtherUnit(change: EffectChange): boolean {
     return !isFeetWorld.value && isDistanceEffectChangeKey(change.key);
@@ -534,7 +534,7 @@
 
     <p
       v-if="rows.length === 0"
-      class="rounded-md border border-dashed border-default px-3 py-2 text-center text-xs text-dimmed"
+      class="py-2 text-center text-xs text-dimmed"
     >
       {{ EFFECT_MODIFIERS_STEP_LABELS.changesEmpty }}
     </p>

@@ -1173,6 +1173,7 @@ describe('список «Срабатывания»', () => {
       'turnEnd',
       'enter',
       'exit',
+      'moved',
     ]);
 
     assert.deepEqual(zone.triggerActions, [

@@ -14,7 +14,14 @@ import {
   withInitializedDuration,
 } from '@vtt/shared/system/dnd.js';
 
+import {
+  announceApplyTimeRolls,
+  refuseBrowserRoll,
+  rollApplyTimeFormulas,
+  rollsOnApply,
+} from './applyTimeRolls';
 import { changeEntityCombatState } from './entityCombatWrite';
+import { runRollAction } from './serverRolls';
 
 /** Что нужно хуку: откуда читать эффекты и куда отдавать изменённый список */
 export interface EntityActiveEffectsOptions {
@@ -190,16 +197,37 @@ export function useEntityActiveEffects(options: EntityActiveEffectsOptions) {
   }
 
   /**
-   * Сохраняет эффект: новый добавляется, существующий заменяется по id.
+   * Сохраняет эффект из окна правки. Срок формулой и «Сохранённый бросок»
+   * сначала бросает сервер, эффект ложится с готовыми числами.
    *
    * @param effect - эффект из окна правки
    */
   function saveEffect(effect: ActiveEffect): void {
+    if (!rollsOnApply(effect)) {
+      storeEffect(effect);
+
+      return;
+    }
+
+    runRollAction(
+      rollApplyTimeFormulas([effect]).then(({ effects, rolls }) => {
+        announceApplyTimeRolls(rolls);
+        effects.forEach(storeEffect);
+      }),
+    );
+  }
+
+  /**
+   * Кладёт эффект в список: новый добавляется, существующий заменяется по id.
+   *
+   * @param effect - эффект, чьи кости уже брошены
+   */
+  function storeEffect(effect: ActiveEffect): void {
     const currentEffects = options.effects.value;
 
     // Счётчик раундов заводит движок: без него длительность «3 раунда» не
     // тикает в бою и эффект висит до ручного снятия
-    const preparedEffect = withInitializedDuration(effect);
+    const preparedEffect = withInitializedDuration(effect, refuseBrowserRoll);
 
     const index = currentEffects.findIndex(
       (existing) => existing.id === preparedEffect.id,

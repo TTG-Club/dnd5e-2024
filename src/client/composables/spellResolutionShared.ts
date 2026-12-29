@@ -12,6 +12,7 @@ import type {
   DamagePartTarget,
   DamageTypeChoice,
   DieAdjustment,
+  DnDSceneEntity,
   ForcedSaveOutcome,
   HpChangeDetail,
   LevelSceneInput,
@@ -24,33 +25,51 @@ import type {
 
 import type { AttackRollSnapshot } from './attackRollSnapshot';
 import type { RollBonusEvaluator } from './rollBonusEvaluator';
+import type { RollVisibilitySwitches } from './rollVisibility';
+import type { ActionSaveCover } from './sceneCover';
+import type { ServerRollCarrier } from './serverRolls';
 
 import { useChatStore } from '@/stores/chatStore';
 import { useSpellTemplateStore } from '@/stores/spellTemplateStore';
+import { useTargetStore } from '@/stores/targetStore';
 import { generateId } from '@vtt/shared';
 import {
   CREATURE_TYPE_LABELS,
   DAMAGE_STATUS_PHRASE_PREFIXES,
   damageReachesTarget,
   FORCED_SAVE_SUMMARY_LABELS,
+  formatDiceBreakdown,
   formatDieAdjustments,
+  formatSavingThrowName,
   isDndSceneEntity,
   isMagicRoll,
   isSaveAbility,
+  isSilentSpellCast,
+  isSpellRoll,
   listIgnoredResistances,
   readDamageStatusName,
   removesItselfOnApply,
   resolveActorStats,
   resolveDamageTypeLabel,
+  resolvePublicEntityName,
   SAVE_EFFECT_DOUBLE,
-  SAVE_TYPE_LABELS,
+  SPELL_CHAT_ICON,
   stampAppliedEffect,
   withInitializedDuration,
 } from '@vtt/shared/system/dnd.js';
 
-import { SAVING_THROW_ROLL_LABELS } from '../ui/actor/constants';
-import { withAttackHeldEffects } from './attackRollSnapshot';
+import {
+  SAVING_THROW_ROLL_LABELS,
+  SPELL_SUMMARY_LABELS,
+} from '../ui/actor/constants';
+import {
+  resolveSelectedAttackTarget,
+  withAttackHeldEffects,
+} from './attackRollSnapshot';
 import { resolveActiveTurnActorId } from './encounterTurn';
+import { sendRollText } from './rollChatText';
+import { readRollVisibility } from './rollVisibility';
+import { createActionSaveCover } from './sceneCover';
 import { resolveEntityStats } from './useResolvedStats';
 import { useWorldEntities } from './useWorldEntities';
 
@@ -96,6 +115,8 @@ export interface SpellTargetResult {
   appliedEffects?: string[];
   /** Снаряды по этой цели (Волшебная стрела, Мистический заряд) — строкой каждый */
   projectiles?: ProjectileOutcome[];
+  /** Отметки серверных бросков: карточка несёт их в чат (`serverRolls.ts`) */
+  serverRollIds?: string[];
 }
 
 /** Контекст для обработки заклинания */
@@ -127,6 +148,11 @@ export interface SpellResolutionContext {
    */
   attack?: AttackRollSnapshot;
   /**
+   * Шаблон области каста: спасброски укрываются от его точки начала, а не от
+   * заклинателя. Нет — область не ставили, бьёт сам заклинатель
+   */
+  areaTemplate?: MeasurementTemplate;
+  /**
    * Ключ этого применения заклинания: удары по всем целям одного каста несут
    * его, и «носитель нанёс урон» срабатывает у заклинателя один раз на каст
    * (`DamageHit.actionId`). Нет — разбор заводит свой
@@ -138,6 +164,75 @@ export interface SpellResolutionContext {
    * значка. Карточке броска атаки он не нужен: её шапку рисует бросок
    */
   chatIcon?: string;
+  /**
+   * Кому виден каст: итоги, спасброски и урон целей видны тем же. Нет — разбор
+   * запоминает переключатели чата на входе: пока сервер бросает кубики, окно
+   * возвращает их на место, и скрытый бросок мастера увидели бы игроки
+   */
+  visibility?: RollVisibilitySwitches;
+  /**
+   * Цель, по которой бросали (одиночное заклинание); `null` — её не было. Нет
+   * поля — выбранная на входе разбора. Каст доводится через ожидание, и к
+   * разбору выбранной может стать уже другая цель
+   */
+  targetId?: string | null;
+}
+
+/** По кому бросали и кому это видно: разбор целей идёт после ожиданий */
+export type CastRollContext = Required<
+  Pick<SpellResolutionContext, 'visibility' | 'targetId'>
+>;
+
+/**
+ * Запоминает цель и видимость броска: цели разбираются после доведения каста, а
+ * видимость окно держит на месте, только пока зовёт обработчик.
+ *
+ * @param targetId - цель, по которой бросало окно; нет — выбранная сейчас: у
+ *   каста без окна ждать было нечего, а цели снарядов назначены отдельно
+ * @returns цель и видимость броска
+ */
+export function rememberCastRoll(
+  targetId: string | null = useTargetStore().targetActorId,
+): CastRollContext {
+  return {
+    visibility: readRollVisibility(useChatStore()),
+    targetId,
+  };
+}
+
+/**
+ * Одиночная цель каста — из сущностей разбора: с эффектами, которые
+ * израсходовал бросок этой атаки.
+ *
+ * @param context - контекст разбора
+ * @returns цель; `null` — цели нет
+ */
+export function resolveContextTarget(
+  context: Pick<SpellResolutionContext, 'actors' | 'targetId'>,
+): SceneEntity | null {
+  const { actors, targetId } = context;
+
+  return targetId === undefined
+    ? resolveSelectedAttackTarget(actors)
+    : (actors.find((entity) => entity.id === targetId) ?? null);
+}
+
+/**
+ * Укрытие целей каста на спасбросках: от точки области, а без неё — от
+ * заклинателя.
+ *
+ * @param context - контекст разбора
+ * @returns укрытие цели по её id
+ */
+export function createSpellSaveCover(
+  context: Pick<SpellResolutionContext, 'spell' | 'casterId' | 'areaTemplate'>,
+): ActionSaveCover {
+  return createActionSaveCover({
+    casterId: context.casterId,
+    againstSpell: isSpellRoll(context.spell),
+    ignoresCover: context.spell.ignoresCover,
+    area: context.areaTemplate,
+  });
 }
 
 /**
@@ -310,6 +405,8 @@ export interface RolledSpellDamagePart {
   diceNote?: string;
   /** Спасбросок «провал — урон атаки удвоен», который едет с этой частью */
   attackSave?: SneakAttackDoubleSave;
+  /** Отметки серверных бросков: карточка несёт их в чат (`serverRolls.ts`) */
+  serverRollIds?: string[];
 }
 
 /** Контекст AoE шаблона */
@@ -334,7 +431,7 @@ export interface ActorSaveInfo {
 }
 
 /**
- * Строка в чат об исходе, засчитанном без броска: «Спасбросок Ловкость —
+ * Строка в чат об исходе, засчитанном без броска: «Спасбросок Ловкости —
  * Арт — успех засчитан без броска — Мастер».
  *
  * @param rollLabel - подпись броска (с публичным именем цели)
@@ -387,22 +484,7 @@ export function formatSavingThrowRollLabel(
   ability: AbilityType,
   entityName: string,
 ): string {
-  const abilityLabel = SAVE_TYPE_LABELS[ability];
-
-  return `${SAVING_THROW_ROLL_LABELS.rollPrefix}${abilityLabel}${SAVING_THROW_ROLL_LABELS.nameSeparator}${entityName}`;
-}
-
-/**
- * Заголовок окна спасброска: «Спасбросок Ловкость».
- *
- * Общий у своего окна и у окна адресата по запросу. Имени цели и сложности
- * в нём нет: окно показывает их отдельно, над формулой.
- *
- * @param ability - характеристика спасброска
- * @returns заголовок окна
- */
-export function formatSavingThrowTitle(ability: AbilityType): string {
-  return `${SAVING_THROW_ROLL_LABELS.rollPrefix}${SAVE_TYPE_LABELS[ability]}`;
+  return `${formatSavingThrowName(ability)}${SAVING_THROW_ROLL_LABELS.nameSeparator}${entityName}`;
 }
 
 /**
@@ -617,19 +699,21 @@ export function formatSpellEffectsMessage(
 }
 
 /**
- * Пишет в чат, что наложено. Мгновенные эффекты (зелье лечит и снимает себя)
- * в список не входят — их итог пишет исход срабатывания; не осталось ничего —
- * строки нет.
+ * Пишет в чат, что наложено, — с видимостью нынешнего броска. Мгновенные
+ * эффекты (зелье лечит и снимает себя) в список не входят — их итог пишет исход
+ * срабатывания; не осталось ничего — строки нет.
  *
  * @param spellName - название заклинания или источника
  * @param targetNames - имена получивших эффекты для общего текста
  *   (`resolvePublicEntityName`): строку читают все
  * @param effects - наложенные эффекты
+ * @param rolls - броски наложения (срок формулой): их отметки несёт эта строка
  */
 export function postSpellEffectsMessage(
   spellName: string,
   targetNames: readonly string[],
   effects: readonly ActiveEffect[],
+  rolls: readonly ServerRollCarrier[] = [],
 ): void {
   const lasting = effects.filter((effect) => !removesItselfOnApply(effect));
 
@@ -637,10 +721,36 @@ export function postSpellEffectsMessage(
     return;
   }
 
-  useChatStore().sendMessage(
-    formatSpellEffectsMessage(spellName, targetNames, lasting),
-    'text',
-  );
+  sendRollText(formatSpellEffectsMessage(spellName, targetNames, lasting), {
+    rolls,
+  });
+}
+
+/**
+ * Пишет в чат о касте, у которого нет ни урона, ни эффектов: «Маг накладывает
+ * «Опознание»». Каст с итогом говорит о себе сам — здесь он молчит.
+ *
+ * @param spell - заклинание
+ * @param caster - заклинатель
+ * @param visibility - кому виден каст; нет — как стоят переключатели чата
+ */
+export function announceSilentCast(
+  spell: Spell,
+  caster: DnDSceneEntity,
+  visibility?: RollVisibilitySwitches,
+): void {
+  if (!isSilentSpellCast(spell)) {
+    return;
+  }
+
+  // Строку читают все: скрытое имя существа в неё не идёт
+  const content = `${resolvePublicEntityName(caster)}${SPELL_SUMMARY_LABELS.castPrefix}${spell.name}${SPELL_SUMMARY_LABELS.castSuffix}`;
+
+  sendRollText(content, {
+    visibility,
+    speakerEntityId: caster.id,
+    blocks: [{ icon: SPELL_CHAT_ICON, title: content }],
+  });
 }
 
 /**
@@ -648,6 +758,8 @@ export function postSpellEffectsMessage(
  * `id` (чтобы повторные касты не конфликтовали) и `origin: 'spell'`. Применяется
  * к эффектам, накладываемым на заклинателя (target-эффекты идут через
  * `targetStore.applyEffectsToTarget`, у которого свой инстанцирующий хелпер).
+ * Кости срока и сохранённого броска к этому времени уже брошены сервером
+ * (`completeWithApplyTimeRolls`): здесь заводится только счётчик.
  *
  * @param effects - исходные эффекты заклинания
  * @returns новые эффекты, готовые к добавлению в `activeEffects`
@@ -768,10 +880,10 @@ export function formatRolledPartLine(
     rolledPart.targetStatusGate,
   );
 
-  const diceBreakdown =
-    rolledPart.values.length > 0 ? `[${rolledPart.values.join(', ')}] = ` : '';
+  const breakdown =
+    rolledPart.values.length > 0 ? formatDiceBreakdown(rolledPart.values) : '';
 
-  return `${rolledPart.formula} ${label}${gateSuffix}: ${diceBreakdown}${rolledPart.amount}${rolledPart.diceNote ?? ''}${defenseSuffix}`;
+  return `${rolledPart.formula} ${label}${gateSuffix}: ${breakdown}${rolledPart.amount}${rolledPart.diceNote ?? ''}${defenseSuffix}`;
 }
 
 /**
@@ -790,4 +902,20 @@ export function discardSpellTemplate(templateId: string): void {
 
   templateStore.removePlacedTemplate(templateId);
   templateStore.deleteTemplate(templateId);
+}
+
+/**
+ * Уборка шаблона для действия, которого не будет ({@link discardSpellTemplate}).
+ *
+ * @param templateId - id размещённого шаблона; нет — убирать нечего
+ * @returns уборка
+ */
+export function createTemplateDiscard(
+  templateId: string | undefined,
+): () => void {
+  return () => {
+    if (templateId) {
+      discardSpellTemplate(templateId);
+    }
+  };
 }

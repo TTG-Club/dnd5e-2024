@@ -19,6 +19,7 @@
     ABILITY_KEYS,
     ABILITY_LABELS,
     calculateAbilityModifier,
+    formatAbilityCheckName,
     getActorAbilityModifiers,
     getCreatureProficiencyBonus,
     getCustomBonusDisplayLabel,
@@ -266,7 +267,10 @@
         ABILITY_CHECK_KEY,
       ),
       title: `${ABILITY_CHECK_ROLL_LABELS.titlePrefix}${label}`,
-      rollLabel: `${ABILITY_CHECK_ROLL_LABELS.rollPrefix}${label}`,
+      rollLabel: formatAbilityCheckName({
+        check: 'ability',
+        ability: abilityKey,
+      }),
       rollButtonText: CREATURE_ABILITIES_LABELS.rollButton,
       initialRollMode: resolveAbilityCheckRollMode({
         flags: resolvedStats.value?.activeFlags ?? new Set(),

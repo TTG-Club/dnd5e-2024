@@ -19,6 +19,7 @@ import type {
   EffectTriggerEvent,
 } from './effectTriggerTypes.js';
 import type { SceneOffset } from './forcedMovement.js';
+import type { SaveCoverResolver } from './sceneCover.js';
 import type { SceneSight } from './sceneSight.js';
 import type { AbilityType } from './types.js';
 
@@ -245,6 +246,12 @@ export interface TriggerEventData {
    * неизвестно, и части условия о видимости и свете НЕ выполняются.
    */
   sight?: SceneSight;
+  /**
+   * Укрытие бросающего спасбросок от источника эффекта. Его кладёт тот, кто
+   * знает сцену и источник (`withSaveCover`); условия его не читают. Нет поля
+   * — эффект не внешний либо сцена неизвестна, и прибавки нет.
+   */
+  saveCover?: SaveCoverResolver;
   /** Заклинание, которое накладывает носитель, — у события «накладывает заклинание» */
   spell?: {
     /**

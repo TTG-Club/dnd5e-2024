@@ -101,6 +101,8 @@ describe('отдых листа', () => {
       resolvePublicEntityName: (entity) => entity.name,
       resolveClientSceneSight: () => undefined,
       REST_TRIGGER_SUMMARY_LABEL: '',
+      // Срабатываний с костями у фикстур нет
+      restTriggersRollDice: () => false,
     });
 
     return { runRest, steps };
@@ -116,10 +118,12 @@ describe('отдых листа', () => {
       () => steps.push(['apply']),
     );
 
+    // Вопросы и броски — раньше конца концентрации: сорвался отдых — ничего
+    // не потеряно
     assert.deepEqual(steps, [
+      ['ask'],
       ['end', CASTER_ID, ['cast_minute']],
       ['wait', CASTER_ID, ['cast_minute']],
-      ['ask'],
       ['apply'],
       ['report'],
     ]);
@@ -135,7 +139,7 @@ describe('отдых листа', () => {
       () => steps.push(['apply']),
     );
 
-    assert.deepEqual(steps.slice(0, 2), [
+    assert.deepEqual(steps.slice(1, 3), [
       ['end', CASTER_ID, []],
       ['wait', CASTER_ID, []],
     ]);

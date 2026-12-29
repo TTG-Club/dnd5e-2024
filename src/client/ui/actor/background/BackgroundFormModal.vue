@@ -16,7 +16,6 @@
   import { computed, ref, toRef, useTemplateRef, watch } from 'vue';
 
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
-  import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { useModalManager } from '@/shared_ui/composables/useModalManager';
   import { useItemsStore } from '@/stores/itemsStore';
   import { generateId } from '@vtt/shared';
@@ -39,9 +38,18 @@
   } from '../../../composables/spellCompendium';
   import { useFeatChoiceFeats } from '../../../composables/useFeatChoiceFeats';
   import {
+    DETAIL_COLUMN_CLASS,
+    DETAIL_KINDS,
+    DETAIL_TABS_UI,
+    DetailWindow,
+  } from '../../detail';
+  import SystemTabs from '../../tabs/SystemTabs.vue';
+  import {
     BACKGROUND_FORM_LABELS,
+    DEFINITION_FORM_LABELS,
     FEAT_GRANTS_LABELS,
     FORM_FIELD_LABELS,
+    FORM_SECTION_EDITOR_CLASS,
     FORM_TAB_LABELS,
     GRANT_FIELD_LABELS,
     GRANT_SECTION_LABELS,
@@ -52,7 +60,6 @@
     SPELL_CHOICE_LABELS,
     SPELL_LIST_LABELS,
     STARTING_EQUIPMENT_EDITOR_LABELS,
-    WINDOW_TAB_CONTENT_CLASS,
   } from '../constants';
   import { buildCounterOptions } from '../counterEditorTypes';
   import EntityEffectsEditor from '../EntityEffectsEditor.vue';
@@ -97,12 +104,6 @@
     'save': [background: DnDGameItem];
     'bring-to-front': [];
   }>();
-
-  const initialPosition = computed(() =>
-    props.positionOffset
-      ? { x: props.positionOffset, y: props.positionOffset }
-      : undefined,
-  );
 
   const itemsStore = useItemsStore();
   const { openModal } = useModalManager();
@@ -503,65 +504,81 @@
   const spellChoiceRows = useTemplateRef('spellChoiceRows');
   const spellListGroups = useTemplateRef('spellListGroups');
   const effectRows = useTemplateRef('effectRows');
+
+  /** Подпись над названием: правка записи или создание новой */
+  const windowLabel = computed(() =>
+    props.item || props.background
+      ? BACKGROUND_FORM_LABELS.editTitle
+      : BACKGROUND_FORM_LABELS.createTitle,
+  );
 </script>
 
 <template>
-  <UDraggableModal
+  <DetailWindow
     :open="open"
-    :title="
-      item || background
-        ? BACKGROUND_FORM_LABELS.editTitle
-        : BACKGROUND_FORM_LABELS.createTitle
-    "
-    :subtitle="nameEn || undefined"
+    :kind="DETAIL_KINDS.background"
+    :kind-label="windowLabel"
+    :title="name"
+    :subtitle="nameEn"
     :initial-width="720"
     :min-width="560"
     :z-index="zIndex"
-    :saved-position="initialPosition"
+    :position-offset="positionOffset"
+    persist-key="BackgroundFormModal"
     @update:open="handleOpenChange"
     @bring-to-front="emit('bring-to-front')"
   >
-    <template #body>
-      <UTabs
+    <template #default>
+      <SystemTabs
         :items="tabItems"
-        variant="pill"
-        class="flex flex-col"
-        :ui="{
-          list: 'mb-3',
-          trigger: 'flex-1 justify-center',
-          content: WINDOW_TAB_CONTENT_CLASS,
-        }"
+        :class="DETAIL_COLUMN_CLASS"
+        :ui="DETAIL_TABS_UI"
       >
         <!-- ОСНОВНОЕ -->
         <template #basic>
           <div class="flex flex-col gap-4">
-            <div class="grid grid-cols-2 gap-3">
-              <UFormField :label="FORM_FIELD_LABELS.name">
-                <UInput
-                  v-model="name"
-                  :placeholder="BACKGROUND_FORM_LABELS.namePlaceholder"
-                  class="w-full"
-                />
-              </UFormField>
+            <FormSection
+              :title="DEFINITION_FORM_LABELS.generalTitle"
+              icon="tabler:id"
+            >
+              <div class="flex flex-col gap-3">
+                <div class="grid grid-cols-2 gap-3">
+                  <UFormField :label="FORM_FIELD_LABELS.name">
+                    <UInput
+                      v-model="name"
+                      :placeholder="BACKGROUND_FORM_LABELS.namePlaceholder"
+                      class="w-full"
+                    />
+                  </UFormField>
 
-              <UFormField :label="FORM_FIELD_LABELS.nameEn">
-                <UInput
-                  v-model="nameEn"
-                  :placeholder="BACKGROUND_FORM_LABELS.nameEnPlaceholder"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
+                  <UFormField :label="FORM_FIELD_LABELS.nameEn">
+                    <UInput
+                      v-model="nameEn"
+                      :placeholder="BACKGROUND_FORM_LABELS.nameEnPlaceholder"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
 
-            <p class="-mt-2 text-xs text-dimmed">
-              {{ BACKGROUND_FORM_LABELS.keyPrefix }}
-              <span class="font-mono text-muted">{{ keyPreview }}</span>
-              {{ BACKGROUND_FORM_LABELS.keySuffix }}
-            </p>
+                <p class="-mt-2 text-xs text-dimmed">
+                  {{ BACKGROUND_FORM_LABELS.keyPrefix }}
+                  <span class="font-mono text-muted">{{ keyPreview }}</span>
+                  {{ BACKGROUND_FORM_LABELS.keySuffix }}
+                </p>
+              </div>
+            </FormSection>
 
-            <UFormField :label="FORM_FIELD_LABELS.descriptionMarkdown">
-              <RichTextEditor v-model="description" />
-            </UFormField>
+            <!-- Описание -->
+            <FormSection
+              :title="FORM_FIELD_LABELS.descriptionMarkdown"
+              icon="tabler:file-text"
+              flush
+            >
+              <RichTextEditor
+                v-model="description"
+                :class="FORM_SECTION_EDITOR_CLASS"
+              />
+            </FormSection>
 
             <FormSection
               :title="FORM_FIELD_LABELS.source"
@@ -849,7 +866,7 @@
             />
           </FormSection>
         </template>
-      </UTabs>
+      </SystemTabs>
     </template>
 
     <template #footer>
@@ -882,5 +899,5 @@
         </div>
       </div>
     </template>
-  </UDraggableModal>
+  </DetailWindow>
 </template>

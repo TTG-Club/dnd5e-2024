@@ -180,7 +180,7 @@ describe('непосчитанная Сл: клиент не бросает и �
 
     assert.equal(listSaves(input).length, 0, 'бросать не против чего');
 
-    const { effects } = collect(input, undefined, new Map());
+    const { effects } = await collect(input, undefined, new Map());
 
     assert.equal(effects.length, 0, 'без броска эффект не ложится');
 
@@ -204,7 +204,7 @@ describe('непосчитанная Сл: клиент не бросает и �
 
     assert.equal(listSaves(input).length, 1);
 
-    const { effects } = collect(
+    const { effects } = await collect(
       input,
       undefined,
       new Map([[bound.id, saveOutcome(false)]]),

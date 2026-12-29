@@ -19,6 +19,8 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { AttackChoiceView } from './attackKindChoice';
+import type { AttackRollSnapshot } from './attackRollSnapshot';
+import type { RollCommit } from './diceRollWindow';
 import type { WeaponAttackPort } from './weaponAttackRoll';
 
 import { useTargetStore } from '@/stores/targetStore';
@@ -47,12 +49,12 @@ export interface UnarmedManeuverWindowOptions {
   /** Выбор в окне удара: переключатели варианта и обновление на месте */
   attackChoice: AttackChoiceView;
   /** Расход хода, когда приём подтверждён; нет — ничего не тратится */
-  commit?: () => boolean;
+  commit?: RollCommit;
   /**
    * Разбор приёма по цели тем же путём, что удар оружием: псевдо-заклинание
-   * с эффектом приёма и Сл приёма
+   * с эффектом приёма, Сл приёма и цель окна
    */
-  apply: (spell: Spell, dc: number) => void;
+  apply: (spell: Spell, dc: number, targetId?: string | null) => void;
 }
 
 /**
@@ -162,7 +164,12 @@ export function openUnarmedManeuverWindow(
       actorName: attacker.name,
       rollButtonText: UNARMED_MANEUVER_WINDOW_LABELS.button[options.maneuver],
       skipRoll: true,
-      onRoll: () => options.apply(buildManeuverSpell(options), dc),
+      onRoll: (
+        _total: number,
+        _damageType?: string,
+        _attack?: AttackRollSnapshot,
+        targetId?: string | null,
+      ) => options.apply(buildManeuverSpell(options), dc, targetId),
     },
     {
       // Тот же источник, что у окна удара: повторный удар заменяет окно

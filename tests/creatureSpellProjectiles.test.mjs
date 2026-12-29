@@ -49,6 +49,14 @@ const FIRE_BOLT = {
   damageParts: [{ formula: '1к10', type: 'fire' }],
 };
 
+/** Что окно отдаёт плану кубиков в момент нажатия */
+const SETUP = {
+  attackModifier: 6,
+  rollMode: 'normal',
+  bonusDiceFormulasByTarget: new Map(),
+  coverChoice: 'auto',
+};
+
 /**
  * Настоящий каст существа с подменённым окружением.
  *
@@ -65,6 +73,9 @@ async function loadCreatureCast() {
 
   /** Вызовы разбора одной формулой */
   const resolutions = [];
+
+  /** Залпы, которые просили спланировать */
+  const volleyPlans = [];
 
   const projectileStore = {
     isActive: false,
@@ -123,6 +134,7 @@ async function loadCreatureCast() {
     closeRollWindow: () => false,
     useProjectileStore: () => projectileStore,
     isSpellTargetBlockedByRange: () => false,
+    isSpellCastBlockedByRange: () => false,
     // Несколько целей эффекта — не про снаряды
     needsSpellEffectTargets: () => false,
     createProjectileCastValidator: (hasProjectiles) => {
@@ -147,6 +159,20 @@ async function loadCreatureCast() {
       return 'roll-window';
     },
     completeSpellCast: () => Promise.resolve(),
+    planProjectileVolley: (input) => {
+      volleyPlans.push(input);
+
+      return input;
+    },
+    // Кубики каста без кубиков: выпавшее — сам план
+    planCastDice: (_spell, plan, onRolled) => ({
+      targetIds: [],
+      roll: () => {
+        onRolled({ volley: plan && { plan }, casterRolls: new Map() });
+
+        return Promise.resolve();
+      },
+    }),
     afterSpellCast: (_pending, proceed) => proceed(),
     useChatStore: () => ({ getSocket: () => ({}) }),
     listAttackResolutionEntities: () => [MAGE],
@@ -187,6 +213,7 @@ async function loadCreatureCast() {
     modals,
     rollWindows,
     resolutions,
+    volleyPlans,
     projectileStore,
     start: (spell, placement) =>
       start(spell, placement, {
@@ -211,7 +238,7 @@ function confirmProjectiles(modals) {
 
 describe('снаряды заклинаний существа', () => {
   it('«Волшебная стрела»: выбор трёх снарядов до каста, урон каждого — разбором снарядов', async () => {
-    const { log, modals, rollWindows, resolutions, start } =
+    const { log, modals, rollWindows, resolutions, volleyPlans, start } =
       await loadCreatureCast();
 
     start(MAGIC_MISSILE);
@@ -236,15 +263,20 @@ describe('снаряды заклинаний существа', () => {
 
     // Бросок окна: проверка выбора снарядов и расход хода с применением
     assert.equal(options.validateRoll(), true);
-    assert.equal(options.commit(), true);
+    assert.equal(options.commit.check(), true);
+    assert.deepEqual(log.slice(2), [], 'до кубиков ничего не потрачено');
+    options.commit.spend();
     assert.deepEqual(log.slice(2), ['turn', 'use']);
+
+    // Кубики залпа — до оплаты: окно зовёт план и бросает по нему
+    await props.planCastDice(SETUP).roll();
+    assert.equal(volleyPlans[0].damageFormula, '1к4+1');
+    assert.equal(volleyPlans[0].attack, undefined);
 
     props.onRoll(7);
 
     assert.equal(resolutions.length, 1);
-    assert.equal(resolutions[0].options.hasProjectiles, true);
-    assert.equal(resolutions[0].options.resolvedDamageFormula, '1к4+1');
-    assert.equal(resolutions[0].options.projectileAttack, undefined);
+    assert.equal(resolutions[0].options.volley.plan, volleyPlans[0]);
     assert.equal(resolutions[0].context.casterId, MAGE.id);
     assert.equal(resolutions[0].context.spellSaveDC, 14);
   });
@@ -262,7 +294,7 @@ describe('снаряды заклинаний существа', () => {
   });
 
   it('«Палящий луч»: серия атак — бросок попадания на каждый луч', async () => {
-    const { modals, rollWindows, resolutions, start } =
+    const { modals, rollWindows, resolutions, volleyPlans, start } =
       await loadCreatureCast();
 
     start(SCORCHING_RAY);
@@ -275,20 +307,21 @@ describe('снаряды заклинаний существа', () => {
     assert.equal(typeof props.onProjectileAttack, 'function');
     assert.equal(typeof props.evaluateProjectileBonusRollFormulas, 'function');
 
-    props.onProjectileAttack({
-      attackModifier: 6,
-      rollMode: 'advantage',
-      bonusDiceFormulasByTarget: new Map(),
-    });
+    await props.planCastDice({ ...SETUP, rollMode: 'advantage' }).roll();
+
+    const attack = { attackerId: MAGE.id, targetIds: [], held: new Map() };
+
+    props.onProjectileAttack(attack);
 
     assert.equal(resolutions.length, 1);
+    assert.equal(resolutions[0].context.attack, attack);
+    assert.equal(resolutions[0].options.volley.plan, volleyPlans[0]);
 
-    const { options } = resolutions[0];
+    const [plan] = volleyPlans;
 
-    assert.equal(options.hasProjectiles, true);
-    assert.equal(options.resolvedDamageFormula, '2к6');
-    assert.equal(options.projectileAttack.attackType, 'ranged');
-    assert.equal(options.projectileAttack.rollMode, 'advantage');
+    assert.equal(plan.damageFormula, '2к6');
+    assert.equal(plan.attack.attackType, 'ranged');
+    assert.equal(plan.attack.rollMode, 'advantage');
   });
 
   it('окно закрыто без броска — выбор снарядов отпускается', async () => {
@@ -302,15 +335,16 @@ describe('снаряды заклинаний существа', () => {
     assert.equal(log.includes('turn'), false);
   });
 
-  it('после броска закрытие окна выбор не трогает: его снимает разбор', async () => {
+  it('после броска цели отпускает применение, а не закрытие окна', async () => {
     const { log, modals, rollWindows, start } = await loadCreatureCast();
 
     start(MAGIC_MISSILE);
     confirmProjectiles(modals);
     rollWindows[0].props.onRoll(7);
+    assert.equal(log.at(-1), 'targeting:stop');
     rollWindows[0].options.onClose(false);
 
-    assert.equal(log.includes('targeting:stop'), false);
+    assert.equal(log.filter((entry) => entry === 'targeting:stop').length, 1);
   });
 
   it('один снаряд — обычный каст: без выбора снарядов, многочастным путём', async () => {

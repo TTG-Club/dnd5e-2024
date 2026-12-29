@@ -287,5 +287,6 @@ export function castAfterHitSpell(
         freeCast ? { afterHit, freeCast } : { afterHit },
       );
     },
+    caster.id,
   );
 }

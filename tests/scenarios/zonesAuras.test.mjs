@@ -327,13 +327,13 @@ describe('каталог: зоны и ауры', () => {
 
     // Стена огня: длина — сам луч, толщина — поле «ширина» луча. Окно
     // заклинания пишет его в `areaOfEffect.width`, шаблон на сцене его несёт
-    const wallOf = (widthCells) => ({
+    const wallOf = (widthCells, lineY = 1025) => ({
       id: 'tmpl_wall',
       type: 'ray',
       originX: 1000,
-      originY: 1025,
+      originY: lineY,
       targetX: 1000 + 12 * cell,
-      targetY: 1025,
+      targetY: lineY,
       width: widthCells * cell,
       color: 0xff6600,
       createdBy: 'player',
@@ -375,6 +375,16 @@ describe('каталог: зоны и ауры', () => {
       thin * 3,
       'стена втрое толще накрывает втрое больше клеток той же длины',
     );
+
+    // Толщина «Стены огня» — фут, пятая часть клетки. Где бы в клетке ни прошла
+    // линия, задевает она ровно свой ряд
+    for (const offset of [2, 10, 25, 40, 48]) {
+      assert.equal(
+        coveredCells(wallOf(1 / 5, 1000 + offset)),
+        thin,
+        `стена в ${offset} пикселях от края клетки`,
+      );
+    }
   });
 
   it('[Z18] Перемещение зоны заклинания', () => {
@@ -570,12 +580,152 @@ describe('каталог: зоны и ауры', () => {
     );
   });
 
-  // Пробелы: точку выбирает человек, а «При действии» клиентское
-  it.todo('[Z18b] Переместить зону действием в выбранную точку');
+  // Пробелы. Перенос зоны в точку (Z18b) — `areaPointShift.test.mjs`
   it.todo('[Z21] Зона, в которую нельзя войти');
   it.todo('[Z22] Зона не пропускает звук');
   it.todo('[Z23] Вырезанные участки зоны');
-  it.todo('[Z24] Вход в зону, появившуюся под существом');
+
+  describe('[Z24] Вход в зону, появившуюся под существом', () => {
+    const FIRE_DAMAGE = 10;
+    const OLD_ZONE_ID = 'ca_old';
+    const NEW_ZONE_ID = 'ca_fire';
+
+    /** Стена огня: при входе — спасбросок и урон, внутри — помеха на атаки */
+    const fire = createEffect('Стена огня', {
+      triggers: [
+        {
+          id: 'trigger_fire_enter',
+          event: 'enter',
+          save: { ability: 'dexterity', dc: ZONE_DC },
+          actions: [
+            {
+              type: 'damage',
+              parts: [{ formula: `${FIRE_DAMAGE}`, type: 'fire' }],
+              halfOnSave: true,
+            },
+          ],
+        },
+      ],
+    });
+
+    const smoke = createEffect('Дым', { flags: ['attack.disadvantage'] });
+
+    const oldZone = createZone(OLD_ZONE_ID, [fire]);
+    const newZone = createZone(NEW_ZONE_ID, [fire, smoke]);
+
+    /**
+     * Сверка областей у стоящей фишки — вызовы ядра после правки области
+     * (`customAreasModule.recalculateAllTokenAreaEffects`): появившуюся под
+     * фишкой область оно отдаёт входом, остальное — сверкой «пока внутри».
+     *
+     * @param {object} entity - стоящая сущность
+     * @param {object} edit - что было и что стало
+     * @param {string[]} edit.before - области под фишкой до правки
+     * @param {string[]} edit.after - области под фишкой после правки
+     * @param {boolean} [edit.byMaster] - правил мастер; нет — зона заклинания
+     * @param {object} [context] - возможности ядра
+     * @returns {object} исход для ядра
+     */
+    const settleEdit = (
+      entity,
+      { before, after, byMaster = true },
+      context = {},
+    ) => {
+      const system = new engine.Dnd5eVttSystem();
+      const areas = [oldZone, newZone];
+      const appeared = after.some((areaId) => !before.includes(areaId));
+
+      return withRandom([MIN_ROLL], () =>
+        byMaster && appeared
+          ? system.syncAreaEffects(
+              entity,
+              new Set(before),
+              new Set(after),
+              areas,
+              { ...context, triggerOneShots: true },
+            )
+          : system.syncAreaEffects(entity, new Set(), new Set(after), areas, {
+              triggerOneShots: false,
+            }),
+      );
+    };
+
+    const listSmoke = (entity) =>
+      entity.activeEffects.filter((effect) => effect.name === smoke.name);
+
+    it('мастер создал зону под стоящим: спасбросок, урон и эффект «пока внутри»', () => {
+      authoredScenario(fire, 'zone');
+
+      const orc = withHp(createCreature, 30);
+
+      const outcome = settleEdit(orc, { before: [], after: [NEW_ZONE_ID] });
+
+      assert.equal(outcome.changed, true);
+      assert.equal(engine.resolveEntityCurrentHp(orc), 30 - FIRE_DAMAGE);
+      assert.match(outcome.chatSummary, /спасбросок Ловкости .* провал/);
+      assert.equal(listSmoke(orc).length, 1);
+    });
+
+    it('новая зона поверх старой: срабатывает только появившаяся', () => {
+      const orc = withHp(createCreature, 30);
+
+      settleEdit(orc, {
+        before: [OLD_ZONE_ID],
+        after: [OLD_ZONE_ID, NEW_ZONE_ID],
+      });
+
+      assert.equal(engine.resolveEntityCurrentHp(orc), 30 - FIRE_DAMAGE);
+    });
+
+    it('правка, которая принадлежности не меняет, второго входа не даёт', () => {
+      const orc = withHp(createCreature, 30);
+
+      settleEdit(orc, { before: [], after: [NEW_ZONE_ID] });
+
+      const recolored = settleEdit(orc, {
+        before: [NEW_ZONE_ID],
+        after: [NEW_ZONE_ID],
+      });
+
+      assert.equal(engine.resolveEntityCurrentHp(orc), 30 - FIRE_DAMAGE);
+      assert.equal(recolored.changed, false);
+      assert.equal(recolored.chatSummary, null);
+      assert.equal(listSmoke(orc).length, 1, 'эффект внутри не удваивается');
+    });
+
+    it('зона, оставленная заклинанием, входа не даёт: спасбросок взял сам каст', () => {
+      const orc = withHp(createCreature, 30);
+
+      settleEdit(orc, { before: [], after: [NEW_ZONE_ID], byMaster: false });
+
+      assert.equal(engine.resolveEntityCurrentHp(orc), 30);
+      assert.equal(listSmoke(orc).length, 1, 'эффект «пока внутри» действует');
+    });
+
+    it('персонажу игрока спасбросок приходит запросом, урон — по ответу', async () => {
+      const hero = withHp(createActor, 30);
+      const double = createRequestRoll();
+
+      const outcome = settleEdit(
+        hero,
+        { before: [], after: [NEW_ZONE_ID] },
+        { requestRoll: double.requestRoll },
+      );
+
+      assert.equal(double.requests.length, 1);
+      assert.equal(engine.resolveEntityCurrentHp(hero), 30);
+
+      double.answer({
+        status: 'answered',
+        result: { roll: 1, modifier: 0, total: 1, passed: false },
+        respondedByUserId: PLAYER_ID,
+      });
+
+      (await outcome.deferred[0].resolution)(hero);
+
+      assert.equal(engine.resolveEntityCurrentHp(hero), 30 - FIRE_DAMAGE);
+    });
+  });
 
   it.todo('[Z07b] Одноимённые зоны заклинаний не складываются (2024) — пробел');
 

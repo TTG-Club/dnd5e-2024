@@ -15,6 +15,7 @@
   import {
     ABILITY_LABELS,
     getFeatChoiceDefaultPool,
+    getLanguageLabel,
     isSkillType,
     parseWeaponPropertyProficiencyKey,
     SKILL_ABILITY_MAP,
@@ -254,6 +255,22 @@
   /** Только выбор — если хотя бы один вид строки фиксированной выдачи не знает. */
   function isChoiceOnlyRow(row: EditableGrantRow): boolean {
     return row.kinds.some(isChoiceOnlyKind);
+  }
+
+  /**
+   * Подпись отмеченного значения. Язык подписывается по справочнику: в записи
+   * лежит хранимое значение, а показывать надо название с сайта.
+   *
+   * @param row - строка дара
+   * @param option - отмеченное значение
+   */
+  function optionLabel(
+    row: EditableGrantRow,
+    option: FeatChoiceOption,
+  ): string {
+    const label = option.name || option.value;
+
+    return row.kinds.includes('language') ? getLanguageLabel(label) : label;
   }
 
   /** Отмеченные значения строки. */
@@ -903,7 +920,7 @@
                   class="flex max-w-full items-center gap-0.5 rounded-md border border-default/60 bg-elevated/40 py-0.5 pr-0.5 pl-2 text-xs"
                 >
                   <span class="truncate">
-                    {{ option.name || option.value }}
+                    {{ optionLabel(row, option) }}
                   </span>
 
                   <UButton
@@ -911,7 +928,7 @@
                     color="neutral"
                     variant="ghost"
                     size="xs"
-                    :aria-label="option.name || option.value"
+                    :aria-label="optionLabel(row, option)"
                     @click.left.exact.prevent="removeOption(row, optionIndex)"
                   />
                 </span>

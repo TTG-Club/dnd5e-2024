@@ -7,6 +7,7 @@
  * то, что требует окна и справочника типов мира.
  */
 
+import type { DiceRollData } from '@vtt/shared';
 import type {
   DamagePartKinds,
   DamageTypeChoice,
@@ -17,15 +18,16 @@ import type {
 } from '@vtt/shared/system/dnd.js';
 
 import type { SheetRowStat } from '../ui/actor/sheetRowTypes';
+import type { FormulaRoller } from './serverRolls';
 
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
-import { useChatStore } from '@/stores/chatStore';
 import { generateId } from '@vtt/shared';
 import {
   applySourceDamageTypeChoices,
   damageTypeChoiceKey,
+  getDamageTypeDie,
   listSourceDamageTypeChoices,
-  rollRandomDamageTypeChoices,
+  pickRolledDamageType,
 } from '@vtt/shared/system/dnd.js';
 
 import { useSystemDataStore } from '../stores/systemDataStore';
@@ -42,6 +44,10 @@ import {
   DAMAGE_TYPE_CHOICE_PROMPT_LABELS,
   EFFECT_VARIANT_PROMPT_MODAL,
 } from '../ui/effect/constants';
+import { sendRollText } from './rollChatText';
+import { rollPaid } from './rollRepeatOffer';
+import { rollDiceOnce } from './serverDice';
+import { rollOnServer, runRollAction } from './serverRolls';
 
 /**
  * Подпись типа урона на выбор для листов и итога формулы: «На выбор:
@@ -213,37 +219,97 @@ export interface DamageTypeChoiceRunSource extends DamageTypeChoiceSource {
   name: string;
 }
 
+/** Типы урона, выпавшие на сервере */
+export interface RolledDamageTypes {
+  /** Итог: ключ списка → тип урона */
+  picks: DamageTypeChoicePicks;
+  /** Сами броски — для отметок в строке чата */
+  rolls: DiceRollData[];
+}
+
+/**
+ * Бросает на сервере типы, которые решает случай: кость с числом граней по
+ * числу вариантов.
+ *
+ * @param choices - типы на выбор без повторов
+ * @param roll - бросок формулы
+ * @returns выпавшие типы и броски
+ */
+export async function rollDamageTypeChoices(
+  choices: readonly DamageTypeChoice[],
+  roll: FormulaRoller,
+): Promise<RolledDamageTypes> {
+  const rolls = await Promise.all(
+    choices.map((choice) => {
+      const die = getDamageTypeDie(choice);
+
+      return die ? roll(die) : undefined;
+    }),
+  );
+
+  return {
+    picks: new Map(
+      choices.map((choice, index) => [
+        damageTypeChoiceKey(choice),
+        pickRolledDamageType(choice, rolls[index]?.total),
+      ]),
+    ),
+    rolls: rolls.filter((typeRoll) => typeRoll !== undefined),
+  };
+}
+
+/**
+ * То же, но без окна, которое удержало бы действие: отказанный бросок
+ * повторяется, а потом ждёт решения человека ({@link rollPaid}).
+ *
+ * @param choices - типы на выбор без повторов
+ * @param label - чем действуют
+ * @returns выпавшие типы и броски
+ */
+export function rollPaidDamageTypeChoices(
+  choices: readonly DamageTypeChoice[],
+  label: string,
+): Promise<RolledDamageTypes> {
+  return rollDamageTypeChoices(choices, (formula) =>
+    rollPaid(() => rollOnServer(formula, label)),
+  );
+}
+
 /**
  * Пишет в чат итог выбора типов урона источника: «Цветной шарик: тип урона —
  * Огненный». Без строки урон «огнём» у заклинания «на выбор» непонятно откуда.
+ * Видимость — та, что у броска сейчас; отметки костей типа несёт эта строка.
  *
  * @param sourceName - имя источника броска
  * @param choices - типы на выбор источника
  * @param picks - итог выбора
+ * @param rolled - типы, выпавшие на сервере; нет — случай ничего не решал
  */
 export function announceDamageTypeChoices(
   sourceName: string,
   choices: readonly DamageTypeChoice[],
   picks: DamageTypeChoicePicks,
+  rolled?: RolledDamageTypes,
 ): void {
   const getTypeLabel = useDamageTypeLabel();
 
   const chatLabels = choices.flatMap((choice) => {
-    const type = picks.get(damageTypeChoiceKey(choice));
+    const key = damageTypeChoiceKey(choice);
+    const type = picks.get(key);
 
     if (!type) {
       return [];
     }
 
     return [
-      `${getTypeLabel(type)}${choice.mode === 'random' ? DAMAGE_TYPE_CHOICE_PROMPT_LABELS.randomSuffix : ''}`,
+      `${getTypeLabel(type)}${rolled?.picks.has(key) ? DAMAGE_TYPE_CHOICE_PROMPT_LABELS.randomSuffix : ''}`,
     ];
   });
 
   if (chatLabels.length > 0) {
-    useChatStore().sendMessage(
+    sendRollText(
       `${sourceName}${DAMAGE_TYPE_CHOICE_PROMPT_LABELS.chatSeparator}${chatLabels.join(DAMAGE_TYPE_CHOICE_PROMPT_LABELS.chatJoiner)}`,
-      'text',
+      { rolls: rolled?.rolls },
     );
   }
 }
@@ -308,23 +374,39 @@ export function requestDamageTypeChoiceFor<
   });
 }
 
+/** С чем выполняется действие, чей тип урона решают до него */
+export interface DamageTypeChoiceRunOptions {
+  /** Кто действует */
+  actorId: string;
+  /**
+   * Действия не будет: сервер так и не бросил тип урона. Здесь убирают то, что
+   * поставили до выбора, — шаблон области, выбор снарядов
+   */
+  onAbandon?: () => void;
+}
+
 /**
  * Выполняет действие с решённым типом урона «на выбор» — плашкой ДО действия.
  * Нужна там, где окна броска нет (заговор без броска, эффект без урона): с
  * окном вопрос задаёт само окно ({@link requestDamageTypeChoice}).
  *
  * У всех формул источника (урон, ступени заговора, урон «или», эффекты на
- * цель и зоны) `@dmg.choice(…)` становится выбранным `@dmg.<тип>`. Случайные
- * типы выпадают сразу, остальные выбирает бросающий — одним вопросом на
- * одинаковый список. Без токенов действие идёт сразу; закрытая без выбора
- * плашка отменяет его. Итог уходит в чат.
+ * цель и зоны) `@dmg.choice(…)` становится выбранным `@dmg.<тип>`. Типы на
+ * выбор решает бросающий — одним вопросом на одинаковый список, — случайные
+ * после ответа бросает сервер. Без токенов действие идёт сразу; закрытая без
+ * выбора плашка отменяет его. Итог уходит в чат.
  *
  * @param source - заклинание, действие, оружие или предмет
  * @param proceed - продолжение с выбранными типами
+ * @param options - кто действует и что убрать, если действия не будет
  */
 export function runWithDamageTypeChoices<
   Source extends DamageTypeChoiceRunSource,
->(source: Source, proceed: (chosen: Source) => void): void {
+>(
+  source: Source,
+  proceed: (chosen: Source) => void,
+  options: DamageTypeChoiceRunOptions,
+): void {
   const choices = listSourceDamageTypeChoices(source);
 
   if (choices.length === 0) {
@@ -334,14 +416,57 @@ export function runWithDamageTypeChoices<
   }
 
   const getTypeLabel = useDamageTypeLabel();
-  const rolled = rollRandomDamageTypeChoices(choices);
+  const randomChoices = choices.filter((choice) => choice.mode === 'random');
   const chooseChoices = choices.filter((choice) => choice.mode === 'choose');
 
-  const finish = (picked: ReadonlyMap<string, string>): void => {
-    const picks = new Map([...rolled, ...picked]);
+  /**
+   * Подставляет решённые типы и продолжает действие.
+   *
+   * @param picked - что выбрал бросающий
+   * @param rolled - что выпало; нет — случайных типов не было
+   */
+  const settle = (
+    picked: DamageTypeChoicePicks,
+    rolled?: RolledDamageTypes,
+  ): void => {
+    const picks = new Map([...(rolled?.picks ?? []), ...picked]);
 
-    announceDamageTypeChoices(source.name, choices, picks);
+    announceDamageTypeChoices(source.name, choices, picks, rolled);
     proceed(applySourceDamageTypeChoices(source, picks));
+  };
+
+  /**
+   * Выбор человека сделан: случайные типы бросает сервер, и действие идёт.
+   *
+   * @param picked - что выбрал бросающий
+   */
+  const finish = (picked: DamageTypeChoicePicks): void => {
+    if (randomChoices.length === 0) {
+      settle(picked);
+
+      return;
+    }
+
+    // Двойной щелчок второго действия не даёт: эти кости уже летят
+    const rolling = rollDiceOnce(
+      `${DAMAGE_TYPE_CHOICE_MODAL_KEY_PREFIX}|${options.actorId}|${source.name}`,
+      () => rollPaidDamageTypeChoices(randomChoices, source.name),
+    );
+
+    if (!rolling) {
+      return;
+    }
+
+    runRollAction(
+      rolling.then(
+        (rolled) => settle(picked, rolled),
+        (error: unknown) => {
+          options.onAbandon?.();
+
+          throw error;
+        },
+      ),
+    );
   };
 
   if (chooseChoices.length === 0) {

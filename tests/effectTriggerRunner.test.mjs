@@ -900,7 +900,6 @@ describe('бросок атаки', () => {
 describe('урон эффекта по частям', () => {
   it('половина от суммы частей, защиты — после половины', () => {
     const hero = createActor();
-    const rollFormula = (formula) => ({ total: Number(formula), values: [] });
 
     const halved = engine.rollEffectDamageParts(
       [
@@ -909,7 +908,7 @@ describe('урон эффекта по частям', () => {
       ],
       engine.resolveActorStats(hero),
       hero,
-      { scale: 0.5, rollFormula },
+      { scale: 0.5 },
     );
 
     assert.equal(halved.total, 3);
@@ -928,7 +927,7 @@ describe('урон эффекта по частям', () => {
       [{ formula: '9', type: 'fire' }],
       engine.resolveActorStats(hero),
       hero,
-      { scale: 0.5, rollFormula },
+      { scale: 0.5 },
     );
 
     assert.equal(vulnerable.total, 8, '9 → половина 4 → уязвимость 8');

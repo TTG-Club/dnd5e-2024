@@ -5,6 +5,7 @@
    * На 1-м уровне первого класса — автоматически максимум кости (read-only).
    * На последующих уровнях — среднее / максимум / бросок / ручной ввод.
    */
+  import type { DiceRollData } from '@vtt/shared';
   import type {
     ClassDefinition,
     HitPointMethod,
@@ -13,8 +14,18 @@
   import { computed } from 'vue';
 
   import { useChatStore } from '@/stores/chatStore';
-  import { useDiceRollerStore } from '@/stores/diceRollerStore';
+  import { formatDiceTerm } from '@vtt/shared/system/dnd.js';
 
+  import {
+    readRollVisibility,
+    withRollVisibility,
+  } from '../../../../composables/rollVisibility';
+  import {
+    ROLL_TOTAL_SEPARATOR,
+    rollOnServer,
+    runRollAction,
+  } from '../../../../composables/serverRolls';
+  import { useRollLock } from '../../../../composables/useRollLock';
   import {
     CLASS_WIZARD_LABELS,
     DICE_ROLL_DEFAULT_BUTTON,
@@ -36,7 +47,6 @@
   }>();
 
   const chatStore = useChatStore();
-  const diceRollerStore = useDiceRollerStore();
 
   /** Запись кости хитов класса: «к8» */
   const hitDieLabel = computed(
@@ -88,19 +98,49 @@
     });
   }
 
-  /** Бросает кость хитов, показывает результат в чате и подставляет в поле */
-  function rollHitDie() {
-    const formula = `1d${props.classDefinition.hitDie}`;
-    const rollData = diceRollerStore.parseAndRoll(formula);
+  const { isRolling, runLocked } = useRollLock();
 
-    const rollTitle = `${
-      CLASS_WIZARD_LABELS.hitPointsRollPrefix
-    }${props.classDefinition.name}, ${props.nextLevel}${LEVEL_BADGE_SUFFIX}${
-      CLASS_WIZARD_LABELS.parenSuffix
-    }`;
+  /** Кость хитов класса: «1к8» */
+  const hitDieFormula = computed(() =>
+    formatDiceTerm({ count: 1, sides: props.classDefinition.hitDie }),
+  );
 
+  /** «Бросок хитов (Воин, 3 ур.)» */
+  const hitDieRollTitle = computed(
+    () =>
+      `${CLASS_WIZARD_LABELS.hitPointsRollPrefix}${props.classDefinition.name}, ${props.nextLevel}${LEVEL_BADGE_SUFFIX}${CLASS_WIZARD_LABELS.parenSuffix}`,
+  );
+
+  /**
+   * Бросает кость хитов на сервере. Формула и подпись запоминаются до ожидания:
+   * мастер мог перейти к другому классу или уровню, а бросок — про прежний.
+   */
+  async function rollHitDie(): Promise<void> {
+    const formula = hitDieFormula.value;
+    const title = hitDieRollTitle.value;
+    const visibility = readRollVisibility(chatStore);
+
+    const rollData = await rollOnServer(formula, title);
+
+    withRollVisibility(chatStore, visibility, () =>
+      showHitDieRoll(title, formula, rollData),
+    );
+  }
+
+  /**
+   * Пишет бросок кости хитов в чат и подставляет его в поле.
+   *
+   * @param title - что бросали
+   * @param formula - брошенная кость
+   * @param rollData - бросок
+   */
+  function showHitDieRoll(
+    title: string,
+    formula: string,
+    rollData: DiceRollData,
+  ): void {
     chatStore.sendMessage(
-      `${rollTitle}: ${formula} = ${rollData.total}`,
+      `${title}: ${formula}${ROLL_TOTAL_SEPARATOR}${rollData.total}`,
       'roll',
       rollData,
     );
@@ -109,6 +149,11 @@
       value: rollData.total,
       method: 'roll',
     });
+  }
+
+  /** Щелчок по кнопке броска: отказ сервера показан уведомлением */
+  function handleHitDieRoll(): void {
+    runRollAction(runLocked(rollHitDie));
   }
 
   /** Обработка ручного ввода значения ХП */
@@ -150,6 +195,7 @@
         size="md"
         :color="hitPointMethod === 'average' ? 'primary' : 'neutral'"
         :variant="hitPointMethod === 'average' ? 'solid' : 'outline'"
+        :disabled="isRolling"
         @click.left.exact.prevent="setAverageHp"
       >
         {{ averageButtonLabel }}
@@ -159,6 +205,7 @@
         size="md"
         :color="hitPointMethod === 'max' ? 'primary' : 'neutral'"
         :variant="hitPointMethod === 'max' ? 'solid' : 'outline'"
+        :disabled="isRolling"
         @click.left.exact.prevent="setMaxHp"
       >
         {{ maxButtonLabel }}
@@ -168,6 +215,7 @@
         :model-value="String(hitPointValue)"
         size="md"
         class="w-16 text-center"
+        :disabled="isRolling"
         @update:model-value="handleHitPointInput"
       />
 
@@ -176,7 +224,8 @@
         color="neutral"
         variant="outline"
         icon="tabler:dice"
-        @click.left.exact.prevent="rollHitDie"
+        :loading="isRolling"
+        @click.left.exact.prevent="handleHitDieRoll"
       >
         {{ rollButtonLabel }}
       </UButton>

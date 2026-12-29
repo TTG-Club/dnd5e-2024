@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { loadHandler } from './helpers/sourceHandler.mjs';
-import { engine } from './scenarios/_fixtures.mjs';
+import {
+  createCreature,
+  createEffect,
+  engine,
+  withHp,
+} from './scenarios/_fixtures.mjs';
 
 /**
  * Имя другой сущности в чате (`chatTargetNames.ts`): в обычный текст, который
@@ -56,6 +61,52 @@ const serializeChatDamageRecord = await loadHandler(
     serializeAttackDamageRecord: engine.serializeAttackDamageRecord,
   },
 );
+
+describe('сводки сервера', () => {
+  const system = new engine.Dnd5eVttSystem();
+
+  /** Существо, чьё имя игрокам не показано */
+  function hiddenHag(activeEffects = []) {
+    return withHp(createCreature, 40, { ...hag, activeEffects });
+  }
+
+  it('падение, конец каста и «Сообщить» скрытого имени не называют', () => {
+    const summaries = [
+      engine.applyFallToEntity(hiddenHag(), 30, () => ({ total: 10 })).summary,
+      system.removeCastEffects(
+        hiddenHag([
+          createEffect('Проклятие', {
+            castId: 'cast',
+            sourceActorId: 'caster',
+          }),
+        ]),
+        'caster',
+        new Set(['cast']),
+      ).chatSummary,
+      system.runTurnEffects(
+        hiddenHag([
+          createEffect('Шёпот', {
+            triggers: [
+              {
+                id: 'trigger_whisper',
+                event: 'turnStart',
+                actions: [{ type: 'notify', to: 'subject', text: 'слышит' }],
+              },
+            ],
+          }),
+        ]),
+        'startOfTurn',
+        {},
+      ).chatSummary,
+    ];
+
+    for (const summary of summaries) {
+      assert.equal(typeof summary, 'string');
+      assert.doesNotMatch(summary, /карга/u);
+      assert.ok(summary.includes(engine.resolvePublicEntityName(hag)));
+    }
+  });
+});
 
 describe('имя цели для общего текста', () => {
   it('у существа со скрытым именем — заглушка', () => {

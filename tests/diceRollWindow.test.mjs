@@ -4,7 +4,11 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'vitest';
 
 import { listClientSources, toSystemPath } from './helpers/clientSources.mjs';
-import { loadPerformRoll } from './helpers/diceRollWindow.mjs';
+import {
+  commitRoll,
+  confirmRoll,
+  loadPerformRoll,
+} from './helpers/diceRollWindow.mjs';
 import { loadHandler } from './helpers/sourceHandler.mjs';
 import { engine } from './scenarios/_fixtures.mjs';
 
@@ -62,6 +66,7 @@ describe('окно броска — один помощник', () => {
         DICE_ROLL_MODAL_KEY_PREFIX: 'dice-roll',
         generateId: (prefix) => `${prefix}-${(counter += 1)}`,
         closeRollWindow: () => assert.fail('без источника заменять нечего'),
+        buildRollGuards: () => ({}),
         sourceWindows: new Map(),
       },
     );
@@ -146,7 +151,8 @@ async function loadRollWindow(manager) {
   for (const name of [
     'findOpenSourceWindow',
     'closeRollWindow',
-    'buildBeforeRoll',
+    'commitRoll',
+    'buildRollGuards',
     'openDiceRollWindow',
     'buildRollSourceKey',
   ]) {
@@ -293,7 +299,7 @@ describe('ход и ресурсы тратит бросок, а не откры
    * @param {string[]} log - журнал
    * @param {object} [options] - проверка и исход расхода
    * @param {() => boolean} [options.validateRoll] - проверка перед броском
-   * @param {() => boolean} [options.commit] - расход
+   * @param {object} [options.commit] - проверка и расход
    * @returns {string | null} id окна
    */
   function openSourceWindow(rollWindow, log, options = {}) {
@@ -301,11 +307,7 @@ describe('ход и ресурсы тратит бросок, а не откры
       { onCancel: () => log.push('cancel') },
       {
         sourceKey: rollWindow.buildRollSourceKey('wolf', 'spell', 'wave'),
-        commit: () => {
-          log.push('spend');
-
-          return true;
-        },
+        commit: { check: () => true, spend: () => log.push('spend') },
         ...options,
       },
     );
@@ -331,7 +333,9 @@ describe('ход и ресурсы тратит бросок, а не откры
 
     assert.deepEqual(log, [], 'открытие ничего не тратит');
     assert.equal(modals[0].props.beforeRoll(0, false, false), true);
-    assert.equal(modals[0].props.beforeRoll(0, false, false), true);
+    assert.deepEqual(log, [], 'проверка до кубиков не тратит');
+    assert.equal(modals[0].props.commitRoll(), true);
+    assert.equal(modals[0].props.commitRoll(), true);
     assert.deepEqual(log, ['spend']);
   });
 
@@ -344,7 +348,7 @@ describe('ход и ресурсы тратит бросок, а не откры
     openSourceWindow(rollWindow, log);
 
     assert.deepEqual(log, ['cancel'], 'прежнее окно закрыто и не потратило');
-    assert.equal(modals[1].props.beforeRoll(0, false, false), true);
+    assert.equal(confirmRoll(modals[1].props), true);
     assert.deepEqual(log, ['cancel', 'spend']);
   });
 
@@ -363,10 +367,13 @@ describe('ход и ресурсы тратит бросок, а не откры
     rollWindow.openDiceRollWindow(
       {},
       {
-        commit: () => {
-          log.push(usesLeft ? 'spend' : 'refuse');
+        commit: {
+          check: () => {
+            log.push(usesLeft ? 'check' : 'refuse');
 
-          return usesLeft;
+            return usesLeft;
+          },
+          spend: () => log.push('spend'),
         },
       },
     );
@@ -377,7 +384,14 @@ describe('ход и ресурсы тратит бросок, а не откры
     usesLeft = true;
 
     assert.equal(modals[1].props.beforeRoll(0, false, false), true);
-    assert.deepEqual(log, ['refuse', 'spend']);
+
+    // Пока летели кубики, заряд забрало другое окно: расхода нет
+    usesLeft = false;
+    assert.equal(modals[1].props.commitRoll(), false);
+
+    usesLeft = true;
+    assert.equal(modals[1].props.commitRoll(), true);
+    assert.deepEqual(log, ['refuse', 'check', 'refuse', 'check', 'spend']);
   });
 });
 
@@ -493,7 +507,7 @@ async function loadCreatureAction(windowOpens, creature = WOLF) {
         announce: () => log.push('announce'),
       }),
     /** Бросок в открытом окне: проверка окна перед броском */
-    roll: () => modal.props.beforeRoll(0, false, false),
+    roll: () => confirmRoll(modal.props),
   };
 }
 
@@ -572,6 +586,7 @@ async function loadCreatureSpell(windowOpens, overrides = {}) {
     listAmbientEffects: () => [],
     retypeCasterSpellDamage: (spell) => spell,
     hasLiveCreatureSpellUsesLeft: () => true,
+    getCreatureAreaRangeOnScene: () => null,
     runWithCastFailure: (_spell, _caster, _options, proceed) => proceed(),
     recordEntityActionSpend: () => log.push('turn'),
     dispatchSpellCastTriggers: () => {},
@@ -641,7 +656,7 @@ async function loadCreatureSpell(windowOpens, overrides = {}) {
         refuse: (_spell, refusal) => log.push(`refuse:${refusal.title}`),
       }),
     /** Бросок в открытом окне: проверка окна перед броском */
-    roll: () => modal.props.beforeRoll(0, false, false),
+    roll: () => confirmRoll(modal.props),
   };
 }
 
@@ -697,7 +712,7 @@ describe('заклинание существа: повторный каст з�
       'template:discard:tpl',
     ]);
 
-    assert.equal(modals[1].props.beforeRoll(0, false, false), true);
+    assert.equal(confirmRoll(modals[1].props), true);
     assert.deepEqual(log.slice(3), ['turn', 'use']);
 
     assert.deepEqual(
@@ -757,7 +772,6 @@ describe('повторное нажатие кнопки броска', () => {
       targetAc: { value: null },
       currentConditionalBonuses: { value: { attackBonus: 0, damageBonus: 0 } },
       currentBonusRollFormulas: { value: [] },
-      settleRollDamageTypeChoices: () => new Map(),
       settleDamageTypeChoices: engine.settleDamageTypeChoices,
       DICE_ROLL_LOG_PREFIX: 'test-roll',
       DICE_ROLL_LABELS: { outcomeWilling: ' — согласие' },
@@ -771,7 +785,15 @@ describe('повторное нажатие кнопки броска', () => {
       sendMessage: (text) => state.sent.push(text),
     };
 
+    state.diceRollerStore ??= { parseAndRoll: () => ({ total: 9, dice: [] }) };
+
     const performRoll = await loadPerformRoll(state);
+
+    state.sendWindowText = await loadHandler(
+      MODAL_PATH,
+      'sendWindowText',
+      state,
+    );
 
     const acceptWillingly = await loadHandler(
       MODAL_PATH,
@@ -785,26 +807,23 @@ describe('повторное нажатие кнопки броска', () => {
   it('два нажатия подряд — один бросок и один расход', async () => {
     const log = [];
 
-    const beforeRoll = await loadHandler(WINDOW_PATH, 'buildBeforeRoll', {
+    const buildRollGuards = await loadHandler(WINDOW_PATH, 'buildRollGuards', {
       checkingWindowId: null,
+      commitRoll,
     });
 
     const { performRoll, state } = await mountRollWindow({
       skipRoll: true,
-      beforeRoll: beforeRoll(
+      ...buildRollGuards(
         undefined,
-        () => {
-          log.push('commit');
-
-          return true;
-        },
+        { check: () => true, spend: () => log.push('commit') },
         { id: 'window' },
       ),
       onRoll: () => log.push('roll'),
     });
 
-    performRoll();
-    performRoll();
+    await performRoll();
+    await performRoll();
 
     assert.deepEqual(log, ['commit', 'roll']);
     assert.equal(state.hasRolled.value, true);
@@ -821,12 +840,12 @@ describe('повторное нажатие кнопки броска', () => {
           value: [{ formula: '10к8', type: 'cold', isHealing: false }],
         },
         // Части уходят в `onRollParts` — по вызову на бросок
-        performPartsRoll: (parts) => rolled.push(parts.length),
+        performPartsRoll: (_snapshot, parts) => rolled.push(parts.length),
       },
     );
 
-    performRoll();
-    performRoll();
+    await performRoll();
+    await performRoll();
 
     assert.deepEqual(rolled, [1]);
   });
@@ -846,15 +865,15 @@ describe('повторное нажатие кнопки броска', () => {
       onRoll: () => log.push('roll'),
     });
 
-    performRoll();
+    await performRoll();
 
     assert.deepEqual(log, ['check']);
     assert.equal(state.hasRolled.value, false, 'кнопка осталась доступной');
     assert.equal(state.isOpen.value, true, 'окно осталось');
 
     allowed = true;
-    performRoll();
-    performRoll();
+    await performRoll();
+    await performRoll();
 
     assert.deepEqual(log, ['check', 'check', 'roll']);
   });
@@ -867,7 +886,7 @@ describe('повторное нажатие кнопки броска', () => {
       },
     });
 
-    performRoll();
+    await performRoll();
 
     assert.equal(state.hasRolled.value, false);
     assert.equal(state.isOpen.value, false);
@@ -885,7 +904,7 @@ describe('повторное нажатие кнопки броска', () => {
 
     acceptWillingly();
     acceptWillingly();
-    performRoll();
+    await performRoll();
 
     assert.deepEqual(checks, [true]);
     assert.deepEqual(state.sent, ['Спасбросок — согласие']);
@@ -900,7 +919,11 @@ describe('повторное нажатие кнопки броска', () => {
       'отметку «бросок пошёл» ставит одно место',
     );
 
-    assert.match(modal, /if \(!claimRoll\(isRollAllowed\)\) \{\s+return;/u);
+    assert.match(
+      modal,
+      /if \(!claimRoll\(attempt \? undefined : isRollAllowed\)\) \{\s+return;/u,
+    );
+
     assert.match(modal, /if \(!claimRoll\(\)\) \{\s+return;/u);
 
     // Кнопок, запускающих бросок, две — и обе недоступны после нажатия

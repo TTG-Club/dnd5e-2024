@@ -1,5 +1,5 @@
 import type { TokenDispositionSetting } from '@vtt/shared';
-import type { HpDisplayMode } from '@vtt/shared/system/dnd.js';
+import type { FeatSenseKind, HpDisplayMode } from '@vtt/shared/system/dnd.js';
 
 import { TOKEN_SIZE_OPTIONS } from '@/core/tokenConsts';
 
@@ -228,3 +228,18 @@ export const TOKEN_IMAGE_BROWSER_ICONS = {
 
 /** Сторона схемы угла обзора, px */
 export const VISION_DIAL_SIZE = 48;
+
+/** Пояснения к особым чувствам вкладки «Зрение» */
+export const SENSE_HINTS: Record<FeatSenseKind, string> = {
+  blindsight:
+    'Видит без глаз: в темноте, сквозь туман, невидимых и спрятавшихся, даже '
+    + 'ослеплённым. Мешает только полное укрытие. Действует в бросках атаки, при '
+    + 'поиске и показывает фишки на карте; само место вокруг них не открывает',
+  truesight:
+    'Видит в темноте, сквозь магическую тьму и невидимых. Стены, туман и '
+    + 'слепота ему мешают. Действует в бросках атаки, при поиске и показывает '
+    + 'фишки на карте; само место вокруг них не открывает',
+  tremorsense:
+    'Чувствует, где стоит существо на той же поверхности. Зрением по правилам '
+    + 'не считается: в бросках не участвует, это справка на листе',
+};

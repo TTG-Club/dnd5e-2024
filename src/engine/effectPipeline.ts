@@ -106,6 +106,7 @@ import {
   getCarrierArmorState,
   isArmorConditionKind,
 } from './armorState.js';
+import { resolveBaseSenses } from './baseSenses.js';
 import {
   calculateAbilityModifier,
   calculateProficiencyBonus,
@@ -148,7 +149,7 @@ import {
 import { DEFENSIBLE_DAMAGE_TYPES } from './damageConstants.js';
 import { collectStaticDamageDefenses } from './damageUtils.js';
 import { resolveDiceCountExpressions } from './diceCountExpressions.js';
-import { isImmuneToCondition } from './effectAutomation.js';
+import { isEffectBlockedByImmunity } from './effectAutomation.js';
 import { bindLivePaid } from './effectPaidTokens.js';
 import {
   buildFormulaContext,
@@ -355,27 +356,20 @@ function createEmptyMovementRecord(): Record<MovementType, number> {
 }
 
 /**
- * Заготовка дальностей чувств.
+ * Чувства до эффектов. Тёмное зрение — настройка фишки (его дали вид, класс или
+ * черта): от него считается `sense.darkvision` режимом «Добавить» — «если тёмное
+ * зрение уже есть, его дальность растёт на 60 футов, иначе появляется тёмное
+ * зрение 60 футов». Остальные — своё значение и черты (`baseSenses.ts`).
  *
- * Числового поля чувств у сущности нет — дальность приходит эффектами
- * (`sense.*`). Исключение — тёмное зрение: база берётся с зрения токена, чтобы
- * «Добавить 60» складывалось с тёмным зрением вида.
- *
- * @param actor - сущность
- * @returns запись «вид чувства → база»
+ * @param actor - персонаж или существо
+ * @returns дальности чувств в футах
  */
 function createBaseSenseRecord(
   actor: DnDActor | DnDCreature,
 ): Record<SenseType, number> {
   return {
-    // Тёмное зрение токена дали вид, класс или черта; от него считается
-    // `sense.darkvision` режимом «Добавить» — «если тёмное зрение уже есть, его
-    // дальность растёт на 60 футов, иначе появляется тёмное зрение 60 футов»
     darkvision: resolveTokenDarkvision(actor.token),
-    blindsight: 0,
-    truesight: 0,
-    tremorsense: 0,
-    telepathy: 0,
+    ...resolveBaseSenses(actor),
   };
 }
 
@@ -3854,7 +3848,8 @@ function listConditionImmunities(
 }
 
 /**
- * Убирает состояния, к которым у носителя иммунитет. Проверка при наложении
+ * Убирает состояния, к которым у носителя иммунитет, и эффекты, которые на них
+ * держатся. Проверка при наложении
  * (`applyEffectsToEntity`) ловит не всё: состояние зоны или ауры кладёт на
  * накрытого ядро, мимо системы, — и «Ослеплён» из зоны гасил зрение даже тем,
  * кто к нему иммунен. Иммунитет «только от существ этих типов» считается по
@@ -3862,7 +3857,7 @@ function listConditionImmunities(
  *
  * @param effects - действующие эффекты носителя
  * @param entity - носитель
- * @returns эффекты без иммунных состояний
+ * @returns эффекты, которым иммунитет не мешает
  */
 function dropImmuneConditions(
   effects: readonly ActiveEffect[],
@@ -3871,17 +3866,13 @@ function dropImmuneConditions(
   const commonImmunities = listConditionImmunities(entity, effects, undefined);
 
   return effects.filter((effect) => {
-    const { conditionKey, sourceCreatureType } = effect;
-
-    if (conditionKey === undefined) {
-      return true;
-    }
+    const { sourceCreatureType } = effect;
 
     const immunities = sourceCreatureType
       ? listConditionImmunities(entity, effects, sourceCreatureType)
       : commonImmunities;
 
-    return !isImmuneToCondition(immunities, conditionKey);
+    return !isEffectBlockedByImmunity(effect, immunities);
   });
 }
 
@@ -4524,6 +4515,84 @@ export function combineEffectsWithAmbient(
   return nativeEffects.concat(filteredAmbient);
 }
 
+/** Эффекты сущности, разобранные для листа */
+interface SheetEffects {
+  /** Действующие эффекты вместе с аурами */
+  activeEffects: readonly ActiveEffect[];
+  /** Те из них, что входят в числа листа */
+  sheetEffects: readonly ActiveEffect[];
+  /** Свойства носителя для условий семейства `self.*` */
+  carrier: CarrierContext;
+}
+
+/**
+ * Собирает эффекты, от которых зависят числа листа.
+ *
+ * @param actor - персонаж или существо
+ * @param ambientEffects - эффекты от аур на карте
+ * @returns эффекты и свойства носителя
+ */
+function collectSheetEffects(
+  actor: DnDSceneEntity,
+  ambientEffects: readonly ActiveEffect[],
+): SheetEffects {
+  // Сбор нативных эффектов + внешние (ambient) от аур без дублей. Иммунные
+  // состояния отсеиваются ещё раз по общему списку: аура может и принести
+  // состояние, и дать иммунитет («Аура отваги» против Испуга)
+  const activeEffects = dropImmuneConditions(
+    combineEffectsWithAmbient(collectActiveEffects(actor), ambientEffects),
+    actor,
+  );
+
+  // Свойства носителя — для условий семейства `self.*`: они известны по листу,
+  // и такие условия считаются здесь, а не при броске
+  const carrier = buildCarrierContext(actor);
+
+  return {
+    activeEffects,
+    // Эффекты «только в бросках» в числа листа не входят
+    sheetEffects: activeEffects.filter((effect) =>
+      effectAppliesOnSheet(effect, carrier),
+    ),
+    carrier,
+  };
+}
+
+/** Строка эффекта, которая меняет число листа */
+export interface SheetChange {
+  /** Название эффекта */
+  effectName: string;
+  change: EffectChange;
+}
+
+/**
+ * Какие строки эффектов меняют число листа сейчас — чтобы показать, откуда оно
+ * взялось. Отбор тот же, что у самого расчёта, поэтому объяснение и число не
+ * расходятся.
+ *
+ * @param actor - персонаж или существо
+ * @param key - ключ числа (`sense.blindsight`)
+ * @param ambientEffects - эффекты от аур на карте
+ * @returns строки в порядке применения
+ */
+export function listSheetChanges(
+  actor: DnDSceneEntity,
+  key: string,
+  ambientEffects: readonly ActiveEffect[] = [],
+): SheetChange[] {
+  const { sheetEffects, carrier } = collectSheetEffects(actor, ambientEffects);
+
+  return sheetEffects
+    .flatMap((effect) =>
+      effect.changes
+        .filter(
+          (change) => change.key === key && !skipChangeOnSheet(change, carrier),
+        )
+        .map((change) => ({ effectName: effect.name, change })),
+    )
+    .sort((left, right) => left.change.priority - right.change.priority);
+}
+
 /**
  * Полный пайплайн расчёта статов актора.
  *
@@ -4543,25 +4612,13 @@ export function resolveActorStats(
   // Фаза 1: базовые данные
   const baseStats = prepareBaseData(actor);
 
-  // Сбор нативных эффектов + внешние (ambient) от аур без дублей. Иммунные
-  // состояния отсеиваются ещё раз по общему списку: аура может и принести
-  // состояние, и дать иммунитет («Аура отваги» против Испуга)
-  const activeEffects = dropImmuneConditions(
-    combineEffectsWithAmbient(collectActiveEffects(actor), ambientEffects),
+  const { activeEffects, sheetEffects, carrier } = collectSheetEffects(
     actor,
+    ambientEffects,
   );
 
   // Контекст формул (из базовых данных — ДО модификации)
   const formulaContext = buildFormulaContext(actor);
-
-  // Свойства носителя — для условий семейства `self.*`: они известны по листу,
-  // и такие условия считаются здесь, а не при броске
-  const carrier = buildCarrierContext(actor);
-
-  // Эффекты «только в бросках» в числа листа не входят
-  const sheetEffects = activeEffects.filter((effect) =>
-    effectAppliesOnSheet(effect, carrier),
-  );
 
   // Бонусы оружия у эффектов «только в бросках», чьё условие — об оружии и
   // листе: известны без броска и идут в разбор оружия

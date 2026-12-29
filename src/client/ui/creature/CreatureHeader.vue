@@ -2,6 +2,7 @@
   import type { CreatureSystem, DnDCreature } from '@vtt/shared/system/dnd.js';
 
   import type { NameEditResult } from '../actor/NameEditModal.vue';
+  import type { CreatureChallengeResult } from './CreatureChallengeModal.vue';
   import type { CreatureKindResult } from './CreatureKindModal.vue';
 
   import { computed, reactive } from 'vue';
@@ -14,9 +15,12 @@
   } from '@/shared_ui/utils/domUtils';
   import { getAssetUrl } from '@vtt/shared';
   import {
+    buildExtraExperienceUpdate,
     CR_OPTIONS,
     formatCreatureSizeLabel,
+    formatExperience,
     getAlignmentLabel,
+    readCreatureExtraExperience,
   } from '@vtt/shared/system/dnd.js';
 
   import { resolveSheetPopOutButton } from '../../composables/useSheetMinimize';
@@ -34,8 +38,10 @@
     SHEET_HEADER_CLASSES,
     SHEET_INLINE_EDITABLE_CLASS,
   } from '../actor/constants';
+  import EntityVisionBadge from '../actor/EntityVisionBadge.vue';
   import NameEditModal from '../actor/NameEditModal.vue';
   import {
+    CREATURE_EXTRA_EXPERIENCE_LABELS,
     CREATURE_HEADER_LABELS,
     CREATURE_ICON,
     CREATURE_NO_ALIGNMENT,
@@ -187,9 +193,15 @@
     });
   }
 
-  /** Записывает уровень опасности из окна на лист */
-  function onChallengeApply(challengeRating: string) {
-    emit('update:system', { challengeRating });
+  /** Записывает уровень опасности и дополнительный опыт из окна на лист */
+  function onChallengeApply(result: CreatureChallengeResult): void {
+    emit('update:system', {
+      challengeRating: result.challengeRating,
+      ...buildExtraExperienceUpdate(
+        props.creature.system,
+        result.extraExperience,
+      ),
+    });
   }
 
   /**
@@ -224,6 +236,35 @@
 
     return option ? option.label : crValue;
   });
+
+  const extraExperience = computed(() =>
+    readCreatureExtraExperience(props.creature.system),
+  );
+
+  /** Дополнительный опыт словами: «или 30 000 XP в логове»; нет его — пусто */
+  const extraExperienceLabel = computed(() => {
+    if (!extraExperience.value) {
+      return '';
+    }
+
+    const { kind, value } = extraExperience.value;
+
+    return [
+      CREATURE_HEADER_LABELS.extraExperiencePrefix,
+      formatExperience(value),
+      CREATURE_EXTRA_EXPERIENCE_LABELS[kind],
+    ].join(' ');
+  });
+
+  /**
+   * Строка уровня опасности. С дополнительным опытом она на узком листе не
+   * помещается, поэтому высота в этом случае — не меньше заданной, а не ровно.
+   */
+  const challengeRowClass = computed(() =>
+    extraExperienceLabel.value
+      ? 'min-h-6 flex-wrap'
+      : SHEET_HEADER_CLASSES.metaRow,
+  );
 </script>
 
 <template>
@@ -267,6 +308,8 @@
           draggable="false"
           @error="handleImageError"
         />
+
+        <EntityVisionBadge :entity="creature" />
       </div>
 
       <!-- Основная информация -->
@@ -315,8 +358,8 @@
 
         <!-- Уровень опасности: в правке открывает своё окно -->
         <div
-          class="flex items-center justify-center gap-2 text-xs font-medium text-muted @2xl:justify-start"
-          :class="SHEET_HEADER_CLASSES.metaRow"
+          class="flex items-center justify-center gap-x-2 text-xs font-medium text-muted @2xl:justify-start"
+          :class="challengeRowClass"
         >
           <div class="whitespace-nowrap">
             {{ CREATURE_HEADER_LABELS.challengeRating }}
@@ -333,6 +376,8 @@
               {{ challengeRatingLabel }}
             </component>
           </div>
+
+          <span v-if="extraExperienceLabel">{{ extraExperienceLabel }}</span>
         </div>
       </div>
 
@@ -498,6 +543,7 @@
   <CreatureChallengeModal
     v-model:open="openEditors.challenge"
     :challenge-rating="creature.system.challengeRating"
+    :extra-experience="extraExperience"
     @apply="onChallengeApply"
   />
 </template>

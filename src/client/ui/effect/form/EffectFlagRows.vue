@@ -179,7 +179,7 @@
 
     <p
       v-if="rows.length === 0"
-      class="rounded-md border border-dashed border-default px-3 py-2 text-center text-xs text-dimmed"
+      class="py-2 text-center text-xs text-dimmed"
     >
       {{ EFFECT_MODIFIERS_STEP_LABELS.flagsEmpty }}
     </p>

@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 
 import { it } from 'vitest';
 
+import { confirmRoll } from './helpers/diceRollWindow.mjs';
 import { loadEngineBundle } from './helpers/engineBundle.mjs';
+import {
+  loadProjectileSeries,
+  PUBLIC_VISIBILITY,
+} from './helpers/projectileSeries.mjs';
 import { loadHandler } from './helpers/sourceHandler.mjs';
 
 const engine = await loadEngineBundle(
@@ -27,7 +32,6 @@ const buildCreatureRollVariants = await loadHandler(
   },
 );
 
-const resolverPath = 'src/client/composables/useSpellResolution.ts';
 const normalContext = { hasAdvantage: false, hasDisadvantage: false };
 
 /** Окраска карточки броска атаки: ею выделяется и промах */
@@ -144,7 +148,12 @@ function createPorts(current) {
     creatureActionHasSave: engine.creatureActionHasSave,
     resolveCreatureActionAttackBonus: engine.resolveCreatureActionAttackBonus,
     getDamagePartsPrimaryType: () => undefined,
-    getSpellAttackType: (spell) => spell.deliveryType,
+    // Существо заклинанием со спасброском или областью не атакует
+    getCasterSpellAttackType: ({
+      saveType = 'none',
+      areaOfEffect,
+      deliveryType,
+    }) => (saveType === 'none' && !areaOfEffect ? deliveryType : undefined),
     // Общий разбор заклинания существа: существо из мира, вид каста — план
     readCreature: () => current.value,
     resolveSpellCastPlan: engine.resolveSpellCastPlan,
@@ -315,13 +324,15 @@ it('actual weapon attack shoots the ammunition and spends it when the roll goes'
 
   assert.deepEqual(committed, [], 'открытие окна боеприпас не тратит');
   assert.equal(ports.rollConfig.value.beforeRoll(), true);
+  assert.deepEqual(committed, [], 'до кубиков боеприпас цел');
+  assert.equal(ports.rollConfig.value.commitRoll(), true);
   assert.deepEqual(committed, [['quiver', 'spent:arrows']]);
 
   shot = { weapon };
   handler(weapon);
 
   // Бросок пошёл — трата хода пишется всегда, а боеприпаса без учёта нет
-  assert.equal(ports.rollConfig.value.beforeRoll(), true);
+  assert.equal(confirmRoll(ports.rollConfig.value), true);
 
   assert.deepEqual(
     committed,
@@ -572,9 +583,9 @@ for (const relativePath of [
       resolveSavingThrowRollMode: () => 'normal',
       SAVING_THROW_ROLL_LABELS: {
         titlePrefix: 'Save ',
-        rollPrefix: 'Save ',
         button: 'roll',
       },
+      formatSavingThrowName: (ability) => `Save ${ability}`,
     });
 
     const handler = await loadHandler(
@@ -613,44 +624,29 @@ it('macro source lookup reads a replaced entity and returns no stale source afte
   assert.equal(lookup('caster'), undefined);
 });
 
-it('actual projectile callback of the shared cast flow preserves the captured bonus formulas', async () => {
+it('actual volley plan of the shared cast flow preserves the captured bonus formulas', async () => {
   let forwarded;
-  let finishedCasts = 0;
-
-  const entity = createEntity();
 
   // Лист и горячая панель зовут один обработчик общего разбора каста
-  const handler = await loadHandler(
+  const plan = await loadHandler(
     'src/client/composables/spellCastFlow.ts',
-    'settleSpellProjectileAttack',
+    'planSpellCastDice',
     {
-      markSpellCastApplied: (session) => {
-        session.state.applied = true;
-      },
       withFlatDamageBonusPart: (parts) => parts,
       spellIsHealing: () => false,
-      useChatStore: () => ({ getSocket: () => ({}) }),
-      useWorldEntities: () => ({ getCurrentWorldEntities: () => [entity] }),
-      useWorldStore: () => ({ currentScene: { tokens: [] } }),
-      targetEffectsSourceOf: () => ({ casterId: entity.id, spellSaveDC: 13 }),
-      useSpellResolution: () => ({
-        resolveSpellDamage: (_context, options) => {
-          forwarded = options.projectileAttack;
-        },
-      }),
-      finishSpellCast: () => {
-        finishedCasts += 1;
+      planProjectileVolley: (input) => {
+        forwarded = input;
 
-        return Promise.resolve();
+        return null;
       },
-      // Разбор целей ждёт доведения каста; здесь — сразу
-      afterSpellCast: (_completion, proceed) => proceed(),
+      planCastDice: () => ({ targetIds: [], roll: () => Promise.resolve() }),
     },
   );
 
   const session = {
-    port: { casterId: entity.id },
+    port: { casterId: 'caster' },
     plan: { attackType: 'ranged' },
+    hasProjectiles: true,
     resolvedDamageFormula: '1d6',
     flatSpellDamageBonus: 0,
     evaluateSpellBonusParts: undefined,
@@ -659,14 +655,70 @@ it('actual projectile callback of the shared cast flow preserves the captured bo
 
   const formulas = new Map([['target', Object.freeze(['1d4'])]]);
 
-  handler(session, {
+  plan(session, {
     attackModifier: 5,
     rollMode: 'advantage',
     bonusDiceFormulasByTarget: formulas,
   });
 
-  assert.equal(forwarded.bonusDiceFormulasByTarget, formulas);
-  assert.equal(forwarded.rollMode, 'advantage');
+  assert.equal(forwarded.attack.bonusDiceFormulasByTarget, formulas);
+  assert.equal(forwarded.attack.rollMode, 'advantage');
+  assert.equal(forwarded.damageFormula, '1d6');
+});
+
+it('actual projectile callback of the shared cast flow completes the cast and applies the rolled volley', async () => {
+  const volley = { isAttack: true, targets: [] };
+  const attack = { attackerId: 'caster', targetIds: [], held: new Map() };
+
+  let applied;
+  let finishedCasts = 0;
+
+  const ports = {
+    markSpellCastApplied: (session) => {
+      session.state.applied = true;
+    },
+    useChatStore: () => ({ getSocket: () => ({}) }),
+    useWorldEntities: () => ({
+      getCurrentWorldEntities: () => [createEntity()],
+    }),
+    useWorldStore: () => ({ currentScene: { tokens: [] } }),
+    targetEffectsSourceOf: () => ({ casterId: 'caster', spellSaveDC: 13 }),
+    useSpellResolution: () => ({
+      resolveSpellDamage: (context, options) => {
+        applied = { attack: context.attack, volley: options.volley };
+      },
+    }),
+    finishSpellCast: () => {
+      finishedCasts += 1;
+
+      return Promise.resolve();
+    },
+    // Разбор целей ждёт доведения каста; здесь — сразу
+    afterSpellCast: (_completion, proceed) => proceed(),
+  };
+
+  ports.resolveSpellTargets = await loadHandler(
+    'src/client/composables/spellCastFlow.ts',
+    'resolveSpellTargets',
+    ports,
+  );
+
+  const settle = await loadHandler(
+    'src/client/composables/spellCastFlow.ts',
+    'settleSpellProjectileAttack',
+    ports,
+  );
+
+  const session = {
+    port: { casterId: 'caster' },
+    hasProjectiles: true,
+    state: { spell: { name: 'Ray' }, applied: false, dice: { volley } },
+  };
+
+  settle(session, attack);
+
+  assert.equal(applied.volley, volley);
+  assert.equal(applied.attack, attack);
 
   // Серия снарядов доводит каст: конец прежней концентрации и эффекты на
   // заклинателе раньше оставались без неё
@@ -733,41 +785,45 @@ it('actual projectile series rolls attack bonus per beam and preserves natural c
     animateRoll() {},
   };
 
-  const handler = await loadHandler(
-    resolverPath,
-    'resolveProjectileAttackSeries',
-    {
-      ...engine,
-      useProjectileStore: () => projectileStore,
-      useDiceRollerStore: () => diceStore,
-      isDndSceneEntity: () => true,
-      resolveActorStats: (entity) => ({
-        armorClass: entity.armorClass,
-        activeFlags: new Set(),
-      }),
-      evaluateDefensiveACBonus: () => 0,
-      collectActiveEffects: () => [],
-      buildCombatChatOptions: () => ATTACK_CARD_OPTIONS,
-      SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
-      chatStore: {
-        sendMessage: (_formula, _kind, roll, _cardData, options) => {
-          chatRolls.push(roll);
-          chatOptions.push(options);
-        },
+  const handler = await loadProjectileSeries({
+    ...engine,
+    useProjectileStore: () => projectileStore,
+    useDiceRollerStore: () => diceStore,
+    isDndSceneEntity: () => true,
+    resolveActorStats: (entity) => ({
+      armorClass: entity.armorClass,
+      activeFlags: new Set(),
+    }),
+    evaluateDefensiveACBonus: () => 0,
+    // Сцены для лучей у фикстуры нет — укрытия тоже
+    resolveClientSceneCover: () => undefined,
+    resolveAttackCover: () => ({ degree: undefined, ignored: false }),
+    getCoverBonus: () => 0,
+    collectActiveEffects: () => [],
+    buildCombatChatOptions: () => ATTACK_CARD_OPTIONS,
+    SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
+    chatStore: {
+      sendMessage: (_formula, _kind, roll, _cardData, options) => {
+        chatRolls.push(roll);
+        chatOptions.push(options);
       },
-      resolveEntityCurrentHp: () => 100,
-      processTarget: (entity, context) => {
-        applied.push({ entityId: entity.id, damage: context.damageTotal });
-
-        return { actorName: entity.name, damageApplied: context.damageTotal };
-      },
-      sendAoeSummary() {},
-      SPELL_NO_TARGETS_LABELS: { noTarget: 'none' },
     },
-  );
+    resolveEntityCurrentHp: () => 100,
+    applyPreparedTarget: ({ entity, context }) => {
+      applied.push({ entityId: entity.id, damage: context.damageTotal });
 
-  handler(
-    { spell: { name: 'Rays' }, actors: [first, second] },
+      return { actorName: entity.name, damageApplied: context.damageTotal };
+    },
+    sendAoeSummary() {},
+    SPELL_NO_TARGETS_LABELS: { noTarget: 'none' },
+  });
+
+  await handler(
+    {
+      spell: { name: 'Rays' },
+      actors: [first, second],
+      visibility: PUBLIC_VISIBILITY,
+    },
     {
       attack: {
         attackModifier: 5,
@@ -808,7 +864,8 @@ it('actual projectile series rolls attack bonus per beam and preserves natural c
     ATTACK_CARD_OPTIONS,
   ]);
 
-  assert.equal(projectileStore.isActive, false);
+  // Залп свои цели помнит сам: выбор отпускает применение каста
+  assert.equal(projectileStore.isActive, true);
 });
 
 it('registered weapon macro selects melee/ranged dice from the fresh actor and omits them for save-based weapons', async () => {
@@ -1053,42 +1110,46 @@ it('projectile attack bonuses follow each assigned target instead of the unrelat
 
   const formulas = [];
 
-  const handler = await loadHandler(
-    resolverPath,
-    'resolveProjectileAttackSeries',
+  const handler = await loadProjectileSeries({
+    ...engine,
+    useProjectileStore: () => projectileStore,
+    useDiceRollerStore: () => ({
+      parseAndRoll(formula) {
+        formulas.push(formula);
+
+        return {
+          formula,
+          total: 6,
+          details: '',
+          dice: [{ sides: 20, values: [1], dropped: [] }],
+        };
+      },
+    }),
+    isDndSceneEntity: () => true,
+    resolveActorStats: (entity) => ({
+      armorClass: entity.armorClass,
+      activeFlags: new Set(),
+    }),
+    collectActiveEffects: () => [],
+    evaluateDefensiveACBonus: () => 0,
+    // Сцены для лучей у фикстуры нет — укрытия тоже
+    resolveClientSceneCover: () => undefined,
+    resolveAttackCover: () => ({ degree: undefined, ignored: false }),
+    getCoverBonus: () => 0,
+    buildCombatChatOptions: () => ATTACK_CARD_OPTIONS,
+    SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
+    chatStore: { sendMessage() {} },
+    resolveEntityCurrentHp: () => 10,
+    sendAoeSummary() {},
+    SPELL_NO_TARGETS_LABELS: { noTarget: 'none' },
+  });
+
+  await handler(
     {
-      ...engine,
-      useProjectileStore: () => projectileStore,
-      useDiceRollerStore: () => ({
-        parseAndRoll(formula) {
-          formulas.push(formula);
-
-          return {
-            formula,
-            total: 6,
-            details: '',
-            dice: [{ sides: 20, values: [1], dropped: [] }],
-          };
-        },
-      }),
-      isDndSceneEntity: () => true,
-      resolveActorStats: (entity) => ({
-        armorClass: entity.armorClass,
-        activeFlags: new Set(),
-      }),
-      collectActiveEffects: () => [],
-      evaluateDefensiveACBonus: () => 0,
-      buildCombatChatOptions: () => ATTACK_CARD_OPTIONS,
-      SPELL_SUMMARY_LABELS: { projectile: 'Снаряд' },
-      chatStore: { sendMessage() {} },
-      resolveEntityCurrentHp: () => 10,
-      sendAoeSummary() {},
-      SPELL_NO_TARGETS_LABELS: { noTarget: 'none' },
+      spell: { name: 'Rays' },
+      actors: [first, second],
+      visibility: PUBLIC_VISIBILITY,
     },
-  );
-
-  handler(
-    { spell: { name: 'Rays' }, actors: [first, second] },
     {
       attack: {
         attackModifier: 5,

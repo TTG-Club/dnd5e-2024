@@ -98,7 +98,7 @@ describe('фиксация: срабатывания на ходу', () => {
       'Эффекты (начало хода): Гримли\n'
         + 'burn: −5 HP (Огненный урон)\n'
         + 'burn: +3 HP\n'
-        + 'hold: спас Мудрость [12] = 12 vs 1 — ✓ снят',
+        + 'hold: спасбросок Мудрости [12] = 12 против Сл 1 — ✓ снят',
     );
   });
 
@@ -461,7 +461,7 @@ describe('фиксация: разовое срабатывание при вх�
       enterVenomZone(wolf),
       'Эффекты (область): Волк\n'
         + 'venom: −4 HP (Урон ядом)\n'
-        + 'venom: спас Телосложение [1] = 1 vs 99 — ✗ провал',
+        + 'venom: спасбросок Телосложения [1] = 1 против Сл 99 — ✗ провал',
     );
   });
 
@@ -488,11 +488,14 @@ describe('фиксация: разовое срабатывание при вх�
 
     const rollClientEffectDamage = await loadHandler(
       'src/client/composables/useTargetEffectResolution.ts',
-      'rollEffectDamage',
+      'rollTargetEffectDamage',
       {
         isDndSceneEntity: () => true,
         resolveActorStats: engine.resolveActorStats,
-        rollEffectDamageParts: engine.rollEffectDamageParts,
+        listEffectDamageSegments: engine.listEffectDamageSegments,
+        listPartDamageTypeChoices: engine.listPartDamageTypeChoices,
+        settleDamageTypeChoices: engine.settleDamageTypeChoices,
+        settleEffectDamage: engine.settleEffectDamage,
         getPartKindLabel: () => '',
         diceRollerStore: {
           parseAndRoll: (formula) => ({ total: Number(formula), dice: [] }),
@@ -500,10 +503,12 @@ describe('фиксация: разовое срабатывание при вх�
       },
     );
 
-    const clientRoll = rollClientEffectDamage(
+    const clientRoll = await rollClientEffectDamage(
       woundedHero(),
       venom.damageParts,
       0.5,
+      true,
+      venom.name,
     );
 
     assert.equal(clientRoll.damage, 3);

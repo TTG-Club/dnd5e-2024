@@ -19,9 +19,12 @@
  * разных источников живут независимо.
  *
  * Ход и ресурсы действия (заряд, боеприпас) тратит бросок, а не открытие
- * окна: вызывающий отдаёт расход помощнику (`commit`), и тот зовёт его, когда
- * бросок подтверждён. Окно, закрытое без броска — крестиком или заменой, —
- * ничего не потратило, и возвращать нечего.
+ * окна: вызывающий отдаёт помощнику проверку и расход (`commit`). Проверка
+ * идёт до кубиков, расход — когда они выпали, одним шагом с применением: если
+ * сервер кубики не бросил, ничего не потрачено. Игру могли поставить на паузу,
+ * пока окно стояло или кубики летели: урон приложение на паузе не пропустит,
+ * поэтому такое действие ждёт в окне — с выпавшим и без расхода. Окно, закрытое без броска —
+ * крестиком или заменой, — тоже ничего не потратило, и возвращать нечего.
  *
  * Отказ, сказанный во время этой проверки (ход уже занят, заряд ушёл),
  * показывается и в самом окне ({@link showRefusalInRollWindow}): окно
@@ -32,7 +35,11 @@
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
 import { generateId } from '@vtt/shared';
 
-import { DICE_ROLL_MODAL_KEY_PREFIX } from '../ui/actor/constants';
+import {
+  DICE_ROLL_MODAL_KEY_PREFIX,
+  PAUSE_LOCK_LABELS,
+} from '../ui/actor/constants';
+import { refuseWhilePaused } from './pauseLock';
 
 /** Имя окна броска в менеджере окон ядра */
 const DICE_ROLL_MODAL = 'DiceRollModal';
@@ -56,6 +63,60 @@ export type RollValidator = (
   isPactSlot: boolean,
 ) => boolean;
 
+/** Ячейка, выбранная в окне каста: круг, тратится ли она и чья */
+export interface RollSlotChoice {
+  castLevel: number;
+  consumeSlot: boolean;
+  isPactSlot: boolean;
+}
+
+/** Чем действие платит, когда бросок состоялся: ход, заряд, боеприпас */
+export interface RollCommit {
+  /**
+   * Есть ли ещё чем платить: заряд мог уйти другим окном, ход — занят.
+   * Причину отказа говорит сам. Зовётся до кубиков и ещё раз перед расходом.
+   * Ячейка — из окна каста; окна нет — её и не выбирали
+   */
+  check: (slot?: RollSlotChoice) => boolean;
+  /** Сам расход */
+  spend: () => void;
+}
+
+/**
+ * Держит ли оплаченное действие пауза. Причина — уведомлением и в самом окне.
+ *
+ * @returns `true`, если действие надо остановить
+ */
+function refusePausedRoll(): boolean {
+  if (!refuseWhilePaused()) {
+    return false;
+  }
+
+  showRefusalInRollWindow({
+    title: PAUSE_LOCK_LABELS.title,
+    description: PAUSE_LOCK_LABELS.description,
+  });
+
+  return true;
+}
+
+/**
+ * Проверяет и тратит — одним шагом с применением.
+ *
+ * @param commit - проверка и расход
+ * @param slot - ячейка, выбранная в окне каста
+ * @returns `false`, если платить нечем или игра на паузе: ничего не потрачено
+ */
+export function commitRoll(commit: RollCommit, slot?: RollSlotChoice): boolean {
+  if (refusePausedRoll() || !commit.check(slot)) {
+    return false;
+  }
+
+  commit.spend();
+
+  return true;
+}
+
 /** Как открыть окно броска */
 export interface DiceRollWindowOptions {
   /** Ключ окна; нет — новый на каждое открытие */
@@ -75,12 +136,11 @@ export interface DiceRollWindowOptions {
   /** Проверка перед броском: выбор целей и снарядов ещё в силе */
   validateRoll?: RollValidator;
   /**
-   * Бросок подтверждён — действие состоялось: вызывающий тратит ход и
-   * ресурсы действия (заряд, боеприпас). Зовётся после проверки, один раз на
-   * окно. `false` — тратить уже не из чего (заряд ушёл другим окном, ход
-   * занят): вызывающий сам сказал почему, бросок не идёт, окно остаётся
+   * Расход хода и ресурсов действия (заряд, боеприпас) — один раз на окно.
+   * Платить уже не из чего — вызывающий сам сказал почему, действия нет, окно
+   * остаётся
    */
-  commit?: () => boolean;
+  commit?: RollCommit;
   /**
    * Открытое окно источника не заменяется, а получает новые свойства на
    * месте: бросающий переключил вид атаки или хват в самом окне, и окно
@@ -203,52 +263,72 @@ export function closeRollWindow(sourceKey: string): boolean {
   return true;
 }
 
+/** Проверка и расход окна — его свойства `beforeRoll` и `commitRoll` */
+interface RollWindowGuards {
+  /** До кубиков: бросать ещё можно */
+  beforeRoll?: RollValidator;
+  /** Кубики выпали: проверка ещё раз и расход */
+  commitRoll?: RollValidator;
+}
+
 /**
- * Свойство `beforeRoll` окна из проверки и расхода вызывающего: сперва
- * проверка, затем расход — один раз, даже если окно позовёт проверку снова.
+ * Свойства окна из проверки и расхода вызывающего. Расход идёт один раз, даже
+ * если окно позовёт его снова.
  *
  * @param validateRoll - проверка перед броском
  * @param commit - расход хода и ресурсов действия
  * @param handle - окно проверки: в него ляжет отказ, сказанный проверкой
- * @returns проверка окна
+ * @returns свойства окна; проверять и тратить нечего — пусто
  */
-function buildBeforeRoll(
+function buildRollGuards(
   validateRoll: RollValidator | undefined,
-  commit: (() => boolean) | undefined,
+  commit: RollCommit | undefined,
   handle: RollWindowHandle,
-): RollValidator {
+): RollWindowGuards {
   let committed = false;
 
   /**
-   * Проверка и расход одного нажатия.
+   * Выполняет проверку так, чтобы её отказ лёг в это окно.
    *
-   * @param castLevel - круг каста
-   * @param consumeSlot - тратится ли ячейка
-   * @param isPactSlot - ячейка ли договора
-   * @returns `true`, если бросок идёт
+   * @param check - проверка
+   * @returns итог проверки
    */
-  const check: RollValidator = (castLevel, consumeSlot, isPactSlot) => {
-    if (validateRoll && !validateRoll(castLevel, consumeSlot, isPactSlot)) {
-      return false;
-    }
-
-    if (commit && !committed) {
-      committed = commit();
-
-      return committed;
-    }
-
-    return true;
-  };
-
-  return (castLevel, consumeSlot, isPactSlot) => {
+  const withWindowRefusal = (check: () => boolean): boolean => {
     checkingWindowId = handle.id;
 
     try {
-      return check(castLevel, consumeSlot, isPactSlot);
+      return check();
     } finally {
       checkingWindowId = null;
     }
+  };
+
+  return {
+    ...(validateRoll || commit
+      ? {
+          beforeRoll: (castLevel, consumeSlot, isPactSlot) =>
+            withWindowRefusal(
+              () =>
+                (!commit || committed || !refusePausedRoll())
+                && (!validateRoll
+                  || validateRoll(castLevel, consumeSlot, isPactSlot))
+                && (!commit
+                  || committed
+                  || commit.check({ castLevel, consumeSlot, isPactSlot })),
+            ),
+        }
+      : {}),
+    ...(commit
+      ? {
+          commitRoll: (castLevel, consumeSlot, isPactSlot) => {
+            committed ||= withWindowRefusal(() =>
+              commitRoll(commit, { castLevel, consumeSlot, isPactSlot }),
+            );
+
+            return committed;
+          },
+        }
+      : {}),
   };
 }
 
@@ -256,7 +336,7 @@ function buildBeforeRoll(
  * Открывает окно броска со своим ключом.
  *
  * Открытие окна ничего не тратит: ход, заряд и боеприпас вызывающий отдаёт в
- * `commit`, и они тратятся, когда бросок подтверждён. Размещённый до окна
+ * `commit`, и они тратятся, когда кубики выпали. Размещённый до окна
  * шаблон при неудаче и отмене убирает вызывающий.
  *
  * @param props - свойства окна
@@ -273,9 +353,7 @@ export function openDiceRollWindow(
 
   const windowProps = {
     ...props,
-    ...(validateRoll || commit
-      ? { beforeRoll: buildBeforeRoll(validateRoll, commit, handle) }
-      : {}),
+    ...buildRollGuards(validateRoll, commit, handle),
     ...(onClose ? { [CLOSE_LISTENER_PROP]: onClose } : {}),
   };
 
@@ -289,6 +367,7 @@ export function openDiceRollWindow(
       // прежний расход остался бы в окне, если у нового броска его нет
       useModalManager().updateModalProps(openModalId, {
         beforeRoll: undefined,
+        commitRoll: undefined,
         [REFUSAL_PROP]: undefined,
         ...windowProps,
       });

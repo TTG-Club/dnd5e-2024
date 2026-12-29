@@ -1,6 +1,9 @@
 import type { CreatureAction } from '@vtt/shared/system/dnd.js';
 
-import { checkCreatureActionRange } from '@vtt/shared/system/dnd.js';
+import {
+  checkCreatureActionRange,
+  creatureActionHasAttackRoll,
+} from '@vtt/shared/system/dnd.js';
 
 import { measureTokenDistanceOnScene } from '../../../composables/useSceneRangeCheck';
 
@@ -34,6 +37,7 @@ export function checkCreatureActionRangeOnScene(
   const measurement = measureTokenDistanceOnScene(
     attackerCreatureId,
     targetTokenId,
+    { needsSight: !creatureActionHasAttackRoll(action) },
   );
 
   if (!measurement) {

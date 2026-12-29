@@ -9,6 +9,8 @@ import type {
 
 import { useModalManager } from '@/shared_ui/composables/useModalManager';
 
+import { DETAIL_KINDS } from '../ui/detail/constants';
+
 /** Запись существа компендиума в объёме, нужном для открытия его листа. */
 export interface CreatureEntry {
   id: string;
@@ -170,6 +172,7 @@ export function useEntityDetailModals() {
   function openGlossaryDetail(entry: GlossaryEntry): void {
     openModal('ActorDescriptionModal', {
       _modalKey: entry.id,
+      kind: DETAIL_KINDS.glossary,
       title: entry.name,
       subtitle: entry.nameEn,
       description: entry.description,

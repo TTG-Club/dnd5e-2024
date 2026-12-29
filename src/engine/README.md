@@ -77,6 +77,12 @@ import { calculateWeaponAttackModifier, dnd5eSystemInstance } from '@vtt/shared/
 перетаскиванием считает `moveInventoryItem` (`inventoryOrder.ts`); лист
 двигает предмет только внутри своей группы списка.
 
+Свою картинку предмету и заклинанию может поставить модуль мира. Где они лежат
+в листе (`equipment`, `spells`), приложение не знает и зовёт методы контракта
+`setEntityItemImage` и `setItemImage`; расчёт — в `itemImage.ts`. У предмета с
+заклинанием внутри картинка меняется в обоих местах, иначе после сброса строка
+показала бы прежнюю.
+
 ### `dndEntities.ts` — D&D-сущности верхнего уровня
 
 Определения `DnDActor`/`DnDCreature`/`DnDGameItem`/`Spell` **переехали сюда из
@@ -301,7 +307,8 @@ calculateWeaponDamageModifier(actor, weapon, resolvedStats?)
 | Модуль | Что решает |
 |--------|------------|
 | `spellCastPlan.ts` | Вид каста: окно (`none` / `confirm` / `roll`), вид броска, путь применения, признаки разбора целей — `resolveSpellCastPlan`. Без частей урона и без атаки окна броска нет ни при каком спасброске. Существо передаёт свой тип атаки (`attackType`) и многочастный путь (`forceMultiPart`) |
-| `combatEffectChanges.ts` | Разница в боевом снимке: основа копии (`recordCombatBaseline` — эффекты и журнал срабатываний, WeakMap по копии, как удары в `damageHits.ts`), `diffEffects`, слияние со списком сервера `applyEffectChanges`, Zod-схема `EffectChangesSchema`. Разница журнала — `diffTriggerUsage` / `applyTriggerUsageChanges` / `TriggerUsageChangesSchema` в `effectTriggerUsage.ts`. Снимок без разницы — прежняя полная замена |
+| `combatEffectChanges.ts` | Разница в боевом снимке: основа копии (`recordCombatBaseline` — хиты, эффекты и журнал срабатываний, WeakMap по копии, как удары в `damageHits.ts`), `diffEffects`, слияние со списком сервера `applyEffectChanges`, Zod-схема `EffectChangesSchema`. Разница журнала — `diffTriggerUsage` / `applyTriggerUsageChanges` / `TriggerUsageChangesSchema` в `effectTriggerUsage.ts`. Снимок без разницы — прежняя полная замена |
+| `combatHitPoints.ts` | Хиты в боевом снимке: изменение клиента поверх хитов сервера — `settleSnapshotHitPoints` (удары наносятся заново, остальное разницей), удар по хитам `landHit`, деление урона серии на попадания `splitStrikes` |
 | `resolvedFormulaContext.ts` | Контекст формул от итоговых чисел листа — `buildResolvedFormulaContext` (от `resolveActorStats`). Внутри конвейера (`effectPipeline.ts`) запрещён: там строки `ability.*` считаются от сырых чисел, остальные — вторым проходом, производные ключи Фазы 3 — от итогов (`withResolvedSheetNumbers`) |
 | `counterResource.ts` → `resizeCounterCurrent` | Текущее значение счётчика при смене максимума: рост прибавляется, падение обрезает |
 | `spellSlotTable.ts` → `withSpentSpellSlot`, `spellUtils.ts` → `withSpentSpellUse` | Списание ячейки и заряда заклинания без правки на месте — одним расчётом на лист, горячую панель и существо |

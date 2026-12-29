@@ -68,69 +68,100 @@ const buildCreatureRollVariants = await loadHandler(
   },
 );
 
+/** Настоящий бросок типов: кость на сервере, движок получает выпавшее */
+const rollDamageTypeChoices = await loadHandler(
+  composablePath,
+  'rollDamageTypeChoices',
+  { ...engine },
+);
+
 /**
- * Настоящий `settleRollDamageTypeChoices` окна с заданным вопросом и полями.
+ * Настоящий `settleRollDamageTypeChoices` окна.
  *
- * @param request - вопрос источника
- * @param rows - поля окна «Тип урона»
- * @param announced - куда складывать строки чата
+ * @param {object[]} announced - куда складывать строки чата
+ * @returns {Promise<Function>} обработчик
  */
-function loadSettle(request, rows, announced) {
+function loadSettle(announced) {
   return loadHandler(modalPath, 'settleRollDamageTypeChoices', {
-    rollDamageTypeChoice: { value: request },
-    partTypeChoiceRows: { value: rows },
-    rollRandomDamageTypeChoices: engine.rollRandomDamageTypeChoices,
-    announceDamageTypeChoices: (sourceName, choices, picks) => {
-      announced.push({ sourceName, choices, picks: new Map(picks) });
+    props: { rollLabel: 'Меч' },
+    uniqueDamageTypeChoices: engine.uniqueDamageTypeChoices,
+    announceDamageTypeChoices: (sourceName, choices, picks, rolled) => {
+      announced.push({ sourceName, choices, picks: new Map(picks), rolled });
     },
   });
 }
 
 describe('окно броска решает тип урона на выбор', () => {
+  it('случайный тип бросает сервер: грань — вариант по порядку', async () => {
+    const formulas = [];
+
+    const rolled = await rollDamageTypeChoices(
+      [
+        { mode: 'random', options: ['acid', 'thunder', 'cold'] },
+        { mode: 'random', options: ['fire'] },
+      ],
+      (formula) => {
+        formulas.push(formula);
+
+        return Promise.resolve({ total: 3, serverRollIds: ['type-roll'] });
+      },
+    );
+
+    assert.deepEqual(formulas, ['1к3'], 'единственный вариант не бросается');
+
+    assert.deepEqual([...rolled.picks.values()], ['cold', 'fire']);
+
+    assert.deepEqual(plain(rolled.rolls), [
+      { total: 3, serverRollIds: ['type-roll'] },
+    ]);
+  });
+
   it('поле окна и случайный список уходят источнику и в чат одним итогом', async () => {
     const received = [];
     const announced = [];
+    const settle = await loadSettle(announced);
+    const randomKey = engine.damageTypeChoiceKey(RANDOM_ACID_OR_THUNDER);
 
-    const settle = await loadSettle(
+    const types = {
+      picks: new Map([[randomKey, 'thunder']]),
+      rolls: [{ serverRollIds: ['type-roll'] }],
+    };
+
+    settle(
       {
-        sourceName: 'Дыхание',
-        choices: [FIRE_OR_COLD, RANDOM_ACID_OR_THUNDER],
-        onChoose: (picks) => received.push(new Map(picks)),
+        chosenTypes: new Map([[FIRE_OR_COLD_KEY, 'cold']]),
+        randomTypes: [RANDOM_ACID_OR_THUNDER],
+        typeRequest: {
+          sourceName: 'Дыхание',
+          choices: [FIRE_OR_COLD, RANDOM_ACID_OR_THUNDER],
+          onChoose: (picks) => received.push([...picks]),
+        },
       },
-      [{ key: FIRE_OR_COLD_KEY, value: 'cold' }],
-      announced,
+      types,
     );
 
-    const picks = settle();
-
-    assert.equal(picks.get(FIRE_OR_COLD_KEY), 'cold');
-
-    assert.ok(
-      RANDOM_ACID_OR_THUNDER.options.includes(
-        picks.get(engine.damageTypeChoiceKey(RANDOM_ACID_OR_THUNDER)),
-      ),
-      'случайный список выпадает в окне, а не остаётся без типа',
-    );
-
-    assert.deepEqual(
-      plain(received.map((entry) => [...entry])),
-      plain([[...picks]]),
-    );
+    assert.deepEqual(plain(received), [
+      [
+        [randomKey, 'thunder'],
+        [FIRE_OR_COLD_KEY, 'cold'],
+      ],
+    ]);
 
     assert.equal(announced.length, 1);
     assert.equal(announced[0].sourceName, 'Дыхание');
+    assert.equal(announced[0].choices.length, 2);
+    assert.equal(announced[0].rolled, types, 'строка несёт отметку кости типа');
   });
 
-  it('без вопроса источника окно решает только свои поля и молчит', async () => {
+  it('без вопроса источника и случайных типов окно молчит', async () => {
     const announced = [];
+    const settle = await loadSettle(announced);
 
-    const settle = await loadSettle(
-      undefined,
-      [{ key: FIRE_OR_COLD_KEY, value: 'fire' }],
-      announced,
+    settle(
+      { chosenTypes: new Map([[FIRE_OR_COLD_KEY, 'fire']]), randomTypes: [] },
+      { picks: new Map(), rolls: [] },
     );
 
-    assert.deepEqual(plain([...settle()]), [[FIRE_OR_COLD_KEY, 'fire']]);
     assert.deepEqual(announced, []);
   });
 
@@ -139,12 +170,9 @@ describe('окно броска решает тип урона на выбор',
 
     const performRoll = await loadPerformRoll({
       console,
-      props: {},
-      activeDamageVariant: {
-        value: { onSelect: () => events.push('variant') },
-      },
-      rollDamageParts: {
-        value: [
+      props: {
+        rollLabel: 'Дыхание',
+        damageParts: [
           {
             formula: '3к8',
             type: 'choice',
@@ -153,33 +181,27 @@ describe('окно броска решает тип урона на выбор',
           },
         ],
       },
-      rollEvaluateBonusDamageParts: { value: undefined },
-      settleRollDamageTypeChoices: () => {
-        events.push('choose');
-
-        return new Map([[FIRE_OR_COLD_KEY, 'cold']]);
+      partTypeChoiceRows: { value: [{ key: FIRE_OR_COLD_KEY, value: 'cold' }] },
+      activeDamageVariant: {
+        value: { onSelect: () => events.push('variant') },
       },
-      settleDamageTypeChoices: engine.settleDamageTypeChoices,
-      performPartsRoll: (parts) => {
-        events.push(['roll', parts.map((part) => part.type)]);
+      rollDamageTypeChoice: {
+        value: {
+          sourceName: 'Дыхание',
+          choices: [FIRE_OR_COLD],
+          onChoose: () => events.push('choose'),
+        },
       },
-      hasAttackRoll: { value: false },
-      targetAc: { value: null },
-      selectedSpellLevel: { value: 1 },
-      consumeSpellSlot: { value: false },
-      usePactSlot: { value: false },
-      hasSpellCast: { value: false },
-      rollType: { value: 'public' },
-      attackRollMode: { value: 'normal' },
-      bonusValue: { value: 0 },
-      currentConditionalBonuses: { value: { attackBonus: 0, damageBonus: 0 } },
-      currentBonusRollFormulas: { value: [] },
-      isOpen: { value: true },
+      announceDamageTypeChoices: () => {},
+      performPartsRoll: (_snapshot, parts) => {
+        events.push(['roll', parts.map(({ part }) => part.type)]);
+      },
+      diceRollerStore: { parseAndRoll: () => ({ total: 9, dice: [] }) },
       chatStore: { isPrivateRoll: false, isGmOnlyRoll: false },
       DICE_ROLL_LOG_PREFIX: 'test-roll',
     });
 
-    performRoll();
+    await performRoll();
 
     assert.deepEqual(plain(events), ['variant', 'choose', ['roll', ['cold']]]);
   });
@@ -258,7 +280,7 @@ function createPorts(applied) {
       mode: 'normal',
       reasons: { advantage: [], disadvantage: [] },
     }),
-    getSpellAttackType: (spell) => spell.deliveryType,
+    getCasterSpellAttackType: (spell) => spell.deliveryType,
     // Общий разбор заклинания существа: вид каста — план движка
     resolveSpellCastPlan: engine.resolveSpellCastPlan,
     getCreatureSpellProjectileCount: engine.getCreatureSpellProjectileCount,

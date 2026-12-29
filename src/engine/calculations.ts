@@ -71,6 +71,7 @@ import {
 } from './consts.js';
 import { stampCounterIds } from './counterIds.js';
 import { stampCreatureActionIds } from './creatureActionIds.js';
+import { isExtraExperienceValue } from './creatureExtraExperience.js';
 import { normalizeCreatureInitiative } from './creatureInitiative.js';
 import { normalizeCreatureSizeOptions } from './creatureSizeChoice.js';
 import {
@@ -1812,6 +1813,42 @@ function repairAbilityNumbers(abilities: Record<string, unknown>): void {
 }
 
 /**
+ * Чинит хиты персонажа, записанные не числом: числовая строка становится
+ * числом, нечитаемое значение — запасным. Запись с нечисловыми хитами система
+ * отклоняет, и без починки при загрузке такой лист нельзя было бы сохранить.
+ * МУТИРУЕТ запись.
+ *
+ * @param system - `system` персонажа
+ */
+export function repairHitPointNumbers(system: Record<string, unknown>): void {
+  if (system.hitPoints === undefined) {
+    return;
+  }
+
+  if (!isRecord(system.hitPoints)) {
+    system.hitPoints = parseLegacyHitPoints(undefined);
+
+    return;
+  }
+
+  const { hitPoints } = system;
+  const defaults = parseLegacyHitPoints(hitPoints);
+  const fallbackMax = parseLegacyNumber(hitPoints.max, defaults.current);
+
+  if (hitPoints.max !== undefined) {
+    hitPoints.max = fallbackMax;
+  }
+
+  if (hitPoints.current !== undefined) {
+    hitPoints.current = parseLegacyNumber(hitPoints.current, fallbackMax);
+  }
+
+  if (hitPoints.temp !== undefined) {
+    hitPoints.temp = defaults.temp;
+  }
+}
+
+/**
  * Нормализует объект актёра: если данные хранятся на корне (legacy-формат),
  * переносит их в `system` (новый формат DnDActorSystem), и доводит запись до
  * формы, которую объявляет `DnDActor`.
@@ -1867,6 +1904,7 @@ export function normalizeActor(actor: BaseActor): void {
     existingSystem.size = normalizeCreatureSize(existingSystem.size);
 
     repairAbilityNumbers(existingSystem.abilities);
+    repairHitPointNumbers(existingSystem);
 
     // Счётчикам — `id`: без него частичная запись шлёт их список целиком
     stampCounterIds(existingSystem);
@@ -1932,6 +1970,35 @@ export function normalizeActor(actor: BaseActor): void {
 }
 
 /**
+ * Приводит блок мифических действий к канону. Есть он у единиц существ, поэтому
+ * пустым не заводится; негодный снимается, а у годного список действий есть
+ * всегда — его читают без проверки.
+ *
+ * @param system - `system` существа (мутабельная запись)
+ */
+function normalizeCreatureMythic(system: Record<string, unknown>): void {
+  const { mythic } = system;
+
+  if (!isRecord(mythic)) {
+    delete system.mythic;
+
+    return;
+  }
+
+  if (!Array.isArray(mythic.actions)) {
+    mythic.actions = [];
+  }
+
+  if (typeof mythic.description !== 'string') {
+    delete mythic.description;
+  }
+
+  if (!isExtraExperienceValue(mythic.experience)) {
+    delete mythic.experience;
+  }
+}
+
+/**
  * Приводит записи боевого блока существа к канону.
  *
  * - Тип дальности: компендиум TTG Club может прислать «рукопашную или
@@ -1945,6 +2012,7 @@ export function normalizeActor(actor: BaseActor): void {
  */
 function normalizeCreatureActionFields(system: Record<string, unknown>): void {
   const legendary = isRecord(system.legendary) ? system.legendary : {};
+  const mythic = isRecord(system.mythic) ? system.mythic : {};
   const lair = isRecord(system.lair) ? system.lair : {};
 
   const lists = [
@@ -1953,6 +2021,7 @@ function normalizeCreatureActionFields(system: Record<string, unknown>): void {
     system.bonusActions,
     system.reactions,
     legendary.actions,
+    mythic.actions,
     lair.effects,
   ];
 
@@ -2078,6 +2147,10 @@ export function normalizeCreature(creature: BaseCreature): void {
   // по системе он был валиден: на нём завязан масштаб токена на сцене.
   system.size = normalizeCreatureSize(system.size);
 
+  // Из строки чувств берутся свои дальности существа (`baseSenses.ts`): у записи
+  // старого мира её может не быть вовсе, и лист споткнулся бы о пустое место
+  system.senses = typeof system.senses === 'string' ? system.senses : '';
+
   // Размеры на выбор («Средний или Маленький»): негодный список снимается,
   // иначе существо спрашивало бы о размере, из которого выбрать нельзя
   const sizeOptions = normalizeCreatureSizeOptions(system.sizeOptions);
@@ -2178,6 +2251,7 @@ export function normalizeCreature(creature: BaseCreature): void {
     system.customEnvironments = '';
   }
 
+  normalizeCreatureMythic(system);
   normalizeCreatureActionFields(system);
 
   // Записям боевого блока — `id`: без него частичная запись шлёт их списки

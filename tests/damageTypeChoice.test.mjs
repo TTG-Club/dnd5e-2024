@@ -289,16 +289,18 @@ describe('решение выбора', () => {
       'lightning',
     );
 
+    // Кость сервера: грань — номер варианта
+    assert.equal(engine.getDamageTypeDie(choice), '1к4');
+
     assert.deepEqual(
-      [
-        ...engine.rollRandomDamageTypeChoices(
-          [choice, choose('fire', 'cold')],
-          () => 0.3,
-        ),
-      ],
-      [['random:acid,cold,fire,lightning', 'cold']],
-      'выбор человека случай не трогает',
+      [1, 2, 3, 4].map((rolled) => engine.pickRolledDamageType(choice, rolled)),
+      choice.options,
     );
+
+    const single = { mode: 'random', options: ['fire'] };
+
+    assert.equal(engine.getDamageTypeDie(single), undefined);
+    assert.equal(engine.pickRolledDamageType(single), 'fire');
   });
 
   it('сопротивление применяется к выбранному типу, а не к выгоднейшему', () => {
@@ -309,14 +311,11 @@ describe('решение выбора', () => {
       resistances: ['fire'],
     };
 
-    const rollFormula = (formula) => ({ total: Number(formula), values: [] });
-
     // Урон «всеми сразу» — цель берёт выгоднейшее сопротивление
     const both = engine.rollEffectDamageParts(
       [{ formula: '10@dmg.fire@dmg.cold' }],
       engine.resolveActorStats(hero),
       hero,
-      { rollFormula },
     );
 
     assert.equal(both.total, 5);
@@ -330,7 +329,6 @@ describe('решение выбора', () => {
       [coldPart],
       engine.resolveActorStats(hero),
       hero,
-      { rollFormula },
     );
 
     assert.equal(cold.total, 10, 'холод — без сопротивления');
@@ -341,7 +339,6 @@ describe('решение выбора', () => {
       [{ formula: '10@dmg.choice(fire)' }],
       engine.resolveActorStats(hero),
       hero,
-      { rollFormula },
     );
 
     assert.equal(unresolved.total, 5);

@@ -23,6 +23,7 @@
   import { useEntityOwnershipSettings } from '../../composables/useEntityOwnershipSettings';
   import { useEntitySettingsAccess } from '../../composables/useEntitySettingsAccess';
   import { useTokenSettingsForm } from '../../composables/useTokenSettingsForm';
+  import { useVisionSummaries } from '../../composables/useVisionSummaries';
   import { TOAST_TITLES, TOKEN_SETTINGS_LABELS } from '../actor/constants';
   import {
     ENTITY_OWNERSHIP_CONFLICT_TOAST,
@@ -131,11 +132,19 @@
   const {
     tokenSettings,
     visionSettings,
+    senseSettings,
     lightSettings,
     tokenFormChanged,
     resetTokenForm,
     buildTokenUpdate,
+    buildSenseUpdate,
   } = useTokenSettingsForm(() => creature.value);
+
+  const visionSummaries = useVisionSummaries(
+    () => creature.value,
+    visionSettings,
+    senseSettings,
+  );
 
   watch(
     () => creature.value,
@@ -234,6 +243,8 @@
       const { sizeOptions: _resolvedOptions, ...systemWithoutSizeOptions } =
         creature.value.system;
 
+      const ownSenses = buildSenseUpdate();
+
       const updatedSystem = {
         ...(updatedSize === creature.value.system.size
           ? creature.value.system
@@ -243,12 +254,14 @@
         sneakAttackAutoAdd: sneakAttackAutoAdd.value ? undefined : false,
         // «Не автоматически» — по умолчанию: поле хранится только у согласия
         autoRecharge: autoRecharge.value ? true : undefined,
+        senseRanges: ownSenses ?? creature.value.system.senseRanges,
       };
 
       const systemChanged =
         updatedSystem.size !== creature.value.system.size
         || sneakAttackAutoAdd.value !== readSneakAttackAutoAdd(creature.value)
-        || autoRecharge.value !== readAutoRecharge(creature.value);
+        || autoRecharge.value !== readAutoRecharge(creature.value)
+        || ownSenses !== undefined;
 
       const adjustedHitPoints =
         updatedSystem.size !== creature.value.system.size
@@ -462,7 +475,9 @@
           <template #vision>
             <TokenVisionTab
               v-model="visionSettings"
+              v-model:senses="senseSettings"
               :disabled="isReadOnly"
+              :summaries="visionSummaries"
             />
           </template>
 

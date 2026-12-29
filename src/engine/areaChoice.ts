@@ -42,7 +42,8 @@ import {
 } from './effectTriggerTypes.js';
 import { isDndSceneEntity } from './entityGuards.js';
 import { evaluateFormula } from './formulaParser.js';
-import { buildLevelSight, resolveDndEntitySceneHeight } from './sceneLevels.js';
+import { buildReachSight } from './sceneCover.js';
+import { resolveDndEntitySceneHeight } from './sceneLevels.js';
 import { findTokensInTemplate } from './templateGeometry.js';
 
 /** Сущность в области и её фишка с действующим отношением */
@@ -93,7 +94,7 @@ export function listAreaCandidates(
 
   // Модель вертикали берётся из подготовленного луча: строить её второй раз
   // по той же сцене незачем
-  const preparedSight = scene ? buildLevelSight(scene) : undefined;
+  const preparedSight = scene ? buildReachSight(scene) : undefined;
 
   const levels = preparedSight
     ? {
@@ -154,8 +155,8 @@ export type AreaSource = Pick<Spell, 'id' | 'name' | 'level' | 'activeEffects'>
 /**
  * Что правило «область от применившего» читает у источника: вид источника и
  * его дальность. Остального об источнике ему знать не нужно — поэтому его
- * может позвать и тот, у кого под рукой только вид источника (действие
- * существа до сборки броска).
+ * может позвать и тот, у кого под рукой только дальность и вид источника
+ * (действие существа до сборки броска).
  */
 export type AreaOriginSource = Partial<
   Pick<Spell, 'range' | 'rangeUnit' | 'deliveryType' | 'rollSource'>
@@ -174,10 +175,9 @@ const SELF_RANGE_UNIT: string = 'self';
  * месте:
  * - заклинание — дальность «на себя»: единица дальности либо способ
  *   применения («Волна грома», «Огненные ладони», «Дрожь»);
- * - действие существа с областью — всегда: шаблон ставится от фишки существа,
- *   дальности точки у действия нет;
- * - применение умения или предмета и кнопка «При действии» — когда дальность
- *   не записана: записанная дальность значит «точка в пределах N футов».
+ * - действие существа, применение умения или предмета и кнопка «При
+ *   действии» — когда дальность не записана (дыхание): записанная значит
+ *   «точка в пределах N футов» («Шторм молний» штормового великана).
  *
  * @param source - что применяют
  * @returns `true`, если область исходит от применившего
@@ -187,10 +187,6 @@ export function areaOriginatesFromCaster(source: AreaOriginSource): boolean {
     return (
       source.rangeUnit === SELF_RANGE_UNIT || source.deliveryType === 'self'
     );
-  }
-
-  if (source.rollSource === 'creatureAction') {
-    return true;
   }
 
   return source.range === undefined || source.range <= 0;

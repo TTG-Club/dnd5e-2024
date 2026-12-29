@@ -16,6 +16,7 @@
 import type { ServerRollRequester } from '@vtt/shared';
 
 import type { ActiveEffect } from './activeEffectTypes.js';
+import type { AreaPath } from './areaPath.js';
 import type { SceneDistanceScale } from './attackUtils.js';
 import type { DamageHit } from './damageHits.js';
 import type {
@@ -79,6 +80,7 @@ import {
   EFFECT_TRIGGER_SOURCE_KINDS,
   listAttackRollSources,
   listCarrierEventSources,
+  listPresenceTriggerSources,
   rollTriggerSave,
   settleTriggerOutcome,
   toTriggerSaveOutcome,
@@ -94,12 +96,14 @@ import {
   triggerAsksPermission,
   triggerHasVariants,
 } from './effectTriggerTypes.js';
+import { buildTriggerUsageScope } from './effectTriggerUsage.js';
 import { findSceneToken } from './forcedMovement.js';
 import {
   DAMAGE_TYPE_TOKEN_PREFIX,
   EVENT_DAMAGE_TYPE_TOKEN,
 } from './formulaTokens.js';
 import { resolveEntityCurrentHp } from './hitPoints.js';
+import { withSaveCover } from './sceneCover.js';
 import { listChoiceCandidates } from './triggerChoice.js';
 import {
   isTriggerConditionMet,
@@ -710,6 +714,8 @@ function runTriggerEventSource(
     surroundings: options.surroundings,
     moveToken: options.moveToken,
     moveArea: options.moveArea,
+    areaPoint: options.areaPoint,
+    cover: options.cover,
     movementOffset: eventData.movement?.offset,
   };
 
@@ -830,7 +836,7 @@ function runTriggerEventSource(
  * @param subject - субъект: на нём эффект
  * @param recipient - получатель
  * @param subjectSource - срабатывание с источником, как его видит субъект
- * @param eventData - данные события
+ * @param triggerEventData - данные события
  * @param options - с чем прогоняются события
  * @param result - общий итог (пополняется)
  * @param continuation - что делать после ответа игрока
@@ -840,12 +846,22 @@ function settleTriggerForRecipient(
   subject: DnDSceneEntity,
   recipient: DnDSceneEntity,
   subjectSource: EffectTriggerSource,
-  eventData: TriggerEventData,
+  triggerEventData: TriggerEventData,
   options: TriggerEventOptions,
   result: DamageEventsResult,
   continuation?: DamageEventsContinuation,
 ): 'settled' | 'deferred' {
   const { requestRoll } = options;
+
+  // Другому эффект приходит от субъекта — укрыться можно от него; самому
+  // субъекту укрываться от своего же эффекта не за чем
+  const eventData = withSaveCover(
+    triggerEventData,
+    options.cover,
+    recipient === subject
+      ? undefined
+      : { kind: 'entity', entityId: subject.id },
+  );
 
   // Сл формулой — по субъекту, на котором эффект, а не по бросающему
   const source = bindTriggerSourceSaveDcs(subjectSource, subject);
@@ -862,6 +878,8 @@ function settleTriggerForRecipient(
     surroundings: options.surroundings,
     moveToken: options.moveToken,
     moveArea: options.moveArea,
+    areaPoint: options.areaPoint,
+    cover: options.cover,
     movementOffset: eventData.movement?.offset,
     collectNote: (note) => result.notes.push(note),
   };
@@ -1247,9 +1265,10 @@ export function settleAttackRollTriggers(
 }
 
 /**
- * Кнопка «При действии»: срабатывания эффекта, чьи действия достаются другим
- * — всем в радиусе, тем, кого накрыл шаблон нажавшего, или наложившему.
- * Действия самому носителю выполняет клиент (`runEffectActiveAction`).
+ * Кнопка «При действии»: срабатывания эффекта, которым нужна сцена, — действия
+ * другим (всем в радиусе, тем, кого накрыл шаблон нажавшего, наложившему) и
+ * перенос зоны в выбранную точку. Действия самому носителю идут отдельно
+ * (`settleEffectSelfActions`).
  *
  * @param subject - носитель эффекта (мутируется)
  * @param effectId - эффект с кнопкой
@@ -1334,6 +1353,48 @@ export interface MovementEventData {
   forced: boolean;
   /** Смещение фишки за перемещение, px: по нему зона идёт за носителем */
   offset?: SceneOffset;
+  /** Сколько пройдено внутри зон сцены, которые слышат путь */
+  areaPaths?: readonly AreaPath[];
+}
+
+/** Срабатывание на путь и длина, которую оно считает */
+interface MovementEventSource {
+  source: EffectTriggerSource;
+  /** Длина пути, единицы сцены */
+  distance: number;
+}
+
+/**
+ * Срабатывания на путь: свои эффекты носителя считают весь путь, а эффекты зоны
+ * — только пройденное внутри неё. Копия эффекта зоны, лежащая на носителе,
+ * молчит: она слышала бы и путь снаружи (`areaPath.ts`).
+ *
+ * @param subject - кто шёл
+ * @param movement - перемещение
+ * @returns срабатывания с длиной пути
+ */
+function listMovementEventSources(
+  subject: DnDSceneEntity,
+  movement: MovementEventData,
+): MovementEventSource[] {
+  const own = listOwnEventSources(subject, 'moved')
+    .filter(({ effect }) => effect.origin !== 'area')
+    .map((source) => ({ source, distance: movement.distance }));
+
+  const inAreas = (movement.areaPaths ?? []).flatMap(
+    ({ areaId, effects, distance }) =>
+      effects
+        .flatMap((effect) =>
+          listPresenceTriggerSources(
+            effect,
+            'moved',
+            buildTriggerUsageScope('area', areaId),
+          ),
+        )
+        .map((source) => ({ source, distance })),
+  );
+
+  return [...own, ...inAreas];
 }
 
 /**
@@ -1361,9 +1422,10 @@ export function settleMovementEvents(
     return result;
   }
 
-  const sources = listOwnEventSources(subject, 'moved');
-
-  for (const source of sources) {
+  for (const { source, distance } of listMovementEventSources(
+    subject,
+    movement,
+  )) {
     const step = source.trigger.everyFeet;
 
     const repeats =
@@ -1371,7 +1433,7 @@ export function settleMovementEvents(
         ? 1
         : Math.min(
             // Шаг записан в футах, путь — в единицах сцены
-            countSceneRangeSteps(movement.distance, step, movement.scene),
+            countSceneRangeSteps(distance, step, movement.scene),
             MAX_TRIGGER_PATH_REPEATS,
           );
 

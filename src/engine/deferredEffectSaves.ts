@@ -89,9 +89,12 @@ import {
 import {
   SELF_EFFECT_ACTIONS,
   triggerAsksPermission,
+  triggerChanceHolds,
   triggerHasVariants,
+  withoutTriggerChance,
 } from './effectTriggerTypes.js';
 import { bindOwnEffectFormulas } from './ownEffectFormulas.js';
+import { withSaveCover } from './sceneCover.js';
 import {
   formatTargetChoiceRequestTitle,
   readChoiceAnswer,
@@ -112,9 +115,9 @@ import {
 } from './triggerPrompt.js';
 import {
   appendEffectsSummaryNotes,
-  applyDamageToEntity,
   buildApplySaveSpec,
   formatEffectsSummary,
+  landDamageOutcome,
 } from './turnEffects.js';
 
 /** Исход отложенного срабатывания после ответа игрока */
@@ -362,7 +365,12 @@ export function requestEntryEffect(
 
   return requestPresenceSave(
     entity,
-    buildApplySaveSpec(snapshot, effect.applySave, entity),
+    buildApplySaveSpec(
+      snapshot,
+      effect.applySave,
+      entity,
+      options.eventData?.saveCover,
+    ),
     requestRoll,
     requesterLabel,
     options,
@@ -527,7 +535,7 @@ function applyTurnTriggerAnswer(
 
   const skippedNotes: string[] = [];
 
-  const damage =
+  const rolledDamage =
     target.stage === 'damage'
       ? rollTriggerDamage(
           entity,
@@ -539,9 +547,7 @@ function applyTurnTriggerAnswer(
         )
       : null;
 
-  if (damage) {
-    applyDamageToEntity(entity, damage.total);
-  }
+  const damage = rolledDamage && landDamageOutcome(entity, rolledDamage);
 
   // Снятие и наложение идут по тому же ответу — и на этапе урона, если
   // срабатывание и бьёт, и накладывает
@@ -583,6 +589,7 @@ function toTurnOptions(effectOptions: EntryEffectOptions): TurnEffectsOptions {
     surroundings: effectOptions.surroundings,
     moveToken: effectOptions.moveToken,
     moveArea: effectOptions.moveArea,
+    cover: effectOptions.cover,
   };
 }
 
@@ -1090,11 +1097,33 @@ function askTrigger(
 }
 
 /**
+ * Бросок на шанс срабатывания, о котором спросят владельца.
+ *
+ * @param source - срабатывание с источником
+ * @returns `true`, если срабатывание состоится
+ */
+export type TriggerChanceRoller = (
+  source: EffectTriggerSource,
+) => Promise<boolean>;
+
+/**
+ * Бросок на шанс самим движком — там, где вызывающий кости не бросает.
+ *
+ * @param source - срабатывание с источником
+ * @returns `true`, если срабатывание состоится
+ */
+const rollChanceInEngine: TriggerChanceRoller = (source) =>
+  Promise.resolve(triggerChanceHolds(source.trigger));
+
+/**
  * Спрашивает владельца о срабатываниях, которые выполняются на самой сущности
  * без сервера («после отдыха»): согласие и, у цены с выбором, чем платить.
  * Порядок тот же, что у срабатываний сервера: условие и лимит → разбор цены →
  * при нехватке вопроса нет → вопрос. Списание и действия идут следом, уже по
  * ответам (`settleSelfTriggerSources`).
+ *
+ * Шанс срабатывания бросают один раз — здесь, до вопроса: неудача ложится в
+ * ответы (`missed`), и применение кость не перебрасывает.
  *
  * Срабатывание без вопроса сюда не попадает. Срабатывание, чья цена не по
  * карману, тоже: спрашивать не о чем, а строку об отмене оно напишет само.
@@ -1102,20 +1131,36 @@ function askTrigger(
  * @param entity - сущность в том состоянии, в котором срабатывания выполнятся
  * @param sources - срабатывания с источниками
  * @param ask - кто задаёт вопрос человеку
+ * @param rollChance - бросок на шанс срабатывания; нет — бросает движок
  * @returns ответы: по ключу срабатывания — выбранные варианты цены
  */
 export async function askSelfTriggers(
   entity: DnDSceneEntity,
   sources: readonly EffectTriggerSource[],
   ask: EffectPromptAsker,
+  rollChance: TriggerChanceRoller = rollChanceInEngine,
 ): Promise<SelfTriggerAnswers> {
   const answers = new Map<string, SelfTriggerAnswer>();
 
   for (const source of sources) {
+    const settled = {
+      ...source,
+      trigger: withoutTriggerChance(source.trigger),
+    };
+
     if (
       !triggerAsksPermission(source.trigger)
-      || !admitTrigger(entity, source, {}, undefined, true)
+      || !admitTrigger(entity, settled, {}, undefined, true)
     ) {
+      continue;
+    }
+
+    if (
+      source.trigger.chancePercent !== undefined
+      && !(await rollChance(source))
+    ) {
+      answers.set(selfTriggerKey(source), { pickIds: new Set(), missed: true });
+
       continue;
     }
 
@@ -1206,6 +1251,19 @@ function applyAskedTrigger(
   );
 
   return toDeferredEffectOutcome(result, notes);
+}
+
+/**
+ * Укрытие от источника ауры для срабатывания с вопросом: остальные данные
+ * события согласие не читает.
+ *
+ * @param eventData - данные события вопроса
+ * @returns данные только с укрытием либо `undefined`
+ */
+function pickSaveCoverData(
+  eventData: TriggerEventData | undefined,
+): TriggerEventData | undefined {
+  return eventData?.saveCover ? { saveCover: eventData.saveCover } : undefined;
 }
 
 /**
@@ -1369,7 +1427,11 @@ export function requestTriggerAsk(
               recipients,
               effectOptions,
             )
-          : applyAskedTrigger(liveSubject, prepared.source, effectOptions);
+          : applyAskedTrigger(liveSubject, prepared.source, {
+              ...effectOptions,
+              eventData:
+                effectOptions.eventData ?? pickSaveCoverData(options.eventData),
+            });
 
         return finished(liveSubject, {
           ...outcome,
@@ -1462,8 +1524,20 @@ function settleTriggerRecipient(
       subject,
       recipient,
       source,
-      // Данные события — те же, что у броска без вопроса: Сл от урона события
-      rollTriggerSave(recipient, source, [], effectOptions.eventData),
+      // Данные события — те же, что у броска без вопроса: Сл от урона события,
+      // укрытие получателя от субъекта
+      rollTriggerSave(
+        recipient,
+        source,
+        [],
+        withSaveCover(
+          effectOptions.eventData ?? {},
+          effectOptions.cover,
+          recipient.id === subject.id
+            ? undefined
+            : { kind: 'entity', entityId: subject.id },
+        ),
+      ),
       { ...effectOptions, collectNote: (note) => notes.push(note) },
     ),
     notes,

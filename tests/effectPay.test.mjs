@@ -11,6 +11,7 @@ import {
   MAX_ROLL,
   MIN_ROLL,
   PLAYER_ID,
+  runOwnEffectAction,
   withHp,
 } from './scenarios/_fixtures.mjs';
 
@@ -772,7 +773,7 @@ describe('цена ресурсом: срабатывания', () => {
 
     const report = { notes: [], results: [] };
 
-    const acted = engine.runEffectActiveAction(dwarf, surge.id, undefined, {
+    const acted = runOwnEffectAction(dwarf, surge.id, {
       report,
     });
 
@@ -792,7 +793,7 @@ describe('цена ресурсом: срабатывания', () => {
     assert.match(report.notes.at(-1), /Потрачено костей: 1/);
 
     // Второй раз платить нечем: счётчик пуст
-    const again = engine.runEffectActiveAction(acted, surge.id);
+    const again = runOwnEffectAction(acted, surge.id);
 
     assert.equal(again.system.classes[0].hitDiceUsed, 1);
   });
@@ -825,7 +826,7 @@ describe('цена ресурсом: срабатывания', () => {
     const plan = engine.planEffectPay(druid, mutation.triggers[0].pay);
     const third = plan.prices[0].options.find((option) => option.amount === 3);
 
-    const acted = engine.runEffectActiveAction(druid, mutation.id, undefined, {
+    const acted = runOwnEffectAction(druid, mutation.id, {
       payPickIds: new Set([third.id]),
     });
 

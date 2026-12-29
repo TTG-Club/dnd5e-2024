@@ -11,8 +11,10 @@ import {
   createEffect,
   createToken,
   engine,
+  FEET_PER_CELL,
   GRID,
   MAX_ROLL,
+  runOwnEffectAction,
   withHp,
   withRandom,
 } from './_fixtures.mjs';
@@ -193,6 +195,7 @@ describe('каталог: применение — область, предме�
       saveDc: 10,
       formulaContext: engine.buildFormulaContext(createActor()),
       gridSize: CELL_SIZE,
+      pixelsPerUnit: CELL_SIZE / FEET_PER_CELL,
     });
 
     assert.ok(draft, 'зона собрана');
@@ -260,7 +263,7 @@ describe('каталог: применение — область, предме�
     const carrier = withHp(createActor, 20, { activeEffects: [breath] });
 
     assert.deepEqual(
-      engine.runEffectActiveAction(carrier, breath.id).system.hitPoints,
+      runOwnEffectAction(carrier, breath.id).system.hitPoints,
       carrier.system.hitPoints,
     );
 

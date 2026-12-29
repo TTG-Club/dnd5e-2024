@@ -17,6 +17,8 @@
 
 import type { ActiveEffect, EffectOrigin } from './activeEffectTypes.js';
 import type { EffectChanges } from './combatEffectChanges.js';
+import type { CombatHitPoints, SettledHitPoints } from './combatHitPoints.js';
+import type { CoveredAttackContext } from './cover.js';
 import type { DamageHit } from './damageHits.js';
 import type {
   DamageDefenseOutcome,
@@ -24,12 +26,13 @@ import type {
   DndDamageApplyResult,
 } from './damageUtils.js';
 import type { DnDSceneEntity } from './dndEntities.js';
-import type { IncomingAttackContext } from './effectPipeline.js';
 import type {
   EffectTriggerUsageLedger,
   TriggerUsageChanges,
 } from './effectTriggerUsage.js';
-import type { DamagePart, DefensibleDamageType } from './types.js';
+import type { DefensibleDamageType } from './types.js';
+
+import { z } from 'zod';
 
 import { generateId, isRecord } from '@vtt/shared';
 
@@ -41,10 +44,16 @@ import {
   readCombatBaseline,
 } from './combatEffectChanges.js';
 import {
+  CombatHitPointsSchema,
+  settleSnapshotHitPoints,
+} from './combatHitPoints.js';
+import {
   buildConditionActiveEffect,
   resolveEffectConditionKey,
 } from './conditionTemplates.js';
+import { getCoverBonus } from './cover.js';
 import {
+  describeHitLoss,
   parseDamageHitDetails,
   parseDamageHits,
   readDamageHits,
@@ -56,9 +65,8 @@ import {
   withoutIgnoredResistances,
 } from './damageUtils.js';
 import { cloneEntityData } from './dataClone.js';
-import { rollDamageFormula } from './diceFormula.js';
 import {
-  isImmuneToCondition,
+  isEffectBlockedByImmunity,
   mergeAppliedEffects,
 } from './effectAutomation.js';
 import {
@@ -76,7 +84,6 @@ import {
   TriggerUsageChangesSchema,
   writeTriggerUsage,
 } from './effectTriggerUsage.js';
-import { stripDamageTypeTokens } from './formulaTokens.js';
 import { limitEntityHealing } from './healingLimits.js';
 import {
   isEntityHpShownToPlayers,
@@ -268,11 +275,12 @@ export function applyTargetDamage(
     const { critical, sourceId, actionId } = parseDamageHitDetails(details);
 
     recordDamageHit(entity, {
-      amount: hpBefore + tempBefore - hpChange.hpAfter - hpChange.tempAfter,
-      // Урон по хитам без того, что сняли временные: на нуле хитов потеря
-      // ноль, а спасброски от смерти считают удар
-      dealt: finalAmount - (tempBefore - hpChange.tempAfter),
-      taken: Math.max(0, finalAmount),
+      ...describeHitLoss({
+        ...hpChange,
+        hpBefore,
+        tempBefore,
+        damage: finalAmount,
+      }),
       types: damageType ? [damageType] : [],
       critical,
       sourceId,
@@ -299,7 +307,8 @@ export function applyTargetDamage(
 
 /**
  * Накладывает эффекты на сущность (мутирует список эффектов копии): отсеивает
- * состояния, к которым цель иммунна, собирает полноценные condition-эффекты и
+ * состояния, к которым цель иммунна, и эффекты, которые на таких состояниях
+ * держатся, собирает полноценные condition-эффекты и
  * сливает с текущими (один и тот же статус не стакается: действует самый
  * сильный, при равной силе — новый, 5e 2024). Вызывающий
  * заранее отфильтровал отключённые эффекты.
@@ -321,20 +330,18 @@ export function applyEffectsToEntity(
   // состояниям эффект не накладывается.
   const conditionImmunities = getEntityConditionImmunities(entity);
 
-  // Иммунные состояния отсеиваем. Иммунитет «только от существ этих типов»
+  // Отсеиваем то, чего не пускает иммунитет. Иммунитет «только от существ этих типов»
   // считается по тому, кто накладывает, — у каждого эффекта он свой
   const applicableEffects = effects.filter((effect) => {
-    const conditionKey = resolveEffectConditionKey(effect);
-
-    if (!conditionKey) {
-      return true;
-    }
-
     const immunities = effect.sourceCreatureType
       ? getEntityConditionImmunities(entity, [], effect.sourceCreatureType)
       : conditionImmunities;
 
-    return !isImmuneToCondition(immunities, conditionKey);
+    // Состояние старой записи опознаётся по имени: своего ключа у неё нет
+    return !isEffectBlockedByImmunity(
+      { ...effect, conditionKey: resolveEffectConditionKey(effect) },
+      immunities,
+    );
   });
 
   // Один и тот же статус не стакается (5e 2024): действует самый сильный,
@@ -358,6 +365,13 @@ export interface DndCombatState {
   hpCurrent: number;
   /** Временные очки здоровья после применения исхода боя */
   hpTemp: number;
+  /**
+   * Хиты копии, от которой клиент считал снимок. Есть поле — сервер берёт из
+   * `hpCurrent` и `hpTemp` только изменение и применяет его к СВОИМ хитам
+   * ({@link settleSnapshotHitPoints}): урон, который он нанёс после копии,
+   * иначе откатился бы. Нет поля (старый клиент) — полная замена.
+   */
+  hpBase?: CombatHitPoints;
   /**
    * Полный список активных эффектов цели после применения исхода боя.
    * Остаётся обязательным: старый сервер разницу не знает и берёт его
@@ -446,6 +460,7 @@ export function pickCombatState(entity: DnDSceneEntity): DndCombatState {
     ...(baseline === undefined
       ? {}
       : {
+          hpBase: baseline.hitPoints,
           effectChanges: diffEffects(baseline.activeEffects, activeEffects),
           effectUsageChanges: diffTriggerUsage(
             baseline.effectUsage,
@@ -465,6 +480,56 @@ export function pickCombatState(entity: DnDSceneEntity): DndCombatState {
  * втором ядро предупреждает в журнале.
  */
 export type CombatStateWrite = 'applied' | 'unchanged' | 'invalid';
+
+/** Zod-схема хитов боевого снимка клиента; удары разбираются поштучно */
+const SnapshotHitPointsSchema = z.object({
+  hpCurrent: z.number().finite(),
+  hpTemp: z.number().finite(),
+  hpBase: CombatHitPointsSchema.optional(),
+  damage: z.unknown(),
+});
+
+/**
+ * Хиты, которые боевой снимок оставит у сущности сервера, и его удары, как они
+ * легли на эти хиты. Сущность не меняется.
+ *
+ * @param entity - сущность-цель из состояния мира
+ * @param state - снимок боевого состояния от клиента
+ * @returns хиты и удары; `null` — хиты снимка негодны
+ */
+export function resolveSnapshotHitPoints(
+  entity: DnDSceneEntity,
+  state: unknown,
+): SettledHitPoints | null {
+  const parsed = SnapshotHitPointsSchema.safeParse(state);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  const { hpCurrent, hpTemp, hpBase, damage } = parsed.data;
+
+  return settleSnapshotHitPoints(
+    {
+      current: resolveEntityCurrentHp(entity),
+      temp: resolveEntityTempHp(entity),
+    },
+    resolveEntityMaxHp(entity),
+    {
+      current: Math.trunc(hpCurrent),
+      temp: Math.trunc(hpTemp),
+      ...(hpBase
+        ? {
+            base: {
+              current: Math.trunc(hpBase.current),
+              temp: Math.trunc(hpBase.temp),
+            },
+          }
+        : {}),
+      hits: parseDamageHits(damage),
+    },
+  );
+}
 
 /**
  * Записывает боевое состояние в сущность на сервере, мутируя её.
@@ -487,13 +552,10 @@ export function writeCombatState(
     return 'invalid';
   }
 
-  const { hpCurrent, hpTemp, activeEffects, effectUsage } = state;
+  const { activeEffects, effectUsage } = state;
+  const hitPoints = resolveSnapshotHitPoints(entity, state);
 
-  if (typeof hpCurrent !== 'number' || !Number.isFinite(hpCurrent)) {
-    return 'invalid';
-  }
-
-  if (typeof hpTemp !== 'number' || !Number.isFinite(hpTemp)) {
+  if (!hitPoints) {
     return 'invalid';
   }
 
@@ -502,13 +564,6 @@ export function writeCombatState(
   if (!parsedEffects.success) {
     return 'invalid';
   }
-
-  const nextHp = Math.max(
-    0,
-    Math.min(resolveEntityMaxHp(entity), Math.trunc(hpCurrent)),
-  );
-
-  const nextTemp = Math.max(0, Math.trunc(hpTemp));
 
   const nextEffects = resolveNextEffects(
     entity.activeEffects ?? [],
@@ -540,14 +595,12 @@ export function writeCombatState(
 
   // Удар по лежащему на нуле хитов ничего не меняет в хитах, но двигает
   // серию спасбросков от смерти
-  const dealtOnly = parseDamageHits(state.damage).some(
-    (hit) => (hit.dealt ?? 0) > 0,
-  );
+  const dealtOnly = hitPoints.hits.some((hit) => (hit.dealt ?? 0) > 0);
 
   const changed =
     dealtOnly
-    || nextHp !== resolveEntityCurrentHp(entity)
-    || nextTemp !== resolveEntityTempHp(entity)
+    || hitPoints.current !== resolveEntityCurrentHp(entity)
+    || hitPoints.temp !== resolveEntityTempHp(entity)
     || JSON.stringify(entity.activeEffects ?? [])
       !== JSON.stringify(nextEffects)
     || usageChanged;
@@ -556,7 +609,11 @@ export function writeCombatState(
     return 'unchanged';
   }
 
-  writeEntityHitPoints(entity, { current: nextHp, temp: nextTemp });
+  writeEntityHitPoints(entity, {
+    current: hitPoints.current,
+    temp: hitPoints.temp,
+  });
+
   entity.activeEffects = nextEffects;
 
   if (nextUsage !== undefined) {
@@ -641,15 +698,19 @@ function resolveNextEffects(
 /**
  * Возвращает итоговый класс доспеха (КД) сущности с учётом модификаторов.
  * Если передан контекст входящей атаки — учитывает условные бонусы к КД
- * (например, Щит ловли стрел даёт +2 КД от дальнобойных атак).
+ * (например, Щит ловли стрел даёт +2 КД от дальнобойных атак) и укрытие цели.
+ *
+ * Прибавка укрытия кладётся в КД только здесь: окно атаки, снаряды и действия
+ * существ спрашивают КД одной этой функцией, и дважды она не сложится.
  *
  * @param entity - сущность-цель
- * @param attackContext - опциональный контекст входящей атаки (melee/ranged/spell)
+ * @param attackContext - опциональный контекст входящей атаки
+ *   (melee/ranged/spell) и укрытие цели от неё
  * @returns эффективное значение КД
  */
 export function getEntityArmorClass(
   entity: DnDSceneEntity,
-  attackContext?: IncomingAttackContext,
+  attackContext?: CoveredAttackContext,
 ): number {
   const stats = resolveActorStats(entity);
 
@@ -663,6 +724,8 @@ export function getEntityArmorClass(
       attackContext,
       buildResolvedFormulaContext(entity, { stats }),
     );
+
+    totalAC += getCoverBonus(attackContext.cover);
   }
 
   return totalAC;
@@ -689,25 +752,32 @@ export interface DamagedEntityCopy<Entity extends DnDSceneEntity> {
   dealt: number;
 }
 
+/** Часть урона, чьи кости уже брошены */
+export interface RolledDamagePart {
+  /** Что выпало */
+  total: number;
+  /** Тип урона: защиты цели считаются по нему */
+  type?: string;
+}
+
 /**
- * Бросает части урона и наносит их КОПИИ сущности: исходная не меняется.
- * Нужна клиенту, которому нельзя править сущность мира на месте («урон за
- * неудачную попытку вырваться»): копию увозит боевой снимок.
+ * Наносит уже брошенный урон КОПИИ сущности: исходная не меняется. Нужна
+ * клиенту, которому нельзя править сущность мира на месте («урон за неудачную
+ * попытку вырваться»): копию увозит боевой снимок. Кости здесь не бросаются —
+ * их бросил сервер до записи.
  *
  * @param entity - кто получает урон
- * @param parts - части урона
+ * @param parts - брошенные части урона
  * @returns копия с уроном и снятые хиты
  */
 export function applyDamagePartsToCopy<Entity extends DnDSceneEntity>(
   entity: Entity,
-  parts: readonly DamagePart[],
+  parts: readonly RolledDamagePart[],
 ): DamagedEntityCopy<Entity> {
   const hurt = cloneEntityData(entity);
 
   for (const part of parts) {
-    const rolled = rollDamageFormula(stripDamageTypeTokens(part.formula));
-
-    applyTargetDamage(hurt, Math.max(0, rolled.total), false, part.type);
+    applyTargetDamage(hurt, Math.max(0, part.total), false, part.type);
   }
 
   return {

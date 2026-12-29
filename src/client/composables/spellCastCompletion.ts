@@ -19,7 +19,7 @@ import type {
 
 import { useChatStore } from '@/stores/chatStore';
 import { useWorldStore } from '@/stores/worldStore';
-import { resolveGridCellSize } from '@vtt/shared';
+import { resolveGridCellSize, resolveGridPixelsPerUnit } from '@vtt/shared';
 import {
   bindOwnerTokens,
   bindSourceEffectFormulas,
@@ -31,6 +31,7 @@ import {
   mergeAppliedEffects,
   passesLandingCondition,
   resolveEntityCreatureType,
+  resolvePublicEntityName,
   resolveSpellcastingAbility,
   stampSourceSaveDcs,
 } from '@vtt/shared/system/dnd.js';
@@ -163,7 +164,12 @@ export function applyCasterSpellEffectsToEntity(
     return;
   }
 
-  postSpellEffectsMessage(spell.name, [caster.name], prepared);
+  // Строку читают все: скрытое имя существа в неё не идёт
+  postSpellEffectsMessage(
+    spell.name,
+    [resolvePublicEntityName(caster)],
+    prepared,
+  );
 }
 
 /**
@@ -273,6 +279,7 @@ export function requestSpellZone(
       castLevel: resolveSpellCastLevel(caster.id, spell),
     },
     gridSize: resolveGridCellSize(scene.gridSettings),
+    pixelsPerUnit: resolveGridPixelsPerUnit(scene.gridSettings),
     castId: resolveSpellCastId(caster.id, spell),
   });
 

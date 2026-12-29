@@ -11,6 +11,7 @@
 
   import { computed } from 'vue';
 
+  import { ItemImage } from '@/shared_ui/components';
   import {
     canHoldInOffHand,
     isAwaitingAttunement,
@@ -352,18 +353,26 @@
               :aria-label="`${equipActionLabel}: ${item.name}`"
               @click.left.exact.prevent.stop="handleEquipToggle"
             >
-              <WeaponIcon
-                v-if="item.type === 'weapon'"
-                :base-type="item.baseType"
-                :range-type="item.rangeType"
-                class="size-5"
-              />
+              <!-- Картинка меньше кнопки: по её рамке и фону видно, надет ли
+                предмет -->
+              <ItemImage
+                :image="item.image"
+                :icon="itemIcon"
+                class="size-8"
+              >
+                <WeaponIcon
+                  v-if="item.type === 'weapon'"
+                  :base-type="item.baseType"
+                  :range-type="item.rangeType"
+                  class="size-5"
+                />
 
-              <UIcon
-                v-else
-                :name="itemIcon"
-                class="size-5"
-              />
+                <UIcon
+                  v-else
+                  :name="itemIcon"
+                  class="size-5"
+                />
+              </ItemImage>
             </button>
           </UTooltip>
 

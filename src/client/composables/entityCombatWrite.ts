@@ -31,6 +31,7 @@
  * концентрации вместо новой.
  */
 
+import type { TypedWebSocketClient } from '@vtt/shared';
 import type {
   ActiveEffect,
   DnDSceneEntity,
@@ -38,8 +39,13 @@ import type {
   EffectTriggerUsageLedger,
 } from '@vtt/shared/system/dnd.js';
 
-import { emitEntityCombatState } from '@/core/entityUtils';
+import {
+  buildEntityPatchFailureToast,
+  emitEntityCombatState,
+  emitEntityPatch,
+} from '@/core/entityUtils';
 import { useChatStore } from '@/stores/chatStore';
+import { buildEntityPatch } from '@vtt/shared';
 import {
   applyEffectChanges,
   applyTriggerUsageChanges,
@@ -50,10 +56,13 @@ import {
   readTriggerUsage,
   recordCombatBaseline,
   withoutCastEffects,
+  withPatchRecordIds,
   withTriggerUsage,
 } from '@vtt/shared/system/dnd.js';
 
+import { useSystemToastStore } from '../stores/systemToastStore';
 import { resolveTurnStamp } from './encounterTurn';
+import { isHeldByPause } from './pauseLock';
 import { useWorldEntities } from './useWorldEntities';
 
 /**
@@ -373,6 +382,147 @@ export function readSentActiveEffects(
   return storeEffects;
 }
 
+/** Своё состояние, накопленное за одну запись */
+interface OwnStateDraft {
+  /** Сущность до первого изменения */
+  base: DnDSceneEntity;
+  /** Сущность после всех изменений */
+  next: DnDSceneEntity;
+}
+
+/**
+ * Что накопила идущая запись своего состояния, по id сущности; `null` — такая
+ * запись сейчас не идёт
+ */
+let ownStateDrafts: Map<string, OwnStateDraft> | null = null;
+
+/**
+ * Выполняет запись своего состояния — отдых, переключатель на своём листе — и
+ * на паузе. Боевой канал приложение на паузе закрывает целиком: он достаёт и
+ * чужих. Своё состояние владелец вправе записать частичной записью листа, ею
+ * и уходит всё, что здесь записано, — одной на сущность: частичная запись
+ * задаёт значения, а не разницу журнала, и вторая, посчитанная от стора,
+ * затёрла бы расход первой. Вне паузы разницы нет.
+ *
+ * @param write - синхронная запись своей сущности
+ */
+export function writeOwnState(write: () => void): void {
+  if (!isHeldByPause()) {
+    write();
+
+    return;
+  }
+
+  const drafts = new Map<string, OwnStateDraft>();
+
+  ownStateDrafts = drafts;
+
+  try {
+    write();
+  } finally {
+    ownStateDrafts = null;
+    drafts.forEach(sendOwnState);
+  }
+}
+
+/**
+ * Отправляет накопленное своё состояние частичной записью.
+ *
+ * @param draft - сущность до и после
+ */
+function sendOwnState(draft: OwnStateDraft): void {
+  const socket = useChatStore().getSocket();
+
+  if (!socket) {
+    return;
+  }
+
+  void emitEntityPatch(
+    socket,
+    draft.next.id,
+    buildEntityPatch(
+      withPatchRecordIds(draft.base),
+      withPatchRecordIds(draft.next),
+    ),
+  ).then((outcome) => {
+    const failureToast = buildEntityPatchFailureToast(outcome, draft.next.name);
+
+    if (failureToast) {
+      useSystemToastStore().add(failureToast);
+    }
+  });
+}
+
+/**
+ * Добавляет изменение к накопленному своему состоянию. Копия, посчитанная не от
+ * накопленного (действие с ценой считается заранее), ложится на него разницей.
+ *
+ * @param drafts - накопленное
+ * @param base - сущность, от которой считали
+ * @param next - сущность после изменения
+ */
+function draftOwnState(
+  drafts: Map<string, OwnStateDraft>,
+  base: DnDSceneEntity,
+  next: DnDSceneEntity,
+): void {
+  const draft = drafts.get(next.id);
+
+  if (!draft) {
+    drafts.set(next.id, { base, next });
+
+    return;
+  }
+
+  if (draft.next === base) {
+    drafts.set(next.id, { base: draft.base, next });
+
+    return;
+  }
+
+  drafts.set(next.id, {
+    base: draft.base,
+    next: withTriggerUsage(
+      {
+        ...draft.next,
+        ...next,
+        activeEffects: [
+          ...applyEffectChanges(
+            draft.next.activeEffects ?? [],
+            diffEffects(base.activeEffects ?? [], next.activeEffects ?? []),
+          ),
+        ],
+      },
+      applyTriggerUsageChanges(
+        readTriggerUsage(draft.next),
+        diffTriggerUsage(readTriggerUsage(base), readTriggerUsage(next)),
+      ),
+    ),
+  });
+}
+
+/**
+ * Отправляет новое боевое состояние: боевым снимком, а своё на паузе копит до
+ * конца записи ({@link writeOwnState}).
+ *
+ * @param socket - сокет мира
+ * @param base - сущность, от которой считали
+ * @param next - сущность после изменения
+ */
+function sendCombatState(
+  socket: TypedWebSocketClient,
+  base: DnDSceneEntity,
+  next: DnDSceneEntity,
+): void {
+  if (ownStateDrafts) {
+    draftOwnState(ownStateDrafts, base, next);
+
+    return;
+  }
+
+  emitEntityCombatState(socket, next);
+}
+
 /**
  * Меняет боевое состояние сущности мира: хиты, эффекты, счётчики
  * срабатываний.
@@ -394,12 +544,14 @@ export function changeEntityCombatState(
   change: (current: DnDSceneEntity) => DnDSceneEntity | null,
 ): DnDSceneEntity | null {
   const socket = useChatStore().getSocket();
-  const current = useWorldEntities().findCurrentDndEntity(entityId);
+  const stored = useWorldEntities().findCurrentDndEntity(entityId);
 
-  if (!socket || !current) {
+  if (!socket || !stored) {
     return null;
   }
 
+  // Второе изменение той же записи считается от первого: стор его не видел
+  const current = ownStateDrafts?.get(stored.id)?.next ?? stored;
   const changed = change(current);
 
   if (!changed) {
@@ -417,7 +569,7 @@ export function changeEntityCombatState(
     return next;
   }
 
-  emitEntityCombatState(socket, next);
+  sendCombatState(socket, current, next);
   rememberSentTriggerUsage(current, current, next);
   rememberSentEffects(current, next);
 
@@ -455,7 +607,7 @@ export function sendComputedCombatState(
     return true;
   }
 
-  emitEntityCombatState(socket, computed);
+  sendCombatState(socket, base, computed);
 
   const storeEntity = useWorldEntities().findCurrentDndEntity(computed.id);
 

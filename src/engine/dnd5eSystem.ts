@@ -11,6 +11,7 @@ import type {
   DistanceUnit,
   EffectAura,
   EntityResource,
+  EntitySightContext,
   EntityVitality,
   GridSettings,
   HealthCondition,
@@ -22,17 +23,17 @@ import type {
   SceneEntity,
   ScenePoint3d,
   ServerRollRequester,
+  SightLineRuleContext,
   SystemClientEventContext,
   SystemCombatStateResult,
   SystemDeferredTrigger,
-  SystemDeferredTriggerResult,
   SystemDistanceSubject,
   SystemEntityHeight,
   SystemGridDefaults,
   SystemLanguage,
-  SystemRelatedTriggerResult,
   SystemRollResult,
   SystemSettingDefinition,
+  SystemSightLineRule,
   SystemTokenMovement,
   SystemTriggerContext,
   SystemUnsupportedContext,
@@ -45,11 +46,15 @@ import type {
 } from '@vtt/shared';
 
 import type { ActiveEffect, EffectSaveTiming } from './activeEffectTypes.js';
+import type { AreaShiftOffset } from './areaShift.js';
+import type { AreaShifts } from './areaShiftEntrants.js';
 import type { BackgroundDefinition } from './backgroundTypes.js';
+import type { CoveredAttackContext } from './cover.js';
 import type { CoinAmounts, CoinDenomination } from './currencyTransfer.js';
 import type { DndCombatState } from './damageApplication.js';
 import type { DamageHit } from './damageHits.js';
 import type { DamageApplyResult } from './damageUtils.js';
+import type { DeathSaveDamage } from './deathSaves.js';
 import type {
   DeferredEffectOutcome,
   EngineDeferredTrigger,
@@ -65,10 +70,12 @@ import type {
   TriggerEventOptions,
 } from './effectDamageEvents.js';
 import type { TriggerSourcePreparer } from './effectPay.js';
-import type { IncomingAttackContext } from './effectPipeline.js';
 import type {
   DeferredTurnTrigger,
   EffectTriggerSourceKind,
+  SelfTriggerAnswers,
+  SelfTriggerOptions,
+  SelfTriggerReport,
 } from './effectTriggerRunner.js';
 import type { EffectTriggerArea } from './effectTriggerTypes.js';
 import type { DndEntityLight } from './entityLight.js';
@@ -78,8 +85,14 @@ import type {
   AreaEffectsSyncResult,
   AuraTriggerScene,
 } from './positionalEffects.js';
+import type { WorldRules } from './sceneCover.js';
 import type { SceneSight } from './sceneSight.js';
 import type { SystemClientEvent } from './systemClientEvents.js';
+import type {
+  DndRelatedTriggerResult,
+  DndTriggerResult,
+  TriggerChatMarks,
+} from './triggerChat.js';
 import type {
   EntryEffectOptions,
   SceneMoveOptions,
@@ -110,9 +123,12 @@ import {
   isEffectOrigin,
 } from './activeEffectTypes.js';
 import {
+  assertHitPointNumbers,
   normalizeActorData as normalizeDndActorData,
   validateActorData as validateDndActorData,
 } from './actorValidation.js';
+import { listAreaPaths } from './areaPath.js';
+import { listAreaShiftEntrants } from './areaShiftEntrants.js';
 import {
   D20_DICE_BY_MODE,
   resolveInitiativeRollMode,
@@ -152,6 +168,7 @@ import {
   DND_SECONDS_PER_ROUND,
   RARITY_LABELS,
 } from './consts.js';
+import { isGrantedCover } from './cover.js';
 import {
   getEntityCoins,
   giveCoinsToEntity,
@@ -165,13 +182,10 @@ import {
   getEntityActiveFlags as getEntityActiveFlagsImpl,
   getEntityArmorClass as getEntityArmorClassImpl,
   pickCombatState as pickCombatStateImpl,
+  resolveSnapshotHitPoints,
   writeCombatState,
 } from './damageApplication.js';
-import {
-  clampDamageHits,
-  parseDamageHits,
-  toDamageHits,
-} from './damageHits.js';
+import { clampDamageHits, toDamageHits } from './damageHits.js';
 import { getSpellDamageParts } from './damageParts.js';
 import {
   clearDeathStateAboveZeroHp,
@@ -180,6 +194,7 @@ import {
   isEntityAtZeroHp,
   settleDeathSaveDamage,
   syncDeathSavesWithHp,
+  syncFallNumber,
 } from './deathSaves.js';
 import {
   isCreatureDeadByHitPoints,
@@ -191,8 +206,19 @@ import {
   requestTriggerChoice,
   requestTurnTriggerSave,
 } from './deferredEffectSaves.js';
-import { rollDamageFormula as rollDamageFormulaImpl } from './diceFormula.js';
-import { SELF_TRIGGER_SUMMARY_LABEL } from './effectActivation.js';
+import {
+  rollDamageFormula as rollDamageFormulaImpl,
+  toRollableFormula,
+} from './diceFormula.js';
+import {
+  claimEffectActivation,
+  REST_TRIGGER_SUMMARY_LABEL,
+  SELF_TRIGGER_SUMMARY_LABEL,
+  settleEffectActivation,
+  settleEffectSelfActions,
+  settleItemEffectActivation,
+} from './effectActivation.js';
+import { effectIdentityKey } from './effectAutomation.js';
 import { findEffectChangeValueError } from './effectChangeValue.js';
 import {
   settleAllyHurtEvents,
@@ -220,6 +246,7 @@ import {
   EFFECT_TRIGGER_SOURCE_KINDS,
   hasSourceTurnTriggers,
   processTurnEffects,
+  runSpellCastTriggers,
 } from './effectTriggerRunner.js';
 import { isLegacyTrigger, listEffectEventTriggers } from './effectTriggers.js';
 import { isDndActor, isDndSceneEntity } from './entityGuards.js';
@@ -241,6 +268,7 @@ import {
   isContainerItem as isContainerItemImpl,
 } from './itemContainer.js';
 import { getSceneItemIcon } from './itemIcon.js';
+import { withEntityItemImage, withItemImage } from './itemImage.js';
 import { validateGameItem } from './itemSchemas.js';
 import {
   giveItemToEntity as giveItemToEntityImpl,
@@ -255,12 +283,17 @@ import {
   resolveMovementModesState,
   resolveTurnSpeed,
 } from './movementModes.js';
-import { reconcileMovementMode } from './movementModeSync.js';
+import {
+  reconcileClimbingMode,
+  reconcileMovementMode,
+} from './movementModeSync.js';
 import {
   applyAuraTriggerEffects as computeAuraTriggerEffects,
   runPresenceTriggerSources,
   syncActorAreaEffects,
 } from './positionalEffects.js';
+import { settleRestTriggersInPlace } from './restEngine.js';
+import { createContextSceneCover, isAutoCoverEnabled } from './sceneCover.js';
 import { getVerticalRangeGap, resolveDndEntityHeight } from './sceneLevels.js';
 import {
   reconcileScenePresence,
@@ -270,10 +303,14 @@ import { createContextSightSource, createSceneSight } from './sceneSight.js';
 import { answerSavingThrowOnServer } from './serverSaveAnswer.js';
 import { SPELL_SCHOOL_LABELS } from './spellTypes.js';
 import { damagePartIsHealing } from './spellUtils.js';
-import { parseSystemClientEvent } from './systemClientEvents.js';
+import {
+  isSystemClientEventAllowedOnPause,
+  parseSystemClientEvent,
+} from './systemClientEvents.js';
 import { SYSTEM_ID } from './systemId.js';
 import {
   pickMovementDiagonalRule,
+  pickSightLineRule,
   SYSTEM_SETTING_DEFINITIONS,
 } from './systemSettings.js';
 import {
@@ -284,6 +321,13 @@ import {
   entityIgnoresTerrainCost as entityIgnoresTerrainCostImpl,
   resolveAreaTerrainCost,
 } from './terrainCost.js';
+import { resolveTokenSight } from './tokenSight.js';
+import {
+  DAMAGE_CHAT_TONE,
+  joinChatSummary,
+  mapDeferredResults,
+  toGuardedResult,
+} from './triggerChat.js';
 import { listChoiceCandidates } from './triggerChoice.js';
 import {
   appendEffectsSummaryNotes,
@@ -300,6 +344,38 @@ import {
   resolveTurnSummaryLabel,
   settleEffectsByWorldTime,
 } from './turnEffects.js';
+
+/** Возможности ядра вместе с правилами мира, от имени которого оно зовёт */
+type WorldTriggerContext = SystemTriggerContext & WorldRules;
+
+/** То же — для события правил от клиента */
+type WorldClientEventContext = SystemClientEventContext & WorldRules;
+
+/**
+ * Контекст, из которого не дотянуться до других: соседей и чужих сущностей
+ * нет, фишки и области на карте стоят. С ним сервер выполняет события, которые
+ * идут на паузе, — что бы ни прислал клиент, чужим оно ничего не сделает.
+ *
+ * @param context - возможности ядра
+ * @param subjectId - носитель: только он и виден
+ * @returns урезанный контекст
+ */
+function limitContextToSubject<Context extends SystemTriggerContext>(
+  context: Context,
+  subjectId: string,
+): Context {
+  return {
+    ...context,
+    getEntity: (entityId: string) =>
+      entityId === subjectId ? context.getEntity?.(entityId) : undefined,
+    getSceneSurroundings: undefined,
+    moveToken: undefined,
+    takeTokenOffScene: undefined,
+    returnTokenToScene: undefined,
+    moveArea: undefined,
+    setTokenMovementMode: undefined,
+  };
+}
 
 /** Подпись момента в сводке сработавших зон */
 const AREA_SUMMARY_LABEL = 'область';
@@ -396,6 +472,11 @@ const DAMAGE_DEALT_SUMMARY_LABEL = 'когда нанёс урон';
 /**
  * Состояния, снятые снимком: те, чьих эффектов в новом списке не стало.
  *
+ * Повторное наложение снятием не считается: `mergeAppliedEffects` заменяет
+ * прежний эффект новым с другим id, но носитель состояния не терял. Иначе
+ * второй выстрел дроу по отравленной цели тут же снимал бы с неё сон,
+ * который держится, «пока цель отравлена».
+ *
  * @param before - эффекты до снимка
  * @param after - эффекты после
  * @returns ключи снятых состояний без повторов
@@ -406,10 +487,16 @@ function listLostConditions(
 ): string[] {
   const kept = new Set(after.map((effect) => effect.id));
 
+  const activeKeys = new Set(
+    after.filter((effect) => !effect.disabled).map(effectIdentityKey),
+  );
+
   return [
     ...new Set(
       before.flatMap((effect) =>
-        !kept.has(effect.id) && effect.conditionKey
+        !kept.has(effect.id)
+        && !activeKeys.has(effectIdentityKey(effect))
+        && effect.conditionKey
           ? [effect.conditionKey]
           : [],
       ),
@@ -418,25 +505,29 @@ function listLostConditions(
 }
 
 /**
- * Кубики эффектов сущности полем исхода для ядра: без бросков поля нет.
+ * Кубики эффектов сущности полем исхода для ядра (без бросков поля нет) и
+ * пометка урона: по ней серверная часть окрашивает сообщение.
  *
  * @param entityName - имя сущности
  * @param damageOutcomes - исходы урона
  * @param healingOutcomes - исходы лечения
- * @returns поле бросков для исхода
+ * @returns поля бросков и окраски для исхода
  */
 function effectRollsField(
   entityName: string,
   damageOutcomes: readonly TurnDamageOutcome[],
   healingOutcomes: readonly TurnHealingOutcome[],
-): Pick<SystemDeferredTriggerResult, 'chatRolls'> {
+): Pick<DndTriggerResult, 'chatRolls' | 'chatTone'> {
   const chatRolls = buildEffectDiceRolls(
     entityName,
     damageOutcomes,
     healingOutcomes,
   );
 
-  return chatRolls.length > 0 ? { chatRolls } : {};
+  return {
+    ...(chatRolls.length > 0 ? { chatRolls } : {}),
+    ...(damageOutcomes.length > 0 ? { chatTone: DAMAGE_CHAT_TONE } : {}),
+  };
 }
 
 /** Отказ в записи боевого снимка: ядро ничего не фиксирует */
@@ -502,7 +593,7 @@ function toSystemDeferredTriggers(
     entity: DnDSceneEntity,
     outcome: DeferredEffectOutcome,
   ) => string | null,
-  damageEventsContext?: SystemTriggerContext,
+  damageEventsContext?: WorldTriggerContext,
 ): SystemDeferredTrigger[] | undefined {
   if (triggers.length === 0) {
     return undefined;
@@ -513,7 +604,7 @@ function toSystemDeferredTriggers(
     blocksMovement: trigger.blocksMovement,
     resolution: trigger.resolution.then((apply) =>
       apply
-        ? (entity: SceneEntity): SystemDeferredTriggerResult => {
+        ? (entity: SceneEntity): DndTriggerResult => {
             // Ядро отдаёт живую сущность нейтральной формы: без данных системы
             // применять правила D&D не к чему
             if (!isDndSceneEntity(entity)) {
@@ -523,7 +614,7 @@ function toSystemDeferredTriggers(
             const hpBefore = resolveEntityCurrentHp(entity);
             const outcome = apply(entity);
 
-            const applied: SystemDeferredTriggerResult = {
+            const applied: DndTriggerResult = {
               changed: outcome.changed,
               chatSummary: formatSummary(entity, outcome),
               ...effectRollsField(
@@ -545,7 +636,11 @@ function toSystemDeferredTriggers(
                   damageEventsContext,
                   applied,
                 )
-              : applied;
+              : withDeathSaves(
+                  entity,
+                  toDamageHits(outcome.damageOutcomes),
+                  applied,
+                );
           }
         : null,
     ),
@@ -554,20 +649,24 @@ function toSystemDeferredTriggers(
 
 /**
  * Складывает два исхода одной сущности: изменения, сводки, ожидания и другие
- * сущности.
+ * сущности. Строка «только ведущему» идёт своим полем и с общей сводкой не
+ * смешивается.
  *
  * @param base - основной исход
  * @param extra - добавочный исход
  * @returns общий исход
  */
 function mergeTriggerResults(
-  base: SystemDeferredTriggerResult,
-  extra: SystemDeferredTriggerResult,
-): SystemDeferredTriggerResult {
-  const chatSummary =
-    [base.chatSummary, extra.chatSummary]
-      .filter((summary) => summary !== null)
-      .join('\n') || null;
+  base: DndTriggerResult,
+  extra: DndTriggerResult,
+): DndTriggerResult {
+  const chatSummary = joinChatSummary([base.chatSummary, extra.chatSummary]);
+  const chatTone = base.chatTone ?? extra.chatTone;
+
+  const guardedSummary = joinChatSummary([
+    base.guardedSummary,
+    extra.guardedSummary,
+  ]);
 
   const deferred = [...(base.deferred ?? []), ...(extra.deferred ?? [])];
   const related = [...(base.related ?? []), ...(extra.related ?? [])];
@@ -576,6 +675,12 @@ function mergeTriggerResults(
   return {
     changed: base.changed || extra.changed,
     chatSummary,
+    ...(chatTone ? { chatTone } : {}),
+    ...(guardedSummary ? { guardedSummary } : {}),
+    // Закрытую строку нельзя открыть, приписав к ней обычную
+    ...(base.isSummarySecret || extra.isSummarySecret
+      ? { isSummarySecret: true }
+      : {}),
     ...(chatRolls.length > 0 ? { chatRolls } : {}),
     ...(deferred.length > 0 ? { deferred } : {}),
     ...(related.length > 0 ? { related } : {}),
@@ -596,9 +701,9 @@ function mergeTriggerResults(
  * @param result - исход срабатывания
  * @returns тот же исход; со строкой в чат, если фишка вернулась поверх другой
  */
-function withScenePresence<Result extends SystemDeferredTriggerResult>(
+function withScenePresence<Result extends DndTriggerResult>(
   entity: SceneEntity,
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
   result: Result,
 ): Result {
   if (!isDndSceneEntity(entity)) {
@@ -617,7 +722,7 @@ function withScenePresence<Result extends SystemDeferredTriggerResult>(
 
   return {
     ...result,
-    chatSummary: result.chatSummary ? `${result.chatSummary}\n${note}` : note,
+    chatSummary: joinChatSummary([result.chatSummary, note]),
   };
 }
 
@@ -631,9 +736,9 @@ function withScenePresence<Result extends SystemDeferredTriggerResult>(
  * @param result - исход срабатывания
  * @returns тот же исход; после сверки — со строкой в чат, если фишка вернулась
  */
-function withChangedScenePresence<Result extends SystemDeferredTriggerResult>(
+function withChangedScenePresence<Result extends DndTriggerResult>(
   entity: SceneEntity,
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
   result: Result,
 ): Result {
   return result.changed ? withScenePresence(entity, context, result) : result;
@@ -690,22 +795,51 @@ function hasSourceTurnWork(
 }
 
 /**
- * Итог событий урона или наложения в контракте ядра: сводка и кубики
- * субъекта, ожидания ответа и другие стороны, которым достались действия.
+ * Урон по персонажу на нуле хитов — провалы спасбросков от смерти, а урон не
+ * меньше максимума — смерть. Итог добавляется к исходу того, что урон нанесло.
+ * МУТИРУЕТ персонажа.
  *
- * @param entity - субъект
+ * @param entity - сущность с записанным уроном
+ * @param hits - урон, как он лёг на хиты
+ * @param base - исход того, что нанесло урон
+ * @param hpBefore - хиты до урона — для ударов, которые их не называют
+ * @returns общий исход
+ */
+function withDeathSaves(
+  entity: DnDSceneEntity,
+  hits: readonly DeathSaveDamage[],
+  base: DndTriggerResult,
+  hpBefore = 0,
+): DndTriggerResult {
+  const deathSave = settleDeathSaveDamage(entity, hpBefore, hits);
+
+  return deathSave
+    ? mergeTriggerResults(base, {
+        changed: true,
+        chatSummary: formatDeathSaveSummary(
+          resolvePublicEntityName(entity),
+          deathSave,
+          'damage',
+        ),
+      })
+    : base;
+}
+
+/**
+ * Другие стороны событий: кому достались действия и что с ними стало. МУТИРУЕТ
+ * их: урон по лежащему на нуле двигает спасброски от смерти.
+ *
  * @param events - итог событий
  * @param label - подпись момента в сводке
- * @returns исход для ядра
+ * @returns исходы других сторон для ядра
  */
-function toDamageEventsTriggerResult(
-  entity: DnDSceneEntity,
+function toRelatedTriggerResults(
   events: DamageEventsResult,
-  label: string = DAMAGE_EVENTS_SUMMARY_LABEL,
-): SystemDeferredTriggerResult {
-  const related: SystemRelatedTriggerResult[] = events.related.map(
-    (outcome) => ({
-      entity: outcome.entity,
+  label: string,
+): DndRelatedTriggerResult[] {
+  return events.related.map((outcome) => ({
+    entity: outcome.entity,
+    ...withDeathSaves(outcome.entity, toDamageHits(outcome.damageOutcomes), {
       changed: outcome.changed,
       chatSummary: appendEffectsSummaryNotes(
         formatEffectsSummary(
@@ -726,9 +860,27 @@ function toDamageEventsTriggerResult(
         outcome.healingOutcomes,
       ),
     }),
-  );
+  }));
+}
 
-  return {
+/**
+ * Итог событий урона или наложения в контракте ядра: сводка и кубики
+ * субъекта, ожидания ответа и другие стороны, которым достались действия.
+ * МУТИРУЕТ стороны: урон по лежащему на нуле двигает спасброски от смерти.
+ *
+ * @param entity - субъект
+ * @param events - итог событий
+ * @param label - подпись момента в сводке
+ * @returns исход для ядра
+ */
+function toDamageEventsTriggerResult(
+  entity: DnDSceneEntity,
+  events: DamageEventsResult,
+  label: string = DAMAGE_EVENTS_SUMMARY_LABEL,
+): DndTriggerResult {
+  const related = toRelatedTriggerResults(events, label);
+
+  return withDeathSaves(entity, toDamageHits(events.damageOutcomes), {
     changed: events.changed,
     chatSummary: appendEffectsSummaryNotes(
       formatEffectsSummary(
@@ -753,7 +905,7 @@ function toDamageEventsTriggerResult(
       formatEntryDeferredSummary(label),
     ),
     ...(related.length > 0 ? { related } : {}),
-  };
+  });
 }
 
 /**
@@ -774,24 +926,13 @@ function withDamageEvents(
   entity: DnDSceneEntity,
   hpBefore: number,
   hits: readonly DamageHit[],
-  context: SystemTriggerContext | undefined,
-  base: SystemDeferredTriggerResult,
+  context: WorldTriggerContext | undefined,
+  base: DndTriggerResult,
   newEffectIds?: ReadonlySet<string>,
   deathSaveHits: readonly DamageHit[] = hits,
-): SystemDeferredTriggerResult {
+): DndTriggerResult {
   // Урон по лежащему на нуле — провалы спасбросков от смерти
-  const deathSave = settleDeathSaveDamage(entity, hpBefore, deathSaveHits);
-
-  const withDeathSave = deathSave
-    ? mergeTriggerResults(base, {
-        changed: true,
-        chatSummary: formatDeathSaveSummary(
-          resolvePublicEntityName(entity),
-          deathSave,
-          'damage',
-        ),
-      })
-    : base;
+  const withDeathSave = withDeathSaves(entity, deathSaveHits, base, hpBefore);
 
   if (hits.length === 0) {
     return withDeathSave;
@@ -811,20 +952,21 @@ function withDamageEvents(
 
 /**
  * Сцена и перемещения ядра для срабатываний сущности: по ним считаются толчок
- * фишки и сдвиг зоны.
+ * фишки, сдвиг зоны и укрытие от чужого источника.
  *
  * @param entity - субъект
  * @param context - возможности ядра
- * @returns сцена вокруг субъекта и перемещения
+ * @returns сцена вокруг субъекта, перемещения и укрытие
  */
 function toSceneMoveOptions(
   entity: DnDSceneEntity,
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
 ): SceneMoveOptions {
   return {
     surroundings: context?.getSceneSurroundings?.(entity) ?? null,
     moveToken: context?.moveToken,
     moveArea: context?.moveArea,
+    cover: createContextSceneCover(entity, context),
   };
 }
 
@@ -837,7 +979,7 @@ function toSceneMoveOptions(
  */
 function buildTriggerEventOptions(
   entity: DnDSceneEntity,
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
 ): TriggerEventOptions {
   return {
     requestRoll: context?.requestRoll,
@@ -861,7 +1003,7 @@ function buildTriggerEventOptions(
  * @returns поиск существ в радиусе от субъекта
  */
 function toAreaLister(
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
 ): (subject: DnDSceneEntity, area: EffectTriggerArea) => DnDSceneEntity[] {
   return (subject, area) =>
     findEntitiesInArea(context?.getSceneSurroundings?.(subject), area, subject);
@@ -919,7 +1061,7 @@ function requestTurnTriggerChoice(
  */
 function toSourceProximityResolver(
   subject: DnDSceneEntity,
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
 ): ((sourceId: string, feet: number) => boolean) | undefined {
   if (!context?.getSceneSurroundings) {
     return undefined;
@@ -941,7 +1083,7 @@ function toSourceProximityResolver(
  * @returns видимость и свет либо `undefined`
  */
 function toSceneSight(
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
 ): SceneSight | undefined {
   return createSceneSight(createContextSightSource(context));
 }
@@ -954,7 +1096,7 @@ function toSceneSight(
  * @returns номер раунда либо `undefined`
  */
 function toCombatRound(
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
 ): number | undefined {
   return context?.getCombatRound?.() ?? undefined;
 }
@@ -967,7 +1109,7 @@ function toCombatRound(
  * @returns функция: сущность → её ауры
  */
 function toAmbientResolver(
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
 ): (entity: SceneEntity) => ActiveEffect[] {
   return (entity) =>
     (context?.resolveAmbientEffects?.(entity) ?? []).filter(isDnDEffect);
@@ -982,7 +1124,7 @@ function toAmbientResolver(
  * @returns функция: эффект → закончить его каст
  */
 function toCastEnder(
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
   carrierId: string,
 ): ((effect: ActiveEffect) => void) | undefined {
   const endCasts = context?.endCasts;
@@ -1006,7 +1148,7 @@ function toCastEnder(
  * @returns `true`, если она участник идущего боя
  */
 function isCombatantId(
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
   entityId: string,
 ): boolean {
   const other = context?.getEntity?.(entityId);
@@ -1025,7 +1167,7 @@ function isCombatantId(
  */
 function toTurnBoundaryPending(
   entity: DnDSceneEntity,
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
 ): TurnBoundaryPending {
   return (effect) =>
     context?.isInCombat?.(entity) === true
@@ -1071,9 +1213,9 @@ function listRemovedCastEffects(
  */
 function expireWithConcentration(
   entity: DnDSceneEntity,
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
   expire: (entity: DnDSceneEntity) => boolean,
-): SystemDeferredTriggerResult {
+): DndTriggerResult {
   const before = listConcentrationEffects(entity.activeEffects);
   const effectsBefore = entity.activeEffects ?? [];
   const changed = removeEffectsWithinMaxHp(entity, expire);
@@ -1147,8 +1289,8 @@ function toEntityTriggerResult(
   outcome: AreaEffectsSyncResult,
   hpBefore: number,
   label: string,
-  context: SystemTriggerContext | undefined,
-): SystemDeferredTriggerResult {
+  context: WorldTriggerContext | undefined,
+): DndTriggerResult {
   return withDamageEvents(
     entity,
     hpBefore,
@@ -1212,8 +1354,8 @@ function runCastEndTriggers(
   entity: DnDSceneEntity,
   removed: readonly ActiveEffect[],
   hpBefore: number,
-  context: SystemTriggerContext | undefined,
-): SystemDeferredTriggerResult {
+  context: WorldTriggerContext | undefined,
+): DndTriggerResult {
   const sources = buildTriggerSources(
     removed,
     REMOVED_CAST_EFFECT_SOURCE_KIND,
@@ -1265,8 +1407,8 @@ interface AttackRollEntityOutcome extends AreaEffectsSyncResult {
  */
 function settleAttackRollEvent(
   event: Extract<SystemClientEvent, { type: 'attackRoll' }>,
-  context: SystemClientEventContext,
-): SystemRelatedTriggerResult[] {
+  context: WorldClientEventContext,
+): DndRelatedTriggerResult[] {
   const resolve = toDndEntityResolver(context.getEntity);
   const attacker = resolve(event.attackerId);
 
@@ -1386,10 +1528,235 @@ function settleAttackRollEvent(
 }
 
 /**
- * Кнопка «При действии» с действиями другим: нажать её вправе только тот, кто
- * управляет носителем. Получатели — те, кого накрыл шаблон нажавшего (список
- * прислал клиент), либо соседи по радиусу, которых сцена знает сама; отбор
- * «союзники / враги» в обоих случаях делает сервер.
+ * Вход и выход из зон у одной сущности: эффекты «пока внутри», разовые
+ * срабатывания и сводка в чат (метка «область»).
+ *
+ * @param entity - сущность (мутируется)
+ * @param previousAreaIds - зоны, в которых она стояла
+ * @param currentAreaIds - зоны, в которых она стоит
+ * @param areas - зоны сцены
+ * @param options - возможности ядра и что проигрывать
+ * @param options.triggerOneShots - проигрывать ли разовые вход и выход
+ * @param options.alreadyEnteredAreaIds - зоны, чей вход уже сработал
+ * @returns исход для ядра
+ */
+function settleAreaPresence(
+  entity: DnDSceneEntity,
+  previousAreaIds: ReadonlySet<string>,
+  currentAreaIds: ReadonlySet<string>,
+  areas: CustomArea[],
+  options:
+    | (WorldTriggerContext & {
+        triggerOneShots?: boolean;
+        alreadyEnteredAreaIds?: ReadonlySet<string>;
+      })
+    | undefined,
+): DndTriggerResult {
+  const hpBefore = resolveEntityCurrentHp(entity);
+
+  const result = syncActorAreaEffects(
+    entity,
+    previousAreaIds,
+    currentAreaIds,
+    areas,
+    {
+      ...options,
+      resolveAmbientEffects: toAmbientResolver(options),
+      listEntitiesInArea: toAreaLister(options),
+      sight: toSceneSight(options),
+      ...toSceneMoveOptions(entity, options),
+    },
+  );
+
+  return toEntityTriggerResult(
+    entity,
+    result,
+    hpBefore,
+    AREA_SUMMARY_LABEL,
+    options,
+  );
+}
+
+/** Перенос зон одного события: ядру — сдвиги, накрытым — вход */
+interface AreaShiftRun {
+  /** Сдвиг зоны для действий события; без поля ядро зон не двигает */
+  moveArea: SystemTriggerContext['moveArea'];
+  /** Вход тех, кого накрыли сдвинутые к этому моменту зоны */
+  settleEntrants: () => DndRelatedTriggerResult[];
+}
+
+/**
+ * Прячет от игроков итог о накрытом, чью фишку им не видно. Сводку события
+ * клиента ядро пишет всем, а у обычного входа — только тем, кому видна фишка;
+ * круга видящих система не знает и судит по тому, что знает сама:
+ *
+ * - фишку скрыл ведущий — итог только ведущему;
+ * - фишка вне линии взгляда заклинателя (луч перевели в закрытую комнату) —
+ *   итог о существе ведущего только ведущему, о персонаже игрока — всем.
+ *
+ * @param result - исход входа
+ * @param coveredTokens - фишки, на которые наехала зона
+ * @param casterToken - фишка заклинателя
+ * @param context - возможности ядра
+ * @returns исход, в котором открыто только то, что можно
+ */
+function concealUnseenEntrant(
+  result: DndTriggerResult,
+  coveredTokens: readonly Token[],
+  casterToken: Token,
+  context: WorldClientEventContext,
+): DndTriggerResult {
+  if (coveredTokens.every((token) => token.hidden === true)) {
+    return toGuardedResult(result, { isSecret: true });
+  }
+
+  const isOutOfSight = coveredTokens.every(
+    (token) =>
+      token.id !== casterToken.id
+      && context.getSightBetween?.(casterToken.id, token.id)?.lineOfSight
+        === false,
+  );
+
+  return isOutOfSight ? toGuardedResult(result, { isSecret: false }) : result;
+}
+
+/**
+ * Вход тех, кого накрыли сдвинутые зоны: тем же правилом, что при движении
+ * фишки, — со спасброском у владельца и лимитом «раз в ход». Сверка ядра идёт
+ * позже и видит уже наложенное: второй копии «пока внутри» не будет.
+ *
+ * Заклинатель берётся из мира заново: пока он отвечал на вопрос срабатывания,
+ * ядро могло заменить его объект новым, и урон в прежний объект затёр бы
+ * правки листа.
+ *
+ * @param casterId - заклинатель: от него берётся сцена
+ * @param shifts - сдвиги зон
+ * @param context - возможности ядра
+ * @returns исходы накрытых
+ */
+function settleShiftEntrants(
+  casterId: string,
+  shifts: AreaShifts,
+  context: WorldClientEventContext,
+): DndRelatedTriggerResult[] {
+  const caster = toDndEntityResolver(context.getEntity)(casterId);
+
+  const surroundings =
+    caster
+    && context.getSceneSurroundings?.(caster, { includeOtherFloors: true });
+
+  if (!caster || !surroundings) {
+    return [];
+  }
+
+  const { areas, entrants } = listAreaShiftEntrants(
+    surroundings,
+    caster,
+    shifts,
+  );
+
+  return entrants.map(
+    ({ entity, previousAreaIds, currentAreaIds, coveredTokens }) => ({
+      entity,
+      ...concealUnseenEntrant(
+        settleAreaPresence(
+          entity,
+          previousAreaIds,
+          currentAreaIds,
+          areas,
+          context,
+        ),
+        coveredTokens,
+        surroundings.token,
+        context,
+      ),
+    }),
+  );
+}
+
+/**
+ * Готовит перенос зоны в выбранную точку. Сдвигает зону ядро, но наезд на
+ * стоящего входом оно не считает — сверяет только эффекты «пока внутри».
+ * Поэтому сдвиги запоминаются, и вход накрытых проигрывает система
+ * ({@link settleShiftEntrants}).
+ *
+ * Зона за событие сдвигается один раз, сколько бы получателей ни было у
+ * срабатывания: сцена правил показывает её ещё на старом месте.
+ *
+ * @param casterId - носитель эффекта: от него берётся сцена
+ * @param context - возможности ядра
+ * @returns сдвиг для действий события и вход накрытых
+ */
+function createAreaShiftRun(
+  casterId: string,
+  context: WorldClientEventContext,
+): AreaShiftRun {
+  const hostMoveArea = context.moveArea;
+  const movedAreaIds = new Set<string>();
+  const pendingShifts = new Map<string, AreaShiftOffset>();
+
+  return {
+    moveArea:
+      hostMoveArea
+      && ((areaId, offset) => {
+        if (movedAreaIds.has(areaId)) {
+          return;
+        }
+
+        movedAreaIds.add(areaId);
+        pendingShifts.set(areaId, offset);
+        hostMoveArea(areaId, offset);
+      }),
+    settleEntrants: () => {
+      if (pendingShifts.size === 0) {
+        return [];
+      }
+
+      const shifts = new Map(pendingShifts);
+
+      pendingShifts.clear();
+
+      return settleShiftEntrants(casterId, shifts, context);
+    },
+  };
+}
+
+/**
+ * Добавляет к исходу события вход тех, кого накрыла перенесённая зона, — и
+ * сразу, и после ответа владельца, если срабатывание ждало согласия.
+ *
+ * @param result - исход события
+ * @param areaShift - перенос зон события
+ * @returns исход со входом накрытых среди других сторон
+ */
+function withAreaEntrants(
+  result: DndTriggerResult,
+  areaShift: AreaShiftRun,
+): DndTriggerResult {
+  const entrants = areaShift.settleEntrants();
+
+  return {
+    ...result,
+    ...(entrants.length > 0
+      ? { related: [...(result.related ?? []), ...entrants] }
+      : {}),
+    ...(result.deferred
+      ? {
+          deferred: mapDeferredResults(result.deferred, (answered) =>
+            withAreaEntrants(answered, areaShift),
+          ),
+        }
+      : {}),
+  };
+}
+
+/**
+ * Кнопка «При действии», которой нужна сцена: действия другим и перенос зоны в
+ * выбранную точку. Нажать её вправе только тот, кто управляет носителем.
+ * Получатели — те, кого накрыл шаблон нажавшего (список прислал клиент), либо
+ * соседи по радиусу, которых сцена знает сама; отбор «союзники / враги» в обоих
+ * случаях делает сервер. Точку тоже присылает клиент, а предел расстояния от
+ * зоны до неё считает сервер.
  *
  * @param event - событие кнопки
  * @param context - возможности ядра и права отправителя
@@ -1397,15 +1764,25 @@ function settleAttackRollEvent(
  */
 function settleEffectActionEvent(
   event: Extract<SystemClientEvent, { type: 'effectAction' }>,
-  context: SystemClientEventContext,
-): SystemRelatedTriggerResult[] {
+  context: WorldClientEventContext,
+): DndRelatedTriggerResult[] {
   const subject = toDndEntityResolver(context.getEntity)(event.entityId);
 
   if (!subject || !context.canControl(subject)) {
     return [];
   }
 
-  const options = buildTriggerEventOptions(subject, context);
+  const areaShift = event.areaPoint
+    ? createAreaShiftRun(subject.id, context)
+    : undefined;
+
+  const options: TriggerEventOptions = {
+    ...buildTriggerEventOptions(subject, context),
+    ...(areaShift
+      ? { moveArea: areaShift.moveArea, areaPoint: event.areaPoint }
+      : {}),
+  };
+
   const covered = event.targetIds ? new Set(event.targetIds) : undefined;
   const hpBefore = resolveEntityCurrentHp(subject);
 
@@ -1435,13 +1812,222 @@ function settleEffectActionEvent(
     context,
   );
 
-  const { related } = toDamageEventsTriggerResult(
-    subject,
-    events,
+  return [
+    {
+      entity: subject,
+      ...(areaShift ? withAreaEntrants(own, areaShift) : own),
+    },
+    ...toRelatedTriggerResults(events, SELF_TRIGGER_SUMMARY_LABEL),
+  ];
+}
+
+/**
+ * Выполняет на сервере срабатывания самой сущности: «При действии», «при
+ * включении», «после отдыха». Просить их вправе только тот, кто сущностью
+ * управляет; сводка — та же, что у срабатываний без костей на клиенте.
+ *
+ * @param entityId - чьи срабатывания
+ * @param context - возможности ядра и права отправителя
+ * @param label - подпись момента в сводке
+ * @param settle - сами срабатывания: меняют сущность и пополняют сводку
+ * @returns исход по сущности; права нет — пусто
+ */
+function settleSelfTriggerEvent(
+  entityId: string,
+  context: WorldClientEventContext,
+  label: string,
+  settle: (subject: DnDSceneEntity, options: SelfTriggerOptions) => void,
+): DndRelatedTriggerResult[] {
+  const subject = toDndEntityResolver(context.getEntity)(entityId);
+
+  if (!subject || !context.canControl(subject)) {
+    return [];
+  }
+
+  const hpBefore = resolveEntityCurrentHp(subject);
+  const stateBefore = JSON.stringify(subject);
+  const report: SelfTriggerReport = { notes: [], results: [] };
+
+  settle(subject, {
+    report,
+    combatRound: toCombatRound(context),
+    sight: toSceneSight(context),
+    inCombat: context.isInCombat?.(subject),
+    // Трату хода клиент записал до события, запрет — проверил до неё
+    costRecorded: true,
+  });
+
+  const outcome: AreaEffectsSyncResult = {
+    changed: JSON.stringify(subject) !== stateBefore,
+    damageOutcomes: report.results.flatMap((result) =>
+      result.damageOutcome ? [result.damageOutcome] : [],
+    ),
+    healingOutcomes: report.results.flatMap((result) =>
+      result.healingOutcome ? [result.healingOutcome] : [],
+    ),
+    saveOutcomes: report.results.flatMap((result) =>
+      result.saveOutcome ? [result.saveOutcome] : [],
+    ),
+    deferred: [],
+    notes: report.notes,
+  };
+
+  return [
+    {
+      entity: subject,
+      ...toEntityTriggerResult(subject, outcome, hpBefore, label, context),
+    },
+  ];
+}
+
+/**
+ * Эффект включили на клиенте, а кости его срабатываний «при включении»
+ * бросает сервер — один раз на включение ({@link claimEffectActivation}).
+ *
+ * @param event - событие включения
+ * @param context - возможности ядра и права отправителя
+ * @returns исход по носителю
+ */
+function settleEffectActivatedEvent(
+  event: Extract<SystemClientEvent, { type: 'effectActivated' }>,
+  context: WorldClientEventContext,
+): DndRelatedTriggerResult[] {
+  const { entityId, effectId, itemId } = event;
+
+  return settleSelfTriggerEvent(
+    entityId,
+    context,
     SELF_TRIGGER_SUMMARY_LABEL,
+    (subject, options) => {
+      if (itemId !== undefined) {
+        const item = subject.equipment?.find((entry) => entry.id === itemId);
+
+        const itemEffect = (item?.activeEffects ?? [])
+          .filter(isDnDEffect)
+          .find((effect) => effect.id === effectId);
+
+        if (claimEffectActivation(itemEffect)) {
+          settleItemEffectActivation(subject, itemId, effectId, options);
+        }
+
+        return;
+      }
+
+      const ownEffect = subject.activeEffects?.find(
+        (effect) => effect.id === effectId,
+      );
+
+      if (claimEffectActivation(ownEffect)) {
+        settleEffectActivation(subject, effectId, options);
+      }
+    },
+  );
+}
+
+/**
+ * Отдых записан — сервер бросает кости срабатываний «после отдыха».
+ *
+ * @param event - событие отдыха с ответами владельца
+ * @param context - возможности ядра и права отправителя
+ * @returns исход по отдохнувшему
+ */
+function settleRestEvent(
+  event: Extract<SystemClientEvent, { type: 'rest' }>,
+  context: WorldClientEventContext,
+): DndRelatedTriggerResult[] {
+  const triggerAnswers: SelfTriggerAnswers = new Map(
+    event.answers.map(({ key, pickIds, variantId, missed }) => [
+      key,
+      {
+        pickIds: new Set(pickIds),
+        ...(variantId === undefined ? {} : { variantId }),
+        ...(missed ? { missed } : {}),
+      },
+    ]),
   );
 
-  return [{ entity: subject, ...own }, ...(related ?? [])];
+  return settleSelfTriggerEvent(
+    event.entityId,
+    context,
+    REST_TRIGGER_SUMMARY_LABEL,
+    (subject, { report, sight, inCombat }) => {
+      settleRestTriggersInPlace(subject, event.restType, {
+        triggerAnswers,
+        triggerReport: report,
+        sight,
+        inCombat,
+      });
+    },
+  );
+}
+
+/**
+ * Носитель наложил заклинание: сервер выполняет его срабатывания каста с
+ * шансом и костями. Остальные клиент выполнил сразу.
+ *
+ * @param event - событие каста
+ * @param context - возможности ядра и права отправителя
+ * @returns исход по заклинателю
+ */
+function settleSpellCastEvent(
+  event: Extract<SystemClientEvent, { type: 'spellCast' }>,
+  context: WorldClientEventContext,
+): DndRelatedTriggerResult[] {
+  const caster = toDndEntityResolver(context.getEntity)(event.casterId);
+
+  if (!caster || !context.canControl(caster)) {
+    return [];
+  }
+
+  const { changed } = runSpellCastTriggers(
+    caster,
+    {
+      spell: { verbal: event.verbal },
+      inCombat: context.isInCombat?.(caster) ?? false,
+      activeTurnActorId: context.getActiveTurnActorId?.() ?? null,
+      combatRound: toCombatRound(context),
+    },
+    'server',
+  );
+
+  return [{ entity: caster, changed, chatSummary: null }];
+}
+
+/**
+ * Событие срабатываний носителя: чем его исполняет сервер.
+ *
+ * @param event - событие кнопки, включения, отдыха или каста
+ * @param context - возможности ядра и права отправителя
+ * @returns исход по каждой задетой сущности
+ */
+function settleOwnTriggersEvent(
+  event: Exclude<SystemClientEvent, { type: 'attackRoll' | 'endCasts' }>,
+  context: WorldClientEventContext,
+): DndRelatedTriggerResult[] {
+  switch (event.type) {
+    case 'effectActivated':
+      return settleEffectActivatedEvent(event, context);
+    case 'rest':
+      return settleRestEvent(event, context);
+    case 'spellCast':
+      return settleSpellCastEvent(event, context);
+    default:
+      return event.own
+        ? settleSelfTriggerEvent(
+            event.entityId,
+            context,
+            SELF_TRIGGER_SUMMARY_LABEL,
+            (subject, options) => {
+              settleEffectSelfActions(subject, event.effectId, {
+                ...options,
+                ...(event.payPickIds
+                  ? { payPickIds: new Set(event.payPickIds) }
+                  : {}),
+              });
+            },
+          )
+        : settleEffectActionEvent(event, context);
+  }
 }
 
 /** Подпись снятых эффектов закончившегося каста в чате */
@@ -1456,7 +2042,7 @@ const CAST_ENDED_SUMMARY_PREFIX = 'Каст закончился — сняты:
  * @returns функция: id наложившего → участвует ли он в бою
  */
 function toSourceInCombatResolver(
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
 ): (sourceId: string) => boolean {
   return (sourceId) => {
     const source = context?.getEntity?.(sourceId);
@@ -1480,10 +2066,10 @@ function toSourceInCombatResolver(
 function settleTurnEffects(
   entity: SceneEntity,
   timing: EffectSaveTiming,
-  context: SystemTriggerContext | undefined,
+  context: WorldTriggerContext | undefined,
   pendingKeys: Set<string>,
   sourceTurnActorId?: string,
-): SystemDeferredTriggerResult {
+): DndTriggerResult {
   if (!isDndSceneEntity(entity)) {
     return { changed: false, chatSummary: null };
   }
@@ -1829,21 +2415,25 @@ function isFeatSummarySource(
  * дальнобойных»), а чужой вид атаки такой бонус молча включил бы.
  *
  * @param value - контекст атаки из контракта ядра
- * @returns контекст атаки либо `undefined`, если вида атаки в нём нет
+ * @returns контекст атаки с укрытием цели либо `undefined`, если вида атаки в
+ *   нём нет
  */
-function parseAttackContext(value: unknown): IncomingAttackContext | undefined {
+function parseAttackContext(value: unknown): CoveredAttackContext | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
 
-  const { attackType } = value;
+  const { attackType, cover } = value;
 
   if (
     attackType === 'melee'
     || attackType === 'ranged'
     || attackType === 'spell'
   ) {
-    return { attackType };
+    return {
+      attackType,
+      ...(isGrantedCover(cover) ? { cover } : {}),
+    };
   }
 
   return undefined;
@@ -1896,9 +2486,9 @@ interface SnapshotEventsInput {
  */
 function settleSnapshotEvents(
   entity: DnDSceneEntity,
-  damageResult: SystemDeferredTriggerResult,
+  damageResult: DndTriggerResult,
   input: SnapshotEventsInput,
-): SystemDeferredTriggerResult {
+): DndTriggerResult {
   const { hpBefore, hits, newEffectIds, effectsBefore, options } = input;
   const hpAfter = resolveEntityCurrentHp(entity);
 
@@ -1962,7 +2552,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.2.2';
+  readonly version = '1.2.41';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -1976,6 +2566,12 @@ export class Dnd5eVttSystem implements VttSystem {
   readonly templatesBlockedBySight = true;
 
   /**
+   * Касты, которые сейчас кончаются тихо: на паузе их конец снимает эффекты, но
+   * срабатываний «когда заклинание заканчивается» у чужих не будит.
+   */
+  private readonly quietlyEndedCastIds = new Set<string>();
+
+  /**
    * Выполняет валидацию данных актера по правилам системы D&D 5e.
    *
    * Строение списка эффектов разбирает схема, и её отказ отвергает сохранение
@@ -1984,10 +2580,15 @@ export class Dnd5eVttSystem implements VttSystem {
    * Движок такую строку просто не применяет, а здесь она попадает в лог мира —
    * иначе о ней не узнать ниоткуда.
    *
+   * Хиты не числом запись отклоняют: прежние остаются. Старые листы с такими
+   * хитами чинит нормализация при загрузке мира.
+   *
    * @param actor Объект актера для валидации
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   validateActor(actor: BaseActor): void {
+    assertHitPointNumbers(actor);
+
     if (!Array.isArray(actor.activeEffects)) {
       return;
     }
@@ -2117,6 +2718,18 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
+   * Как ведётся линия взгляда в ответах «кто кого видит»: по правилам D&D 2024
+   * — из угла места смотрящего к любой части места цели. Настройка мира
+   * выключена — система правило не назначает, и ядро считает по-своему.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getSightLineRule(
+    context: SightLineRuleContext,
+  ): SystemSightLineRule | undefined {
+    return pickSightLineRule(context);
+  }
+
+  /**
    * Порядок ходов боя D&D 5e (VTTG 0.9.922+): по значению инициативы, от
    * большего к меньшему. Ядро по этому ответу просит у участников бросок,
    * показывает значения и даёт мастеру шаг назад по очереди.
@@ -2214,6 +2827,35 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
+   * Считает ли этот мир укрытие сам. Клиент открыт в одном мире и берёт
+   * настройку из стора; серверная часть отвечает за свой мир
+   * (`src/server/dnd5eSystem.ts`).
+   *
+   * @returns `true`, если настройка включена
+   */
+  // eslint-disable-next-line class-methods-use-this -- переопределяется серверной частью, где ответ зависит от экземпляра
+  protected isWorldAutoCoverEnabled(): boolean {
+    return isAutoCoverEnabled();
+  }
+
+  /**
+   * Дополняет возможности ядра правилами этого мира. Код системы на сервере
+   * один на все миры, а экземпляр у каждого свой — поэтому настройку несёт
+   * контекст, а не общая переменная.
+   *
+   * @param context - возможности ядра
+   * @returns они же с правилами мира
+   */
+  private withWorldRules<Context extends SystemTriggerContext>(
+    context: Context,
+  ): Context & WorldRules {
+    return {
+      ...context,
+      isAutoCoverEnabled: () => this.isWorldAutoCoverEnabled(),
+    };
+  }
+
+  /**
    * Прогоняет периодические эффекты сущности на границе хода (DoT-урон +
    * повторные спасброски D&D 5e) и возвращает флаг изменения и сводку для чата.
    *
@@ -2225,8 +2867,10 @@ export class Dnd5eVttSystem implements VttSystem {
   runTurnEffects(
     entity: SceneEntity,
     timing: 'startOfTurn' | 'endOfTurn',
-    context?: SystemTriggerContext,
-  ): SystemDeferredTriggerResult {
+    hostContext?: SystemTriggerContext,
+  ): DndTriggerResult {
+    const context = hostContext && this.withWorldRules(hostContext);
+
     const effects = settleTurnEffects(
       entity,
       timing,
@@ -2261,14 +2905,16 @@ export class Dnd5eVttSystem implements VttSystem {
     entity: SceneEntity,
     turnActorId: string,
     timing: 'startOfTurn' | 'endOfTurn',
-    context?: SystemTriggerContext,
-  ): SystemDeferredTriggerResult {
+    hostContext?: SystemTriggerContext,
+  ): DndTriggerResult {
     // Ядро зовёт хук у каждой сущности мира дважды за смену хода: без этой
     // проверки каждая спрашивала бы ядро об аурах и окружении фишки, и смена
     // хода в большом мире на слабом сервере шла секундами
-    if (!hasSourceTurnWork(entity, turnActorId, timing, context)) {
+    if (!hasSourceTurnWork(entity, turnActorId, timing, hostContext)) {
       return { changed: false, chatSummary: null };
     }
+
+    const context = hostContext && this.withWorldRules(hostContext);
 
     return withScenePresence(
       entity,
@@ -2295,8 +2941,10 @@ export class Dnd5eVttSystem implements VttSystem {
     turnActorId: string,
     timing: 'start' | 'end',
     participantIds: ReadonlySet<string>,
-    context?: SystemTriggerContext,
-  ): SystemDeferredTriggerResult {
+    hostContext?: SystemTriggerContext,
+  ): DndTriggerResult {
+    const context = hostContext && this.withWorldRules(hostContext);
+
     if (!isDndSceneEntity(entity)) {
       return { changed: false, chatSummary: null };
     }
@@ -2339,8 +2987,10 @@ export class Dnd5eVttSystem implements VttSystem {
    */
   decrementEffectDurations(
     entity: SceneEntity,
-    context?: SystemTriggerContext,
-  ): SystemDeferredTriggerResult {
+    hostContext?: SystemTriggerContext,
+  ): DndTriggerResult {
+    const context = hostContext && this.withWorldRules(hostContext);
+
     if (!isDndSceneEntity(entity)) {
       return { changed: false, chatSummary: null };
     }
@@ -2379,12 +3029,13 @@ export class Dnd5eVttSystem implements VttSystem {
    * Ядро зовёт метод раз в секунду у каждой сущности, пока часы идут, —
    * без работы он выходит сразу, не трогая ни концентрацию, ни сцену.
    */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   expireTimedEffects(
     entity: SceneEntity,
     worldTime: number,
-    context?: SystemTriggerContext,
-  ): SystemDeferredTriggerResult {
+    hostContext?: SystemTriggerContext,
+  ): DndTriggerResult {
+    const context = hostContext && this.withWorldRules(hostContext);
+
     if (!isDndSceneEntity(entity)) {
       return { changed: false, chatSummary: null };
     }
@@ -2408,15 +3059,27 @@ export class Dnd5eVttSystem implements VttSystem {
 
   /**
    * Снимает с сущности эффекты закончившихся кастов заклинателя: наложенные им
-   * и с `castId` из списка. Эффекты других заклинателей не трогаются.
+   * и с `castId` из списка. Эффекты других заклинателей не трогаются. Каст,
+   * который кончился на паузе, срабатывания конца будит только у самого
+   * заклинателя, и дальше него они не идут.
    */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   removeCastEffects(
     entity: SceneEntity,
     casterId: string,
     castIds: ReadonlySet<string>,
-    context?: SystemTriggerContext,
-  ): SystemDeferredTriggerResult {
+    hostContext?: SystemTriggerContext,
+  ): DndTriggerResult {
+    const worldContext = hostContext && this.withWorldRules(hostContext);
+
+    const endsQuietly = [...castIds].some((castId) =>
+      this.quietlyEndedCastIds.has(castId),
+    );
+
+    const context =
+      endsQuietly && worldContext
+        ? limitContextToSubject(worldContext, entity.id)
+        : worldContext;
+
     if (!isDndSceneEntity(entity)) {
       return { changed: false, chatSummary: null };
     }
@@ -2439,10 +3102,14 @@ export class Dnd5eVttSystem implements VttSystem {
     // свой урон от них
     const hpBefore = resolveEntityCurrentHp(entity);
 
-    const removal: SystemDeferredTriggerResult = {
+    const removal: DndTriggerResult = {
       changed: true,
-      chatSummary: `${entity.name}: ${CAST_ENDED_SUMMARY_PREFIX}${removed.map((effect) => effect.name).join(', ')}`,
+      chatSummary: `${resolvePublicEntityName(entity)}: ${CAST_ENDED_SUMMARY_PREFIX}${removed.map((effect) => effect.name).join(', ')}`,
     };
+
+    if (endsQuietly && entity.id !== casterId) {
+      return withScenePresence(entity, context, removal);
+    }
 
     return withScenePresence(
       entity,
@@ -2459,11 +3126,12 @@ export class Dnd5eVttSystem implements VttSystem {
    * руками или стёрли. Других хуков с возможностями ядра правка листа не будит,
    * а фишка должна уйти или вернуться сразу. Сама сущность здесь не меняется.
    */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   settleEntityChange(
     entity: SceneEntity,
-    context?: SystemTriggerContext,
-  ): SystemDeferredTriggerResult {
+    hostContext?: SystemTriggerContext,
+  ): DndTriggerResult {
+    const context = hostContext && this.withWorldRules(hostContext);
+
     return withScenePresence(entity, context, {
       changed: false,
       chatSummary: null,
@@ -2475,7 +3143,7 @@ export class Dnd5eVttSystem implements VttSystem {
    * эффекты «убран со сцены». Иначе они остались бы, и фишка ушла бы снова.
    */
   // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
-  releaseOffSceneToken(entity: SceneEntity): SystemDeferredTriggerResult {
+  releaseOffSceneToken(entity: SceneEntity): DndTriggerResult {
     const note = isDndSceneEntity(entity)
       ? releaseOffSceneEffects(entity)
       : null;
@@ -2485,14 +3153,16 @@ export class Dnd5eVttSystem implements VttSystem {
 
   /**
    * Событие правил от клиента: «прервать концентрацию» — закончить каст может
-   * только тот, кто управляет заклинателем; бросок атаки и кнопка «При
-   * действии» — срабатывания, которые выполняет сервер.
+   * только тот, кто управляет заклинателем; бросок атаки, каст, кнопка «При
+   * действии», включение эффекта и отдых — срабатывания, которые выполняет
+   * сервер.
    */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   handleClientEvent(
     payload: unknown,
-    context: SystemClientEventContext,
-  ): SystemRelatedTriggerResult[] {
+    hostContext: SystemClientEventContext,
+  ): DndRelatedTriggerResult[] {
+    const context = this.withWorldRules(hostContext);
+
     const event = parseSystemClientEvent(payload);
 
     if (!event) {
@@ -2505,19 +3175,66 @@ export class Dnd5eVttSystem implements VttSystem {
       );
     }
 
-    if (event.type === 'effectAction') {
-      return settleEffectActionEvent(event, context).map((outcome) =>
-        withScenePresence(outcome.entity, context, outcome),
-      );
+    if (event.type === 'endCasts') {
+      const caster = context.getEntity(event.casterId);
+
+      if (caster && context.canControl(caster)) {
+        if (event.onRest) {
+          this.endCastsQuietly(context, event.casterId, event.castIds);
+        } else {
+          context.endCasts?.(event.casterId, event.castIds);
+        }
+      }
+
+      return [];
     }
 
-    const caster = context.getEntity(event.casterId);
+    // Событие для паузы исполняется так, что до других ему не дотянуться
+    const ownContext =
+      'selfOnly' in event && event.selfOnly
+        ? {
+            ...limitContextToSubject(context, event.entityId),
+            endCasts: (casterId: string, castIds: readonly string[]) => {
+              this.endCastsQuietly(context, casterId, castIds);
+            },
+          }
+        : context;
 
-    if (caster && context.canControl(caster)) {
-      context.endCasts?.(event.casterId, event.castIds);
-    }
+    return settleOwnTriggersEvent(event, ownContext).map((outcome) =>
+      withScenePresence(outcome.entity, ownContext, outcome),
+    );
+  }
 
-    return [];
+  /**
+   * Принять ли событие правил от игрока, пока игра на паузе: отдых и включение
+   * эффекта, которые остаются на самом носителе. Зовётся и на сервере, и на
+   * клиенте (`canSendSystemEvent`).
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  isClientEventAllowedOnPause(payload: unknown): boolean {
+    return isSystemClientEventAllowedOnPause(payload);
+  }
+
+  /**
+   * Заканчивает касты, не давая их концу ранить других
+   * ({@link removeCastEffects}). Ядро снимает касты следующей микрозадачей —
+   * отметка живёт ровно до неё.
+   *
+   * @param context - возможности ядра
+   * @param casterId - заклинатель
+   * @param castIds - касты
+   */
+  private endCastsQuietly(
+    context: SystemTriggerContext,
+    casterId: string,
+    castIds: readonly string[],
+  ): void {
+    castIds.forEach((castId) => this.quietlyEndedCastIds.add(castId));
+    context.endCasts?.(casterId, castIds);
+
+    queueMicrotask(() => {
+      castIds.forEach((castId) => this.quietlyEndedCastIds.delete(castId));
+    });
   }
 
   /**
@@ -2539,59 +3256,43 @@ export class Dnd5eVttSystem implements VttSystem {
    * Синхронизирует эффекты зон при перемещении токена и форматирует сводку
    * сработавших триггеров для чата (метка «область»).
    */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   syncAreaEffects(
     entity: SceneEntity,
     previousAreaIds: ReadonlySet<string>,
     currentAreaIds: ReadonlySet<string>,
     areas: CustomArea[],
-    options?: SystemTriggerContext & {
+    hostOptions?: SystemTriggerContext & {
       triggerOneShots?: boolean;
       alreadyEnteredAreaIds?: ReadonlySet<string>;
     },
-  ): SystemDeferredTriggerResult {
-    if (!isDndSceneEntity(entity)) {
-      return { changed: false, chatSummary: null };
-    }
-
-    const hpBefore = resolveEntityCurrentHp(entity);
-
-    const result = syncActorAreaEffects(
-      entity,
-      previousAreaIds,
-      currentAreaIds,
-      areas,
-      {
-        ...options,
-        resolveAmbientEffects: toAmbientResolver(options),
-        listEntitiesInArea: toAreaLister(options),
-        sight: toSceneSight(options),
-        ...toSceneMoveOptions(entity, options),
-      },
-    );
-
-    return toEntityTriggerResult(
-      entity,
-      result,
-      hpBefore,
-      AREA_SUMMARY_LABEL,
-      options,
-    );
+  ): DndTriggerResult {
+    return isDndSceneEntity(entity)
+      ? settleAreaPresence(
+          entity,
+          previousAreaIds,
+          currentAreaIds,
+          areas,
+          hostOptions && this.withWorldRules(hostOptions),
+        )
+      : { changed: false, chatSummary: null };
   }
 
   /**
    * Обрабатывает разовые триггер-ауры при перемещении токена и форматирует по
    * каждой затронутой сущности сводку для чата (метка «аура»).
    */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   applyAuraTriggerEffects(
     scene: AuraTriggerScene,
     movedToken: Token,
     movedEntity: SceneEntity,
     previousToken: Token | undefined,
     getEntity: (actorId: string) => SceneEntity | undefined,
-    context?: SystemTriggerContext & { alreadyEnteredAuraKeys?: Set<string> },
-  ): Array<SystemDeferredTriggerResult & { entity: SceneEntity }> {
+    hostContext?: SystemTriggerContext & {
+      alreadyEnteredAuraKeys?: Set<string>;
+    },
+  ): Array<DndTriggerResult & { entity: SceneEntity }> {
+    const context = hostContext && this.withWorldRules(hostContext);
+
     if (!isDndSceneEntity(movedEntity)) {
       return [];
     }
@@ -2624,6 +3325,7 @@ export class Dnd5eVttSystem implements VttSystem {
         sight: toSceneSight(context),
         alreadyEnteredAuraKeys: context?.alreadyEnteredAuraKeys,
         listEntitiesInArea: toAreaLister(context),
+        isAutoCoverEnabled: context?.isAutoCoverEnabled,
       },
     );
 
@@ -2646,17 +3348,21 @@ export class Dnd5eVttSystem implements VttSystem {
    *
    * Этажи (VTTG 0.9.780): подъём и спуск своим ходом (полёт, лазание) — тоже
    * футы пути; падение — нет, оно бьёт 1к6 за 10 футов и кладёт ничком
-   * (`falling.ts`).
+   * (`falling.ts`). Повисшая на стене фишка дальше идёт Скоростью лазания
+   * (`reconcileClimbingMode`).
    */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   applyMovementEffects(
     entity: SceneEntity,
     movement: SystemTokenMovement,
-    context?: SystemTriggerContext,
-  ): SystemDeferredTriggerResult {
+    hostContext?: SystemTriggerContext,
+  ): DndTriggerResult {
+    const context = hostContext && this.withWorldRules(hostContext);
+
     if (!isDndSceneEntity(entity)) {
       return { changed: false, chatSummary: null };
     }
+
+    reconcileClimbingMode(entity, movement, context);
 
     const hpBefore = resolveEntityCurrentHp(entity);
     const options = buildTriggerEventOptions(entity, context);
@@ -2705,6 +3411,10 @@ export class Dnd5eVttSystem implements VttSystem {
           dx: movement.to.x - movement.from.x,
           dy: movement.to.y - movement.from.y,
         },
+        // Эффекты зон считают путь внутри зоны, а не всё перемещение
+        areaPaths: options.surroundings
+          ? listAreaPaths(entity, options.surroundings, movement)
+          : [],
       },
       options,
     );
@@ -2720,18 +3430,23 @@ export class Dnd5eVttSystem implements VttSystem {
     const moved = moveSpend ? { ...settled, changed: true } : settled;
 
     const own = fall
-      ? mergeTriggerResults({ changed: true, chatSummary: fall.summary }, moved)
+      ? mergeTriggerResults(
+          withDeathSaves(
+            entity,
+            fall.landed
+              ? [{ ...fall.landed, amount: fall.damage, critical: false }]
+              : [],
+            { changed: true, chatSummary: fall.summary },
+          ),
+          moved,
+        )
       : moved;
 
     // Действия, отданные другим («урон тому, кто рядом»), уходят в мир
     // другими сторонами — снимок пишет только перемещённая сущность
-    const { related } = toDamageEventsTriggerResult(
-      entity,
-      events,
-      MOVEMENT_SUMMARY_LABEL,
-    );
+    const related = toRelatedTriggerResults(events, MOVEMENT_SUMMARY_LABEL);
 
-    return related && related.length > 0
+    return related.length > 0
       ? { ...own, related: [...(own.related ?? []), ...related] }
       : own;
   }
@@ -2948,6 +3663,23 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
+   * Видна ли смотрящему чужая фишка на карте (VTTG 1.0.221): слепое и истинное
+   * зрение, «Видение невидимого», невидимость и засада не от союзников. Обычное
+   * и тёмное зрение, свет и стены ядро считает само — там система молчит. Ядро
+   * старше хук не зовёт и показывает фишки по-своему.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  canEntitySee(
+    viewer: SceneEntity,
+    target: SceneEntity,
+    context: EntitySightContext,
+  ): boolean | undefined {
+    return isDndSceneEntity(viewer) && isDndSceneEntity(target)
+      ? resolveTokenSight(viewer, target, context)
+      : undefined;
+  }
+
+  /**
    * Свет сущности по правилам D&D — самый сильный свет действующих эффектов
    * поверх света фишки. Хук для сцены приложения по образцу
    * `resolveEntityVision`: ядро зовёт его при расчёте света фишки. Хук в
@@ -3047,12 +3779,13 @@ export class Dnd5eVttSystem implements VttSystem {
    * урезаются до того, что сущность действительно потеряла: снимок пришёл от
    * клиента.
    */
-  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
   settleCombatState(
     entity: SceneEntity,
     state: unknown,
-    context?: SystemTriggerContext,
-  ): SystemCombatStateResult {
+    hostContext?: SystemTriggerContext,
+  ): SystemCombatStateResult & TriggerChatMarks {
+    const context = hostContext && this.withWorldRules(hostContext);
+
     if (!isDndSceneEntity(entity)) {
       return REJECTED_COMBAT_STATE;
     }
@@ -3064,6 +3797,9 @@ export class Dnd5eVttSystem implements VttSystem {
     const effectsBefore = [...(entity.activeEffects ?? [])];
 
     const effectIdsBefore = new Set(effectsBefore.map((effect) => effect.id));
+
+    // Удары — как они лягут на хиты сервера: после записи прежних хитов нет
+    const rawHits = resolveSnapshotHitPoints(entity, state)?.hits ?? [];
 
     const written = writeCombatState(entity, state);
 
@@ -3094,8 +3830,6 @@ export class Dnd5eVttSystem implements VttSystem {
       totalBefore
       - resolveEntityCurrentHp(entity)
       - resolveEntityTempHp(entity);
-
-    const rawHits = isRecord(state) ? parseDamageHits(state.damage) : [];
 
     const hits = clampDamageHits(
       rawHits,
@@ -3280,6 +4014,37 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
+   * Ставит картинку предмету или заклинанию в листе — модуль мира просит об
+   * этом через `api.items.setImage`.
+   *
+   * @param entity - персонаж или существо
+   * @param itemId - id предмета или заклинания
+   * @param image - адрес; `undefined` — убрать картинку
+   * @returns копия сущности либо `null`, если такой записи в листе нет
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  setEntityItemImage(
+    entity: SceneEntity,
+    itemId: string,
+    image: string | undefined,
+  ): SceneEntity | null {
+    return withEntityItemImage(entity, itemId, image);
+  }
+
+  /**
+   * Ставит картинку записи «Мастерской»: у заклинания она хранится и в самой
+   * записи, и в заклинании внутри неё.
+   *
+   * @param item - запись
+   * @param image - адрес; `undefined` — убрать картинку
+   * @returns копия записи
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  setItemImage(item: BaseGameItem, image: string | undefined): BaseGameItem {
+    return withItemImage(item, image);
+  }
+
+  /**
    * Номиналы монет для сундуков и мешков хоста: мм, см, эм, зм, пм.
    *
    * @returns номиналы от мелкой монеты к крупной
@@ -3412,6 +4177,10 @@ export class Dnd5eVttSystem implements VttSystem {
     if (isDndSceneEntity(actor)) {
       syncAutoAppliedConditions(actor);
       clearDeathStateAboveZeroHp(actor);
+
+      if (isDndActor(actor)) {
+        syncFallNumber(actor);
+      }
     }
   }
 
@@ -3657,10 +4426,28 @@ export class Dnd5eVttSystem implements VttSystem {
   }
 
   /**
-   * Случайный запас хитов копии существа — бросок формулы хитов статблока
-   * (VTTG 0.9.920+). `undefined` — формулы нет либо бросок не дал положительного
-   * числа (текстовые хиты вида «половина хитов призывателя»): копия берёт
-   * запас источника.
+   * Формула случайного запаса хитов копии существа: кости бросает сервер.
+   * Отдаётся в записи, которую читает роллер приложения.
+   * `undefined` — бросать нечего: формулы нет, в ней одно число либо текст
+   * («половина хитов призывателя»), и копия берёт запас источника.
+   */
+  // eslint-disable-next-line class-methods-use-this -- хук контракта VttSystem: ядро вызывает его на экземпляре системы
+  getCreatureInstanceResourceFormula(
+    creature: BaseCreature,
+  ): string | undefined {
+    const hitPoints = creature.system.hitPoints;
+
+    return isRecord(hitPoints) && typeof hitPoints.formula === 'string'
+      ? (toRollableFormula(hitPoints.formula) ?? undefined)
+      : undefined;
+  }
+
+  /**
+   * То же для приложений (VTTG 0.9.920+), которые
+   * {@link getCreatureInstanceResourceFormula} ещё не зовут: запас бросает
+   * клиент мастера. `undefined` —
+   * формулы нет либо бросок не дал положительного числа: копия берёт запас
+   * источника.
    */
   rollCreatureInstanceResource(creature: BaseCreature): number | undefined {
     const hitPoints = creature.system.hitPoints;

@@ -25,6 +25,7 @@
  * собранной строке, где есть и пробелы записи мира, и `@`-токены, и слова.
  */
 
+import { HIT_DICE_FORMULA_LETTER } from './consts.js';
 import { evaluateDetachedFormula } from './formulaParser.js';
 
 /** Регэксп одного кубикового слагаемого: `2к6`, `1д8`, `3d10` */
@@ -72,6 +73,29 @@ export interface DiceFormulaTerm {
   count: number;
   /** Число граней кости */
   sides: number;
+}
+
+/**
+ * Кости записью формулы: «2к6».
+ *
+ * @param term - кости
+ * @param term.count - число костей
+ * @param term.sides - число граней
+ * @returns слагаемое формулы
+ */
+export function formatDiceTerm({ count, sides }: DiceFormulaTerm): string {
+  return `${count}${HIT_DICE_FORMULA_LETTER}${sides}`;
+}
+
+/**
+ * Выпавшие кости перед итогом: «[4, 2] = », а у броска без костей — «= »:
+ * «1 + 4 = 5».
+ *
+ * @param values - выпавшие значения
+ * @returns текст между формулой и итогом
+ */
+export function formatDiceBreakdown(values: readonly number[]): string {
+  return values.length > 0 ? `[${values.join(', ')}] = ` : '= ';
 }
 
 /** Кости одной группы броска: грани и выпавшие значения */
@@ -389,6 +413,60 @@ export function rollDamageFormula(formula: string): {
   }
 
   return { total, values, dice, details: detailParts.join('') };
+}
+
+/** Середина деления кости: округление не уводит к соседней грани */
+const DIE_FACE_MIDDLE = 0.5;
+
+/**
+ * Число в [0, 1), по которому функция движка с источником случайности получит
+ * ровно выпавшую грань: кость бросил сервер, движку остаётся прийти к ней же.
+ *
+ * @param rolled - что выпало
+ * @param sides - грани кости
+ * @returns значение источника случайности
+ */
+export function toRandomValue(rolled: number, sides: number): number {
+  return (rolled - DIE_FACE_MIDDLE) / sides;
+}
+
+/**
+ * Формула для чужого роллера: только то, что посчитал бы бросок движка.
+ * Арифметика без костей свёрнута в число, непонятое слагаемое выпало — бросок
+ * движка его тоже пропускает, а роллер приложения счёл бы ошибкой.
+ *
+ * @param formula - формула без `@`-токенов
+ * @returns формула с костями либо `null`, если бросать нечего
+ */
+export function toRollableFormula(formula: string): string | null {
+  let hasDice = false;
+
+  const terms = splitFormulaTerms(formula).flatMap((term) => {
+    const diceTerm = parseDiceTerm(term.body);
+
+    if (diceTerm) {
+      if (diceTerm.count <= 0 || diceTerm.sides <= 0) {
+        return [];
+      }
+
+      hasDice = true;
+
+      return [`${term.sign < 0 ? '-' : '+'}${formatDiceTerm(diceTerm)}`];
+    }
+
+    const flat = term.sign * (evaluateFlatTerm(term.body) ?? 0);
+
+    return flat === 0 ? [] : [`${flat < 0 ? '-' : '+'}${Math.abs(flat)}`];
+  });
+
+  if (!hasDice) {
+    return null;
+  }
+
+  // Ведущий минус роллер принимает не везде — вычитаем из нуля
+  const joined = terms.join('');
+
+  return joined.startsWith('-') ? `0${joined}` : joined.slice(1);
 }
 
 /**

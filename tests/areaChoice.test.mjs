@@ -364,16 +364,17 @@ describe('область исходит от применившего', () => {
     );
   });
 
-  it('действие существа с областью — всегда от существа; кнопка эффекта — от носителя', () => {
-    assert.equal(
-      fromCaster({ rollSource: 'creatureAction', deliveryType: 'melee' }),
-      true,
-    );
+  it('действие существа: без дальности — от существа, с дальностью — в точку; кнопка эффекта — от носителя', () => {
+    const originOf = (action) =>
+      fromCaster({
+        rollSource: 'creatureAction',
+        ...engine.resolveCreatureAreaRange(action),
+      });
 
-    assert.equal(
-      fromCaster({ rollSource: 'creatureAction', deliveryType: 'ranged' }),
-      true,
-    );
+    // Дыхание дракона
+    assert.equal(originOf({}), true);
+    // «Шторм молний» штормового великана — в точку за 500 футов
+    assert.equal(originOf({ range: { normal: 500 } }), false);
 
     // Кнопка «При действии»: источник — эффект без дальности
     assert.equal(fromCaster({ rollSource: 'effect' }), true);
@@ -682,7 +683,7 @@ describe('общий разбор целей области', () => {
     // быть назван, иначе он читался бы как заклинание с дальностью
     assert.match(
       readFileSync(ACTIVE_ACTION_PATH, 'utf8'),
-      /placeAreaTemplate\([\s\S]*?rollSource: 'effect',[\s\S]*?activeEffects: \[boundEffect\]/u,
+      /placeAreaTemplate\([\s\S]*?rollSource: 'effect',[\s\S]*?activeEffects: \[effect\]/u,
     );
   });
 

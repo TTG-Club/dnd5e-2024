@@ -99,12 +99,20 @@ export interface WorldDistanceApi {
     rulesUnit: MaybeRefOrGetter<DistanceUnit>,
   ) => WritableComputedRef<number>;
   /**
+   * То же для числа, которого может не быть: пустое поле — `undefined`, а не
+   * ноль («высота неизвестна» и «высота 0» — разное)
+   */
+  optionalRecordField: (
+    value: Ref<number | undefined>,
+    rulesUnit: MaybeRefOrGetter<DistanceUnit>,
+  ) => WritableComputedRef<number | undefined>;
+  /**
    * Выбор единицы правил записи (футы, мили) поверх её чисел: смена единицы
    * не меняет показанные числа — хранимые пересчитываются в новую единицу
    */
   recordUnitField: (
     rulesUnit: Ref<DistanceUnit>,
-    values: readonly Ref<number>[],
+    values: readonly Ref<number | undefined>[],
   ) => WritableComputedRef<DistanceUnit>;
 }
 
@@ -125,7 +133,7 @@ export function readWorldDistanceMeasure(): WorldDistanceMeasure {
  * @param value - значение поля
  * @returns `true` для конечного числа
  */
-function isFieldNumber(value: number): boolean {
+function isFieldNumber(value: number | undefined): value is number {
   return Number.isFinite(value);
 }
 
@@ -193,12 +201,29 @@ export function useWorldDistance(): WorldDistanceApi {
             : input;
         },
       }),
+    optionalRecordField: (value, rulesUnit) =>
+      computed({
+        get: () =>
+          isFieldNumber(value.value)
+            ? recordDistanceToWorld(
+                value.value,
+                toValue(rulesUnit),
+                measure.value,
+              ).value
+            : undefined,
+        set: (input: number | undefined) => {
+          value.value = isFieldNumber(input)
+            ? worldDistanceToRecord(input, toValue(rulesUnit), measure.value)
+            : undefined;
+        },
+      }),
     recordUnitField: (rulesUnit, values) =>
       computed({
         get: () => rulesUnit.value,
         set: (nextUnit: DistanceUnit) => {
           const converted = switchRecordDistanceUnit(
-            values.map((value) => value.value),
+            // Пустое поле пересчитывать нечего: ниже оно остаётся как было
+            values.map((value) => value.value ?? Number.NaN),
             rulesUnit.value,
             nextUnit,
             measure.value,
@@ -220,6 +245,10 @@ export function useWorldDistance(): WorldDistanceApi {
 export interface RecordDistanceGroup {
   /** Поле формы в единице мира поверх числа группы в единице правил */
   field: (value: Ref<number>) => WritableComputedRef<number>;
+  /** То же для числа группы, которого может не быть: пустое — `undefined` */
+  optionalField: (
+    value: Ref<number | undefined>,
+  ) => WritableComputedRef<number | undefined>;
   /** Выбор единицы группы: смена не меняет показанные числа */
   unitField: WritableComputedRef<DistanceUnit>;
   /**
@@ -229,7 +258,10 @@ export interface RecordDistanceGroup {
    */
   load: (
     recordUnit: DistanceUnit | undefined,
-    entries: ReadonlyArray<readonly [Ref<number>, number]>,
+    entries: ReadonlyArray<
+      | readonly [Ref<number>, number]
+      | readonly [Ref<number | undefined>, number | undefined]
+    >,
   ) => void;
 }
 
@@ -245,16 +277,21 @@ export interface RecordDistanceGroup {
  */
 export function useRecordDistanceGroup(
   rulesUnit: Ref<DistanceUnit>,
-  values: readonly Ref<number>[],
+  values: readonly Ref<number | undefined>[],
 ): RecordDistanceGroup {
-  const { recordField, recordUnitField } = useWorldDistance();
+  const { recordField, optionalRecordField, recordUnitField } =
+    useWorldDistance();
 
   return {
     field: (value) => recordField(value, rulesUnit),
+    optionalField: (value) => optionalRecordField(value, rulesUnit),
     unitField: recordUnitField(rulesUnit, values),
     load: (recordUnit, entries) => {
       for (const [value, recordValue] of entries) {
-        value.value = recordDistanceToRules(recordValue, recordUnit).value;
+        value.value =
+          recordValue === undefined
+            ? undefined
+            : recordDistanceToRules(recordValue, recordUnit).value;
       }
 
       rulesUnit.value = resolveRecordRulesUnit(recordUnit);

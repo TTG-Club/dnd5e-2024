@@ -9,10 +9,13 @@ import type {
   DamageSetDisplay,
   DnDCreature,
   Spell,
+  SpellRangeSource,
 } from '@vtt/shared/system/dnd.js';
 
 import type { RollDamageVariant } from '../ui/actor/diceRollTypes';
 import type { AttackRollSnapshot } from './attackRollSnapshot';
+import type { DamageTypeChoiceRunOptions } from './damageTypeChoice';
+import type { RollTextOptions } from './rollChatText';
 import type { CreatureRollSetup } from './useBonusDamageParts';
 import type { RolledSpellDamagePart } from './useSpellResolution';
 
@@ -32,8 +35,10 @@ import {
   getDamagePartsPrimaryType,
   getDamageTemplateColor,
   isDndSceneEntity,
+  isSpellAreaPlacedAtRange,
   listCreatureDamageAlternatives,
   readAlternativeShownParts,
+  resolveCreatureAreaRange,
 } from '@vtt/shared/system/dnd.js';
 
 import { useSystemDataStore } from '../stores/systemDataStore';
@@ -43,6 +48,13 @@ import {
   requestDamageTypeChoice,
   runWithDamageTypeChoices,
 } from './damageTypeChoice';
+import { sendRollText } from './rollChatText';
+import { readRollVisibility } from './rollVisibility';
+import { rollDieOnServer, runWithServerDice } from './serverDice';
+import { getCreatureAreaRangeOnScene } from './useSceneRangeCheck';
+
+/** Приставка ключа атаки, чей набор урона сейчас бросает сервер */
+const RANDOM_DAMAGE_ACTION_KEY = 'creature-damage';
 
 /** Способ «случайно» — для пометки выпавшего основного урона в чате */
 const RANDOM_CONDITION: CreatureDamageCondition = 'random';
@@ -282,8 +294,8 @@ export interface CreatureDamageVariant {
 
 /**
  * Выполняет атаку действием с уроном «или». Сработало состояние — атака идёт
- * вариантом, и чат говорит почему; «случайно» — набор выпадает сам, и чат
- * называет, какой; без вариантов действие идёт как есть. «На выбор» решается
+ * вариантом, и чат говорит почему; «случайно» — набор решает кость сервера, и
+ * чат называет, какой выпал; без вариантов действие идёт как есть. «На выбор» решается
  * в окне броска: атака идёт с первым набором (основной урон), а все наборы
  * уходят в `variants` — окно показывает поле «Урон» и в начале броска
  * называет выбранный в чате ({@link announceCreatureDamageVariant}).
@@ -306,20 +318,73 @@ export function runWithCreatureDamageChoice(
     announceChoice: () => void,
   ) => void,
 ): void {
-  /** Решённого набора нет — сказать в чате нечего */
-  const silent = (): void => {};
-
   if (!action.damageAlternatives?.length) {
-    proceed(action, [], silent);
+    proceed(action, [], announceNothing);
 
     return;
   }
 
-  const choice = chooseCreatureActionDamage(
+  // Прогон без кости: решает ли набор случай и из скольких он выпадает
+  const planned = chooseCreatureActionDamage(
     action,
     buildDamageContext(action, creature),
+    () => 0,
   );
 
+  // Скрытое действие и строку о решённом наборе игрокам не показывает
+  const visibility = readRollVisibility(useChatStore());
+
+  if (planned.kind !== 'resolved' || planned.poolSize === undefined) {
+    proceedWithDamageChoice(action, planned, { visibility }, proceed);
+
+    return;
+  }
+
+  const { poolSize } = planned;
+
+  runWithServerDice(
+    `${RANDOM_DAMAGE_ACTION_KEY}|${creature.id}|${action.name}`,
+    () => rollDieOnServer(poolSize, action.name),
+    (die) => {
+      // Состояния сторон сверяются заново: пока сервер бросал, они могли
+      // смениться
+      const choice = chooseCreatureActionDamage(
+        action,
+        buildDamageContext(action, creature),
+        die.random,
+      );
+
+      proceedWithDamageChoice(
+        action,
+        choice,
+        { visibility, rolls: [die] },
+        proceed,
+      );
+    },
+  );
+}
+
+/** Продолжение атаки с выбранным уроном: действие, наборы для окна, строка чата */
+type CreatureDamageProceed = Parameters<typeof runWithCreatureDamageChoice>[2];
+
+/** Решённого набора нет — сказать в чате нечего */
+function announceNothing(): void {}
+
+/**
+ * Продолжает атаку по итогу выбора урона: решённый набор — сразу, выбор
+ * человека — наборами для окна броска.
+ *
+ * @param action - действие существа
+ * @param choice - итог выбора
+ * @param textOptions - видимость строки и кость, решившая набор
+ * @param proceed - продолжение атаки
+ */
+function proceedWithDamageChoice(
+  action: CreatureAction,
+  choice: CreatureDamageChoice,
+  textOptions: RollTextOptions,
+  proceed: CreatureDamageProceed,
+): void {
   const systemDataStore = useSystemDataStore();
 
   const getTypeLabel = (typeKey: string): string =>
@@ -335,11 +400,11 @@ export function runWithCreatureDamageChoice(
 
     const announceChoice = reason
       ? () =>
-          useChatStore().sendMessage(
+          sendRollText(
             `${action.name}${CREATURE_DAMAGE_CHOICE_LABELS.chatSeparator}${formatOptionLabel(choice.option, getTypeLabel, typeOnly)}${CREATURE_DAMAGE_CHOICE_LABELS.reasonOpen}${describeCreatureDamageCondition(reason)}${CREATURE_DAMAGE_CHOICE_LABELS.reasonClose}`,
-            'text',
+            textOptions,
           )
-      : silent;
+      : announceNothing;
 
     proceed(
       applyCreatureDamageOption(action, choice.option),
@@ -370,7 +435,7 @@ export function runWithCreatureDamageChoice(
     return;
   }
 
-  proceed(firstVariant.action, variants, silent);
+  proceed(firstVariant.action, variants, announceNothing);
 }
 
 /**
@@ -389,11 +454,15 @@ export function announceCreatureDamageVariant(
   );
 }
 
+/** Поля, по которым решают, где встаёт область действия существа */
+type AreaPlacementSource = SpellRangeSource
+  & Pick<Spell, 'rollSource' | 'areaOfEffect'>;
+
 /**
  * Запускает атаку действием с уже выбранным уроном: у действия с областью
- * сначала ставится шаблон у фишки существа (цвет — по типу первой части
- * урона), остальное сразу открывает окно броска. Общий путь листа существа и
- * хотбара.
+ * сначала ставится шаблон — у фишки существа либо, с записанной дальностью, в
+ * точке не дальше неё (цвет — по типу первой части урона), остальное сразу
+ * открывает окно броска. Общий путь листа существа и хотбара.
  *
  * @param action - действие существа с выбранным уроном
  * @param creatureId - фишка существа, у которой ставится шаблон; нет — шаблон
@@ -415,16 +484,24 @@ export function launchCreatureAction(
     getDamagePartsPrimaryType(action.damageParts),
   );
 
+  // Место области решают общие правила заклинаний — своих условий у действия
+  // существа нет. Способ `none` — не атака: предел точки — сама дальность, а
+  // не досягаемость
+  const source: AreaPlacementSource = {
+    rollSource: 'creatureAction',
+    deliveryType: 'none',
+    areaOfEffect: action.areaOfEffect,
+    ...resolveCreatureAreaRange(action),
+  };
+
   useSpellTemplateStore().requestPlacement(
     action.areaOfEffect,
     color,
     creatureId,
     (templateId) => openRoll(templateId),
-    null,
-    false,
-    // Исходит ли область от фишки, решает общее правило по виду источника —
-    // своего условия у действия существа нет
-    areaOriginatesFromCaster({ rollSource: 'creatureAction' }),
+    creatureId ? getCreatureAreaRangeOnScene(source, creatureId) : null,
+    isSpellAreaPlacedAtRange(source),
+    areaOriginatesFromCaster(source),
   );
 }
 
@@ -451,6 +528,7 @@ export function buildCreatureRollVariants(
     actionSpell: Spell,
     parts: RolledSpellDamagePart[],
     attack?: AttackRollSnapshot,
+    targetId?: string | null,
   ) => void,
 ): RollDamageVariant[] {
   const damageSets: readonly CreatureDamageVariant[] =
@@ -478,8 +556,8 @@ export function buildCreatureRollVariants(
       damageParts: setup.baseParts,
       evaluateBonusDamageParts: setup.evaluateBonusDamageParts,
       damageTypeChoice,
-      onRollParts: (parts, attack) => {
-        apply(chosenAction, actionSpell, parts, attack);
+      onRollParts: (parts, attack, targetId) => {
+        apply(chosenAction, actionSpell, parts, attack, targetId);
       },
       // Выбор человека называется в чате; без вариантов называть нечего
       onSelect: () => {
@@ -505,6 +583,7 @@ export function buildCreatureRollVariants(
  * @param rollVariants - наборы урона, собранные для окна броска
  * @param buildSpell - псевдо-заклинание действия для разбора целей
  * @param apply - применение: действие, псевдо-заклинание и брошенные части
+ * @param options - кто действует и что убрать, если действия не будет
  * @returns `true`, если действие без урона и ушло на применение
  */
 export function runDamagelessCreatureAction(
@@ -516,6 +595,7 @@ export function runDamagelessCreatureAction(
     actionSpell: Spell,
     parts: RolledSpellDamagePart[],
   ) => void,
+  options: DamageTypeChoiceRunOptions,
 ): boolean {
   const hasDamage = rollVariants.some(
     (variant) => (variant.damageParts ?? []).length > 0,
@@ -525,9 +605,13 @@ export function runDamagelessCreatureAction(
     return false;
   }
 
-  runWithDamageTypeChoices(action, (chosenAction) => {
-    apply(chosenAction, buildSpell(chosenAction), []);
-  });
+  runWithDamageTypeChoices(
+    action,
+    (chosenAction) => {
+      apply(chosenAction, buildSpell(chosenAction), []);
+    },
+    options,
+  );
 
   return true;
 }

@@ -5,6 +5,7 @@ import { describe, it } from 'vitest';
 
 import { listClientSources, toSystemPath } from './helpers/clientSources.mjs';
 import { loadEntityWrites } from './helpers/combatWrite.mjs';
+import { confirmRoll } from './helpers/diceRollWindow.mjs';
 import { loadEngineBundle } from './helpers/engineBundle.mjs';
 import { loadHandler } from './helpers/sourceHandler.mjs';
 import {
@@ -131,6 +132,7 @@ const BONUS_PARTS_PATH = 'src/client/composables/useBonusDamageParts.ts';
 /** Функции разбора каста персонажа — настоящие */
 const FLOW_FUNCTIONS = [
   'createSpellCasterPort',
+  'findCastSlot',
   'resolveCastableSpellLevels',
   'listSlotSpellLevels',
   'findSpellCastRefusal',
@@ -139,7 +141,9 @@ const FLOW_FUNCTIONS = [
   'proceedWithSpellCast',
   'spendSpellCastTurn',
   'findSpellTurnRefusal',
-  'commitSpellCastStart',
+  'canStartSpellCast',
+  'spendSpellCastStart',
+  'buildSpellCastCommit',
   'proceedWithPaidSpellCast',
   'resolveSpellCasterSource',
   'targetEffectsSourceOf',
@@ -155,6 +159,7 @@ const FLOW_FUNCTIONS = [
   'settleSpellProjectileAttack',
   'settleNoRollSpellCast',
   'settleSpellCastWindowOpen',
+  'castWithoutWindow',
   'openSpellCastWindow',
   'buildSpellSlotProps',
 ];
@@ -279,6 +284,7 @@ async function loadCastEnvironment(entities, { windowOpens = true } = {}) {
     isSpellCastBlockedByRange: () => false,
     isSpellTargetBlockedByRange: () => false,
     getSpellMaxRangeOnScene: () => null,
+    getCreatureAreaRangeOnScene: () => null,
     createProjectileCastValidator: () => () => true,
     // Провал каста и цена сверх ячейки — проходные: у фикстур их нет
     runWithCastFailureAndPay: (spell, _caster, options, proceed) =>
@@ -523,8 +529,8 @@ async function playWindows(env, cell) {
 
   const { props } = rollWindow;
 
-  // Бросок окна: проверка и расход хода и заряда — первым делом, как в окне
-  if (props.beforeRoll && !props.beforeRoll(cell.spell.level, true, false)) {
+  // Бросок окна: проверка до кубиков, расход хода и заряда — после них
+  if (!confirmRoll(props, cell.spell.level, true)) {
     return;
   }
 

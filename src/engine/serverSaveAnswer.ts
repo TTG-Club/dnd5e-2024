@@ -25,6 +25,7 @@ import type { EffectSaveSpec } from './turnEffects.js';
 
 import { isDnDEffect } from './activeEffectTypes.js';
 import { resolvePublicEntityName } from './chatTargets.js';
+import { formatCoverNote } from './cover.js';
 import { isDndSceneEntity } from './entityGuards.js';
 import {
   formatSavingThrowRequestTitle,
@@ -51,6 +52,8 @@ export const SERVER_SAVE_SUMMARY = {
    * строка говорит об этом честно
    */
   withoutAuras: ' (без учёта аур)',
+  /** Перед пометкой об укрытии цели */
+  coverPrefix: '. ',
   /** Почему бросал сервер */
   reason: {
     timeout: '. Ведущий не ответил — бросил сервер',
@@ -85,6 +88,7 @@ function toEffectSaveSpec(payload: SavingThrowRequestPayload): EffectSaveSpec {
     ...(payload.sourceDamageTypes
       ? { sourceDamageTypes: payload.sourceDamageTypes }
       : {}),
+    ...(payload.cover ? { cover: payload.cover } : {}),
   };
 }
 
@@ -122,6 +126,9 @@ export function formatServerSaveSummary(
     String(result.roll),
     parts.naturalSuffix,
     result.passed ? parts.passed : parts.failed,
+    payload.cover
+      ? `${parts.coverPrefix}${formatCoverNote(payload.cover)}`
+      : '',
     withAuras ? '' : parts.withoutAuras,
     parts.reason[reason],
   ].join('');

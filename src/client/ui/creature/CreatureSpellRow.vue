@@ -11,6 +11,7 @@
 
   import { computed } from 'vue';
 
+  import { ItemImage } from '@/shared_ui/components';
   import { SPELL_USES_RECOVERY_LABELS } from '@vtt/shared/system/dnd.js';
 
   import {
@@ -158,10 +159,18 @@
               "
               @click.left.exact.prevent.stop="handleCast"
             >
-              <UIcon
-                :name="CREATURE_ROW_ICONS.spell"
-                class="size-5"
-              />
+              <!-- Картинка меньше кнопки: по её рамке и фону видно, можно ли
+                применить заклинание -->
+              <ItemImage
+                :image="spell.image"
+                :icon="CREATURE_ROW_ICONS.spell"
+                class="size-8"
+              >
+                <UIcon
+                  :name="CREATURE_ROW_ICONS.spell"
+                  class="size-5"
+                />
+              </ItemImage>
             </component>
           </UTooltip>
 

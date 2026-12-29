@@ -1,8 +1,8 @@
 {
   "id": "dnd5e-2024",
   "name": "D&D 5e (2024)",
-  "version": "1.2.2",
-  "description": "Система D&D 5e (редакция 2024), собираемая и поставляемая ВНЕ приложения VTTG — доставка систем по ссылке на манифест",
+  "version": "1.2.41",
+  "description": "Dungeons & Dragons 5e по правилам 2024 года: листы персонажей и существ, бой, заклинания и эффекты с автоматическими расчётами, материалы из компендиумов TTG Club",
   "authors": [
     {
       "name": "TTG Club",
@@ -10,9 +10,25 @@
     }
   ],
   "compatibility": {
-    "minimum": "1.0.137",
-    "verified": "1.0.137"
+    "minimum": "1.0.221",
+    "verified": "1.0.221"
   },
+  "features": [
+    "broadcast",
+    "combat",
+    "compendium",
+    "counters",
+    "creatures",
+    "dice-panel",
+    "game-time",
+    "graphs",
+    "hotbar",
+    "items",
+    "journal",
+    "music",
+    "sounds",
+    "storages"
+  ],
   "url": "https://github.com/ttg-club/vttg-system-dnd5e-test",
   "manifest": "https://raw.githubusercontent.com/ttg-club/vttg-system-dnd5e-test/main/system.json",
   "download": "https://github.com/ttg-club/vttg-system-dnd5e-test/releases/download/v1.0.0/dnd5e-2024.zip",

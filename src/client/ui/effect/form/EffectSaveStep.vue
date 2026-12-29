@@ -17,8 +17,11 @@
   import {
     ABILITY_OPTIONS,
     DEFAULT_EFFECT_SAVE_ABILITY,
+    DEFAULT_SAVE_FAIL_BY,
     isSkillType,
     layoutAcceptsSourceSaveDc,
+    MAX_SAVE_FAIL_BY,
+    MIN_SAVE_FAIL_BY,
     normalizeAltAbilities,
     readEffectSuccessOutcome,
     writeEffectSaveEnabled,
@@ -179,6 +182,28 @@
     },
   });
 
+  // Общий бросок — только у эффектов одной атаки или действия
+  const canShareSave = computed(() => props.layout.delivery === 'target');
+
+  const sharedSave = computed({
+    get: () => effect.value.applySave?.shared === true,
+    set: (enabled: boolean) =>
+      updateSave({ shared: enabled ? true : undefined }),
+  });
+
+  const hasFailThreshold = computed({
+    get: () => effect.value.applySave?.failBy !== undefined,
+    set: (enabled: boolean) =>
+      updateSave({ failBy: enabled ? DEFAULT_SAVE_FAIL_BY : undefined }),
+  });
+
+  // Очищенное поле числа — порога нет
+  const failBy = computed({
+    get: () => effect.value.applySave?.failBy,
+    set: (margin: number | null | undefined) =>
+      updateSave({ failBy: margin ?? undefined }),
+  });
+
   const successOutcome = computed({
     get: () => readEffectSuccessOutcome(effect.value),
     set: (outcome: EffectSuccessOutcome) => {
@@ -223,6 +248,33 @@
         :hint="EFFECT_SAVE_STEP_LABELS.allowWillingHint"
       >
         <USwitch v-model="allowWilling" />
+      </SettingsRow>
+
+      <SettingsRow
+        v-if="canShareSave"
+        :label="EFFECT_SAVE_STEP_LABELS.shared"
+        :hint="EFFECT_SAVE_STEP_LABELS.sharedHint"
+      >
+        <USwitch v-model="sharedSave" />
+      </SettingsRow>
+
+      <SettingsRow
+        :label="EFFECT_SAVE_STEP_LABELS.failBy"
+        :hint="EFFECT_SAVE_STEP_LABELS.failByHint"
+      >
+        <USwitch v-model="hasFailThreshold" />
+      </SettingsRow>
+
+      <SettingsRow
+        v-if="hasFailThreshold"
+        :label="EFFECT_SAVE_STEP_LABELS.failByValue"
+      >
+        <UInputNumber
+          v-model="failBy"
+          :min="MIN_SAVE_FAIL_BY"
+          :max="MAX_SAVE_FAIL_BY"
+          class="w-28"
+        />
       </SettingsRow>
     </template>
   </SettingsGroup>

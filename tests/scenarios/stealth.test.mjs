@@ -7,7 +7,9 @@ import {
   createCreature,
   createEffect,
   engine,
+  GRID,
   MIN_ROLL,
+  sightFacts,
   strikeEntity,
   withHp,
   withRandom,
@@ -74,6 +76,68 @@ function invisibilitySpell() {
       },
     ],
   });
+}
+
+/**
+ * Видимость сцены, где факты ядра одни на обе стороны.
+ *
+ * @param {object | null} facts - факты; `null` — ядро их не дало
+ * @returns {object} видимость
+ */
+function sceneSightOf(facts) {
+  return engine.createSceneSight({
+    getSightBetween: () => facts,
+    listTokenIds: (entity) => [`token_${entity.id}`],
+    resolveGridSettings: () => GRID,
+  });
+}
+
+/**
+ * Рукопашный бросок по цели: режим и причины считает та же функция движка, что
+ * и окно броска.
+ *
+ * @param {object} attacker - атакующий
+ * @param {object} target - цель
+ * @param {object | null} facts - факты ядра о паре
+ * @returns {{ mode: string, reasons: object }} режим и причины
+ */
+function rollAgainst(attacker, target, facts = sightFacts()) {
+  const sight = engine.resolveAttackSight(
+    sceneSightOf(facts),
+    attacker,
+    target,
+  );
+
+  return engine.resolveSightedAttackRoll(
+    {
+      attackType: 'melee',
+      attackerFlags: engine.resolveActorStats(attacker).activeFlags,
+      attackerEffects: attacker.activeEffects,
+      rollContext: { hasAdvantage: false, hasDisadvantage: false },
+      targetFlags: engine.resolveActorStats(target).activeFlags,
+      targetEffects: target.activeEffects,
+      isBeyondNormalRange: false,
+    },
+    sight,
+  );
+}
+
+/**
+ * Существо со строкой чувств статблока и эффектами.
+ *
+ * @param {string} senses - строка чувств
+ * @param {object[]} activeEffects - эффекты
+ * @returns {object} существо
+ */
+function watcherWith(senses, activeEffects = []) {
+  const watcher = withHp(createCreature, 30, {
+    id: 'creature_watcher',
+    activeEffects,
+  });
+
+  watcher.system = { ...watcher.system, senses };
+
+  return watcher;
 }
 
 describe('каталог: засада и невидимость', () => {
@@ -443,9 +507,124 @@ describe('каталог: засада и невидимость', () => {
     );
   });
 
-  it.todo(
-    '[H11] Засада против того, кто видит спрятавшегося — пробел (особые чувства у ядра)',
-  );
+  it('[H11] Засада и невидимость не дают преимущества против того, кто видит сквозь них', () => {
+    const { hero } = hiddenHero();
+
+    const invisible = withHp(createActor, 20, {
+      activeEffects: [invisibilitySpell()],
+    });
+
+    const seeInvisible = createEffect('Видение невидимого', {
+      flags: ['vision.seeInvisible'],
+    });
+
+    const watchers = {
+      'слепое зрение': watcherWith('слепое зрение 30 фт.'),
+      'истинное зрение': watcherWith('истинное зрение 120 фт.'),
+      'Видение невидимого': watcherWith('', [seeInvisible]),
+    };
+
+    for (const [label, watcher] of Object.entries(watchers)) {
+      for (const attacker of [hero, invisible]) {
+        const { mode, reasons } = rollAgainst(attacker, watcher);
+
+        assert.equal(mode, 'normal', label);
+        assert.deepEqual(reasons, { advantage: [], disadvantage: [] }, label);
+      }
+    }
+  });
+
+  it('[H11] Обычные глаза, тёмное зрение и чувство вибрации засаду не отменяют', () => {
+    const { hero } = hiddenHero();
+
+    for (const senses of [
+      '',
+      'тёмное зрение 60 фт.',
+      'чувство вибрации 60 фт.',
+    ]) {
+      const { mode, reasons } = rollAgainst(hero, watcherWith(senses));
+
+      assert.equal(mode, 'advantage', senses);
+      assert.deepEqual(reasons.advantage, ['В засаде'], senses);
+    }
+  });
+
+  it('[H11] Вне дальности, за преградой и без фактов сцены засада действует', () => {
+    const { hero } = hiddenHero();
+    const watcher = watcherWith('слепое зрение 30 фт.');
+
+    for (const facts of [
+      sightFacts({ distance: 35 }),
+      sightFacts({ lineOfSight: false, seenLight: 'dark' }),
+      null,
+    ]) {
+      const { reasons } = rollAgainst(hero, watcher, facts);
+
+      assert.deepEqual(reasons.advantage, ['В засаде']);
+    }
+
+    assert.equal(rollAgainst(hero, watcher, null).mode, 'advantage');
+  });
+
+  it('[H11] Атака по спрятанной цели: без помехи у того, кто её видит', () => {
+    const { hero } = hiddenHero();
+
+    const invisible = withHp(createActor, 20, {
+      activeEffects: [invisibilitySpell()],
+    });
+
+    const watcher = watcherWith('слепое зрение 30 фт.');
+
+    for (const target of [hero, invisible]) {
+      assert.equal(rollAgainst(watcher, target).mode, 'normal');
+      assert.equal(rollAgainst(watcherWith(''), target).mode, 'disadvantage');
+    }
+  });
+
+  it('[H11] Преимущество от другого эффекта остаётся, засада причиной не названа', () => {
+    const { hidden } = hiddenHero();
+
+    const reckless = withHp(createActor, 20, {
+      activeEffects: [
+        hidden,
+        createEffect('Безрассудная атака', { flags: ['attack.advantage'] }),
+      ],
+    });
+
+    const { mode, reasons } = rollAgainst(
+      reckless,
+      watcherWith('слепое зрение 30 фт.'),
+    );
+
+    assert.equal(mode, 'advantage');
+    assert.deepEqual(reasons.advantage, ['Безрассудная атака']);
+  });
+
+  it('[H11] Скрытая атака: ветка «преимущество» пропадает вместе с преимуществом засады', () => {
+    const { hero } = hiddenHero();
+
+    const holds = (watcher) =>
+      engine.evaluateCondition(engine.SNEAK_ATTACK_CONDITION, {
+        hasAdvantage: rollAgainst(hero, watcher).mode === 'advantage',
+        hasDisadvantage: false,
+        itemId: 'weapon',
+        weaponProperties: ['finesse'],
+        weaponRangeType: 'melee',
+      });
+
+    assert.equal(holds(watcherWith('')), true);
+    assert.equal(holds(watcherWith('слепое зрение 30 фт.')), false);
+  });
+
+  it('[H11] «Видение невидимого» — флаг окна эффекта с подписью', () => {
+    assert.equal(engine.isEffectFlagKey('vision.seeInvisible'), true);
+
+    assert.ok(
+      engine.EFFECT_FLAG_LIBRARY.some(
+        (entry) => entry.value === 'vision.seeInvisible',
+      ),
+    );
+  });
 
   it.todo(
     '[H13] Урон зоны и срабатываний сервера снимает «Невидимость» — пробел (нет нанёсшего у удара)',

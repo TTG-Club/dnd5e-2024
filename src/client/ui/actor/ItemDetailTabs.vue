@@ -1,7 +1,9 @@
 <script setup lang="ts">
   import { useSlots } from 'vue';
 
-  import { FORM_TAB_LABELS, WINDOW_TAB_CONTENT_CLASS } from './constants';
+  import { DETAIL_COLUMN_CLASS, DETAIL_TABS_UI } from '../detail';
+  import SystemTabs from '../tabs/SystemTabs.vue';
+  import { FORM_TAB_LABELS } from './constants';
 
   /** Пункт списка вкладок: подпись и имя слота с содержимым */
   interface TabItem {
@@ -40,15 +42,10 @@
 </script>
 
 <template>
-  <UTabs
+  <SystemTabs
     :items="buildTabItems()"
-    variant="pill"
-    class="flex flex-col"
-    :ui="{
-      list: 'mb-3',
-      trigger: 'flex-1 justify-center',
-      content: WINDOW_TAB_CONTENT_CLASS,
-    }"
+    :class="DETAIL_COLUMN_CLASS"
+    :ui="DETAIL_TABS_UI"
   >
     <template #general>
       <slot name="general" />
@@ -64,5 +61,5 @@
     <template #effects>
       <slot name="effects" />
     </template>
-  </UTabs>
+  </SystemTabs>
 </template>

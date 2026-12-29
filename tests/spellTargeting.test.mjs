@@ -109,8 +109,12 @@ const bundle = await build({
           const exports = {
             '@nuxt/ui/composables':
               'import { refusals } from "test:host"; export const useToast = () => ({ add: (toast) => refusals.push(toast) });',
+            '@/stores/actionPromptStore':
+              'export const useActionPromptStore = () => ({ addPrompt: () => {}, removePrompt: () => {} });',
             '@/stores/targetStore':
               'export const useTargetStore = () => ({ targetTokenId: null });',
+            '@/stores/systemSettingsStore':
+              'export const useSystemSettingsStore = () => ({ getValue: () => undefined });',
             '@/stores/spellTemplateStore':
               'export const useSpellTemplateStore = () => ({});',
             '@/stores/diceRollerStore':
@@ -307,6 +311,15 @@ function startSelection(spell = bless) {
   };
 }
 
+/** Накладывает эффекты заклинания выбранным целям — как доведённый каст. */
+function landOn(targets, spell = bless) {
+  runtime.applySpellTargetEffects(
+    spell,
+    { casterId: 'caster', spellSaveDC: 13 },
+    targets,
+  );
+}
+
 /** Монтирует настоящий setup окна, чтобы проверить обработчики и очистку Vue. */
 function mountPrompt(prompt) {
   const renderer = runtime.createRenderer({
@@ -350,7 +363,7 @@ it('pROD Bless opens distinct targeting and applies effects to three foreign or 
   assert.equal(selection.prompt.props.onConfirm(1), true);
   assert.equal(selection.store.isActive, false);
   assert.equal(selection.selected.targets.validate(), true);
-  selection.selected.targets.apply();
+  landOn(selection.selected.targets);
 
   assert.deepEqual(
     runtime.updates.map((entity) => entity.id),
@@ -363,7 +376,7 @@ it('pROD Bless opens distinct targeting and applies effects to three foreign or 
     3,
   );
 
-  selection.selected.targets.apply();
+  landOn(selection.selected.targets);
   assert.equal(runtime.updates.length, 3);
 });
 
@@ -505,7 +518,7 @@ for (const [scenario, invalidate] of [
     selection.prompt.props.onConfirm(1);
     invalidate();
     assert.equal(selection.selected.targets.validate(), false);
-    selection.selected.targets.apply();
+    landOn(selection.selected.targets);
     assert.equal(runtime.updates.length, 0);
   });
 }
@@ -723,7 +736,7 @@ it('the shared cast entry opens Bless targets before ordinary confirmation and c
   prompt.props.onConfirm(1);
   assert.equal(continued.spell.id, bless.id);
   assert.equal(continued.level, 1);
-  continued.targets.apply();
+  landOn(continued.targets);
 
   assert.deepEqual(
     runtime.updates.map((entity) => entity.id),
@@ -755,7 +768,7 @@ for (const invalidate of [false, true]) {
           consumed += 1;
           actor.system.spellSlotsUsed = [2];
         },
-        onRoll: () => selection.selected.targets.apply(),
+        onRoll: () => landOn(selection.selected.targets),
       },
       isOpen,
       selectedSpellLevel: { value: 1 },
@@ -770,7 +783,7 @@ for (const invalidate of [false, true]) {
       DICE_ROLL_LOG_PREFIX: 'test-cast',
     });
 
-    performRoll();
+    await performRoll();
     assert.equal(consumed, invalidate ? 0 : 1);
     assert.equal(runtime.updates.length, invalidate ? 0 : 1);
     assert.equal(isOpen.value, invalidate);
@@ -835,7 +848,7 @@ it('obsolete projectile DiceRoll of the shared cast window cannot consume a slot
     usePactSlot: { value: false },
   });
 
-  performRoll();
+  await performRoll();
   assert.equal(consumed, 0);
   assert.equal(selection.store.isActive, true);
   assert.equal(selection.store.assignedProjectilesCount, 1);
@@ -863,6 +876,7 @@ it('closing an obsolete cast window preserves the new Bless session and removes 
 
   const session = {
     hasProjectiles: true,
+    isCurrentProjectileCast,
     template: undefined,
     state: { applied: false },
   };
@@ -870,7 +884,6 @@ it('closing an obsolete cast window preserves the new Bless session and removes 
   const handleUnload = await loadHandler(FLOW_PATH, 'handleUnload', {
     abandonSpellCast,
     session,
-    isCurrentProjectileCast,
   });
 
   const removed = [];
@@ -893,7 +906,7 @@ it('closing an obsolete cast window preserves the new Bless session and removes 
   assert.equal(selection.store.isActive, true);
   assert.equal(selection.store.assignedProjectilesCount, 1);
   selection.prompt.props.onConfirm(1);
-  selection.selected.targets.apply();
+  landOn(selection.selected.targets);
 
   assert.deepEqual(
     runtime.updates.map((entity) => entity.id),
@@ -941,13 +954,19 @@ async function loadCastWindow(overrides) {
     settleNoRollSpellCast: () => {},
     window: { addEventListener() {}, removeEventListener() {} },
     // Ход и заряд тратятся, когда каст состоялся: здесь их не пишут
-    commitSpellCastStart: () => true,
+    buildSpellCastCommit: () => ({ check: () => true, spend: () => {} }),
     ...overrides,
   };
 
   ports.settleSpellCastWindowOpen = await loadHandler(
     FLOW_PATH,
     'settleSpellCastWindowOpen',
+    ports,
+  );
+
+  ports.castWithoutWindow = await loadHandler(
+    FLOW_PATH,
+    'castWithoutWindow',
     ports,
   );
 
@@ -1024,7 +1043,7 @@ for (const [changedField, changes] of [
 
     caster.spells = [{ ...caster.spells[0], ...changes }];
     assert.equal(selection.selected.targets.validate(1, true, false), false);
-    selection.selected.targets.apply();
+    landOn(selection.selected.targets);
     assert.equal(runtime.updates.length, 0);
     assert.deepEqual(caster.system.spellSlotsUsed, originalSlots);
   });
@@ -1079,7 +1098,7 @@ it('a spell narrowed to a chosen variant still matches its full record on the sh
   selection.store.toggleTarget('ally');
   assert.equal(selection.prompt.props.onConfirm(0), true);
   assert.equal(selection.selected.targets.validate(), true);
-  selection.selected.targets.apply();
+  landOn(selection.selected.targets, chosenSpell);
 
   assert.deepEqual(
     runtime.updates.map((entity) => [
@@ -1194,7 +1213,7 @@ it('spent spell uses do not invalidate already confirmed effects and preparation
   assert.deepEqual(runtime.messages, []);
 
   assert.equal(selection.selected.targets.validate(), true);
-  selection.selected.targets.apply();
+  landOn(selection.selected.targets);
   assert.equal(runtime.updates.length, 1);
 });
 
@@ -1212,7 +1231,7 @@ for (const [kind, instantSpell] of [
         openModal: () =>
           assert.fail('Instant cast must not open a dice window'),
       }),
-      settleNoRollSpellCast: (session) => session.effectTargets.apply(),
+      settleNoRollSpellCast: (session) => landOn(session.effectTargets),
       window: {
         addEventListener: (event, listener) => {
           assert.equal(event, 'beforeunload');
@@ -1234,8 +1253,10 @@ for (const [kind, instantSpell] of [
         {
           lockedLevel: instantSpell.level,
           effectTargets: {
-            apply: () => {
+            claimEntities: () => {
               appliedTargets++;
+
+              return [];
             },
           },
         },

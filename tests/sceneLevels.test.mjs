@@ -604,7 +604,7 @@ describe('шаблоны в объёме', () => {
     );
   });
 
-  it('цилиндр — своей высоты, круг — сфера', () => {
+  it('цилиндр и круг с высотой — своей высоты, круг без неё — сфера', () => {
     const origin = { x: 250, y: 200, z: 0 };
     const cylinder = { ...fireball, type: 'cylinder', height: 40 };
     const highPoint = { x: 300, y: 200, z: 30 };
@@ -629,6 +629,73 @@ describe('шаблоны в объёме', () => {
       ),
       false,
     );
+
+    // Цилиндры сайт отдаёт кругом: высота в записи делает круг цилиндром
+    const roundWithHeight = engine.withTemplateAreaHeight(
+      fireball,
+      { shape: 'circle', size: 20, height: 40, unit: 'ft' },
+      GRID,
+    );
+
+    assert.equal(roundWithHeight.height, 40);
+
+    assert.equal(
+      engine.isPointInTemplateVolume(
+        highPoint,
+        origin,
+        roundWithHeight,
+        CELL_SIZE,
+        5,
+      ),
+      true,
+    );
+  });
+
+  it('стена и куб с записанной высотой — ровно на неё, «по земле» задевает стоящих', () => {
+    const wall = {
+      ...fireball,
+      type: 'ray',
+      originX: 0,
+      originY: 200,
+      targetX: 1200,
+      targetY: 200,
+      width: CELL_SIZE,
+    };
+
+    /**
+     * @param {object} template - шаблон
+     * @param {object} area - область записи
+     * @param {number} aboveFloor - высота существа над полом
+     * @returns {boolean} задето ли существо
+     */
+    const hits = (template, area, aboveFloor) =>
+      engine.findTokensInTemplate(
+        engine.withTemplateAreaHeight(template, area, GRID),
+        [createToken('target', 2, 2, { aboveFloor })],
+        CELL_SIZE,
+        { model: modelOf() },
+      ).length === 1;
+
+    const wallArea = { shape: 'ray', size: 60, width: 5, unit: 'ft' };
+
+    assert.equal(hits(wall, { ...wallArea, height: 20 }, 15), true);
+    assert.equal(hits(wall, { ...wallArea, height: 20 }, 25), false);
+    assert.equal(hits(wall, wallArea, 15), false);
+
+    const square = {
+      ...fireball,
+      type: 'rect',
+      originX: 0,
+      originY: 0,
+      targetX: 400,
+      targetY: 400,
+    };
+
+    const groundArea = { shape: 'rect', size: 20, height: 0, unit: 'ft' };
+
+    assert.equal(hits(square, groundArea, 0), true);
+    assert.equal(hits(square, groundArea, 5), false);
+    assert.equal(hits(square, { ...groundArea, height: undefined }, 5), true);
   });
 
   it('куб вверх на сторону, линия — на полширины', () => {

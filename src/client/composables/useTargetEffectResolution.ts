@@ -1,4 +1,4 @@
-import type { SceneEntity } from '@vtt/shared';
+import type { MeasurementTemplate, SceneEntity } from '@vtt/shared';
 import type {
   AbilityType,
   ActiveEffect,
@@ -10,31 +10,47 @@ import type {
   Spell,
 } from '@vtt/shared/system/dnd.js';
 
-import { useDiceRollerStore } from '@/stores/diceRollerStore';
+import type { RollVisibilitySwitches } from './rollVisibility';
+import type { SavingThrowTarget } from './useSpellSavingThrows';
+
 import {
   describeSpellSaveSource,
   findUnresolvedApplySaveDc,
   getEntityConditionImmunities,
+  groupEffectsBySharedSave,
   hasLastingEffectPayload,
   isDndSceneEntity,
-  isImmuneToCondition,
+  isEffectBlockedByImmunity,
   isMagicalEffect,
   isMagicRoll,
   isSpellRoll,
+  listEffectDamageSegments,
+  listPartDamageTypeChoices,
+  missesSaveFailThreshold,
   passesLandingCondition,
   pickSaveAbility,
   resolveActorStats,
   resolveEffectApplication,
   resolveEffectSaveDc,
-  rollEffectDamageParts,
+  settleDamageTypeChoices,
+  settleEffectDamage,
   stampSourceTurnSaveDc,
   UNRESOLVED_SAVE_DC_LABELS,
 } from '@vtt/shared/system/dnd.js';
 
+import { rollApplyTimeFormulas } from './applyTimeRolls';
+import { rollPaidDamageTypeChoices } from './damageTypeChoice';
 import { resolveCombatRound } from './encounterTurn';
+import { rollPaid } from './rollRepeatOffer';
 import { resolveClientSceneSight } from './sceneSightFacts';
+import {
+  pickServerRollIds,
+  reportRollFailure,
+  rollOnServer,
+} from './serverRolls';
 import { resolveSpellCastId, resolveSpellCastLevel } from './spellCasts';
 import {
+  createSpellSaveCover,
   getPartKindLabel,
   getTargetSpellEffects,
   stampEffectOnApply,
@@ -56,6 +72,8 @@ export interface EffectDamageLine {
   applied: number;
   /** Сработавшая защита (уязв./сопр./иммун.) */
   outcome: DamageDefenseOutcome;
+  /** Отметки серверных бросков: карточка несёт их в чат (`serverRolls.ts`) */
+  serverRollIds?: string[];
 }
 
 /** Что даёт цели разбор её target-эффектов: наложить, добавить урон, показать */
@@ -68,7 +86,15 @@ export interface TargetEffectsResult {
   defenseOutcome: DamageDefenseOutcome;
   /** Строки разбивки доп. урона для чата */
   damageLines: EffectDamageLine[];
+  /**
+   * Отметки бросков, которых нет в строках урона: срок формулой и сохранённый
+   * бросок эффекта
+   */
+  serverRollIds?: string[];
 }
+
+/** Лог-префикс разбора эффектов цели */
+const TARGET_EFFECTS_LOG_PREFIX = '[TargetEffects] эффекты цели не легли:';
 
 /** Цель и заклинание, чьи target-эффекты разбираются */
 export interface TargetEffectsInput {
@@ -89,6 +115,10 @@ export interface TargetEffectsInput {
    * Без него добивающая часть («боеприпас убийства») не катается.
    */
   damageDealt?: boolean;
+  /** Шаблон области каста: от его точки начала укрывается цель */
+  areaTemplate?: MeasurementTemplate;
+  /** Кому виден каст: спасброски его эффектов видны тем же */
+  visibility?: RollVisibilitySwitches;
 }
 
 /** Спасброски эффектов цели по идентификатору эффекта */
@@ -173,6 +203,75 @@ function listLandingEffectsWithOwnSave(
 }
 
 /**
+ * Решает ли эффект спасбросок самого заклинания или действия: эффект помечен
+ * общим броском, а у действия спасбросок есть. Свой бросок ему не нужен.
+ *
+ * @param effect - эффект
+ * @param spell - заклинание (или псевдо-заклинание оружия/действия)
+ * @returns `true`, если исход берётся у спасброска действия
+ */
+function usesActionSave(effect: ActiveEffect, spell: Spell): boolean {
+  return effect.applySave?.shared === true && spell.saveType !== 'none';
+}
+
+/** Один бросок цели и эффекты, которые он решает */
+interface EffectSaveRoll {
+  /** Идентификаторы эффектов, чей исход даёт бросок */
+  effectIds: string[];
+  /** Кто, чем и против чего бросает */
+  target: SavingThrowTarget;
+}
+
+/**
+ * Спасброски, которые цель бросает за эффекты: один бросок на группу с общим
+ * спасброском. Состояние и подпись броска — от основного, первого в группе.
+ *
+ * @param input - заклинание, цель, кастер
+ * @returns броски в порядке эффектов
+ */
+function listEffectSaveRolls(input: TargetEffectsInput): EffectSaveRoll[] {
+  const { spell, entity, spellSaveDC, casterId } = input;
+
+  const groups = groupEffectsBySharedSave(
+    listLandingEffectsWithOwnSave(input).filter(
+      (effect) => !usesActionSave(effect, spell),
+    ),
+    spellSaveDC,
+  );
+
+  const saveCover = createSpellSaveCover(input);
+
+  return groups.flatMap((group) => {
+    const [effect] = group;
+
+    if (!effect?.applySave) {
+      return [];
+    }
+
+    const ability = pickTargetSaveAbility(entity, effect.applySave);
+
+    return [
+      {
+        effectIds: group.map((member) => member.id),
+        target: {
+          entity,
+          ability,
+          dc: resolveEffectSaveDc(effect.applySave.dc, spellSaveDC),
+          againstCondition: effect.conditionKey,
+          againstSpell: isSpellRoll(spell),
+          allowWilling: effect.applySave.allowWilling,
+          sourceEntityId: casterId,
+          sourceName: effect.name,
+          ...describeSpellSaveSource(spell),
+          cover: saveCover(entity.id, ability),
+          ...(input.visibility ? { visibility: input.visibility } : {}),
+        },
+      },
+    ];
+  });
+}
+
+/**
  * Эффекты «на цель», которые проходят условие наложения у этой цели, с числами
  * наложившего.
  *
@@ -224,7 +323,7 @@ function resolveTargetConditionImmunities(
  * Достанется ли цели хоть что-то от эффектов «на цель»: урон эффекта либо сам
  * эффект. Эффект не ляжет, если цель не проходит его условие наложения
  * («невосприимчив к этому источнику» у «Ужасающего облика») или невосприимчива
- * к его состоянию.
+ * к его состоянию либо к тому, на котором он держится.
  *
  * Нет — спасбросок самого действия у такой цели ничего не решает, и
  * спрашивать его незачем: лишнее окно, а у чужой цели ещё и запрос владельцу.
@@ -239,10 +338,7 @@ export function targetEffectsCanLand(input: TargetEffectsInput): boolean {
     (effect) =>
       (effect.damageParts?.length ?? 0) > 0
       || (hasLastingEffectPayload(effect)
-        && !(
-          effect.conditionKey !== undefined
-          && isImmuneToCondition(immunities, effect.conditionKey)
-        )),
+        && !isEffectBlockedByImmunity(effect, immunities)),
   );
 }
 
@@ -273,59 +369,63 @@ function pickTargetSaveAbility(
  * спасброском без броска и не наносил урон эффекта.
  */
 export function useTargetEffectResolution() {
-  const diceRollerStore = useDiceRollerStore();
-
-  const { resolveSavingThrowForTarget, rollSavingThrow } =
+  const { resolveSavingThrowForTarget, rollSavingThrowOrMiss } =
     useSpellSavingThrows();
 
   /**
-   * Бросает урон эффекта общим броском движка (`rollEffectDamageParts`): доля
-   * спасброска от суммы частей, затем защиты цели по типу. Кости — кубиками
-   * клиента, строки — для чата.
+   * Бросает урон эффекта правилами движка: доля спасброска от суммы частей,
+   * затем защиты цели по типу. Кости и случайный тип урона бросает сервер,
+   * строки — для чата.
    *
    * @param entity - цель
    * @param parts - части урона эффекта
    * @param multiplier - доля урона (1 / 0.5 по результату спасброска)
    * @param damageDealt - нанёс ли урон сам источник (гейт `requiresDamage`)
+   * @param label - чей урон: увидит мастер, если карточки не будет
    * @returns суммарный урон, сработавшая защита цели и строки для чата
    */
-  function rollEffectDamage(
+  async function rollTargetEffectDamage(
     entity: SceneEntity,
     parts: DamagePart[],
     multiplier: number,
     damageDealt: boolean,
-  ): {
+    label: string,
+  ): Promise<{
     damage: number;
     outcome: DamageDefenseOutcome;
     lines: EffectDamageLine[];
-  } {
+  }> {
     // Ядро видит entity как Base*; D&D-форму подтверждает гвард
     if (!isDndSceneEntity(entity)) {
       return { damage: 0, outcome: 'normal', lines: [] };
     }
 
-    const rolled = rollEffectDamageParts(
-      parts,
-      resolveActorStats(entity),
-      entity,
-      {
-        scale: multiplier,
-        damageDealt,
-        rollFormula: (formula) => {
-          const roll = diceRollerStore.parseAndRoll(formula);
+    const segments = listEffectDamageSegments(parts, entity, { damageDealt });
 
-          return {
-            total: roll.total,
-            values: roll.dice.flatMap((group) => group.values),
-          };
-        },
-      },
+    // Тип, который наложивший не выбрал, спросить уже не у кого — выпадает
+    const [types, rolls] = await Promise.all([
+      rollPaidDamageTypeChoices(listPartDamageTypeChoices(segments), label),
+      Promise.all(
+        segments.map((segment) =>
+          rollPaid(() => rollOnServer(segment.formula, label)),
+        ),
+      ),
+    ]);
+
+    const rolled = settleEffectDamage(
+      settleDamageTypeChoices(segments, types.picks),
+      rolls.map((roll) => ({
+        total: roll.total,
+        values: roll.dice.flatMap((group) => group.values),
+      })),
+      resolveActorStats(entity),
+      multiplier,
     );
 
     return {
       damage: rolled.total,
       outcome: rolled.outcome,
-      lines: rolled.lines.map((line) => ({
+      lines: rolled.lines.map((line, lineIndex) => ({
         typeLabel: getPartKindLabel({
           isHealing: false,
           type: line.type,
@@ -335,6 +435,11 @@ export function useTargetEffectResolution() {
         values: line.values,
         applied: line.applied,
         outcome: line.outcome,
+        // Кость типа решает все строки — отметку несёт первая
+        ...pickServerRollIds([
+          rolls[lineIndex],
+          ...(lineIndex === 0 ? types.rolls : []),
+        ]),
       })),
     };
   }
@@ -354,29 +459,15 @@ export function useTargetEffectResolution() {
   ): Promise<EffectSaveResults | null> {
     const results = new Map<string, SavingThrowResult>();
 
-    for (const effect of listLandingEffectsWithOwnSave(input)) {
-      if (!effect.applySave) {
-        continue;
-      }
-
-      const saveResult = await resolveSavingThrowForTarget({
-        entity: input.entity,
-        ability: pickTargetSaveAbility(input.entity, effect.applySave),
-        dc: resolveEffectSaveDc(effect.applySave.dc, input.spellSaveDC),
-        againstCondition: effect.conditionKey,
-        againstSpell: isSpellRoll(input.spell),
-        allowWilling: effect.applySave.allowWilling,
-        sourceEntityId: input.casterId,
-        sourceName: effect.name,
-        ...describeSpellSaveSource(input.spell),
-      });
+    for (const { effectIds, target } of listEffectSaveRolls(input)) {
+      const saveResult = await resolveSavingThrowForTarget(target);
 
       // Окно спасброска эффекта закрыли — вызывающий сворачивает всё действие
       if (saveResult === null) {
         return null;
       }
 
-      results.set(effect.id, saveResult);
+      effectIds.forEach((effectId) => results.set(effectId, saveResult));
     }
 
     return results;
@@ -384,40 +475,35 @@ export function useTargetEffectResolution() {
 
   /**
    * Спасброски эффектов со своим `applySave`, брошенные сразу, без окна. Для
-   * синхронного пути (снаряды): там, где спасбросок самого заклинания тоже
+   * пути без окон (снаряды): там, где спасбросок самого заклинания тоже
    * бросается автоматически.
    *
    * @param input - заклинание, цель, Сл источника, кастер
-   * @returns спасброски по эффектам
+   * @returns спасброски по эффектам либо `null`, если сервер их не бросил:
+   *   эффекты на цель тогда не ложатся
    */
-  function rollEffectSaves(input: TargetEffectsInput): EffectSaveResults {
+  async function rollEffectSaves(
+    input: TargetEffectsInput,
+  ): Promise<EffectSaveResults | null> {
     const results = new Map<string, SavingThrowResult>();
 
-    for (const effect of listLandingEffectsWithOwnSave(input)) {
-      if (!effect.applySave) {
-        continue;
+    for (const { effectIds, target } of listEffectSaveRolls(input)) {
+      const saveResult = await rollSavingThrowOrMiss(target);
+
+      if (saveResult === null) {
+        return null;
       }
 
-      results.set(
-        effect.id,
-        rollSavingThrow({
-          entity: input.entity,
-          ability: pickTargetSaveAbility(input.entity, effect.applySave),
-          dc: resolveEffectSaveDc(effect.applySave.dc, input.spellSaveDC),
-          againstCondition: effect.conditionKey,
-          againstSpell: isSpellRoll(input.spell),
-          sourceEntityId: input.casterId,
-          sourceName: effect.name,
-          ...describeSpellSaveSource(input.spell),
-        }),
-      );
+      effectIds.forEach((effectId) => results.set(effectId, saveResult));
     }
 
     return results;
   }
 
   /**
-   * Собирает то, что target-эффекты дают цели, по УЖЕ известным спасброскам.
+   * Собирает то, что target-эффекты дают цели, по УЖЕ известным спасброскам:
+   * бросает урон эффектов и всё, что они считают один раз при наложении. Сущность
+   * не меняет — применяет вызывающий, когда брошены кубики всех целей.
    *
    * Эффект применяется по своему спасброску (если он есть), иначе по факту
    * приземления действия; урон эффекта катается с множителем спасброска. На
@@ -427,13 +513,42 @@ export function useTargetEffectResolution() {
    * @param input - заклинание, цель, Сл источника, кастер
    * @param landingSave - спасбросок цели от самого заклинания (если был)
    * @param effectSaves - спасброски эффектов со своим `applySave`
-   * @returns эффекты для наложения, доп. урон и строки для чата
+   * @returns эффекты для наложения, доп. урон и строки для чата; сервер так и
+   *   не бросил кубики — пусто: урон самого действия от этого не пропадает
    */
-  function collectTargetEffects(
+  async function collectTargetEffects(
     input: TargetEffectsInput,
     landingSave: SavingThrowResult | undefined,
     effectSaves: EffectSaveResults,
-  ): TargetEffectsResult {
+  ): Promise<TargetEffectsResult> {
+    try {
+      return await rollTargetEffects(input, landingSave, effectSaves);
+    } catch (error) {
+      reportRollFailure(error, TARGET_EFFECTS_LOG_PREFIX);
+
+      return {
+        effects: [],
+        bonusDamage: 0,
+        defenseOutcome: 'normal',
+        damageLines: [],
+      };
+    }
+  }
+
+  /**
+   * Бросает кубики target-эффектов цели (см. {@link collectTargetEffects}).
+   *
+   * @param input - заклинание, цель, Сл источника, кастер
+   * @param landingSave - спасбросок цели от самого заклинания (если был)
+   * @param effectSaves - спасброски эффектов со своим `applySave`
+   * @returns эффекты для наложения, доп. урон и строки для чата
+   * @throws RollRefusedError - сервер отказал и после повторов
+   */
+  async function rollTargetEffects(
+    input: TargetEffectsInput,
+    landingSave: SavingThrowResult | undefined,
+    effectSaves: EffectSaveResults,
+  ): Promise<TargetEffectsResult> {
     const { spell, entity, spellSaveDC, casterId } = input;
 
     // Приземление: атака/авто (saveType 'none') доходят сюда только попавшими;
@@ -448,11 +563,10 @@ export function useTargetEffectResolution() {
       ? resolveActorStats(entity).activeFlags
       : undefined;
 
-    const effects: ActiveEffect[] = [];
-    const damageLines: EffectDamageLine[] = [];
+    const landedEffects: ActiveEffect[] = [];
 
-    let bonusDamage = 0;
-    let defenseOutcome: DamageDefenseOutcome = 'normal';
+    /** Урон эффектов: заказан разом и уходит на сервер одной просьбой */
+    const damageRolls: ReturnType<typeof rollTargetEffectDamage>[] = [];
 
     for (const effect of listLandingTargetEffects(input)) {
       // Сл спасброска эффекта не посчиталась: его не бросали, и «провалом»
@@ -469,9 +583,25 @@ export function useTargetEffectResolution() {
         continue;
       }
 
+      const joinsActionSave = usesActionSave(effect, spell);
+
+      const effectSave = joinsActionSave
+        ? landingSave
+        : effectSaves.get(effect.id);
+
+      const effectSaveDc =
+        joinsActionSave || !effect.applySave
+          ? spellSaveDC
+          : resolveEffectSaveDc(effect.applySave.dc, spellSaveDC);
+
       const application = resolveEffectApplication(effect, {
         landed,
-        applySaveSucceeded: effectSaves.get(effect.id)?.passed,
+        applySaveSucceeded: effectSave?.passed,
+        failThresholdMissed: missesSaveFailThreshold(
+          effect.applySave,
+          effectSave,
+          effectSaveDc,
+        ),
         targetFlags,
         againstMagic: isMagicRoll(spell) || isMagicalEffect(effect),
       });
@@ -481,19 +611,15 @@ export function useTargetEffectResolution() {
         && effect.damageParts.length > 0
         && application.damageMultiplier > 0
       ) {
-        const rolled = rollEffectDamage(
-          entity,
-          effect.damageParts,
-          application.damageMultiplier,
-          input.damageDealt === true,
+        damageRolls.push(
+          rollTargetEffectDamage(
+            entity,
+            effect.damageParts,
+            application.damageMultiplier,
+            input.damageDealt === true,
+            effect.name,
+          ),
         );
-
-        bonusDamage += rolled.damage;
-        damageLines.push(...rolled.lines);
-
-        if (rolled.outcome !== 'normal') {
-          defenseOutcome = rolled.outcome;
-        }
       }
 
       if (!application.applyEffect) {
@@ -507,14 +633,10 @@ export function useTargetEffectResolution() {
         continue;
       }
 
-      const immune =
-        effect.conditionKey !== undefined
-        && isImmuneToCondition(immunities, effect.conditionKey);
-
-      if (!immune) {
+      if (!isEffectBlockedByImmunity(effect, immunities)) {
         // Наложивший и точная turn-длительность — в момент наложения: нужен
         // текущий ход энкаунтера
-        effects.push(
+        landedEffects.push(
           stampEffectOnApply(stampSourceTurnSaveDc(effect, spellSaveDC), {
             carrierId: entity.id,
             sourceId: casterId,
@@ -525,33 +647,26 @@ export function useTargetEffectResolution() {
       }
     }
 
-    return { effects, bonusDamage, defenseOutcome, damageLines };
-  }
+    // Срок формулой и «Сохранённый бросок» считаются до наложения — вместе с
+    // уроном
+    const [stamped, damages] = await Promise.all([
+      rollApplyTimeFormulas(landedEffects),
+      Promise.all(damageRolls),
+    ]);
 
-  /**
-   * Разбирает target-эффекты цели целиком: спасброски эффектов (окнами и
-   * запросами), затем урон и наложение.
-   *
-   * @param input - заклинание, цель, Сл источника, кастер
-   * @param landingSave - спасбросок цели от самого заклинания (если был)
-   * @returns итог по цели либо `null`, если спасбросок эффекта отменили
-   */
-  async function resolveTargetEffects(
-    input: TargetEffectsInput,
-    landingSave: SavingThrowResult | undefined,
-  ): Promise<TargetEffectsResult | null> {
-    const effectSaves = await resolveEffectSaves(input);
-
-    if (effectSaves === null) {
-      return null;
-    }
-
-    return collectTargetEffects(input, landingSave, effectSaves);
+    return {
+      effects: stamped.effects,
+      bonusDamage: damages.reduce((sum, rolled) => sum + rolled.damage, 0),
+      defenseOutcome:
+        damages.findLast((rolled) => rolled.outcome !== 'normal')?.outcome
+        ?? 'normal',
+      damageLines: damages.flatMap((rolled) => rolled.lines),
+      ...pickServerRollIds(stamped.rolls),
+    };
   }
 
   return {
     collectTargetEffects,
-    resolveTargetEffects,
     resolveEffectSaves,
     rollEffectSaves,
   };

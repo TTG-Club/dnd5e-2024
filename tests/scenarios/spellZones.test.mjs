@@ -10,6 +10,7 @@ import {
   createRequestRoll,
   createZone,
   engine,
+  FEET_PER_CELL,
   GRID,
   MAX_ROLL,
   MIN_ROLL,
@@ -303,14 +304,18 @@ function casterFormulaContext() {
 }
 
 /** Черновик зоны «Лунного луча» */
-function buildMoonbeamDraft(spell = createZoneSpell()) {
+function buildMoonbeamDraft(
+  spell = createZoneSpell(),
+  template = createTemplate('cylinder', 1050, 1050, 0, CELL_SIZE),
+) {
   return engine.buildSpellZoneDraft({
     spell,
-    template: createTemplate('cylinder', 1050, 1050, 0, CELL_SIZE),
+    template,
     casterId: 'actor_caster',
     saveDc: CASTER_DC,
     formulaContext: casterFormulaContext(),
     gridSize: CELL_SIZE,
+    pixelsPerUnit: CELL_SIZE / FEET_PER_CELL,
   });
 }
 
@@ -357,12 +362,108 @@ describe('[SZ04] черновик зоны заклинания', () => {
   it('проходит проверку ядра: черновик и эффекты системы', () => {
     const draft = buildMoonbeamDraft();
 
-    assert.notEqual(engine.parseEntityAreaDraft?.(draft) ?? draft, null);
+    assert.notEqual(engine.parseEntityAreaDraft(draft), null);
 
     assert.notEqual(
       new engine.Dnd5eVttSystem().parseAreaEffects(draft.effects),
       null,
     );
+  });
+
+  it('высота зоны: у куба — его сторона, у цилиндра — записанная, у прочих — весь этаж', () => {
+    /**
+     * Высота зоны на месте шаблона радиусом или стороной в две клетки.
+     *
+     * @param {string} type - форма
+     * @param {object} overrides - высота и этаж шаблона
+     * @returns {object | undefined} отрезок высоты
+     */
+    const verticalOf = (type, overrides = {}) =>
+      buildMoonbeamDraft(createZoneSpell(), {
+        ...createTemplate(type, 1000, 1000, 0, 2 * CELL_SIZE),
+        ...overrides,
+      }).vertical;
+
+    assert.deepEqual(verticalOf('rect'), { bottom: 0, top: 10 });
+
+    assert.deepEqual(verticalOf('rect', { aboveFloor: 15 }), {
+      bottom: 15,
+      top: 25,
+    });
+
+    assert.deepEqual(verticalOf('cylinder', { height: 40 }), {
+      bottom: 0,
+      top: 40,
+    });
+
+    // Записанная высота главнее стороны куба: паутина ниже своего квадрата, а
+    // «скользкий пол» лежит только на земле
+    assert.deepEqual(verticalOf('rect', { height: 5 }), { bottom: 0, top: 5 });
+    assert.deepEqual(verticalOf('rect', { height: 0 }), { bottom: 0, top: 0 });
+
+    // Стена — своей высоты, а не на весь этаж
+    assert.deepEqual(verticalOf('ray', { height: 20 }), {
+      bottom: 0,
+      top: 20,
+    });
+
+    // Цилиндры сайт отдаёт кругом: с высотой это цилиндр, без неё — неизвестно
+    assert.deepEqual(verticalOf('circle', { height: 40 }), {
+      bottom: 0,
+      top: 40,
+    });
+
+    for (const type of ['cylinder', 'circle', 'ray', 'cone']) {
+      assert.equal(verticalOf(type), undefined, type);
+    }
+  });
+
+  it('высота зоны: шар — на радиус вверх и вниз, но не сквозь пол', () => {
+    /**
+     * @param {string | undefined} figure - фигура круга в записи
+     * @param {number} [aboveFloor] - высота центра над полом
+     * @returns {object | undefined} отрезок высоты
+     */
+    const verticalOf = (figure, aboveFloor) =>
+      buildMoonbeamDraft(
+        {
+          ...createZoneSpell(),
+          areaOfEffect: { shape: 'circle', size: 10, unit: 'ft', figure },
+        },
+        {
+          ...createTemplate('circle', 1000, 1000, 0, 2 * CELL_SIZE),
+          aboveFloor,
+        },
+      ).vertical;
+
+    assert.deepEqual(verticalOf('sphere'), { bottom: 0, top: 10 });
+    assert.deepEqual(verticalOf('sphere', 4), { bottom: 0, top: 14 });
+    assert.deepEqual(verticalOf('sphere', 30), { bottom: 20, top: 40 });
+
+    // Цилиндр без высоты, эманация и старая запись — весь этаж, как раньше
+    for (const figure of ['cylinder', 'emanation', undefined]) {
+      assert.equal(verticalOf(figure), undefined, String(figure));
+    }
+  });
+
+  it('зона ложится на этаж шаблона, и ядро черновик с высотой принимает', () => {
+    const draft = buildMoonbeamDraft(createZoneSpell(), {
+      ...createTemplate('rect', 1000, 1000, 0, CELL_SIZE),
+      floorId: 'balcony',
+    });
+
+    assert.equal(draft.floorId, 'balcony');
+
+    assert.equal(
+      buildMoonbeamDraft().floorId,
+      'base',
+      'шаблон без этажа стоит на базовом, где бы ни был заклинатель',
+    );
+
+    const accepted = engine.parseEntityAreaDraft(draft);
+
+    assert.equal(accepted.floorId, draft.floorId);
+    assert.deepEqual(accepted.vertical, draft.vertical);
   });
 
   it('без эффектов «в зону», у мгновенного заклинания или с вырожденным шаблоном зоны нет', () => {
@@ -388,6 +489,7 @@ describe('[SZ04] черновик зоны заклинания', () => {
         saveDc: CASTER_DC,
         formulaContext: casterFormulaContext(),
         gridSize: CELL_SIZE,
+        pixelsPerUnit: CELL_SIZE / FEET_PER_CELL,
       }),
       null,
     );

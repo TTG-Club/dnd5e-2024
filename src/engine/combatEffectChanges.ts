@@ -17,6 +17,7 @@
  */
 
 import type { ActiveEffect } from './activeEffectTypes.js';
+import type { CombatHitPoints } from './combatHitPoints.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 import type { EffectTriggerUsageLedger } from './effectTriggerUsage.js';
 
@@ -28,6 +29,7 @@ import {
 } from './activeEffectTypes.js';
 import { mergeAppliedEffects } from './effectAutomation.js';
 import { readTriggerUsage } from './effectTriggerUsage.js';
+import { resolveEntityCurrentHp, resolveEntityTempHp } from './hitPoints.js';
 
 /** Сколько снятых эффектов принимает один снимок — не больше, чем их бывает */
 const MAX_REMOVED_EFFECT_IDS = MAX_EFFECTS_PER_ACTOR;
@@ -60,6 +62,8 @@ export interface CombatBaseline {
   activeEffects: readonly ActiveEffect[];
   /** Журнал срабатываний до правки */
   effectUsage: EffectTriggerUsageLedger;
+  /** Хиты до правки */
+  hitPoints: CombatHitPoints;
 }
 
 /**
@@ -69,7 +73,7 @@ export interface CombatBaseline {
 const recordedBaselines = new WeakMap<DnDSceneEntity, CombatBaseline>();
 
 /**
- * Запоминает, от какого боевого состояния (эффекты и журнал срабатываний)
+ * Запоминает, от какого боевого состояния (хиты, эффекты и журнал срабатываний)
  * клиент считает новое состояние копии. Первая запись побеждает: копия могла
  * пройти несколько правок (урон, затем эффекты), а основа — то, что было до
  * первой.
@@ -88,6 +92,10 @@ export function recordCombatBaseline(
   recordedBaselines.set(entityCopy, {
     activeEffects: [...(base.activeEffects ?? [])],
     effectUsage: readTriggerUsage(base),
+    hitPoints: {
+      current: resolveEntityCurrentHp(base),
+      temp: resolveEntityTempHp(base),
+    },
   });
 }
 

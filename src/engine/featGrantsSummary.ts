@@ -24,11 +24,11 @@ import type { FeatCounterDefinition, FeatData } from './featTypes.js';
 import type { GrantedSpellRef } from './speciesTypes.js';
 import type { WorldDistanceMeasure } from './worldDistance.js';
 
-import { SENSE_LABELS } from './actorSenses.js';
 import { getConditionEntry } from './conditionTemplates.js';
 import {
   ABILITY_LABELS,
   FEET_UNIT_LABEL,
+  getLanguageLabel,
   isAbilityType,
   SKILLS_LABELS,
 } from './consts.js';
@@ -36,6 +36,7 @@ import {
   DAMAGE_DEFENSE_KIND_LABELS,
   DAMAGE_TYPE_LABELS,
 } from './damageConstants.js';
+import { SENSE_LABELS } from './entitySenses.js';
 import { listFeatDamageDefenseChoices } from './featChoices.js';
 import { CLASS_FEATURE_NAMES } from './featPrerequisites.js';
 import { toolProficiencyLabel } from './toolProficiency.js';
@@ -640,7 +641,9 @@ export function buildFeatGrantsSummary(
     }
 
     if (featData.languages?.length) {
-      lines.push(`- **Языки:** ${featData.languages.join(', ')}`);
+      lines.push(
+        `- **Языки:** ${featData.languages.map(getLanguageLabel).join(', ')}`,
+      );
     }
 
     const defenses = defenseLine(featData);

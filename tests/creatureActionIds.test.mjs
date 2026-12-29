@@ -41,6 +41,7 @@ function createHawk() {
       bonusActions: [{ name: 'Рывок', description: [] }],
       reactions: [{ name: 'Уклонение', description: [] }],
       legendary: { count: 1, actions: [{ name: 'Взмах', description: [] }] },
+      mythic: { actions: [{ name: 'Буря перьев', description: [] }] },
       lair: { effects: [{ name: 'Порыв ветра', description: [] }] },
     },
   };
@@ -61,6 +62,7 @@ function collectEntries(creature) {
     ...system.bonusActions,
     ...system.reactions,
     ...system.legendary.actions,
+    ...system.mythic.actions,
     ...system.lair.effects,
   ];
 }
@@ -73,7 +75,7 @@ describe('id записей боевого блока', () => {
 
     const ids = collectEntries(hawk).map((entry) => entry.id);
 
-    assert.equal(ids.length, 7);
+    assert.equal(ids.length, 8);
     assert.ok(ids.every((id) => typeof id === 'string' && id.length > 0));
     assert.equal(new Set(ids).size, ids.length, 'id не повторяются');
   });

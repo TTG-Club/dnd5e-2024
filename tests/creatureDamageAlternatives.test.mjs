@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import { describe, it } from 'vitest';
 
+import { settled } from './helpers/clientModules.mjs';
 import { loadEngineBundle } from './helpers/engineBundle.mjs';
 import { loadHandler } from './helpers/sourceHandler.mjs';
 
@@ -264,6 +265,41 @@ describe('выбор урона «или» у действия существа'
 });
 
 /**
+ * Кость случайного набора урона, брошенная «на сервере».
+ *
+ * @param {number} roll - случайность в [0, 1)
+ * @returns {object} порты броска
+ */
+function createDamageDie(roll) {
+  return {
+    RANDOM_DAMAGE_ACTION_KEY: 'damage',
+    rollDieOnServer: () => Promise.resolve({ total: 1, random: () => roll }),
+    runWithServerDice: (_key, roll, proceed) => {
+      void roll().then(proceed);
+    },
+    announceNothing: () => {},
+  };
+}
+
+/**
+ * Настоящий выбор урона вместе с продолжением атаки.
+ *
+ * @param {object} ports - порты окружения
+ * @returns {Promise<Function>} `runWithCreatureDamageChoice`
+ */
+async function loadDamageChoice(ports) {
+  const source = 'src/client/composables/creatureDamageChoice.ts';
+
+  ports.proceedWithDamageChoice = await loadHandler(
+    source,
+    'proceedWithDamageChoice',
+    ports,
+  );
+
+  return loadHandler(source, 'runWithCreatureDamageChoice', ports);
+}
+
+/**
  * Настоящий выбор урона при атаке с портами: плашка и чат записываются.
  *
  * @param {number} roll - что выпадет у случайного выбора
@@ -274,37 +310,32 @@ async function loadChoice(roll = 0, context = {}) {
   const modals = [];
   const messages = [];
 
-  const run = await loadHandler(
-    'src/client/composables/creatureDamageChoice.ts',
-    'runWithCreatureDamageChoice',
-    {
-      ...engine,
-      chooseCreatureActionDamage: (action, damageContext) =>
-        engine.chooseCreatureActionDamage(action, damageContext, () => roll),
-      buildDamageContext: () => context,
-      useSystemDataStore: () => ({ damageTypes: [] }),
-      useChatStore: () => ({ sendMessage: (text) => messages.push(text) }),
-      useModalManager: () => ({
-        openModal: (name, props) => modals.push({ name, props }),
-      }),
-      isTypeOnlyChoice: () => false,
-      formatOptionLabel: (option) =>
-        option.alternative?.label ?? option.damageParts[0].formula,
-      makeLabelsUnique: (labels) => labels,
-      readChoiceReason: (choice) => {
-        if (choice.matched) {
-          return choice.option.alternative;
-        }
+  const run = await loadDamageChoice({
+    ...engine,
+    ...createDamageDie(roll),
+    buildDamageContext: () => context,
+    useSystemDataStore: () => ({ damageTypes: [] }),
+    useChatStore: () => ({ sendMessage: (text) => messages.push(text) }),
+    useModalManager: () => ({
+      openModal: (name, props) => modals.push({ name, props }),
+    }),
+    isTypeOnlyChoice: () => false,
+    formatOptionLabel: (option) =>
+      option.alternative?.label ?? option.damageParts[0].formula,
+    makeLabelsUnique: (labels) => labels,
+    readChoiceReason: (choice) => {
+      if (choice.matched) {
+        return choice.option.alternative;
+      }
 
-        return choice.rolled ? { condition: 'random' } : undefined;
-      },
-      CREATURE_DAMAGE_CHOICE_LABELS: {
-        chatSeparator: ': ',
-        reasonOpen: ' (',
-        reasonClose: ')',
-      },
+      return choice.rolled ? { condition: 'random' } : undefined;
     },
-  );
+    CREATURE_DAMAGE_CHOICE_LABELS: {
+      chatSeparator: ': ',
+      reasonOpen: ' (',
+      reasonClose: ')',
+    },
+  });
 
   return { run, modals, messages };
 }
@@ -362,6 +393,9 @@ describe('атака действием с уроном «или»', () => {
         announceChoice();
       },
     );
+
+    assert.equal(proceeded, undefined, 'атака ждёт кости сервера');
+    await settled();
 
     assert.equal(modals.length, 0);
     assert.deepEqual(proceeded.damageParts, FIRE_RAY);
@@ -488,13 +522,13 @@ async function loadLabelledChoice(roll = 0) {
     RANDOM_CONDITION: 'random',
   });
 
-  const run = await loadHandler(source, 'runWithCreatureDamageChoice', {
+  const run = await loadDamageChoice({
     ...ports,
-    chooseCreatureActionDamage: (action, damageContext) =>
-      engine.chooseCreatureActionDamage(action, damageContext, () => roll),
+    ...createDamageDie(roll),
     buildDamageContext: () => ({}),
     useSystemDataStore: () => ({ damageTypes }),
-    useChatStore: () => ({ sendMessage: (text) => messages.push(text) }),
+    useChatStore: () => ({}),
+    sendRollText: (text) => messages.push(text),
     isTypeOnlyChoice,
     formatOptionLabel,
     makeLabelsUnique,
@@ -664,6 +698,8 @@ describe('подписи наборов в поле «Урон»', () => {
       {},
       opened,
     );
+
+    await settled();
 
     assert.deepEqual(messages, [
       'Цветной плевок: Кислотный: 1к6+3 (случайно)',

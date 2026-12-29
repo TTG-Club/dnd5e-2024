@@ -190,8 +190,8 @@ export const EFFECT_CHANGE_MODE_LABELS: Record<EffectChangeMode, string> = {
  * Чувство сущности с дальностью в футах.
  *
  * Тёмное зрение здесь наравне с остальными: у эффекта нет своего токена, и
- * задать он может только число — поднять ли по нему зрение токена, решает уже
- * лист (см. `actorSenses.ts`). Телепатия чувством в строгом смысле не является,
+ * задать он может только число — к чему оно прибавится, решает конвейер (основа
+ * чувств — `baseSenses.ts`). Телепатия чувством в строгом смысле не является,
  * но задаётся так же — дальностью в футах — и показывается тем же бейджем.
  */
 export type SenseType =
@@ -2188,6 +2188,7 @@ export type EffectFlagKey =
   | 'initiative.disadvantage'
   | 'vision.blinded'
   | 'vision.invisible'
+  | 'vision.seeInvisible'
   | 'defense.critImmunity'
   | 'defense.suppressAll'
   | 'defense.suppressResistances'
@@ -2196,6 +2197,9 @@ export type EffectFlagKey =
   | 'healing.tempBlocked'
   | 'hitPoints.maxReductionBlocked'
   | 'attacksAgainst.forceCritical'
+  | 'cover.ignore.rangedAttack'
+  | 'cover.ignore.spellAttack'
+  | 'cover.ignore.spellSave'
   | 'movement.teleportBlocked'
   | 'movement.levitate'
   | 'movement.hover'
@@ -2280,6 +2284,14 @@ const BASE_EFFECT_FLAG_LABELS: Record<
     'Преимущество атак заклинаниями по этому существу',
   'attacksAgainst.spell.disadvantage':
     'Помеха атак заклинаниями по этому существу',
+
+  // Укрытие цели (`cover.ts`): полное укрытие не игнорирует никто
+  'cover.ignore.rangedAttack':
+    'Дальнобойные атаки игнорируют укрытие наполовину и на три четверти',
+  'cover.ignore.spellAttack':
+    'Атаки заклинаниями игнорируют укрытие наполовину и на три четверти',
+  'cover.ignore.spellSave':
+    'Спасброски от своих заклинаний: цель не получает прибавку за укрытие',
 
   // Проверки характеристик
   'abilityCheck.disadvantage': 'Помеха на ВСЕ проверки характеристик',
@@ -2379,6 +2391,8 @@ const BASE_EFFECT_FLAG_LABELS: Record<
   'initiative.disadvantage': 'Помеха на бросок инициативы',
   'vision.blinded': 'Ослеплен (Ничего не видит, автопровал проверок зрения)',
   'vision.invisible': 'Невидимый (Скрыт от глаз, преимущество на атаки)',
+  'vision.seeInvisible':
+    'Видит невидимых (Невидимость и засада не дают против него преимуществ)',
 
   // Специфические флаги предметов
   'defense.critImmunity': 'Защита: Иммунитет к критическим попаданиям',
@@ -3082,7 +3096,27 @@ export interface EffectSave {
    * тот, кто накладывает.
    */
   allowWilling?: true;
+  /**
+   * Бросок общий с другими эффектами той же атаки или действия: цель бросает
+   * один раз. У действия со своим спасброском — его бросок, иначе — бросок
+   * эффектов с той же характеристикой и Сл (`effectSaveSharing.ts`).
+   */
+  shared?: true;
+  /**
+   * Порог провала: «если цель проваливает спасбросок на 5 или больше». Провал
+   * слабее — эффект не срабатывает; нет поля — хватает любого провала.
+   */
+  failBy?: number;
 }
+
+/** Наименьший порог провала: «на 1 или больше» — уже не любой провал */
+export const MIN_SAVE_FAIL_BY = 1;
+
+/** Больший порог на к20 не встречается */
+export const MAX_SAVE_FAIL_BY = 20;
+
+/** Порог, с которого начинается новая настройка: «на 5 или больше» */
+export const DEFAULT_SAVE_FAIL_BY = 5;
 
 /** Моменты периодического спасброска: начало или конец хода носителя */
 export const EFFECT_SAVE_TIMINGS = ['startOfTurn', 'endOfTurn'] as const;
@@ -3405,6 +3439,13 @@ export interface ActiveEffect extends BaseActiveEffect {
    * считаются формулы эффекта и его срабатываний, пока он действует.
    */
   paid?: EffectPaid;
+
+  /**
+   * Сервер уже выполнил срабатывания «при включении» этого включения: повтор
+   * события второй раз их не будит. Новое включение и выключение отметку
+   * снимают.
+   */
+  activationSettled?: true;
 
   /**
    * Каст заклинания, к которому относится эффект: общий у эффектов заклинателя,
@@ -3968,10 +4009,10 @@ export interface ResolvedActorStats {
   /**
    * Дальности чувств в футах (`0` — чувства нет).
    *
-   * Это справка листа, а не механика сцены: зрение токена в контракте
-   * приложения знает только тёмное зрение, поэтому числа отсюда показываются
-   * бейджем в шапке, но на видимость не влияют (README, § «Чего не хватает для
-   * полноценного SDK», п. 1).
+   * Слепое и истинное зрение читает правило «видит» (`sceneSight.ts`): в броске
+   * атаки они отменяют темноту, невидимость и засаду, а на карте показывают
+   * фишку (`tokenSight.ts`). На отрисовку сцены и туман влияет только тёмное
+   * зрение.
    */
   senses: Record<SenseType, number>;
   /** Максимум хитов */
@@ -4282,6 +4323,13 @@ const EffectSaveSchema = z.object({
   dcFormula: SaveDcFormulaSchema,
   dcSkill: z.string().refine(isSkillType).optional().catch(undefined),
   onSuccess: z.enum(['negate', 'half']),
+  shared: z.literal(true).optional().catch(undefined),
+  failBy: z
+    .preprocess(
+      coerceOptionalNumber,
+      z.number().int().min(MIN_SAVE_FAIL_BY).max(MAX_SAVE_FAIL_BY).optional(),
+    )
+    .catch(undefined),
 });
 
 /** Zod-схема периодического спасброска для снятия эффекта */
@@ -4932,6 +4980,7 @@ export const ActiveEffectSchema = z.object({
   activation: EffectActivationSchema.optional().catch(undefined),
   pay: EffectPaySchema,
   paid: EffectPaidSchema,
+  activationSettled: z.literal(true).optional().catch(undefined),
   rollCondition: z.string().trim().min(1).optional().catch(undefined),
   castId: z.string().min(1).max(MAX_CAST_ID_LENGTH).optional().catch(undefined),
   castLevel: z.preprocess(

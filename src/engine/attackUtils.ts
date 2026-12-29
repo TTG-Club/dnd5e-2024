@@ -21,6 +21,7 @@ import type {
 } from './activeEffectTypes.js';
 import type { AttackChatKind } from './attackChatBlocks.js';
 import type { ConditionRef } from './conditionKeys.js';
+import type { GrantedCover } from './cover.js';
 import type {
   CreatureAction,
   CreatureActionRangeType,
@@ -48,6 +49,7 @@ import {
   buildDamageChatBlock,
 } from './attackChatBlocks.js';
 import { SPELL_SAVE_DC_BASE } from './consts.js';
+import { getCoverSaveBonus } from './cover.js';
 import { getShortDamageTypeLabel } from './damageConstants.js';
 import { formatDamageDefenseSuffix } from './damageUtils.js';
 import { formatDiceFormula, isDeductionFormula } from './diceFormula.js';
@@ -609,6 +611,8 @@ export interface PerformAttackParams {
   attackKind?: AttackChatKind;
   /** Свой значок карточки чата (кулак безоружного удара); нет — по виду атаки */
   attackIcon?: string;
+  /** Укрытие цели: уже учтено в `targetAc`, здесь — для пометки в карточке */
+  cover?: GrantedCover;
 }
 
 /** Результат двухэтапной атаки */
@@ -619,6 +623,96 @@ export interface PerformAttackResult {
   damageRoll?: DiceRollData;
   /** Результат определения попадания */
   attackResult: AttackResult;
+}
+
+/**
+ * Попал ли бросок двухэтапной атаки.
+ *
+ * @param params - параметры атаки
+ * @param attackRoll - бросок попадания
+ * @returns исход попадания
+ */
+export function resolveTwoStageAttackResult(
+  params: PerformAttackParams,
+  attackRoll: DiceRollData,
+): AttackResult {
+  return resolveAttackRoll({
+    total: attackRoll.total,
+    naturalRoll: getNaturalD20Roll(attackRoll),
+    attackModifier: params.attackModifier,
+    targetAc: params.targetAc,
+    targetFlags: params.targetFlags,
+    critThreshold: params.critThreshold,
+  });
+}
+
+/**
+ * Какой урон бросить по исходу попадания.
+ *
+ * @param params - параметры атаки
+ * @param attackResult - исход попадания
+ * @returns формула, на крите с удвоенными костями; `undefined` — промах или
+ *   урона у атаки нет
+ */
+function resolveHitDamageFormula(
+  params: PerformAttackParams,
+  attackResult: AttackResult,
+): string | undefined {
+  if (!attackResult.isHit || !params.damageFormula) {
+    return undefined;
+  }
+
+  return attackResult.isCriticalHit
+    ? doubleDiceInFormula(params.damageFormula)
+    : params.damageFormula;
+}
+
+/**
+ * Бросает кубики двухэтапной атаки, ничего не применяя: попадание, а если оно
+ * удалось — урон. Кубики бросает сервер, и ответа надо ждать, а урон обязан
+ * лечь в один тик с расходом эффектов; поэтому кости — заранее, а
+ * {@link performTwoStageAttack} получает их через {@link createRollReplay}.
+ *
+ * @param params - параметры атаки
+ * @param rollFn - бросок формулы
+ * @returns броски по порядку: попадание, затем урон, если он был
+ */
+export async function rollTwoStageAttack(
+  params: PerformAttackParams,
+  rollFn: (formula: string) => Promise<DiceRollData>,
+): Promise<DiceRollData[]> {
+  const attackRoll = await rollFn(params.attackFormula);
+
+  const damageFormula = resolveHitDamageFormula(
+    params,
+    resolveTwoStageAttackResult(params, attackRoll),
+  );
+
+  return damageFormula
+    ? [attackRoll, await rollFn(damageFormula)]
+    : [attackRoll];
+}
+
+/**
+ * Бросок, который отдаёт уже выпавшее по порядку.
+ *
+ * @param rolls - готовые броски
+ * @returns функция броска; лишний вызов — ошибка, а не выдуманные кости
+ */
+export function createRollReplay(
+  rolls: readonly DiceRollData[],
+): (formula: string) => DiceRollData {
+  const remaining = [...rolls];
+
+  return (formula) => {
+    const roll = remaining.shift();
+
+    if (!roll) {
+      throw new Error(`Нет готового броска для формулы «${formula}»`);
+    }
+
+    return roll;
+  };
 }
 
 /**
@@ -640,15 +734,7 @@ export function performTwoStageAttack(
   ) => DamageApplyResult | null,
 ): PerformAttackResult {
   const attackRoll = rollFn(params.attackFormula);
-
-  const attackResult = resolveAttackRoll({
-    total: attackRoll.total,
-    naturalRoll: getNaturalD20Roll(attackRoll),
-    attackModifier: params.attackModifier,
-    targetAc: params.targetAc,
-    targetFlags: params.targetFlags,
-    critThreshold: params.critThreshold,
-  });
+  const attackResult = resolveTwoStageAttackResult(params, attackRoll);
 
   attackRoll.label = buildAttackLabel({
     weaponName: params.weaponName,
@@ -665,16 +751,15 @@ export function performTwoStageAttack(
     attackKind: params.attackKind,
     ...(params.attackIcon ? { icon: params.attackIcon } : {}),
     isDisadvantage: params.isDisadvantage,
+    cover: params.cover,
   });
 
   const output: PerformAttackResult = { attackRoll, attackResult };
 
   // Если попал и есть формула урона — бросок урона
-  if (attackResult.isHit && params.damageFormula) {
-    const damageFormula = attackResult.isCriticalHit
-      ? doubleDiceInFormula(params.damageFormula)
-      : params.damageFormula;
+  const damageFormula = resolveHitDamageFormula(params, attackResult);
 
+  if (damageFormula) {
     const damageRoll = rollFn(damageFormula);
 
     let applyResult: DamageApplyResult | null = null;
@@ -1061,10 +1146,13 @@ export function resolveSavingThrowRollMode(
 }
 
 /** Обстоятельства спасброска, от которых зависят его прибавки */
-export type SavingThrowBonusCircumstances = Pick<
+export interface SavingThrowBonusCircumstances extends Pick<
   SavingThrowRollModeParams,
   'againstConcentration'
->;
+> {
+  /** Укрытие бросающего от источника: +2 или +5 к спасброску Ловкости */
+  cover?: GrantedCover;
+}
 
 /**
  * Ключи кубиковых прибавок спасброска: своей характеристики и, у спасброска
@@ -1087,7 +1175,8 @@ export function listSavingThrowBonusKeys(
 
 /**
  * Модификатор спасброска с прибавками обстоятельств: спасбросок концентрации
- * получает ещё и свою прибавку.
+ * получает ещё и свою прибавку, спасбросок Ловкости из-за укрытия — прибавку
+ * укрытия.
  *
  * @param stats - посчитанные статы бросающего
  * @param ability - характеристика спасброска
@@ -1103,7 +1192,11 @@ export function resolveSavingThrowModifier(
     ? stats.concentrationSaveBonus
     : 0;
 
-  return stats.saves[ability] + concentrationBonus;
+  return (
+    stats.saves[ability]
+    + concentrationBonus
+    + getCoverSaveBonus(ability, circumstances.cover)
+  );
 }
 
 /** Кость к20 по режиму броска, без модификатора: атака, инициатива */
@@ -1661,6 +1754,34 @@ export function checkCreatureActionRange(
 }
 
 /**
+ * Дальность точки, в которую действие существа ставит область («Шторм молний»
+ * — до 500 футов). Ноль — дальность не записана, и область исходит от самого
+ * существа: дыхание, эманация (`areaOriginatesFromCaster`).
+ *
+ * Броска попадания у области нет, а с ним и помехи за дальнюю дистанцию,
+ * поэтому предел один, как у спасброска по цели (`checkCreatureActionRange`).
+ * Вид атаки не спрашивается: форма пишет его и действию с областью, где он
+ * ничего не значит.
+ *
+ * @param action - действие существа с областью
+ * @returns дальность в единице записи
+ */
+export function resolveCreatureAreaRange(
+  action: Pick<CreatureAction, 'range' | 'distanceUnit'>,
+): Pick<Spell, 'range' | 'rangeUnit'> {
+  return {
+    range: action.range?.long ?? action.range?.normal ?? 0,
+    rangeUnit: action.distanceUnit ?? RULES_DISTANCE_UNIT,
+  };
+}
+
+/** Поля, по которым считают предел дистанции заклинания и области существа */
+export type SpellRangeSource = Pick<
+  Spell,
+  'deliveryType' | 'range' | 'rangeUnit'
+>;
+
+/**
  * Возвращает предел дистанции каста заклинания в единицах сцены.
  *
  * В отличие от оружия, у заклинаний D&D 5e нет «длинной» дистанции
@@ -1675,7 +1796,7 @@ export function checkCreatureActionRange(
  * @returns предел дистанции в единицах сцены (null — дистанция не ограничена)
  */
 export function getSpellMaxRange(
-  spell: Spell,
+  spell: SpellRangeSource,
   scene: SceneDistanceScale,
 ): number | null {
   if (spell.deliveryType === 'melee' || spell.deliveryType === 'touch') {

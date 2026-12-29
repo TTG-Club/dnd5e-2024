@@ -27,6 +27,7 @@ import type { DamageTypeChoice } from './formulaTokens.js';
 import type { DamagePart } from './types.js';
 
 import { listCreatureDamageAlternatives } from './creatureDamageAlternatives.js';
+import { formatDiceTerm, toRandomValue } from './diceFormula.js';
 import { listTriggerBranches } from './effectTriggerTypes.js';
 import {
   damageTypeChoiceKey,
@@ -359,24 +360,31 @@ export function rollDamageTypeChoice(
 }
 
 /**
- * Бросает случай у всех типов «случайно» (`@dmg.random`); выбор человека
- * (`@dmg.choice`) не трогает.
+ * Кость, которой случайный тип урона бросают на сервере: столько граней,
+ * сколько вариантов.
  *
- * @param choices - типы на выбор
- * @param random - источник случайности в [0, 1)
- * @returns итог выбора по случайным
+ * @param choice - тип на выбор
+ * @returns формула кости; `undefined` — вариант один, бросать нечего
  */
-export function rollRandomDamageTypeChoices(
-  choices: readonly DamageTypeChoice[],
-  random: () => number = Math.random,
-): Map<string, string> {
-  return new Map(
-    choices
-      .filter((choice) => choice.mode === 'random')
-      .map((choice) => [
-        damageTypeChoiceKey(choice),
-        rollDamageTypeChoice(choice, random),
-      ]),
+export function getDamageTypeDie(choice: DamageTypeChoice): string | undefined {
+  return choice.options.length > 1
+    ? formatDiceTerm({ count: 1, sides: choice.options.length })
+    : undefined;
+}
+
+/**
+ * Тип урона по уже выпавшей кости ({@link getDamageTypeDie}).
+ *
+ * @param choice - тип на выбор
+ * @param rolled - что выпало; нет — вариант один
+ * @returns выпавший тип
+ */
+export function pickRolledDamageType(
+  choice: DamageTypeChoice,
+  rolled = 1,
+): string {
+  return rollDamageTypeChoice(choice, () =>
+    toRandomValue(rolled, choice.options.length),
   );
 }
 

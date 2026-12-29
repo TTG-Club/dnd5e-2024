@@ -1,5 +1,9 @@
 <script lang="ts">
   import { ITEM_PROPERTY_BADGES_LABELS } from './constants';
+</script>
+
+<script setup lang="ts">
+  import { DetailSection } from '../detail';
 
   /** Семантические цвета бейджа Nuxt UI */
   export type ItemPropertyBadgeColor =
@@ -22,9 +26,7 @@
     /** Описание свойства для тултипа */
     description: string;
   }
-</script>
 
-<script setup lang="ts">
   defineProps<{
     /** Список свойств для отображения */
     properties: ItemPropertyBadge[];
@@ -34,13 +36,10 @@
 </script>
 
 <template>
-  <div v-if="properties.length > 0">
-    <span
-      class="mb-1.5 block text-xs font-semibold tracking-wider text-dimmed uppercase"
-    >
-      {{ title ?? ITEM_PROPERTY_BADGES_LABELS.defaultTitle }}
-    </span>
-
+  <DetailSection
+    v-if="properties.length > 0"
+    :title="title ?? ITEM_PROPERTY_BADGES_LABELS.defaultTitle"
+  >
     <div class="flex flex-wrap gap-1.5">
       <UPopover
         v-for="property in properties"
@@ -52,7 +51,8 @@
         <UBadge
           :color="property.color"
           variant="subtle"
-          size="sm"
+          size="md"
+          class="cursor-help"
         >
           {{ property.label }}
         </UBadge>
@@ -64,5 +64,5 @@
         </template>
       </UPopover>
     </div>
-  </div>
+  </DetailSection>
 </template>

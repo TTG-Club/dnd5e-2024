@@ -22,7 +22,8 @@
  * гасит её зрение, даже если в токене оно включено. Ядро старше само читало
  * флаг `vision.blinded`, так что ответ ему не мешает. Так же система называет
  * невидимых (VTTG 0.9.1045+): `invisible: true` — и сцена прячет фишку от
- * чужих; ядро старше читало флаг `vision.invisible` само.
+ * чужих; ядро старше читало флаг `vision.invisible` само. Кому невидимый всё же
+ * виден, отвечает `tokenSight.ts` (VTTG 1.0.221+).
  *
  * Хук зовётся часто — на каждом кадре тумана, — поэтому ответ кэшируется по
  * объекту сущности: стор приложения заменяет сущность новым объектом при
@@ -31,13 +32,14 @@
  * @module system/dnd/entityVision
  */
 
-import type { EffectFlagKey } from './activeEffectTypes.js';
 import type { DnDSceneEntity } from './dndEntities.js';
 
 import { resolveActorStats } from './effectPipeline.js';
 import {
   isTokenVisionEnabled,
   TOKEN_VISION_RANGE_DEFAULT_FEET,
+  VISION_BLINDED_FLAG,
+  VISION_INVISIBLE_FLAG,
 } from './visionUtils.js';
 
 /**
@@ -59,11 +61,22 @@ export interface DndEntityVision {
   darkvisionUnits: number;
 }
 
-/** Флаг эффекта, лишающего сущность зрения (состояние «Ослеплённый») */
-const BLINDED_FLAG: EffectFlagKey = 'vision.blinded';
-
-/** Флаг эффекта, прячущего сущность от чужих (состояние «Невидимый») */
-const INVISIBLE_FLAG: EffectFlagKey = 'vision.invisible';
+/**
+ * Смотрит ли фишка глазами: зрение включено в её настройках либо его включает
+ * тёмное зрение от эффекта — иначе сцена бы его не увидела, а человек не понял
+ * бы, почему. База при выключенном зрении — ноль, поэтому тёмное зрение такой
+ * фишки — только от правил.
+ *
+ * @param token - настройки фишки
+ * @param darkvision - итоговая дальность тёмного зрения, футы
+ * @returns `true`, если обычное зрение у фишки есть
+ */
+export function hasOrdinaryVision(
+  token: DnDSceneEntity['token'],
+  darkvision: number,
+): boolean {
+  return isTokenVisionEnabled(token) || darkvision > 0;
+}
 
 /** Кэш ответов по объекту сущности — см. описание модуля */
 const visionCache = new WeakMap<DnDSceneEntity, DndEntityVision>();
@@ -86,12 +99,12 @@ export function computeEntityVision(entity: DnDSceneEntity): DndEntityVision {
     entity.token?.vision?.range ?? TOKEN_VISION_RANGE_DEFAULT_FEET;
 
   // Поля нет, пока сущность видна: ответ без невидимости остаётся прежним
-  const invisibility = stats.activeFlags.has(INVISIBLE_FLAG)
+  const invisibility = stats.activeFlags.has(VISION_INVISIBLE_FLAG)
     ? { invisible: true }
     : {};
 
   // Слепота сильнее всего остального: тёмное зрение ослеплённому не помогает
-  if (stats.activeFlags.has(BLINDED_FLAG)) {
+  if (stats.activeFlags.has(VISION_BLINDED_FLAG)) {
     return {
       rangeUnits,
       darkvisionUnits: darkvision,
@@ -100,10 +113,8 @@ export function computeEntityVision(entity: DnDSceneEntity): DndEntityVision {
     };
   }
 
-  // Эффект дал тёмное зрение токену с выключенным зрением — зрение включается:
-  // иначе сцена его бы не увидела, а человек не понял бы, почему. База при
-  // выключенном зрении — ноль, поэтому тёмное зрение здесь — только от правил
-  const enablesVision = !isEnabled && darkvision > 0;
+  const enablesVision =
+    !isEnabled && hasOrdinaryVision(entity.token, darkvision);
 
   return {
     rangeUnits,

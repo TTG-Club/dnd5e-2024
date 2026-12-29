@@ -111,6 +111,13 @@ describe('полёт и левитация — виды перемещения',
     );
   });
 
+  it('медленная своя Скорость не хуже ходьбы, где фут стоит два', () => {
+    const modes = modesOf({ movement: speeds({ climb: 10, swim: 20 }) });
+
+    assert.equal(modes.get('climb').bands[0].upTo, 15, 'половина ходьбы 30');
+    assert.equal(modes.get('swim').bands[0].upTo, 20, 'своя больше половины');
+  });
+
   it('копание и плавание опускают ниже пола, полёт и лазание — нет', () => {
     const modes = modesOf({ movement: speeds({ burrow: 10, fly: 30 }) });
 
@@ -451,5 +458,138 @@ describe('вид фишки по эффектам (сервер)', () => {
 
     engine.reconcileMovementMode(walker, context);
     assert.deepEqual(calls, []);
+  });
+});
+
+describe('лазание по стене (сервер)', () => {
+  /** Стена 30 футов — постройка «Подъём» над клетками (2..4, 0) */
+  const WALL = {
+    id: 'wall-climb',
+    kind: 'climb',
+    floorId: 'base',
+    points: [
+      { x: 2 * CELL_SIZE, y: 0 },
+      { x: 4 * CELL_SIZE, y: 0 },
+      { x: 4 * CELL_SIZE, y: CELL_SIZE },
+      { x: 2 * CELL_SIZE, y: CELL_SIZE },
+    ],
+  };
+
+  /** Этаж со стенами 30 футов: до их верха ведёт «Подъём» */
+  const FLOOR = { id: 'base', name: '1 этаж', bottom: 0, wallHeight: 30 };
+
+  /**
+   * Перемещает фишку через хук системы и собирает просьбы сменить вид.
+   *
+   * @param {object} from - клетка и поля фишки до хода
+   * @param {object} to - клетка и поля фишки после хода
+   * @param {object} surroundings - что отличается в сцене вокруг
+   * @returns {Array} вызовы смены вида: какой вид включён
+   */
+  function moveOnWall(from, to, surroundings = {}) {
+    const climber = createCreature();
+    const calls = [];
+
+    /**
+     * Фишка лазающего в клетке верхнего ряда.
+     *
+     * @param {object} spot - колонка и поля фишки
+     * @param {number} spot.column - колонка
+     * @returns {object} фишка
+     */
+    const place = ({ column, ...fields }) =>
+      createToken(climber.id, column, 0, fields);
+
+    const token = place(to);
+
+    new engine.Dnd5eVttSystem().applyMovementEffects(
+      climber,
+      {
+        from: place(from),
+        to: token,
+        distance: 0,
+        steps: [],
+        forced: false,
+        stopped: false,
+        gridSettings: GRID,
+      },
+      {
+        getSceneSurroundings: () => ({
+          token,
+          gridSettings: GRID,
+          neighbors: [],
+          floors: [FLOOR],
+          structures: [WALL],
+          ...surroundings,
+        }),
+        setTokenMovementMode: (tokenId, modeId) => {
+          assert.equal(tokenId, token.id);
+          calls.push(modeId);
+
+          return true;
+        },
+      },
+    );
+
+    return calls;
+  }
+
+  it('полезла вверх — включается «Лазание»', () => {
+    assert.deepEqual(moveOnWall({ column: 2 }, { column: 2, aboveFloor: 5 }), [
+      'climb',
+    ]);
+  });
+
+  it('у подножия стены — ходьба', () => {
+    assert.deepEqual(moveOnWall({ column: 1 }, { column: 2 }), []);
+  });
+
+  it('вдоль стены на высоте вид не меняется', () => {
+    const climbing = { aboveFloor: 10, activeMovementModeId: 'climb' };
+
+    assert.deepEqual(
+      moveOnWall({ column: 2, ...climbing }, { column: 3, ...climbing }),
+      [],
+    );
+  });
+
+  it('спустилась на пол или сошла со стены — снова ходьба', () => {
+    const climbing = { aboveFloor: 10, activeMovementModeId: 'climb' };
+
+    for (const column of [2, 5]) {
+      assert.deepEqual(
+        moveOnWall(
+          { column: 2, ...climbing },
+          { column, aboveFloor: 0, activeMovementModeId: 'climb' },
+        ),
+        [null],
+      );
+    }
+  });
+
+  it('летун у стены летит, а не лезет', () => {
+    const flying = { aboveFloor: 10, activeMovementModeId: 'fly' };
+
+    assert.deepEqual(
+      moveOnWall({ column: 1, ...flying }, { column: 2, ...flying }),
+      [],
+    );
+  });
+
+  it('«Лазание», включённое не на стене, сверка не выключает', () => {
+    const mode = { activeMovementModeId: 'climb' };
+
+    assert.deepEqual(
+      moveOnWall({ column: 5, ...mode }, { column: 6, ...mode }),
+      [],
+    );
+  });
+
+  it('без построек и на чужой сцене сверка молчит', () => {
+    const from = { column: 2 };
+    const to = { column: 2, aboveFloor: 5 };
+
+    assert.deepEqual(moveOnWall(from, to, { structures: [] }), []);
+    assert.deepEqual(moveOnWall(from, to, { gridSettings: { ...GRID } }), []);
   });
 });

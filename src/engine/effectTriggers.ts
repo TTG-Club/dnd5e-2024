@@ -19,6 +19,7 @@ import type {
   EffectTrigger,
   EffectTriggerAction,
   EffectTriggerActionGate,
+  EffectTriggerAreaShiftKind,
   EffectTriggerEvent,
   EffectTriggerSave,
   EffectTriggerVariant,
@@ -30,19 +31,24 @@ import { generateId } from '@vtt/shared';
 
 import { SNEAK_ATTACK_APPLIED_CONDITION } from './activeEffectTypes.js';
 import {
+  DEFAULT_TRIGGER_AREA_SHIFT_KIND,
   DEFAULT_TRIGGER_RECIPIENT,
   DEFAULT_TRIGGER_VARIANT_LABEL,
+  EFFECT_TRIGGER_AREA_SHIFT_KINDS,
   isEffectTag,
   LEGACY_TRIGGER_ID_PREFIX,
   LEGACY_TRIGGER_IDS,
   listTriggerBranches,
   MOVEMENT_TRIGGER_EVENTS,
+  PATH_AREA_SHIFT_KINDS,
+  POINT_AREA_SHIFT_KINDS,
   PRESENCE_TRIGGER_EVENTS,
   triggerAsksPermission,
   triggerHasVariants,
   TURN_TRIGGER_EVENTS,
 } from './effectTriggerTypes.js';
 import { resolveHalfDamageScale } from './saveDamage.js';
+import { triggerRollsDice } from './triggerDice.js';
 
 /** Приставка id нового срабатывания */
 const TRIGGER_ID_PREFIX = 'trigger';
@@ -600,6 +606,46 @@ export function triggerEventHasPathFeet(event: EffectTriggerEvent): boolean {
 }
 
 /**
+ * Какие виды сдвига зоны возможны на событии. «За носителем» — только на
+ * событии пути: смещение берётся у фишки носителя, на других событиях его нет.
+ * «В выбранную точку» — только на событии «При действии»: точку показывает
+ * нажавший кнопку.
+ *
+ * @param event - событие срабатывания; нет — событие неизвестно
+ * @returns виды сдвига в порядке показа
+ */
+export function listAreaShiftKinds(
+  event: EffectTriggerEvent | undefined,
+): EffectTriggerAreaShiftKind[] {
+  return EFFECT_TRIGGER_AREA_SHIFT_KINDS.filter((kind) => {
+    if (PATH_AREA_SHIFT_KINDS.includes(kind)) {
+      return event !== undefined && triggerEventHasPathFeet(event);
+    }
+
+    return !POINT_AREA_SHIFT_KINDS.includes(kind) || event === 'activate';
+  });
+}
+
+/**
+ * Действие для другого события: сдвиг зоны, которого на нём не бывает,
+ * возвращается к виду по умолчанию — иначе он остался бы в записи невидимым и
+ * молчал бы при срабатывании.
+ *
+ * @param action - действие
+ * @param event - новое событие
+ * @returns действие, возможное на событии
+ */
+export function fitActionToEvent(
+  action: EffectTriggerAction,
+  event: EffectTriggerEvent,
+): EffectTriggerAction {
+  return action.type === 'moveArea'
+    && !listAreaShiftKinds(event).includes(action.kind)
+    ? { ...action, kind: DEFAULT_TRIGGER_AREA_SHIFT_KIND }
+    : action;
+}
+
+/**
  * Событие начала или конца хода: у него выбирается, чей это ход.
  *
  * @param event - событие срабатывания
@@ -633,17 +679,14 @@ const SERVER_TRIGGER_ACTIONS: ReadonlySet<EffectTriggerAction['type']> =
   ]);
 
 /**
- * Выполняется ли срабатывание броска атаки на клиенте до броска: без
- * спасброска, вопроса человеку, урона, конца каста и действий другой стороне —
- * только снятие и наложения на субъекте, и условие не про Скрытую атаку. Такое
- * снятие должно опередить урон атаки, иначе два
- * снимка сущности гонятся. Остальное выполняет сервер после броска
- * (`settleAttackRollTriggers`).
+ * Простое срабатывание поступка носителя (бросок атаки, каст): без спасброска,
+ * вопроса человеку, урона, конца каста и действий другой стороне — только
+ * снятие и наложения на субъекте, и условие не про Скрытую атаку.
  *
- * @param trigger - срабатывание броска атаки
- * @returns `true`, если срабатывание выполняет клиент
+ * @param trigger - срабатывание
+ * @returns `true`, если это только снятие и наложения на субъекте
  */
-export function isClientAttackRollTrigger(trigger: EffectTrigger): boolean {
+export function isPlainCarrierTrigger(trigger: EffectTrigger): boolean {
   return (
     !trigger.save
     // «Нанёс урон Скрытой атакой» известно только после урона — сервер
@@ -655,6 +698,23 @@ export function isClientAttackRollTrigger(trigger: EffectTrigger): boolean {
       (action) => !SERVER_TRIGGER_ACTIONS.has(action.type),
     )
   );
+}
+
+/**
+ * Выполняется ли срабатывание броска атаки на клиенте до броска: простое
+ * ({@link isPlainCarrierTrigger}) и без случайности. Такое снятие должно
+ * опередить урон атаки, иначе два снимка сущности гонятся. Остальное — и
+ * шанс, и кости — выполняет сервер после броска (`settleAttackRollTriggers`).
+ *
+ * @param trigger - срабатывание броска атаки
+ * @param effect - эффект, который его несёт
+ * @returns `true`, если срабатывание выполняет клиент
+ */
+export function isClientAttackRollTrigger(
+  trigger: EffectTrigger,
+  effect: ActiveEffect,
+): boolean {
+  return isPlainCarrierTrigger(trigger) && !triggerRollsDice(trigger, effect);
 }
 
 /**

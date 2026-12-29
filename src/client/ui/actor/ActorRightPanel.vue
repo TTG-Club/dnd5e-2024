@@ -19,6 +19,7 @@
     ABILITY_SCORE_MAX,
     ABILITY_SCORE_MIN,
     calculateAbilityModifier,
+    formatAbilityCheckName,
     getActorAbilityModifiers,
     getActorProficiencyBonus,
     getCustomBonusDisplayLabel,
@@ -357,7 +358,10 @@
         ABILITY_CHECK_KEY,
       ),
       title: `${ABILITY_CHECK_ROLL_LABELS.titlePrefix}${label}`,
-      rollLabel: `${ABILITY_CHECK_ROLL_LABELS.rollPrefix}${label}`,
+      rollLabel: formatAbilityCheckName({
+        check: 'ability',
+        ability: abilityKey,
+      }),
       rollButtonText: ABILITY_CHECK_ROLL_LABELS.button,
       initialRollMode,
     };

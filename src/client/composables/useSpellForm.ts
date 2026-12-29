@@ -8,6 +8,7 @@ import type {
   ProjectileCountTier,
   SaveDamageEffect,
   Spell,
+  SpellAreaOfEffect,
   SpellAreaShape,
   SpellCastingTimeUnit,
   SpellDeliveryType,
@@ -18,11 +19,12 @@ import type {
   SpellUsesRecovery,
 } from '@vtt/shared/system/dnd.js';
 
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 
 import { generateId } from '@vtt/shared';
 import {
   AREA_SHAPE_OPTIONS,
+  buildAreaOfEffect,
   CASTING_TIME_OPTIONS,
   CLASS_KEY_OPTIONS,
   damagePartIsHealing,
@@ -33,6 +35,7 @@ import {
   PROJECTILE_DISTRIBUTION_OPTIONS,
   readSpellOwnSaveDC,
   recordDistanceToRules,
+  resolveAreaShape,
   RULES_DISTANCE_UNIT,
   SAVE_EFFECT_OPTIONS,
   SAVE_TYPE_OPTIONS,
@@ -59,6 +62,8 @@ export function useSpellForm(
   // --- Reactive-поля формы ---
   const name = ref('');
   const nameEn = ref('');
+  /** Своя картинка записи; пусто — рисуется значок */
+  const image = ref('');
   const level = ref(0);
   const school = ref<SpellSchool>('evocation');
 
@@ -91,7 +96,10 @@ export function useSpellForm(
   const areaShape = ref<SpellAreaShape>('circle');
   const areaSize = ref(20);
   const areaWidth = ref(5);
-  const areaHeight = ref(10);
+  /** Высота области; пусто — неизвестна (у куба — его сторона) */
+  const areaHeight = ref<number>();
+  /** Область записи до правки: по ней решается, что за фигура стоит за кругом */
+  const loadedArea = shallowRef<SpellAreaOfEffect>();
   const areaUnit = ref<DistanceUnit>(RULES_DISTANCE_UNIT);
   const areaResizable = ref(false);
 
@@ -104,6 +112,8 @@ export function useSpellForm(
   /** Части урона/лечения (источник истины боевой механики) */
   const damageParts = ref<DamagePart[]>([]);
   const autoHit = ref(false);
+  /** Укрытие цели не помогает ей от этого заклинания */
+  const ignoresCover = ref(false);
 
   /** Добавить пустую часть урона */
   function addDamagePart(): void {
@@ -183,7 +193,7 @@ export function useSpellForm(
   const areaWidthInWorld = areaDistances.field(areaWidth);
 
   /** Высота области в единице мира */
-  const areaHeightInWorld = areaDistances.field(areaHeight);
+  const areaHeightInWorld = areaDistances.optionalField(areaHeight);
 
   /** Рост области за круг в единице мира */
   const scalingAdditionalAreaSizeInWorld = areaDistances.field(
@@ -266,6 +276,7 @@ export function useSpellForm(
       if (spell) {
         name.value = spell.name;
         nameEn.value = spell.nameEn ?? '';
+        image.value = spell.image ?? '';
         level.value = spell.level;
         school.value = spell.school;
 
@@ -290,14 +301,16 @@ export function useSpellForm(
         concentration.value = spell.concentration;
         ritual.value = spell.ritual;
 
+        loadedArea.value = spell.areaOfEffect;
+
         if (spell.areaOfEffect) {
           hasArea.value = true;
-          areaShape.value = spell.areaOfEffect.shape;
+          areaShape.value = resolveAreaShape(spell.areaOfEffect);
 
           areaDistances.load(spell.areaOfEffect.unit, [
             [areaSize, spell.areaOfEffect.size],
             [areaWidth, spell.areaOfEffect.width ?? 0],
-            [areaHeight, spell.areaOfEffect.height ?? 0],
+            [areaHeight, spell.areaOfEffect.height],
           ]);
 
           areaResizable.value = spell.areaOfEffect.resizable ?? false;
@@ -317,6 +330,7 @@ export function useSpellForm(
         }));
 
         autoHit.value = spell.autoHit ?? false;
+        ignoresCover.value = spell.ignoresCover ?? false;
         saveType.value = spell.saveType;
         saveEffect.value = spell.saveEffect ?? 'none';
 
@@ -392,6 +406,7 @@ export function useSpellForm(
         // Дефолты для создания
         name.value = '';
         nameEn.value = '';
+        image.value = '';
         level.value = 0;
         school.value = 'evocation';
 
@@ -419,6 +434,8 @@ export function useSpellForm(
         areaShape.value = 'circle';
         areaSize.value = 20;
         areaWidth.value = 5;
+        areaHeight.value = undefined;
+        loadedArea.value = undefined;
         areaUnit.value = RULES_DISTANCE_UNIT;
 
         targetType.value = 'creature';
@@ -427,6 +444,7 @@ export function useSpellForm(
         deliveryType.value = 'none';
         damageParts.value = [];
         autoHit.value = false;
+        ignoresCover.value = false;
         saveType.value = 'none';
         saveEffect.value = 'none';
         attackAbility.value = '';
@@ -609,6 +627,7 @@ export function useSpellForm(
       type: 'spell',
       name: name.value,
       nameEn: nameEn.value || undefined,
+      image: image.value.trim() || undefined,
       level: level.value,
       school: school.value,
 
@@ -644,20 +663,17 @@ export function useSpellForm(
       ritual: ritual.value,
 
       areaOfEffect: hasArea.value
-        ? {
-            shape: areaShape.value,
-            size: areaSize.value,
-            width:
-              areaShape.value === 'ray' || areaShape.value === 'rect'
-                ? areaWidth.value || undefined
-                : undefined,
-            height:
-              areaShape.value === 'cylinder'
-                ? areaHeight.value || undefined
-                : undefined,
-            unit: areaUnit.value,
-            resizable: areaResizable.value,
-          }
+        ? buildAreaOfEffect(
+            {
+              shape: areaShape.value,
+              size: areaSize.value,
+              width: areaWidth.value,
+              height: areaHeight.value,
+              unit: areaUnit.value,
+              resizable: areaResizable.value,
+            },
+            loadedArea.value,
+          )
         : undefined,
 
       targetType: targetType.value,
@@ -674,6 +690,7 @@ export function useSpellForm(
       projectiles: buildProjectiles(),
       saveType: saveType.value,
       saveEffect: saveType.value !== 'none' ? saveEffect.value : undefined,
+      ignoresCover: ignoresCover.value ? true : undefined,
       attackAbility: attackAbility.value || undefined,
       attackBonus: attackBonus.value || undefined,
       saveDC: readSpellOwnSaveDC({ saveDC: saveDC.value }),
@@ -707,6 +724,7 @@ export function useSpellForm(
   return {
     name,
     nameEn,
+    image,
     level,
     school,
     castingTimeValue,
@@ -745,6 +763,7 @@ export function useSpellForm(
     addDamagePart,
     removeDamagePart,
     autoHit,
+    ignoresCover,
     saveType,
     saveEffect,
     attackAbility,

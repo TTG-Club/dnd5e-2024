@@ -6,6 +6,7 @@ import { it } from 'vitest';
 
 import { loadEngineBundle, systemRoot } from './helpers/engineBundle.mjs';
 import { loadHandler } from './helpers/sourceHandler.mjs';
+import { createCreature } from './scenarios/_fixtures.mjs';
 
 /**
  * Вид каста решает одна функция движка (`resolveSpellCastPlan`) на все входы.
@@ -19,7 +20,7 @@ import { loadHandler } from './helpers/sourceHandler.mjs';
 
 const engine = await loadEngineBundle(`
   export * from './src/engine/spellCastPlan.ts';
-  export { getSpellAttackType } from './src/engine/spellUtils.ts';
+  export { getCasterSpellAttackType } from './src/engine/spellUtils.ts';
 `);
 
 const SHEET_PATH = 'src/client/ui/actor/tabs/ActorSpellsTab.vue';
@@ -361,17 +362,14 @@ it('каст существа решает окно тем же планом, с
   // катится на каждый снаряд, как у персонажа
   assert.match(source, /forceMultiPart: !hasProjectiles/u);
 
+  const creature = createCreature();
+
   for (const row of TABLE.filter((entry) => !entry.input.hasProjectiles)) {
     const castSpell = row.input.spell;
 
     // Правило существа: со спасброском или областью броска попадания нет
-    const usesSaveOrArea =
-      (!!castSpell.saveType && castSpell.saveType !== 'none')
-      || !!castSpell.areaOfEffect;
-
-    const attackType = usesSaveOrArea
-      ? null
-      : (engine.getSpellAttackType(castSpell) ?? null);
+    const attackType =
+      engine.getCasterSpellAttackType(castSpell, creature) ?? null;
 
     const plan = engine.resolveSpellCastPlan({
       ...PLAIN,
@@ -446,4 +444,22 @@ it('подтверждение окна: итог без частей урона
     assert.deepEqual(calls, [expected]);
     assert.equal(session.state.applied, true);
   }
+});
+
+it('автопопадающие снаряды разбираются и без итога окна: их бросает разбор', async () => {
+  const { session, calls, ports } = createRollSession({
+    hasDamage: true,
+    needsTargetResolution: true,
+    needsSave: false,
+    hasTargetEffects: false,
+  });
+
+  const settle = await loadHandler(FLOW_PATH, 'settleSpellRoll', ports);
+
+  settle(session, 0);
+  assert.deepEqual(calls, [], 'обычный каст с нулевым итогом разбирать нечего');
+
+  session.hasProjectiles = true;
+  settle(session, 0);
+  assert.deepEqual(calls, [0]);
 });

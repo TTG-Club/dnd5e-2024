@@ -96,15 +96,27 @@ export const SPELL_COMPONENT_SHORT_LABELS: Record<SpellComponentKey, string> = {
   material: 'М',
 };
 
+/**
+ * Что за фигура стоит за кругом. Сайт отдаёт кругом и сферу, и цилиндр, и
+ * эманацию: другой круглой формы старый VTTG не рисует.
+ */
+export type SpellAreaFigure = 'sphere' | 'cylinder' | 'emanation';
+
 /** Область воздействия заклинания */
 export interface SpellAreaOfEffect {
   /** Форма области (совпадает с формой шаблона ядра) */
   shape: SpellAreaShape;
+  /** Фигура у формы `circle`; нет — неизвестна (запись до этого поля) */
+  figure?: SpellAreaFigure;
   /** Размер (радиус для circle/sphere, длина для cone/ray/line) */
   size: number;
   /** Ширина (для ray/line) */
   width?: number;
-  /** Высота (для cylinder) */
+  /**
+   * Высота: у цилиндра, у стены (`ray`) и у куба, если она не равна стороне;
+   * `0` — только по земле («Землетрясение»). Нет — у куба это его сторона, у
+   * прочих неизвестна
+   */
   height?: number;
   /** Единица измерения */
   unit: DistanceUnit;
@@ -377,6 +389,13 @@ const RADIUS_AREA_SHAPES: ReadonlySet<SpellAreaShape> = new Set([
   'cylinder',
 ]);
 
+/** Формы области, у которых бывает своя высота: цилиндр, стена, куб */
+const HEIGHT_AREA_SHAPES: ReadonlySet<SpellAreaShape> = new Set([
+  'cylinder',
+  'ray',
+  'rect',
+]);
+
 /** Формы области, требующие отдельного указания ширины (линия, прямоугольник) */
 const WIDTH_AREA_SHAPES: ReadonlySet<SpellAreaShape> = new Set(['ray', 'rect']);
 
@@ -411,13 +430,97 @@ export function areaShapeUsesWidth(shape: SpellAreaShape): boolean {
 }
 
 /**
- * Требует ли форма области отдельного указания высоты.
+ * Бывает ли у формы области своя высота.
  *
  * @param shape - форма области
- * @returns `true` только для цилиндра
+ * @returns `true` для цилиндра, линии (стены) и куба
  */
 export function areaShapeUsesHeight(shape: SpellAreaShape): boolean {
-  return shape === 'cylinder';
+  return HEIGHT_AREA_SHAPES.has(shape);
+}
+
+/**
+ * Форма области для показа и правки: цилиндр, пришедший с сайта кругом, —
+ * цилиндр.
+ *
+ * @param area - область записи
+ * @returns форма области
+ */
+export function resolveAreaShape(
+  area: Pick<SpellAreaOfEffect, 'shape' | 'figure' | 'height'>,
+): SpellAreaShape {
+  const isRoundCylinder =
+    area.shape === 'circle'
+    && (area.figure === 'cylinder' || area.height !== undefined);
+
+  return isRoundCylinder ? 'cylinder' : area.shape;
+}
+
+/** Поля области из формы правки */
+export interface SpellAreaDraft {
+  shape: SpellAreaShape;
+  size: number;
+  width: number;
+  /** Высота; `undefined` — поле пустое, `0` — область только по земле */
+  height: number | undefined;
+  unit: DistanceUnit;
+  resizable?: boolean;
+}
+
+/**
+ * Фигура круга к сохранению. Круг, выбранный в форме, — сфера: так он там и
+ * подписан. Запись, у которой фигура неизвестна, остаётся неизвестной, пока
+ * форму не сменили: молча назвать её сферой значило бы укоротить цилиндр.
+ *
+ * @param shape - форма из окна правки
+ * @param previous - область записи до правки; нет — запись новая
+ * @returns фигура либо `undefined`
+ */
+function resolveDraftFigure(
+  shape: SpellAreaShape,
+  previous: SpellAreaOfEffect | undefined,
+): SpellAreaFigure | undefined {
+  if (shape !== 'circle') {
+    return undefined;
+  }
+
+  return previous && resolveAreaShape(previous) === 'circle'
+    ? previous.figure
+    : 'sphere';
+}
+
+/**
+ * Собирает область из полей формы — одинаково у заклинания и у действия
+ * существа: у формы остаются только её поля.
+ *
+ * @param draft - поля формы
+ * @param previous - область записи до правки; нет — запись новая
+ * @returns область к сохранению
+ */
+export function buildAreaOfEffect(
+  draft: SpellAreaDraft,
+  previous?: SpellAreaOfEffect,
+): SpellAreaOfEffect {
+  const { shape, size, unit, resizable } = draft;
+
+  const width = areaShapeUsesWidth(shape)
+    ? draft.width || undefined
+    : undefined;
+
+  // Отбрасывать ноль, как у ширины, нельзя: это высота «только по земле», а
+  // пустое поле и так приходит `undefined`
+  const height = areaShapeUsesHeight(shape) ? draft.height : undefined;
+  const figure = resolveDraftFigure(shape, previous);
+
+  return {
+    shape,
+    size,
+    ...(figure === undefined ? {} : { figure }),
+    ...(width === undefined ? {} : { width }),
+    ...(height === undefined ? {} : { height }),
+    unit,
+    ...(resizable === undefined ? {} : { resizable }),
+  };
 }
 
 // ── Спасбросок ───────────────────────────────────────────────

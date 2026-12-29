@@ -912,6 +912,8 @@ export function resolveEffectFormLayout(
     actsWithCarrier:
       livesOnItsOwn
       || (delivery === 'carrier' && ACTING_CARRIER_CONTEXTS.has(context)),
+    // «Шипастая поросль»: урон за каждые 5 футов, пройденные в области
+    hearsAreaPath: delivery === 'zone' && trigger === 'stay',
   });
 
   return {
@@ -1001,6 +1003,7 @@ const TURN_OWNERS_SUBJECT: readonly EffectTriggerTurnOwner[] = ['subject'];
  * @param place.hasStages - у эффекта бывают ступени
  * @param place.actsWithCarrier - эффект лежит на живом носителе и слышит его
  *   поступки: атаку, путь, отдых, снятое состояние
+ * @param place.hearsAreaPath - зона «пока внутри»: слышит путь внутри себя
  * @returns события, действия и выбор хода списка
  */
 function resolveTriggerListLayout(place: {
@@ -1015,6 +1018,7 @@ function resolveTriggerListLayout(place: {
   hasActiveAction: boolean;
   hasStages: boolean;
   actsWithCarrier: boolean;
+  hearsAreaPath: boolean;
 }): Pick<
   EffectFormLayout,
   'triggerEvents' | 'triggerActions' | 'triggerTurnOwners'
@@ -1041,8 +1045,11 @@ function resolveTriggerListLayout(place: {
     // «На глазах ранили союзника» — про носителя с фишкой: кого он видит,
     // знает только сцена
     ...(place.actsWithCarrier ? WITNESS_TRIGGER_EVENTS : []),
-    // «Прошёл N футов» — про носителя, у которого есть фишка и путь
-    ...(place.actsWithCarrier ? MOVEMENT_TRIGGER_EVENTS : []),
+    // «Прошёл N футов» — про носителя, у которого есть фишка и путь, и про
+    // зону: она считает пройденное внутри себя
+    ...(place.actsWithCarrier || place.hearsAreaPath
+      ? MOVEMENT_TRIGGER_EVENTS
+      : []),
     ...(place.endsWithCast ? (['castEnd'] as const) : []),
     ...(place.actsWithCarrier ? (['rest'] as const) : []),
   ];

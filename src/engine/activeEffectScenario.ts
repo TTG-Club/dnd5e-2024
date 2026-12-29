@@ -27,6 +27,7 @@ import {
   describeEffectFlag,
   describeEffectLight,
   describeSaveOverride,
+  describeSharedSave,
   formatEffectSaveDc,
 } from './activeEffectDescribe.js';
 import {
@@ -131,6 +132,8 @@ const SCENARIO_LABELS = {
   exclusiveSuffix: '»',
   savePrefix: 'спасбросок ',
   failurePrefix: 'Провал — ',
+  failByPrefix: 'Провал на ',
+  failBySuffix: ' или больше — ',
   successPrefix: 'Успех — ',
   nothing: 'ничего',
   halfDamage: 'половина урона',
@@ -564,9 +567,16 @@ export function describeEffectScenario(
         ? SCENARIO_LABELS.nothing
         : joinParts(everything);
 
+    const { failBy } = effect.applySave;
+
+    const failurePrefix =
+      failBy === undefined
+        ? SCENARIO_LABELS.failurePrefix
+        : `${SCENARIO_LABELS.failByPrefix}${failBy}${SCENARIO_LABELS.failBySuffix}`;
+
     return [
-      `${moment}: ${SCENARIO_LABELS.savePrefix}${abilities}, ${formatScenarioSaveDc(effect.applySave, context)}${effect.applySave.dcSkill ? `${SCENARIO_LABELS.dcSkillPrefix}${SKILLS_LABELS[effect.applySave.dcSkill]}${SCENARIO_LABELS.dcSkillSuffix}` : ''}.`,
-      `${SCENARIO_LABELS.failurePrefix}${failure}.`,
+      `${moment}: ${SCENARIO_LABELS.savePrefix}${abilities}, ${formatScenarioSaveDc(effect.applySave, context)}${effect.applySave.dcSkill ? `${SCENARIO_LABELS.dcSkillPrefix}${SKILLS_LABELS[effect.applySave.dcSkill]}${SCENARIO_LABELS.dcSkillSuffix}` : ''}${describeSharedSave(effect.applySave)}.`,
+      `${failurePrefix}${failure}.`,
       `${SCENARIO_LABELS.successPrefix}${describeSuccess(effect, damage, lasting)}.`,
     ].join(' ');
   }

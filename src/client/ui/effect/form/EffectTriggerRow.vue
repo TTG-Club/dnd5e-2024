@@ -54,6 +54,7 @@
     DEFAULT_TRIGGER_REST_TYPE,
     DEFAULT_TRIGGER_TURN_OWNER,
     EVENT_DAMAGE_TOKEN,
+    fitActionToEvent,
     isTurnTriggerEvent,
     layoutAcceptsSourceSaveDc,
     listTriggerActionTypes,
@@ -242,7 +243,6 @@
   const event = computed({
     get: () => trigger.value.event,
     set: (next: EffectTriggerEvent) => {
-      const actions = listTriggerActionTypes(props.layout, next);
       const { save } = trigger.value;
 
       update({
@@ -270,21 +270,36 @@
           ? trigger.value.area
           : undefined,
         save: save ? withEventDcFormula(save, next) : undefined,
-        actions: trigger.value.actions.filter((action) =>
-          actions.includes(action.type),
-        ),
+        actions: listActionsForEvent(trigger.value.actions, next),
         variants: trigger.value.variants?.map((variant) => ({
           ...variant,
           save: variant.save
             ? withEventDcFormula(variant.save, next)
             : undefined,
-          actions: variant.actions.filter((action) =>
-            actions.includes(action.type),
-          ),
+          actions: listActionsForEvent(variant.actions, next),
         })),
       });
     },
   });
+
+  /**
+   * Действия, которые бывают на новом событии: остальные уходят, а сдвиг зоны,
+   * невозможный на нём, возвращается к виду по умолчанию.
+   *
+   * @param actions - действия строки или варианта
+   * @param nextEvent - новое событие
+   * @returns действия для события
+   */
+  function listActionsForEvent(
+    actions: readonly EffectTriggerAction[],
+    nextEvent: EffectTriggerEvent,
+  ): EffectTriggerAction[] {
+    const allowedTypes = listTriggerActionTypes(props.layout, nextEvent);
+
+    return actions
+      .filter((action) => allowedTypes.includes(action.type))
+      .map((action) => fitActionToEvent(action, nextEvent));
+  }
 
   /**
    * Спасбросок без формулы Сл, если она читает урон события, а новое событие

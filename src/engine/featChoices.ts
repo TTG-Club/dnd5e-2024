@@ -32,6 +32,7 @@ import type { AbilityType, ProficiencyLevel, SkillType } from './types.js';
 import { CLASS_KEY_OPTIONS, classKeyFromUrl } from './classTypes.js';
 import {
   ABILITY_LABELS,
+  getLanguageLabel,
   isAbilityType,
   isSkillType,
   LANGUAGE_TYPES,
@@ -263,7 +264,10 @@ export function getFeatChoiceDefaultPool(
     case 'tool':
       return TOOLS_LIST.map((tool) => ({ value: tool.key, name: tool.label }));
     case 'language':
-      return LANGUAGE_TYPES.map((value) => ({ value, name: value }));
+      return LANGUAGE_TYPES.map((value) => ({
+        value,
+        name: getLanguageLabel(value),
+      }));
     case 'spellList':
       // Список класса, из которого потом выбирают заклинания: «Посвящённый в магию»
       // перечисляет свои три класса сам, но если не перечислил — подойдёт любой
@@ -1285,7 +1289,8 @@ export function clearSpellChoicesOfClass(
  * Черта перечисляет варианты значениями и подпись задаёт не всегда: у «Посвящённого в
  * магию» заклинательная характеристика записана тремя ключами без единого названия. Без
  * подстановки игрок увидел бы на кнопках `intelligence` вместо «Интеллект» — само
- * значение верное, показывать его просто нечем.
+ * значение верное, показывать его просто нечем. Подпись, повторяющая само значение,
+ * — тоже не подпись: так записаны языки, сохранённые до названий с сайта.
  *
  * @param choice - выбор черты: его виды задают справочники подписей
  * @param options - варианты, перечисленные чертой
@@ -1303,7 +1308,7 @@ function withDictionaryLabels(
   );
 
   return options.map((option) =>
-    option.name
+    option.name && option.name !== option.value
       ? option
       : {
           value: option.value,

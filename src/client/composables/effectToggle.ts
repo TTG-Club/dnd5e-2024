@@ -26,6 +26,7 @@ import {
   buildEffectToggleChoice,
   canSwitchOnEffect,
   collectEffectToggleGroup,
+  effectActivationRollsDice,
   findBurningActivationPeer,
   needsActivationPayment,
   payActivation,
@@ -33,6 +34,7 @@ import {
   resolvePublicEntityName,
   stampEffectPaid,
   usesPaidHitDiceRoll,
+  withoutActivationTraces,
   withSheetResources,
 } from '@vtt/shared/system/dnd.js';
 
@@ -40,18 +42,27 @@ import { useSystemToastStore } from '../stores/systemToastStore';
 import { EFFECT_USE_LABELS, ITEM_TOGGLE_LABELS } from '../ui/effect/constants';
 import { recordEntityActionSpend, warnActionCostBlocked } from './actionSpend';
 import {
+  buildActivationEvent,
+  refuseActivationWhilePaused,
+} from './effectActivationPause';
+import {
   emitActedEntity,
   runWithEffectPay,
   sendSelfTriggerReport,
 } from './effectPayChoice';
 import { runWithEffectVariants } from './effectVariantChoice';
 import { resolveCombatRound } from './encounterTurn';
-import { changeEntityCombatState } from './entityCombatWrite';
+import { changeEntityCombatState, writeOwnState } from './entityCombatWrite';
 import { changeEntitySheet } from './entitySheetWrite';
 import { resolveClientSceneSight } from './sceneSightFacts';
+import { isRepeatedPress } from './serverDice';
 import { refuseWhileSheetEditing } from './sheetEditLock';
 import { stampEffectOnApply } from './spellResolutionShared';
+import { emitSystemClientEvent } from './systemClientEvents';
 import { useWorldEntities } from './useWorldEntities';
+
+/** Приставка ключа нажатия переключателя, чьи кости бросает сервер */
+const ACTIVATION_PRESS_KEY = 'effect-activation';
 
 /**
  * Ресурсы листа, которые тратит включение. У существа их нет.
@@ -167,12 +178,14 @@ export function toggleEntityEffect(entityId: string, effectId: string): void {
   );
 
   if (switchedOnIds.size > 0) {
-    changeEntityCombatState(entityId, (current) => ({
-      ...current,
-      activeEffects: (current.activeEffects ?? []).map((entry) =>
-        switchedOnIds.has(entry.id) ? switchOffEffect(entry) : entry,
-      ),
-    }));
+    writeOwnState(() => {
+      changeEntityCombatState(entityId, (current) => ({
+        ...current,
+        activeEffects: (current.activeEffects ?? []).map((entry) =>
+          switchedOnIds.has(entry.id) ? switchOffEffect(entry) : entry,
+        ),
+      }));
+    });
 
     return;
   }
@@ -202,13 +215,17 @@ export function toggleEntityEffect(entityId: string, effectId: string): void {
     return;
   }
 
-  runWithEffectVariants(buildEffectToggleChoice(group), (chosen) => {
-    const [picked] = chosen.activeEffects;
+  runWithEffectVariants(
+    buildEffectToggleChoice(group),
+    (chosen) => {
+      const [picked] = chosen.activeEffects;
 
-    if (picked) {
-      switchOnEntityEffect(entityId, picked.id);
-    }
-  });
+      if (picked) {
+        switchOnEntityEffect(entityId, picked.id);
+      }
+    },
+    entityId,
+  );
 }
 
 /**
@@ -219,9 +236,7 @@ export function toggleEntityEffect(entityId: string, effectId: string): void {
  * @returns выключенный эффект
  */
 function switchOffEffect(effect: ActiveEffect): ActiveEffect {
-  const { paid: _paid, ...switchedOff } = effect;
-
-  return { ...switchedOff, disabled: true };
+  return { ...withoutActivationTraces(effect), disabled: true };
 }
 
 /**
@@ -229,6 +244,10 @@ function switchOffEffect(effect: ActiveEffect): ActiveEffect {
  * срабатывания «при включении».
  * Сущность перечитывается — между нажатием и выбором варианта она могла
  * измениться.
+ *
+ * Срабатывания, которым нужны кости, выполняет сервер — по событию, уже после
+ * записи включения. На паузе включение идёт, пока касается одного носителя
+ * (`refuseActivationWhilePaused`).
  *
  * @param entityId - сущность
  * @param effectId - включаемый эффект
@@ -240,6 +259,21 @@ function switchOnEntityEffect(entityId: string, effectId: string): void {
   const effect = effects.find((entry) => entry.id === effectId);
 
   if (!socket || !entity || !effect) {
+    return;
+  }
+
+  if (refuseActivationWhilePaused(entity, effect)) {
+    return;
+  }
+
+  const rollsDice = effectActivationRollsDice(effect);
+
+  // Включение дойдёт до стора только с ответом сервера: второй щелчок подряд
+  // включил бы эффект ещё раз — с новой ценой и новыми костями
+  if (
+    rollsDice
+    && isRepeatedPress(`${ACTIVATION_PRESS_KEY}|${entityId}|${effectId}`)
+  ) {
     return;
   }
 
@@ -270,13 +304,25 @@ function switchOnEntityEffect(entityId: string, effectId: string): void {
           { carrierId: entity.id, sourceId: entity.id },
         ),
       resolveCombatRound(),
-      { report, sight: resolveClientSceneSight() },
+      {
+        report,
+        sight: resolveClientSceneSight(),
+        deferTriggers: rollsDice,
+      },
     );
 
-    emitActedEntity(paidEntity, activated);
+    writeOwnState(() => {
+      emitActedEntity(paidEntity, activated);
 
-    // Включение состоялось — трата хода в счёт («Замедление»)
-    recordEntityActionSpend(entityId, effect.activation?.cost);
+      // Включение состоялось — трата хода в счёт («Замедление»)
+      recordEntityActionSpend(entityId, effect.activation?.cost);
+    });
+
+    if (rollsDice) {
+      emitSystemClientEvent(buildActivationEvent(entity, effect));
+
+      return;
+    }
 
     sendSelfTriggerReport(resolvePublicEntityName(entity), report);
   };
@@ -304,6 +350,9 @@ function switchOnEntityEffect(entityId: string, effectId: string): void {
       payer: entity,
       pay,
       sourceName: effect.name,
+      sourceId: effect.id,
+      // Пауза могла начаться, пока летели кости цены
+      canSettle: () => !refuseActivationWhilePaused(entity, effect),
       context: { rollHitDice: usesPaidHitDiceRoll(effect) },
       // Цена и счётчик включения — одним сохранением: два подряд затёрли бы
       // друг друга

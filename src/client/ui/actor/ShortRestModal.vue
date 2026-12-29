@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import type {
     ActorClassEntry,
+    HitDiceGroup,
     HitDiceSpendRules,
     ManualHitDieGroup,
     ShortRestHitDiceResult,
@@ -11,7 +12,6 @@
   import UDraggableModal from '@/shared_ui/components/UDraggableModal.vue';
   import { Z_INDEX } from '@/shared_ui/consts';
   import { useChatStore } from '@/stores/chatStore';
-  import { useDiceRollerStore } from '@/stores/diceRollerStore';
   import {
     formatHitDiceRollTerm,
     getHitDiceGroups,
@@ -21,6 +21,12 @@
     spendHitDice,
   } from '@vtt/shared/system/dnd.js';
 
+  import {
+    readRollVisibility,
+    withRollVisibility,
+  } from '../../composables/rollVisibility';
+  import { rollOnServer, runRollAction } from '../../composables/serverRolls';
+  import { useRollLock } from '../../composables/useRollLock';
   import {
     DICE_ROLL_LABELS,
     HIT_DIE_LETTER,
@@ -64,13 +70,14 @@
     'apply': [result: ShortRestHitDiceResult];
   }>();
 
-  const diceRollerStore = useDiceRollerStore();
   const chatStore = useChatStore();
 
   const isOpen = computed({
     get: () => props.open,
     set: (value) => emit('update:open', value),
   });
+
+  const { isRolling, runLocked } = useRollLock();
 
   /** Сколько костей каждого размера игрок собирается потратить в этот отдых */
   const pending = reactive<Record<number, number>>({});
@@ -160,8 +167,33 @@
     },
   );
 
+  /**
+   * Можно ли убрать кость из траты: уже брошенные не убирают.
+   *
+   * @param group - кости одного размера
+   * @returns `true`, если есть что убрать
+   */
+  function canRemoveDie(group: HitDiceGroup): boolean {
+    return !isRolling.value && (pending[group.die] ?? 0) > 0;
+  }
+
+  /**
+   * Можно ли добавить кость к трате: не больше доступных и не после броска.
+   *
+   * @param group - кости одного размера
+   * @returns `true`, если есть что добавить
+   */
+  function canAddDie(group: HitDiceGroup): boolean {
+    return !isRolling.value && (pending[group.die] ?? 0) < group.available;
+  }
+
   /** Изменяет количество костей к трате, не выходя за доступные */
   function adjustPending(die: number, delta: number) {
+    // Кости уже брошены по прежнему выбору — потратиться должны они
+    if (isRolling.value) {
+      return;
+    }
+
     const group = hitDiceGroups.value.find((item) => item.die === die);
 
     if (!group) {
@@ -177,17 +209,25 @@
    * Бросает выбранные кости хитов, лечит актора, пишет результат в чат и
    * завершает короткий отдых (восстановление ресурсов делается выше по дереву).
    */
-  function finishRest() {
+  async function finishRest(): Promise<void> {
+    // Тратятся ровно брошенные кости, какой бы выбор ни стоял в окне потом
+    const picks = pendingPicks.value;
+    const { freeDie, lowAsThree } = props.hitDiceRules;
+    const visibility = readRollVisibility(chatStore);
+
+    // Кости — до чтения хитов: пока сервер бросает, они могли измениться
+    const rollData = rollFormula.value
+      ? await rollOnServer(rollFormula.value, REST_LABELS.short)
+      : null;
+
     let updatedClasses: ActorClassEntry[] = props.classes;
     let updatedManualHitDice: ManualHitDieGroup[] = props.manualHitDice;
     let newCurrent = props.currentHitPoints;
 
-    if (totalPending.value > 0 && rollFormula.value) {
-      const rollData = diceRollerStore.parseAndRoll(rollFormula.value);
-
+    if (rollData) {
       // «1 и 2 считаются как 3»: роллер приложения этого правила не знает —
       // сумма поправляется по выпавшим значениям
-      const lowBonus = props.hitDiceRules.lowAsThree
+      const lowBonus = lowAsThree
         ? lowHitDiceBonus(rollData.dice.flatMap((group) => group.values))
         : 0;
 
@@ -202,14 +242,13 @@
         newCurrent - props.currentHitPoints
       }${SHORT_REST_LABELS.rollTitleSuffix}`;
 
-      chatStore.sendMessage(rollFormula.value, 'roll', rollData);
+      withRollVisibility(chatStore, visibility, () =>
+        chatStore.sendMessage(rollData.formula, 'roll', rollData),
+      );
 
       // «Первая кость после отдыха не тратится»: одна из костей этого отдыха
       // даёт лечение, но не списывается
-      const charges = listHitDiceCharges(
-        pendingPicks.value,
-        props.hitDiceRules.freeDie,
-      );
+      const charges = listHitDiceCharges(picks, freeDie);
 
       // Иммутабельно списываем кости каждого размера по очереди
       for (const charge of charges) {
@@ -232,6 +271,14 @@
     });
 
     isOpen.value = false;
+  }
+
+  /**
+   * Щелчок по кнопке отдыха. Сервер отказал в кубиках — окно остаётся
+   * открытым, кости не потрачены.
+   */
+  function handleFinish(): void {
+    runRollAction(runLocked(finishRest));
   }
 </script>
 
@@ -313,7 +360,7 @@
                 color="neutral"
                 variant="soft"
                 icon="tabler:minus"
-                :disabled="(pending[group.die] ?? 0) === 0"
+                :disabled="!canRemoveDie(group)"
                 @click.left.exact.prevent="adjustPending(group.die, -1)"
               />
 
@@ -326,7 +373,7 @@
                 color="neutral"
                 variant="soft"
                 icon="tabler:plus"
-                :disabled="(pending[group.die] ?? 0) >= group.available"
+                :disabled="!canAddDie(group)"
                 @click.left.exact.prevent="adjustPending(group.die, 1)"
               />
             </div>
@@ -363,7 +410,8 @@
           <UButton
             color="primary"
             size="md"
-            @click.left.exact.prevent="finishRest"
+            :loading="isRolling"
+            @click.left.exact.prevent="handleFinish"
           >
             <UIcon
               name="tabler:campfire"

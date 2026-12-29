@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { addServerRollPorts } from './serverRollPorts.mjs';
+
 const systemRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 const require = createRequire(join(systemRoot, 'package.json'));
@@ -145,6 +147,9 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
   // с уроном разбор отвечает «нет» и окно открывается как раньше
   ports.runDamagelessCreatureAction ??= () => false;
 
+  // Кубики бросает сервер: у фикстур за него — роллер теста
+  addServerRollPorts(ports);
+
   // Снимка броска атаки у фикстур нет: сущности разбора — сущности мира
   ports.listAttackResolutionEntities ??= () =>
     ports.useWorldEntities?.().getCurrentWorldEntities() ?? [];
@@ -188,10 +193,56 @@ export async function loadHandler(relativePath, name, ports, macro = false) {
 
   // Игра у фикстур не на паузе: проверка паузы проходная
   ports.refuseWhilePaused ??= () => false;
+  ports.refuseEventWhilePaused ??= () => false;
+  ports.refuseActivationWhilePaused ??= () => false;
+  ports.isHeldByPause ??= () => false;
+
+  ports.refusePausedRoll ??= () => false;
+
+  ports.writeOwnState ??= (write) => write();
+  ports.ownStateDrafts ??= null;
+
+  // Уборка шаблона — через уборку теста
+  ports.createTemplateDiscard ??= (templateId) => () => {
+    if (templateId) {
+      ports.discardSpellTemplate(templateId);
+    }
+  };
+
+  // Имён, скрытых от игроков, у фикстур нет
+  ports.resolvePublicEntityName ??= (entity) => entity.name;
+
+  ports.buildSpeakerChatOptions ??= (speakerEntityId) =>
+    speakerEntityId ? { speakerEntityId } : {};
+
+  // Строка о касте без итога — свои тесты (`castDiceBeforePay.test.mjs`)
+  ports.announceSilentCast ??= () => {};
+
+  // Костей цены у фикстур нет: суммы ждать не надо
+  ports.buildPriceDiceProp ??= () => ({});
+  ports.readCastSpell ??= (session) => session.state.spell;
+
+  // Цели снарядов у фикстур назначены: проверяется только сам выбор
+  ports.validateProjectileTargets ??= (_spell, isCurrentCast) =>
+    isCurrentCast();
+
+  // Вне паузы боевое состояние уходит боевым каналом, как и раньше
+  ports.sendCombatState ??= (socket, _base, next) =>
+    ports.emitEntityCombatState(socket, next);
 
   // Окно броска открывает один помощник: тестам с подменённым менеджером окон
   // он даётся настоящим поверх их менеджера (импорт здесь, а не наверху:
   // модуль помощника сам собирается этим загрузчиком)
+  ports.commitRoll ??= (commit) => {
+    if (!commit.check()) {
+      return false;
+    }
+
+    commit.spend();
+
+    return true;
+  };
+
   if (ports.useModalManager && !('openDiceRollWindow' in ports)) {
     const { bindOpenDiceRollWindow } = await import('./diceRollWindow.mjs');
 

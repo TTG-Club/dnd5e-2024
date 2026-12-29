@@ -9,6 +9,7 @@ import type { AttackDamageRecord } from '@vtt/shared/system/dnd.js';
 import {
   ATTACK_DAMAGE_FOLLOW_UP_KIND,
   buildActionChatHeader,
+  DAMAGE_CHAT_TONE,
 } from '@vtt/shared/system/dnd.js';
 
 import {
@@ -23,7 +24,7 @@ import {
  * рисует окраску.
  */
 export const DAMAGE_CHAT_OPTIONS = {
-  tone: 'damage',
+  tone: DAMAGE_CHAT_TONE,
 } as const satisfies ChatSendOptions;
 
 /**

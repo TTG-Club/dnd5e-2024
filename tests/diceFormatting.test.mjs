@@ -190,6 +190,15 @@ describe('разобранная формула форматируется ин�
     assert.equal(engine.formatDiceFormula('2д6'), '2к6');
   });
 
+  it('перед итогом всегда стоит «=» — и у броска без костей', () => {
+    assert.equal(
+      `2к6 ${engine.formatDiceBreakdown([4, 2])}6`,
+      '2к6 [4, 2] = 6',
+    );
+
+    assert.equal(`1 + 4 ${engine.formatDiceBreakdown([])}5`, '1 + 4 = 5');
+  });
+
   it('итог части урона оставляет незнакомый `@`-токен целым', () => {
     const preview = engine.previewDamagePart({
       formula: '1d8@dmg.force + @d20',

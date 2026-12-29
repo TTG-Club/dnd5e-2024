@@ -39,6 +39,7 @@ import {
   isUseActivatedEffect,
 } from './activeEffectTypes.js';
 import { POTION_EQUIPMENT_CATEGORY } from './consts.js';
+import { recordDamageHit, toDamageHits } from './damageHits.js';
 import { cloneEntityData } from './dataClone.js';
 import { hasItemUsesPrice } from './effectPayTypes.js';
 import { listCarriedEffectEntries } from './effectPipeline.js';
@@ -51,10 +52,12 @@ import { listEffectEventTriggers } from './effectTriggers.js';
 import { isServerActiveAction } from './effectTriggerTypes.js';
 import { canSpendItemUses, isItemDepleted, spendItemUses } from './itemUses.js';
 import { buildPseudoSpell } from './spellUtils.js';
+import { selfTriggerRollsDice } from './triggerDice.js';
 import {
   appendEffectsSummaryNotes,
   formatEffectsSummary,
   formatEntrySaveStatus,
+  toUnstartedDuration,
 } from './turnEffects.js';
 
 /** Свойство оружия, стреляющего боеприпасами */
@@ -62,7 +65,8 @@ export const AMMUNITION_PROPERTY = 'ammunition';
 
 /**
  * Эффекты, которые накладывает применение источника, — без признака
- * применения: наложенная копия действует как обычный эффект.
+ * применения: наложенная копия действует как обычный эффект, и её срок
+ * начинается заново.
  *
  * @param effects - эффекты источника
  * @returns эффекты применения
@@ -72,7 +76,10 @@ export function listUseEffects(
 ): ActiveEffect[] {
   return (effects ?? [])
     .filter((effect) => !effect.disabled && isUseActivatedEffect(effect))
-    .map(({ activation: _activation, ...effect }) => effect);
+    .map(({ activation: _activation, ...effect }) => ({
+      ...effect,
+      duration: toUnstartedDuration(effect.duration),
+    }));
 }
 
 /**
@@ -780,10 +787,8 @@ export function switchItemToggle(
               return effect;
             }
 
-            const { paid: _paid, ...rest } = effect;
-
             return {
-              ...rest,
+              ...withoutActivationTraces(effect),
               disabled: !on,
               ...(on && paid ? { paid } : {}),
             };
@@ -865,8 +870,18 @@ export function listLoadableAmmunition(
 }
 
 /**
- * Предмет — боеприпас этого оружия по типу: тип боеприпаса тот же, и сам
- * предмет боеприпасами не стреляет. Так подбираются стрелы из компендиума,
+ * Предмет — боеприпас: у него записан тип, и сам он боеприпасами не стреляет
+ * (у лука тип означает, чем стреляют из него).
+ *
+ * @param item - предмет инвентаря
+ * @returns `true` у стрел, болтов, пуль
+ */
+export function isAmmunitionItem(item: DnDGameItem): boolean {
+  return item.ammunitionType !== undefined && !weaponUsesAmmunition(item);
+}
+
+/**
+ * Предмет — боеприпас этого оружия по типу. Так подбираются стрелы из компендиума,
  * пока оружие не заряжено: магические стрелы приходят записью-оружием, поэтому
  * тип записи не решает.
  *
@@ -880,8 +895,7 @@ function matchesAmmunitionType(
 ): boolean {
   return (
     item.id !== weapon.id
-    && !weaponUsesAmmunition(item)
-    && item.ammunitionType !== undefined
+    && isAmmunitionItem(item)
     && item.ammunitionType === weapon.ammunitionType
   );
 }
@@ -1194,10 +1208,78 @@ export function refundActivation(
 }
 
 /**
- * Выполняет на копии сущности срабатывания одного её эффекта без второй
- * стороны: «при включении» и «При действии».
+ * Бросают ли кости срабатывания «при включении» этого эффекта. Кости бросает
+ * сервер, поэтому такие срабатывания уходят ему событием правил — после
+ * записи включения.
  *
- * @param copy - копия сущности (меняется)
+ * @param effect - включаемый эффект
+ * @returns `true`, если срабатывания выполняет сервер
+ */
+export function effectActivationRollsDice(effect: ActiveEffect): boolean {
+  return listEffectEventTriggers(effect, 'activate').some((trigger) =>
+    selfTriggerRollsDice(trigger, effect),
+  );
+}
+
+/**
+ * Эффект без следов прежнего включения: потраченное (`paid`) и отметка
+ * «срабатывания включения отработаны» принадлежат одному включению.
+ *
+ * @param effect - эффект
+ * @returns эффект без следов включения
+ */
+export function withoutActivationTraces(effect: ActiveEffect): ActiveEffect {
+  const {
+    paid: _paid,
+    activationSettled: _activationSettled,
+    ...bare
+  } = effect;
+
+  return bare;
+}
+
+/**
+ * Забирает срабатывания «при включении» у включённого эффекта: сервер выполняет
+ * их один раз на включение, а не на каждое пришедшее событие. Не забирается то,
+ * что выполнил клиент (без костей), что выключено и что уже отработано.
+ *
+ * @param effect - эффект сервера (отметка ставится на нём)
+ * @returns `true`, если срабатывания достались этому вызову
+ */
+export function claimEffectActivation(
+  effect: ActiveEffect | undefined,
+): boolean {
+  if (
+    !effect
+    || effect.disabled
+    || effect.activationSettled
+    || !effectActivationRollsDice(effect)
+  ) {
+    return false;
+  }
+
+  effect.activationSettled = true;
+
+  return true;
+}
+
+/** С чем включают эффект */
+export interface EffectActivationOptions extends Omit<
+  SelfTriggerOptions,
+  'combatRound'
+> {
+  /**
+   * Срабатывания «при включении» выполнит сервер
+   * ({@link effectActivationRollsDice}): здесь эффект только включается
+   */
+  deferTriggers?: boolean;
+}
+
+/**
+ * Выполняет на сущности срабатывания одного её эффекта без второй стороны:
+ * «при включении» и «При действии».
+ *
+ * @param copy - сущность (меняется): копия клиента либо запись сервера
  * @param effectId - эффект
  * @param listTriggers - какие срабатывания эффекта выполнять
  * @param options - раунд боя, выбор цены и сбор сводки
@@ -1247,7 +1329,7 @@ export function activateEffectOnEntity(
   effectId: string,
   prepare: (effect: ActiveEffect) => ActiveEffect = (switched) => switched,
   combatRound?: number,
-  options: Omit<SelfTriggerOptions, 'combatRound'> = {},
+  options: EffectActivationOptions = {},
 ): DnDSceneEntity {
   const activated = cloneEntityData(entity);
   const effects = activated.activeEffects ?? [];
@@ -1255,7 +1337,10 @@ export function activateEffectOnEntity(
 
   activated.activeEffects = effects.map((entry) => {
     if (entry.id === effectId) {
-      return prepare({ ...entry, disabled: false });
+      // Потраченное прежним включением ставит заново `prepare`
+      const { activationSettled: _activationSettled, ...bare } = entry;
+
+      return prepare({ ...bare, disabled: false });
     }
 
     return switched
@@ -1265,14 +1350,65 @@ export function activateEffectOnEntity(
       : entry;
   });
 
-  settleOwnEffectTriggers(
-    activated,
-    effectId,
-    (effect) => listEffectEventTriggers(effect, 'activate'),
-    { ...options, combatRound },
-  );
+  if (!options.deferTriggers) {
+    recordSelfDamage(activated, { ...options, combatRound }, (run) =>
+      settleEffectActivation(activated, effectId, run),
+    );
+  }
 
   return activated;
+}
+
+/**
+ * Прогоняет срабатывания на копии клиента и записывает нанесённый ими урон
+ * ударами: боевой снимок увезёт их на сервер, и там сработают события урона и
+ * спасброски от смерти — как у срабатываний, которые выполняет сервер.
+ *
+ * @param copy - копия сущности (меняется)
+ * @param options - раунд боя, выбор цены и сбор сводки
+ * @param settle - сами срабатывания
+ */
+function recordSelfDamage(
+  copy: DnDSceneEntity,
+  options: SelfTriggerOptions,
+  settle: (options: SelfTriggerOptions) => void,
+): void {
+  const report = options.report ?? { notes: [], results: [] };
+  const settledBefore = report.results.length;
+
+  settle({ ...options, report });
+
+  const damageOutcomes = report.results
+    .slice(settledBefore)
+    .flatMap((result) => (result.damageOutcome ? [result.damageOutcome] : []));
+
+  for (const hit of toDamageHits(damageOutcomes)) {
+    recordDamageHit(copy, {
+      ...hit,
+      dealt: hit.dealt ?? hit.amount,
+      taken: hit.amount,
+    });
+  }
+}
+
+/**
+ * Выполняет срабатывания «при включении» уже включённого эффекта.
+ *
+ * @param entity - носитель (меняется)
+ * @param effectId - включённый эффект
+ * @param options - раунд боя, выбор цены и сбор сводки
+ */
+export function settleEffectActivation(
+  entity: DnDSceneEntity,
+  effectId: string,
+  options: SelfTriggerOptions,
+): void {
+  settleOwnEffectTriggers(
+    entity,
+    effectId,
+    (effect) => listEffectEventTriggers(effect, 'activate'),
+    options,
+  );
 }
 
 /**
@@ -1297,11 +1433,34 @@ export function activateItemEffectOnEntity(
   itemId: string,
   effectId: string,
   combatRound?: number,
-  options: Omit<SelfTriggerOptions, 'combatRound'> = {},
+  options: EffectActivationOptions = {},
 ): DnDSceneEntity {
   const activated = cloneEntityData(entity);
 
-  const switched = listCarriedEffectEntries(activated).find(
+  if (!options.deferTriggers) {
+    recordSelfDamage(activated, { ...options, combatRound }, (run) =>
+      settleItemEffectActivation(activated, itemId, effectId, run),
+    );
+  }
+
+  return activated;
+}
+
+/**
+ * Выполняет срабатывания «при включении» уже включённого эффекта предмета.
+ *
+ * @param entity - носитель (меняется)
+ * @param itemId - предмет
+ * @param effectId - включённый эффект предмета
+ * @param options - раунд боя, выбор цены и сбор сводки
+ */
+export function settleItemEffectActivation(
+  entity: DnDSceneEntity,
+  itemId: string,
+  effectId: string,
+  options: SelfTriggerOptions,
+): void {
+  const switched = listCarriedEffectEntries(entity).find(
     (entry) =>
       entry.sourceKind === 'item'
       && entry.effect.carriedItemId === itemId
@@ -1309,21 +1468,19 @@ export function activateItemEffectOnEntity(
   );
 
   if (!switched) {
-    return activated;
+    return;
   }
 
   settleSelfTriggerSources(
-    activated,
+    entity,
     buildTriggerSources(
       [switched.effect],
       EFFECT_TRIGGER_SOURCE_KINDS.item,
       (effect) => listEffectEventTriggers(effect, 'activate'),
-      activated,
+      entity,
     ),
-    { ...options, combatRound },
+    options,
   );
-
-  return activated;
 }
 
 /**
@@ -1360,37 +1517,24 @@ export function hasEffectActiveAction(effect: ActiveEffect): boolean {
 }
 
 /**
- * Сущность после действия действующего эффекта: срабатывания «При действии»
- * выполнены, урон и лечение уже в хитах копии.
+ * Выполняет срабатывания «При действии», чьи действия достаются самому
+ * носителю. Действия другим (всем в радиусе, наложившему) и перенос зоны идут
+ * отдельно: им нужна сцена.
  *
- * Отличие от {@link activateEffectOnEntity}: эффект уже действует и ничего не
- * включается — выполняются только его срабатывания «При действии».
- *
- * @param entity - сущность из стора (не мутируется)
+ * @param entity - носитель (меняется)
  * @param effectId - эффект, чьё действие запускают
- * @param combatRound - номер идущего раунда: расписание «на раунде N»
- * @param options - выбор цены срабатываний и сбор сводки для чата
- * @returns копия сущности для боевого канала
+ * @param options - раунд боя, выбор цены и сбор сводки
  */
-export function runEffectActiveAction(
+export function settleEffectSelfActions(
   entity: DnDSceneEntity,
   effectId: string,
-  combatRound?: number,
-  options: Omit<SelfTriggerOptions, 'combatRound'> = {},
-): DnDSceneEntity {
-  const acted = cloneEntityData(entity);
-
-  // Действия другим (всем в радиусе, наложившему) выполняет сервер
-  settleOwnEffectTriggers(acted, effectId, listEffectSelfActions, {
-    ...options,
-    combatRound,
-  });
-
-  return acted;
+  options: SelfTriggerOptions,
+): void {
+  settleOwnEffectTriggers(entity, effectId, listEffectSelfActions, options);
 }
 
 /**
- * Срабатывания «При действии», которые клиент выполняет на самом носителе.
+ * Срабатывания «При действии», чьи действия достаются самому носителю.
  *
  * @param effect - эффект носителя
  * @returns срабатывания; пусто — на носителе выполнять нечего
@@ -1402,8 +1546,8 @@ export function listEffectSelfActions(effect: ActiveEffect): EffectTrigger[] {
 }
 
 /**
- * Срабатывания «При действии», чьи действия достаются другим: их выполняет
- * сервер по событию правил от клиента.
+ * Срабатывания «При действии», которым нужна сцена: действия другим и перенос
+ * зоны в выбранную точку. Их выполняет сервер по событию правил от клиента.
  *
  * @param effect - эффект носителя
  * @returns срабатывания; пусто — серверу выполнять нечего
@@ -1435,9 +1579,9 @@ export const REST_TRIGGER_SUMMARY_LABEL = 'после отдыха';
 
 /**
  * Сводка срабатываний, выполненных на самой сущности, — для чата: урон,
- * лечение, спасброски и строки «Сообщить». Сервер такую сводку собирает сам, а
- * кнопку «При действии», переключатель и отдых выполняет клиент — без этой
- * строки сообщение срабатывания до чата не доходило.
+ * лечение, спасброски и строки «Сообщить». Сервер такую сводку собирает сам;
+ * строка нужна срабатываниям без костей, которые клиент выполняет сам, — у
+ * переключателя и отдыха.
  *
  * @param entityName - имя сущности
  * @param report - что собрали срабатывания

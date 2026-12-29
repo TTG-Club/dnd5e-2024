@@ -9,6 +9,7 @@
     SHEET_FILTER_LABELS,
   } from '../../actor/constants';
   import FilterResetButton from '../../actor/FilterResetButton.vue';
+  import SheetSearchInput from '../../actor/SheetSearchInput.vue';
   import { CREATURE_EMPTY_LABELS } from '../constants';
   import CreatureActionsBlock from '../CreatureActionsBlock.vue';
 
@@ -59,10 +60,6 @@
     );
   });
 
-  function clearSearch(): void {
-    searchQuery.value = '';
-  }
-
   function resetFilters(): void {
     searchQuery.value = '';
   }
@@ -80,28 +77,10 @@
       v-if="hasFilterControls"
       class="flex flex-wrap items-center gap-x-1.5 gap-y-2"
     >
-      <UInput
+      <SheetSearchInput
         v-model="searchQuery"
-        icon="tabler:search"
-        :placeholder="SHEET_FILTER_LABELS.search"
-        :size="FILTER_ROW_CONTROL_SIZE"
-        class="ml-auto w-40 shrink-0"
-        :ui="{ trailing: 'pe-0.5' }"
-      >
-        <template
-          v-if="searchQuery"
-          #trailing
-        >
-          <UButton
-            icon="tabler:x"
-            color="neutral"
-            variant="link"
-            :size="FILTER_ROW_CONTROL_SIZE"
-            :aria-label="SHEET_FILTER_LABELS.clear"
-            @click.left.exact.prevent="clearSearch"
-          />
-        </template>
-      </UInput>
+        class="ml-auto"
+      />
 
       <!-- Правый край ряда держится одной группой: при переносе сброс уезжает
         на новую строку вместе с кнопкой, а не отрывается от неё -->

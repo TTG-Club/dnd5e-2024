@@ -1253,11 +1253,11 @@ export function resolveOpportunityAttackWarning(
 
 /** Раздел статблока существа, у которого своя трата хода */
 export type CreatureActionSectionKey =
-  'actions' | 'bonusActions' | 'reactions' | 'legendary';
+  'actions' | 'bonusActions' | 'reactions' | 'legendary' | 'mythic';
 
 /**
- * Трата хода у раздела статблока. Легендарное действие — не трата хода
- * существа, но недееспособное существо его не совершает: считается
+ * Трата хода у раздела статблока. Легендарное и мифическое действие — не трата
+ * хода существа, но недееспособное существо их не совершает: считаются
  * действием.
  */
 const CREATURE_SECTION_COSTS: Record<
@@ -1268,6 +1268,7 @@ const CREATURE_SECTION_COSTS: Record<
   bonusActions: 'bonus',
   reactions: 'reaction',
   legendary: 'action',
+  mythic: 'action',
 };
 
 /**
@@ -1299,7 +1300,8 @@ export function findCreatureSectionBlock(
 
 /**
  * Атака ли это действием «Атака»: запись раздела «Действия» с броском
- * попадания. Бонусные действия, реакции и легендарные действия — не она.
+ * попадания. Бонусные действия, реакции, легендарные и мифические действия — не
+ * она.
  *
  * @param section - раздел статблока
  * @param action - запись статблока
@@ -1377,6 +1379,7 @@ export function findCreatureActionSection(
     ['bonusActions', system.bonusActions ?? []],
     ['reactions', system.reactions ?? []],
     ['legendary', system.legendary?.actions ?? []],
+    ['mythic', system.mythic?.actions ?? []],
   ];
 
   return sections.find(([, actions]) => actions.includes(action))?.[0];

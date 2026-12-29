@@ -15,6 +15,7 @@
     toolProficiencyLabel,
   } from '@vtt/shared/system/dnd.js';
 
+  import { DETAIL_KINDS } from '../../detail/constants';
   import ChoicePickerField from '../ChoicePickerField.vue';
   import { BACKGROUND_WIZARD_LABELS, GRANT_SECTION_LABELS } from '../constants';
 
@@ -43,6 +44,7 @@
 
     openModal('ActorDescriptionModal', {
       _modalKey: feat.id,
+      kind: DETAIL_KINDS.feat,
       title: feat.name,
       subtitle: feat.nameEn || '',
       sourceKey: feat.sourceKey,

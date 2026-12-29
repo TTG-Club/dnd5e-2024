@@ -23,7 +23,9 @@ import type {
   EffectSaveTiming,
   ResolvedActorStats,
 } from './activeEffectTypes.js';
+import type { ApplyTimeRoller } from './applyTimeFormulas.js';
 import type { ConditionRef } from './conditionKeys.js';
+import type { GrantedCover } from './cover.js';
 import type { CreatureCategory } from './creatureTypes.js';
 import type { DamageDefenseOutcome } from './damageUtils.js';
 import type { RolledDiceGroup, RolledFormula } from './diceFormula.js';
@@ -34,11 +36,13 @@ import type {
   EffectTriggerSaveMode,
   EffectTriggerTurnOwner,
 } from './effectTriggerTypes.js';
-import type { SceneOffset } from './forcedMovement.js';
+import type { SceneOffset, ScenePosition } from './forcedMovement.js';
 import type { FormulaContext } from './formulaParser.js';
 import type { SaveSourceTraits } from './saveSourceTraits.js';
 import type { ForcedSaveOutcome } from './savingThrowRequest.js';
+import type { SaveCoverResolver, SceneCover } from './sceneCover.js';
 import type { SceneSight } from './sceneSight.js';
+import type { ResolvedDamagePartInput } from './spellUtils.js';
 import type { TriggerEventData } from './triggerConditions.js';
 import type { AbilityType, DamagePart } from './types.js';
 
@@ -60,7 +64,8 @@ import {
   resolveSavingThrowRollMode,
   rollD20WithMode,
 } from './attackUtils.js';
-import { ABILITY_LABELS, DND_SECONDS_PER_ROUND } from './consts.js';
+import { ABILITY_GENITIVE_LABELS, DND_SECONDS_PER_ROUND } from './consts.js';
+import { formatCoverNote, getCoverSaveBonus } from './cover.js';
 import { resolveDamageTypeLabel } from './damageConstants.js';
 import { damageReachesTarget } from './damageTargetGate.js';
 import { settleDamageTypeChoices } from './damageTypeChoice.js';
@@ -173,6 +178,36 @@ function withoutClockEnd(duration: EffectDuration): EffectDuration {
 }
 
 /**
+ * Эффект, которому часы срок не ведут: момент окончания, поставленный раньше,
+ * убирается. Без него возвращается тот же объект.
+ *
+ * @param effect - эффект сущности
+ * @returns эффект без `expiresAt`
+ */
+function dropEffectClockEnd(effect: ActiveEffect): ActiveEffect {
+  return typeof effect.duration.expiresAt === 'number'
+    ? { ...effect, duration: withoutClockEnd(effect.duration) }
+    : effect;
+}
+
+/**
+ * Длительность копии, которую накладывает шаблон «при применении»: её срок
+ * начинается с наложения. Момент окончания и остаток раундов, оставшиеся на
+ * шаблоне, копии не достаются — иначе «1 минута» кончалась бы раньше.
+ *
+ * @param duration - длительность шаблона
+ * @returns длительность, отсчёт которой ещё не начат
+ */
+export function toUnstartedDuration(duration: EffectDuration): EffectDuration {
+  const { remaining, ...rest } = withoutClockEnd(duration);
+
+  // Без исходного срока остаток — единственное, что о нём известно
+  return typeof rest.value === 'number' || remaining === undefined
+    ? rest
+    : { ...rest, remaining };
+}
+
+/**
  * Идёт ли эффект «до хода» по часам вне боя. Переключатель («Ярость») часы не
  * трогают: истёкший по часам эффект снимается, а переключатель снимать с
  * листа нельзя — его выключает граница хода. Выключенному отсчитывать нечего.
@@ -253,7 +288,8 @@ function outlivedItsCombat(effect: ActiveEffect): boolean {
 /**
  * Нужна ли эффекту правка по игровым часам: срок ещё не начат или уже вышел.
  * Эффекту хода, который ждёт границы в бою, — только снять момент окончания,
- * поставленный до боя.
+ * поставленный до боя. Шаблону «при применении» — тоже только снять: срок на
+ * нём принадлежит копии, которую он наложит, а сам он не истекает.
  *
  * @param effect - эффект сущности
  * @param worldTime - текущее игровое время, секунды
@@ -266,6 +302,10 @@ function needsWorldTimeUpdate(
   isTurnPending: TurnBoundaryPending,
 ): boolean {
   const { expiresAt } = effect.duration;
+
+  if (isUseActivatedEffect(effect)) {
+    return typeof expiresAt === 'number';
+  }
 
   if (waitsForCombatTurn(effect, isTurnPending)) {
     return typeof expiresAt === 'number' || needsCombatWaitMark(effect);
@@ -317,6 +357,11 @@ export function hasEffectsToSettleByWorldTime(
  * закончен» у ядра нет, но сверку по часам оно зовёт и при конце боя (часы
  * снова идут), и при каждой записи сущности.
  *
+ * Шаблон «при применении» часы не ведут: он несёт срок копии, которую
+ * наложит. Снятый по часам шаблон уносил с листа само умение («Песнь клинка»
+ * пропадала через минуту после повышения уровня). Момент окончания, который
+ * шаблон успел получить раньше, убирается.
+ *
  * Длительность пересоздаётся, а не правится на месте — по той же причине, что
  * в {@link decrementActorEffectDurations}: копии эффектов делят объект
  * `duration` с оригиналом.
@@ -345,16 +390,18 @@ export function settleEffectsByWorldTime(
   >((kept, effect) => {
     const { duration } = effect;
 
+    if (isUseActivatedEffect(effect)) {
+      kept.push(dropEffectClockEnd(effect));
+
+      return kept;
+    }
+
     if (waitsForCombatTurn(effect, isTurnPending)) {
       const marked: ActiveEffect = needsCombatWaitMark(effect)
         ? { ...effect, turnWaitedInCombat: true }
         : effect;
 
-      kept.push(
-        typeof duration.expiresAt === 'number'
-          ? { ...marked, duration: withoutClockEnd(duration) }
-          : marked,
-      );
+      kept.push(dropEffectClockEnd(marked));
 
       return kept;
     }
@@ -403,7 +450,7 @@ function roundsPerUnit(duration: EffectDuration): number | undefined {
 /**
  * Уменьшает длительность (в раундах) всех эффектов на сущности (актёре или существе).
  * Минуты и часы тикают так же: их остаток хранится в раундах. Удаляет эффекты,
- * чьё время вышло.
+ * чьё время вышло. Шаблон «при применении» не тикает: срок на нём — для копии.
  * @param entity - сущность, чьи эффекты нужно обновить
  * @returns true, если сущность была модифицирована
  */
@@ -432,7 +479,8 @@ export function decrementActorEffectDurations(entity: DnDSceneEntity): boolean {
     const { duration } = effect;
 
     if (
-      roundsPerUnit(duration) === undefined
+      isUseActivatedEffect(effect)
+      || roundsPerUnit(duration) === undefined
       || typeof duration.remaining !== 'number'
     ) {
       kept.push(effect);
@@ -486,12 +534,17 @@ export function decrementActorEffectDurations(entity: DnDSceneEntity): boolean {
  * «Щит веры на 10 минут» висел бы до ручного снятия.
  *
  * @param original - накладываемый эффект
+ * @param roll - чем бросать кости срока и сохранённого броска; нет — генератор
+ *   движка
  * @returns эффект с инициализированным `remaining` (или исходный)
  */
-export function withInitializedDuration(original: ActiveEffect): ActiveEffect {
+export function withInitializedDuration(
+  original: ActiveEffect,
+  roll?: ApplyTimeRoller,
+): ActiveEffect {
   // Кость сохранённого броска и срока бросается здесь: это единственная точка,
   // через которую проходят все пути наложения
-  const effect = stampApplyTimeFormulas(original);
+  const effect = stampApplyTimeFormulas(original, roll);
   const duration = effect.duration;
   const perUnit = roundsPerUnit(duration);
 
@@ -829,6 +882,8 @@ export interface TurnSaveOutcome {
   passed: boolean;
   /** Исход засчитан без броска (успех или провал); числа тогда условные */
   forced?: ForcedSaveOutcome;
+  /** Укрытие, прибавка которого вошла в итог, — для подписи в сводке */
+  cover?: GrantedCover;
   /**
    * Спасбросок против урона каждый ход: что даёт успех. Не задан — это
    * повторный спасбросок, снимающий эффект.
@@ -848,6 +903,19 @@ export interface TurnDamageOutcome {
   values: number[];
   /** Брошенные формулы с костями — кубики в чате */
   rolls: RolledFormula[];
+  /**
+   * Как урон лёг на хиты цели; нет — урон ещё не нанесён. По нему считаются
+   * спасброски от смерти
+   */
+  landed?: LandedDamage;
+}
+
+/** Как урон лёг на хиты цели */
+export interface LandedDamage {
+  /** Хиты прямо перед уроном */
+  hpBefore: number;
+  /** Урон по хитам — без того, что приняли временные */
+  dealt: number;
 }
 
 /** Исход лечения каждый ход («Регенерация», временные хиты «Героизма») */
@@ -917,6 +985,13 @@ export interface SceneMoveOptions {
   moveToken?: SystemTriggerContext['moveToken'];
   /** Сдвинуть область сцены на смещение (ядро, VTTG 0.9.533+) */
   moveArea?: SystemTriggerContext['moveArea'];
+  /** Куда нажавший кнопку «При действии» переносит зону своего каста */
+  areaPoint?: ScenePosition;
+  /**
+   * Укрытие на той же сцене: спасброски Ловкости от чужого источника. Нет —
+   * расчёт выключен или стен ядро не передало
+   */
+  cover?: SceneCover;
 }
 
 /** Как прогонять периодические эффекты */
@@ -996,6 +1071,8 @@ export interface SavingThrowCircumstances extends SaveSourceTraits {
    * `source.creatureType` («Защита от зла и добра»)
    */
   sourceCreatureType?: CreatureCategory;
+  /** Укрытие бросающего от источника: прибавка к спасброску Ловкости */
+  cover?: GrantedCover;
 }
 
 /**
@@ -1054,17 +1131,23 @@ export function resolveEffectMagicCircumstances(
  * @param effect - эффект с `applySave`
  * @param applySave - его спасбросок (передаётся отдельно, чтобы не проверять
  *   наличие второй раз)
+ * @param entity - кто бросает
+ * @param saveCover - его укрытие от источника эффекта; нет — эффект не внешний
  * @returns спецификация спасброска
  */
 export function buildApplySaveSpec(
   effect: ActiveEffect,
   applySave: NonNullable<ActiveEffect['applySave']>,
   entity?: DnDSceneEntity,
+  saveCover?: SaveCoverResolver,
 ): EffectSaveSpec {
+  // «Сила или Ловкость»: бросающий берёт лучшую из названных
+  const ability = pickSaveAbility(entity, applySave);
+  const cover = entity && saveCover?.(entity, ability, isMagicalEffect(effect));
+
   return {
     effectName: effect.name,
-    // «Сила или Ловкость»: бросающий берёт лучшую из названных
-    ability: pickSaveAbility(entity, applySave),
+    ability,
     // Эффект зоны и ауры получил числа владельца при сборе — формула уже
     // число либо ждёт того, чего здесь нет
     dc: resolveSaveDc(applySave),
@@ -1074,6 +1157,7 @@ export function buildApplySaveSpec(
     ...(effect.sourceCreatureType
       ? { sourceCreatureType: effect.sourceCreatureType }
       : {}),
+    ...(cover ? { cover } : {}),
   };
 }
 
@@ -1235,6 +1319,9 @@ export function rollEffectSaveWithContext(
     spec,
   );
 
+  // Автопровал прибавок не считает — подписывать нечего
+  const isAutoFail = stats.activeFlags.has(`save.autoFail.${spec.ability}`);
+
   return {
     effectName: spec.effectName,
     ability: spec.ability,
@@ -1242,7 +1329,23 @@ export function rollEffectSaveWithContext(
     roll,
     total,
     passed,
+    ...(isAutoFail ? {} : pickCountedSaveCover(spec)),
   };
+}
+
+/**
+ * Укрытие, которое помогло спасброску, — для исхода: у характеристики, которой
+ * оно не помогает, поля нет.
+ *
+ * @param spec - что бросали
+ * @returns поле `cover` либо пусто
+ */
+export function pickCountedSaveCover(
+  spec: Pick<EffectSaveSpec, 'ability' | 'cover'>,
+): Pick<TurnSaveOutcome, 'cover'> {
+  return getCoverSaveBonus(spec.ability, spec.cover) > 0
+    ? { cover: spec.cover }
+    : {};
 }
 
 /**
@@ -1254,11 +1357,12 @@ export function rollEffectSaveWithContext(
  *
  * @param entity - сущность
  * @param damage - суммарный урон
+ * @returns как урон лёг на хиты
  */
 export function applyDamageToEntity(
   entity: DnDSceneEntity,
   damage: number,
-): void {
+): LandedDamage {
   // Через общие резолверы: у существа без явных `current`/`max` запас хитов
   // берётся из `average` статблока, иначе периодический урон уходил бы в 0.
   const hpBefore = resolveEntityCurrentHp(entity);
@@ -1277,18 +1381,38 @@ export function applyDamageToEntity(
     current: hpChange.hpAfter,
     temp: hpChange.tempAfter,
   });
+
+  return {
+    hpBefore,
+    dealt: Math.max(0, damage) - hpChange.tempAbsorbed,
+  };
 }
 
 /**
- * Бросок формулы урона: итог и выпавшие кости. Кости по граням и детали даёт
- * бросок движка — они уходят кубиками в чат; клиент катает свои кубики сам.
+ * Наносит урон срабатывания и запоминает, как он лёг на хиты.
+ *
+ * @param entity - сущность (меняется)
+ * @param outcome - брошенный урон
+ * @returns исход с отметкой о хитах
  */
-export type DamageFormulaRoller = (formula: string) => {
+export function landDamageOutcome(
+  entity: DnDSceneEntity,
+  outcome: TurnDamageOutcome,
+): TurnDamageOutcome {
+  return { ...outcome, landed: applyDamageToEntity(entity, outcome.total) };
+}
+
+/**
+ * Брошенная формула урона: итог и выпавшие кости. Кости по граням и детали даёт
+ * бросок движка — они уходят кубиками в чат. Клиент их не отдаёт: свои броски
+ * он показывает отметками сервера.
+ */
+export interface RolledDamageFormula {
   total: number;
   values: number[];
   dice?: RolledDiceGroup[];
   details?: string;
-};
+}
 
 /**
  * Брошенная формула для кубиков в чате; без костей показывать нечего.
@@ -1299,7 +1423,7 @@ export type DamageFormulaRoller = (formula: string) => {
  */
 function listDiceRolls(
   formula: string,
-  roll: ReturnType<DamageFormulaRoller>,
+  roll: RolledDamageFormula,
 ): RolledFormula[] {
   return roll.dice && roll.dice.length > 0
     ? [
@@ -1317,8 +1441,6 @@ function listDiceRolls(
 export interface EffectDamageRollOptions {
   /** Доля урона по исходу спасброска: 1 — полный, 0.5 — половина */
   scale?: number;
-  /** Чем катать кости; по умолчанию — генератор движка (клиент даёт свои кубики) */
-  rollFormula?: DamageFormulaRoller;
   /**
    * Нанесён ли уже урон источником, доставившим эффект: гейт `requiresDamage`
    * у части. Без урона такая часть не катается («боеприпас убийства» добивает
@@ -1468,6 +1590,88 @@ function bindRecipientTokens(
   };
 }
 
+/** Что бросить из урона эффекта и чего бросок не понял */
+type EffectDamagePlanOptions = Pick<
+  EffectDamageRollOptions,
+  'damageDealt' | 'critical' | 'reportSkipped'
+>;
+
+/**
+ * Какие формулы бросить за урон эффекта: части, которым цель подходит, с
+ * числами получателя и костями крита. Тип на выбор у части ещё не решён
+ * (`typeChoice`): клиент бросает случайный тип на сервере вместе с уроном,
+ * решает части ({@link settleDamageTypeChoices}) и отдаёт выпавшее в
+ * {@link settleEffectDamage}.
+ *
+ * @param damageParts - части урона эффекта
+ * @param entity - сущность-цель (нужна для гейтов условных веток)
+ * @param options - нанесён ли урон источником, крит, куда сообщить о
+ *   пропущенном
+ * @returns части с готовыми формулами
+ */
+export function listEffectDamageSegments(
+  damageParts: DamagePart[],
+  entity: DnDSceneEntity,
+  options: EffectDamagePlanOptions = {},
+): ResolvedDamagePartInput[] {
+  const { damageDealt, critical = false, reportSkipped } = options;
+
+  const gated = damageParts.filter(
+    (part) => damageDealt === true || part.requiresDamage !== true,
+  );
+
+  // Число костей выражением (`(2 + 1)к6`) бросок не понимает — считаем заранее
+  const damaging = expandDamageParts(
+    gated.map((part) => bindRecipientTokens(part, entity)),
+    undefined,
+    resolveDiceCountExpressions,
+  ).filter((segment) => !segment.isHealing);
+
+  if (reportSkipped) {
+    for (const segment of damaging) {
+      if (segment.formula.includes('@')) {
+        reportSkipped(segment.formula);
+      }
+    }
+  }
+
+  return (
+    damaging
+      .filter(
+        (segment) =>
+          !segment.formula.includes('@')
+          && damageReachesTarget(segment, entity),
+      )
+      // Крит удваивает кости уже посчитанного числа: `(1 + 2)к8` — это `6к8`
+      .map((segment) =>
+        critical
+          ? { ...segment, formula: doubleDiceInFormula(segment.formula) }
+          : segment,
+      )
+  );
+}
+
+/**
+ * То же, что {@link listEffectDamageSegments}, но с решённым типом: тип на
+ * выбор, не решённый наложившим (эффект без источника), здесь спросить
+ * некого — он выпадает случайно.
+ *
+ * @param damageParts - части урона эффекта
+ * @param entity - сущность-цель (нужна для гейтов условных веток)
+ * @param options - нанесён ли урон источником, крит, куда сообщить о
+ *   пропущенном
+ * @returns части с готовыми формулами и типами
+ */
+function planEffectDamage(
+  damageParts: DamagePart[],
+  entity: DnDSceneEntity,
+  options: EffectDamagePlanOptions,
+): ResolvedDamagePartInput[] {
+  return settleDamageTypeChoices(
+    listEffectDamageSegments(damageParts, entity, options),
+  );
+}
+
 /**
  * Катает урон нагрузки `DamagePart[]` по частям: кости, доля спасброска, затем
  * защиты цели (по правилам сопротивление применяется после прочих изменений).
@@ -1479,8 +1683,10 @@ function bindRecipientTokens(
  * ({@link damageReachesTarget}). Без сверки катались бы ВСЕ ветки сразу, и
  * «взаимоисключающие» `@target.full`/`@target.notFull` давали бы двойной урон.
  *
- * Один бросок на сервер и клиент: эффект на цели при попадании, срабатывания
- * хода, входа и выхода.
+ * Зовут её срабатывания: хода, входа, выхода и событий урона. Урон эффекта на
+ * цели при попадании складывает клиент из тех же частей
+ * ({@link listEffectDamageSegments}, {@link settleEffectDamage}): его кости
+ * бросаются на сервере отдельно.
  *
  * Части с `requiresDamage` катаются только когда источник сообщил, что урон
  * уже нанесён (`options.damageDealt`).
@@ -1488,7 +1694,7 @@ function bindRecipientTokens(
  * @param damageParts - части урона эффекта
  * @param stats - resolved-статы цели (нужны защиты от урона)
  * @param entity - сущность-цель (нужна для гейтов условных веток)
- * @param options - доля и бросок костей
+ * @param options - доля урона, крит и гейты частей
  * @returns урон по частям
  */
 export function rollEffectDamageParts(
@@ -1497,51 +1703,29 @@ export function rollEffectDamageParts(
   entity: DnDSceneEntity,
   options: EffectDamageRollOptions = {},
 ): EffectDamageRoll {
-  const {
-    scale = 1,
-    rollFormula = rollDamageFormula,
-    damageDealt,
-    critical = false,
-    reportSkipped,
-  } = options;
+  const segments = planEffectDamage(damageParts, entity, options);
 
-  const gated = damageParts.filter(
-    (part) => damageDealt === true || part.requiresDamage !== true,
-  );
+  const rolls = segments.map((segment) => rollDamageFormula(segment.formula));
 
-  // Число костей выражением (`(2 + 1)к6`) бросок не понимает — считаем заранее.
-  // Тип на выбор, не решённый наложившим (эффект без источника), здесь
-  // спросить некого — он выпадает случайно
-  const damaging = settleDamageTypeChoices(
-    expandDamageParts(
-      gated.map((part) => bindRecipientTokens(part, entity)),
-      undefined,
-      resolveDiceCountExpressions,
-    ),
-  ).filter((segment) => !segment.isHealing);
+  return settleEffectDamage(segments, rolls, stats, options.scale);
+}
 
-  if (reportSkipped) {
-    for (const segment of damaging) {
-      if (segment.formula.includes('@')) {
-        reportSkipped(segment.formula);
-      }
-    }
-  }
-
-  const segments = damaging
-    .filter(
-      (segment) =>
-        !segment.formula.includes('@') && damageReachesTarget(segment, entity),
-    )
-    // Крит удваивает кости уже посчитанного числа: `(1 + 2)к8` — это `6к8`
-    .map((segment) =>
-      critical
-        ? { ...segment, formula: doubleDiceInFormula(segment.formula) }
-        : segment,
-    );
-
-  const rolls = segments.map((segment) => rollFormula(segment.formula));
-
+/**
+ * Урон эффекта по уже брошенным формулам: доля спасброска от суммы частей,
+ * затем защиты цели по типу.
+ *
+ * @param segments - части из {@link listEffectDamageSegments} с решённым типом
+ * @param rolls - что выпало по каждой, в том же порядке
+ * @param stats - resolved-статы цели (нужны защиты от урона)
+ * @param scale - доля урона по исходу спасброска
+ * @returns урон по частям
+ */
+export function settleEffectDamage(
+  segments: readonly ResolvedDamagePartInput[],
+  rolls: readonly RolledDamageFormula[],
+  stats: ResolvedActorStats,
+  scale = 1,
+): EffectDamageRoll {
   const scaledTotals = scaleDamageTotals(
     rolls.map((rolled) => Math.max(0, rolled.total)),
     scale,
@@ -1812,6 +1996,9 @@ const RECURRING_DAMAGE_SAVE_STATUS: Record<
   failed: '✗ полный урон',
 };
 
+/** Перед пометкой об укрытии в строке спасброска сводки */
+const SAVE_COVER_SEPARATOR = ' · ';
+
 /** Подпись временных хитов в сводке эффектов */
 const TEMP_HP_SUMMARY_LABEL = 'временных HP';
 
@@ -1988,7 +2175,7 @@ export function formatRecurringSaveStatus(save: TurnSaveOutcome): string {
  * @returns подпись итога
  */
 export function formatEntrySaveStatus(save: TurnSaveOutcome): string {
-  return save.passed ? '✓ спас' : '✗ провал';
+  return save.passed ? '✓ успех' : '✗ провал';
 }
 
 /**
@@ -2074,15 +2261,21 @@ export function formatEffectsSummary(
   }
 
   for (const save of saveOutcomes) {
-    const abilityLabel = ABILITY_LABELS[save.ability];
+    const abilityLabel = ABILITY_GENITIVE_LABELS[save.ability];
 
     // Засчитанный без броска исход костей не имеет — честно так и пишем
     const rolled = save.forced
       ? FORCED_SAVE_SUMMARY_LABELS[save.forced]
-      : `[${save.roll}] = ${save.total} vs ${save.dc}`;
+      : `[${save.roll}] = ${save.total} против Сл ${save.dc}`;
+
+    // Без подписи прибавка к выпавшему взялась бы ниоткуда
+    const coverNote =
+      save.cover && !save.forced
+        ? `${SAVE_COVER_SEPARATOR}${formatCoverNote(save.cover)}`
+        : '';
 
     lines.push(
-      `${save.effectName}: спас ${abilityLabel} ${rolled} — ${formatSaveStatus(save)}`,
+      `${save.effectName}: спасбросок ${abilityLabel} ${rolled} — ${formatSaveStatus(save)}${coverNote}`,
     );
   }
 

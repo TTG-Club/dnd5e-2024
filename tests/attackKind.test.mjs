@@ -587,6 +587,7 @@ describe('импорт из компендиума', () => {
         bonusActions: [{ ...action }],
         reactions: [],
         legendary: { count: 1, actions: [{ ...action }] },
+        mythic: { actions: [{ ...action }] },
         lair: { name: 'Логово', description: null, effects: [{ ...action }] },
       },
     };
@@ -605,6 +606,7 @@ describe('импорт из компендиума', () => {
       ...system.actions,
       ...system.bonusActions,
       ...system.legendary.actions,
+      ...system.mythic.actions,
       ...system.lair.effects,
     ].map((action) => action.rangeType);
   }
@@ -617,7 +619,7 @@ describe('импорт из компендиума', () => {
 
       assert.deepEqual(
         rangeTypesOf(creature),
-        Array.from({ length: 4 }).fill('meleeOrRanged'),
+        Array.from({ length: 5 }).fill('meleeOrRanged'),
       );
     });
   }
@@ -631,12 +633,12 @@ describe('импорт из компендиума', () => {
 
     assert.deepEqual(
       rangeTypesOf(melee),
-      Array.from({ length: 4 }).fill('melee'),
+      Array.from({ length: 5 }).fill('melee'),
     );
 
     assert.deepEqual(
       rangeTypesOf(ranged),
-      Array.from({ length: 4 }).fill('ranged'),
+      Array.from({ length: 5 }).fill('ranged'),
     );
   });
 
@@ -649,7 +651,7 @@ describe('импорт из компендиума', () => {
 
     assert.deepEqual(
       rangeTypesOf(creature),
-      Array.from({ length: 4 }).fill('sideways'),
+      Array.from({ length: 5 }).fill('sideways'),
     );
 
     assert.equal('rangeType' in creature.system.reactions[0], false);

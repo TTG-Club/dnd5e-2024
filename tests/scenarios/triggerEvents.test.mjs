@@ -11,6 +11,7 @@ import {
   GRID,
   MAX_ROLL,
   MIN_ROLL,
+  runOwnEffectAction,
   sightFacts,
   strikeEntity,
   withHp,
@@ -468,13 +469,13 @@ describe('каталог: события срабатываний', () => {
     const caster = withHp(createActor, 30, { activeEffects: [actionWatch] });
 
     assert.equal(
-      hasFired(engine.runEffectActiveAction(caster, actionWatch.id, 2)),
+      hasFired(runOwnEffectAction(caster, actionWatch.id, { combatRound: 2 })),
       true,
       'действие эффекта на втором раунде',
     );
 
     assert.equal(
-      hasFired(engine.runEffectActiveAction(caster, actionWatch.id)),
+      hasFired(runOwnEffectAction(caster, actionWatch.id)),
       false,
       'вне боя действие по расписанию молчит',
     );
