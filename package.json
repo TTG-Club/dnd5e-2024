@@ -1,7 +1,7 @@
 {
   "name": "vttg-system-dnd5e-2024",
   "type": "module",
-  "version": "1.2.40",
+  "version": "1.2.41",
   "private": true,
   "description": "Dungeons & Dragons 5e по правилам 2024 года: листы персонажей и существ, бой, заклинания и эффекты с автоматическими расчётами, материалы из компендиумов TTG Club",
   "scripts": {

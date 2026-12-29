@@ -37,10 +37,11 @@ import { HOST_SHARED_PACKAGE } from './serverBuildOptions.mjs';
  * трата предмета из хранилища игроком (`itemStorageService.consumeItem`):
  * выстрел стрелой из колчана, контракт VTTG 1.0.134. 2.11.0 — контракт VTTG
  * 1.0.170: стены и постройки сцены в окружении фишки и правило лучей взгляда
- * (`getSightLineRule`), на них стоит укрытие. Поднимать вместе с `minimum`,
- * когда новая версия ядра меняет контракт.
+ * (`getSightLineRule`), на них стоит укрытие. 2.15.0 — контракт VTTG 1.0.221:
+ * высота и этаж зоны заклинания и видимость чужой фишки (`canEntitySee`).
+ * Поднимать вместе с `minimum`, когда новая версия ядра меняет контракт.
  */
-export const HOST_CONTRACT_VERSION = '2.11.0';
+export const HOST_CONTRACT_VERSION = '2.15.0';
 
 /** Манифест контракта в соседнем чекауте приложения (относительно корня). */
 const HOST_CONTRACT_MANIFEST = '../vttg/packages/shared/host-contract.json';
