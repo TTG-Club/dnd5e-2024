@@ -66,6 +66,29 @@ export function creatureActionHasAttackRoll(action: CreatureAction): boolean {
 }
 
 /**
+ * Вид атаки действия существа. Атака, у которой нет ни вида, ни дальности, —
+ * рукопашная. У спасброска, области и записи без броска вида нет, и подставлять
+ * его нельзя: рукопашной дальность не положена, и «Ужасный облик» банши (60
+ * футов) потерял бы её. По той же причине без вида остаётся запись с уроном и
+ * дальностью: проверка дистанции (`checkCreatureActionRange`) и так берёт
+ * записанный предел.
+ *
+ * @param action - действие существа
+ * @returns вид атаки либо `undefined`, если запись его не называет
+ */
+export function resolveCreatureActionRangeType(
+  action: CreatureAction,
+): CreatureActionRangeType | undefined {
+  if (action.rangeType) {
+    return action.rangeType;
+  }
+
+  return creatureActionHasAttackRoll(action) && !action.range
+    ? 'melee'
+    : undefined;
+}
+
+/**
  * Бонус к попаданию действия существа: записанный либо +0, если бонуса в
  * данных нет.
  *

@@ -3,7 +3,6 @@
   import type {
     ActiveEffect,
     CreatureAction,
-    CreatureActionRangeType,
     CreatureDamageAlternative,
     CreatureRecharge,
     DamagePart,
@@ -12,6 +11,8 @@
     SpellAreaShape,
     SpellSaveType,
   } from '@vtt/shared/system/dnd.js';
+
+  import type { CreatureActionRangeTypeKey } from './constants';
 
   import { computed, reactive, toRefs, watch } from 'vue';
 
@@ -32,6 +33,7 @@
     MIN_COOLDOWN_TURNS,
     normalizeCooldownTurns,
     resolveAreaShape,
+    resolveCreatureActionRangeType,
     resolveRecordReach,
     RULES_DISTANCE_UNIT,
     SAVE_EFFECT_OPTIONS,
@@ -67,6 +69,8 @@
     CREATURE_ACTION_FORM_LABELS,
     CREATURE_ACTION_FORM_TITLES,
     CREATURE_ACTION_LIMIT_LABELS,
+    CREATURE_ACTION_RANGE_TYPE_OPTIONS,
+    CREATURE_DISTANCE_HINTS,
     CREATURE_RECHARGE_OPTIONS,
   } from './constants';
   import CreatureDamageAlternativesEditor from './CreatureDamageAlternativesEditor.vue';
@@ -151,7 +155,8 @@
     rangeNormal: number;
     rangeLong: number;
     distanceUnit: DistanceUnit;
-    rangeType: CreatureActionRangeType;
+    /** `none` — не атака: вид в запись не пишется */
+    rangeType: CreatureActionRangeTypeKey;
     activeEffects: ActiveEffect[];
     /**
      * `none` — перезарядки нет. Ключом, а не пустой строкой: `USelect` на
@@ -290,40 +295,23 @@
     })),
   );
 
-  /**
-   * Варианты типа атаки. «Рукопашная или дальнобойная» — атака с обеими
-   * дальностями сразу, вид выбирается при броске.
-   */
-  const rangeTypeItems: { label: string; value: CreatureActionRangeType }[] = [
-    { label: CREATURE_ACTION_FORM_LABELS.rangeTypeMelee, value: 'melee' },
-    { label: CREATURE_ACTION_FORM_LABELS.rangeTypeRanged, value: 'ranged' },
-    {
-      label: CREATURE_ACTION_FORM_LABELS.rangeTypeMeleeOrRanged,
-      value: 'meleeOrRanged',
-    },
-  ];
-
-  /** Досягаемость нужна рукопашной атаке и «рукопашной или дальнобойной» */
+  /** Досягаемость не нужна только дальнобойной атаке */
   const isReachEnabled = computed(() => form.rangeType !== 'ranged');
 
   /**
-   * Дистанция нужна дальнобойной атаке, «рукопашной или дальнобойной» и
-   * области, которую ставят в точку на расстоянии
+   * Дистанция не нужна только рукопашной атаке. Область ставят в точку на
+   * расстоянии при любом виде атаки
    */
   const isRangeEnabled = computed(
     () => form.useArea || form.rangeType !== 'melee',
   );
 
   /** Пояснение под дальностями: у области они значат не то, что у атаки */
-  const distanceHint = computed(() => {
-    if (form.useArea) {
-      return CREATURE_ACTION_FORM_LABELS.areaDistanceHint;
-    }
-
-    return form.rangeType === 'meleeOrRanged'
-      ? CREATURE_ACTION_FORM_LABELS.meleeOrRangedHint
-      : '';
-  });
+  const distanceHint = computed(() =>
+    form.useArea
+      ? CREATURE_ACTION_FORM_LABELS.areaDistanceHint
+      : CREATURE_DISTANCE_HINTS[form.rangeType],
+  );
 
   /** Подпись поля основного размера области (радиус либо размер стороны) */
   const areaSizeLabel = computed(() => getAreaSizeLabel(form.areaShape));
@@ -409,7 +397,7 @@
           [formRefs.rangeLong, action.range?.long ?? 0],
         ]);
 
-        form.rangeType = action.rangeType ?? 'melee';
+        form.rangeType = resolveCreatureActionRangeType(action) ?? 'none';
 
         form.activeEffects = action.activeEffects
           ? action.activeEffects.map((effect) => ({ ...effect }))
@@ -605,7 +593,10 @@
         );
       }
 
-      result.rangeType = form.rangeType;
+      if (form.rangeType !== 'none') {
+        result.rangeType = form.rangeType;
+      }
+
       result.distanceUnit = form.distanceUnit;
 
       // «Рукопашная или дальнобойная» хранит обе дальности сразу
@@ -803,7 +794,7 @@
                   <UFormField :label="FORM_FIELD_LABELS.attackType">
                     <USelect
                       v-model="form.rangeType"
-                      :items="rangeTypeItems"
+                      :items="CREATURE_ACTION_RANGE_TYPE_OPTIONS"
                       value-key="value"
                       class="w-full"
                       :portal="false"

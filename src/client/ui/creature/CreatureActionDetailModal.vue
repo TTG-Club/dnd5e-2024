@@ -162,23 +162,26 @@
       : SPELL_DETAIL_LABELS.attackMelee;
   });
 
-  /** Показывать досягаемость: рукопашная и «рукопашная или дальнобойная» */
+  /**
+   * Показывать досягаемость: рукопашная и «рукопашная или дальнобойная». У
+   * действия с областью её заменяет сама область
+   */
   const showReach = computed(
     () =>
-      props.action?.rangeType === 'melee'
-      || props.action?.rangeType === 'meleeOrRanged',
+      !props.action?.areaOfEffect
+      && (props.action?.rangeType === 'melee'
+        || props.action?.rangeType === 'meleeOrRanged'),
   );
 
   /**
-   * Дистанция: у дальнобойной, «рукопашной или дальнобойной» и у области,
-   * которую ставят в точку на расстоянии
+   * Дистанция. Не показывается только у рукопашной атаки: ей дальность не
+   * положена, даже если записана. Область ставят в точку на расстоянии при
+   * любом виде атаки
    */
   const shownRange = computed(() =>
-    props.action?.rangeType === 'ranged'
-    || props.action?.rangeType === 'meleeOrRanged'
-    || props.action?.areaOfEffect
-      ? actionDistances.value.range
-      : undefined,
+    props.action?.rangeType === 'melee' && !props.action.areaOfEffect
+      ? undefined
+      : actionDistances.value.range,
   );
 
   /**
@@ -338,26 +341,23 @@
 
               <DamagePartsSummary :parts="damageParts" />
 
-              <!-- Область заменяет досягаемость и дальность -->
               <DetailStat
                 v-if="areaLabel"
                 :label="CREATURE_ACTION_DETAIL_LABELS.area"
                 :value="areaLabel"
               />
 
-              <template v-else>
-                <DetailStat
-                  v-if="showReach"
-                  :label="CREATURE_ACTION_DETAIL_LABELS.reach"
-                  :value="`${reachValue} ${distanceUnitLabel}`"
-                />
+              <DetailStat
+                v-if="showReach"
+                :label="CREATURE_ACTION_DETAIL_LABELS.reach"
+                :value="`${reachValue} ${distanceUnitLabel}`"
+              />
 
-                <DetailStat
-                  v-if="rangeLabel"
-                  :label="CREATURE_ACTION_DETAIL_LABELS.range"
-                  :value="rangeLabel"
-                />
-              </template>
+              <DetailStat
+                v-if="rangeLabel"
+                :label="CREATURE_ACTION_DETAIL_LABELS.range"
+                :value="rangeLabel"
+              />
 
               <DetailStat
                 v-if="limitBadge"

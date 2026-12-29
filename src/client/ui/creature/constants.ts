@@ -10,7 +10,7 @@
 import type {
   ActionLimit,
   AttackKind,
-  CreatureAction,
+  CreatureActionRangeType,
   CreatureActionSectionKey,
   CreatureExtraExperienceKind,
   CreatureRecharge,
@@ -170,12 +170,38 @@ export const CREATURE_ACTION_SECTIONS: CreatureActionSection[] = [
 
 /** Подпись вида дальности — первая часть подписи под названием действия */
 export const CREATURE_RANGE_TYPE_LABELS: Record<
-  NonNullable<CreatureAction['rangeType']>,
+  CreatureActionRangeType,
   string
 > = {
   melee: 'Ближний бой',
   ranged: 'Дальний бой',
   meleeOrRanged: 'Рукопашная или дальнобойная',
+};
+
+/** Вид атаки в форме действия; `none` — не атака, в записи вида нет */
+export type CreatureActionRangeTypeKey = CreatureActionRangeType | 'none';
+
+/** Варианты вида атаки в форме действия */
+export const CREATURE_ACTION_RANGE_TYPE_OPTIONS: {
+  label: string;
+  value: CreatureActionRangeTypeKey;
+}[] = [
+  { label: 'Не атака', value: 'none' },
+  { label: CREATURE_RANGE_TYPE_LABELS.melee, value: 'melee' },
+  { label: CREATURE_RANGE_TYPE_LABELS.ranged, value: 'ranged' },
+  { label: CREATURE_RANGE_TYPE_LABELS.meleeOrRanged, value: 'meleeOrRanged' },
+];
+
+/** Пояснение под дальностями там, где вид атаки меняет их смысл */
+export const CREATURE_DISTANCE_HINTS: Partial<
+  Record<CreatureActionRangeTypeKey, string>
+> = {
+  none:
+    'Дистанция — как далеко может стоять цель: дальше действие не достаёт. '
+    + 'Без неё действует досягаемость.',
+  meleeOrRanged:
+    'Досягаемость — для рукопашной атаки, дистанция — для дальнобойной. Вид '
+    + 'атаки выбирается при броске; цель за досягаемостью — сразу дальнобойная.',
 };
 
 /** Кнопки вида атаки «рукопашная или дальнобойная» в окне броска */
@@ -907,13 +933,6 @@ export const CREATURE_ACTION_FORM_LABELS = {
     '«Легендарное сопротивление (3/день)»: провалив спасбросок, существо '
     + 'может преуспеть — ведущий решает в окне после броска. Счёт '
     + 'восстанавливает долгий отдых.',
-  rangeTypeMelee: 'Ближний бой',
-  rangeTypeRanged: 'Дальний бой',
-  rangeTypeMeleeOrRanged: 'Рукопашная или дальнобойная',
-  /** Пояснение под дальностями «рукопашной или дальнобойной» атаки */
-  meleeOrRangedHint:
-    'Досягаемость — для рукопашной атаки, дистанция — для дальнобойной. Вид '
-    + 'атаки выбирается при броске; цель за досягаемостью — сразу дальнобойная.',
   /** Пояснение под дальностями действия с областью */
   areaDistanceHint:
     'Дистанция — как далеко от существа можно поставить область. Без неё '
