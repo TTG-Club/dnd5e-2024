@@ -105,7 +105,7 @@ import {
  * @param area - зона
  * @returns эффекты D&D зоны
  */
-function listZoneEffects(area: CustomArea): ActiveEffect[] {
+export function listZoneEffects(area: CustomArea): ActiveEffect[] {
   return (area.effects ?? []).filter(isDnDEffect).map(upgradeStaySaveEffect);
 }
 

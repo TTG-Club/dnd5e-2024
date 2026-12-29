@@ -16,6 +16,7 @@
 import type { ServerRollRequester } from '@vtt/shared';
 
 import type { ActiveEffect } from './activeEffectTypes.js';
+import type { AreaPath } from './areaPath.js';
 import type { SceneDistanceScale } from './attackUtils.js';
 import type { DamageHit } from './damageHits.js';
 import type {
@@ -79,6 +80,7 @@ import {
   EFFECT_TRIGGER_SOURCE_KINDS,
   listAttackRollSources,
   listCarrierEventSources,
+  listPresenceTriggerSources,
   rollTriggerSave,
   settleTriggerOutcome,
   toTriggerSaveOutcome,
@@ -94,6 +96,7 @@ import {
   triggerAsksPermission,
   triggerHasVariants,
 } from './effectTriggerTypes.js';
+import { buildTriggerUsageScope } from './effectTriggerUsage.js';
 import { findSceneToken } from './forcedMovement.js';
 import {
   DAMAGE_TYPE_TOKEN_PREFIX,
@@ -1350,6 +1353,48 @@ export interface MovementEventData {
   forced: boolean;
   /** Смещение фишки за перемещение, px: по нему зона идёт за носителем */
   offset?: SceneOffset;
+  /** Сколько пройдено внутри зон сцены, которые слышат путь */
+  areaPaths?: readonly AreaPath[];
+}
+
+/** Срабатывание на путь и длина, которую оно считает */
+interface MovementEventSource {
+  source: EffectTriggerSource;
+  /** Длина пути, единицы сцены */
+  distance: number;
+}
+
+/**
+ * Срабатывания на путь: свои эффекты носителя считают весь путь, а эффекты зоны
+ * — только пройденное внутри неё. Копия эффекта зоны, лежащая на носителе,
+ * молчит: она слышала бы и путь снаружи (`areaPath.ts`).
+ *
+ * @param subject - кто шёл
+ * @param movement - перемещение
+ * @returns срабатывания с длиной пути
+ */
+function listMovementEventSources(
+  subject: DnDSceneEntity,
+  movement: MovementEventData,
+): MovementEventSource[] {
+  const own = listOwnEventSources(subject, 'moved')
+    .filter(({ effect }) => effect.origin !== 'area')
+    .map((source) => ({ source, distance: movement.distance }));
+
+  const inAreas = (movement.areaPaths ?? []).flatMap(
+    ({ areaId, effects, distance }) =>
+      effects
+        .flatMap((effect) =>
+          listPresenceTriggerSources(
+            effect,
+            'moved',
+            buildTriggerUsageScope('area', areaId),
+          ),
+        )
+        .map((source) => ({ source, distance })),
+  );
+
+  return [...own, ...inAreas];
 }
 
 /**
@@ -1377,9 +1422,10 @@ export function settleMovementEvents(
     return result;
   }
 
-  const sources = listOwnEventSources(subject, 'moved');
-
-  for (const source of sources) {
+  for (const { source, distance } of listMovementEventSources(
+    subject,
+    movement,
+  )) {
     const step = source.trigger.everyFeet;
 
     const repeats =
@@ -1387,7 +1433,7 @@ export function settleMovementEvents(
         ? 1
         : Math.min(
             // Шаг записан в футах, путь — в единицах сцены
-            countSceneRangeSteps(movement.distance, step, movement.scene),
+            countSceneRangeSteps(distance, step, movement.scene),
             MAX_TRIGGER_PATH_REPEATS,
           );
 

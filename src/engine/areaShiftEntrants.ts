@@ -22,6 +22,7 @@ import type {
 
 import type { AreaShiftOffset } from './areaShift.js';
 import type { DnDSceneEntity } from './dndEntities.js';
+import type { ScenePosition } from './forcedMovement.js';
 
 import {
   isPointInPolygon,
@@ -95,9 +96,31 @@ function shiftSceneArea(
 }
 
 /**
- * В каких зонах стоит фишка: центр фишки внутри контура, отрезок фишки достаёт
- * до зоны по высоте, а выключенная зона и зона без действующих эффектов не в
- * счёт.
+ * Накрывает ли зона точку, где стоит фишка: точка внутри контура, а отрезок
+ * фишки достаёт до зоны по высоте.
+ *
+ * @param point - центр фишки
+ * @param range - вертикальный отрезок фишки от ядра; нет — только план
+ * @param area - зона
+ * @param model - модель вертикали сцены
+ * @returns `true`, если фишка в этой точке стоит в зоне
+ */
+export function isPointInSceneArea(
+  point: ScenePosition,
+  range: VerticalRange | undefined,
+  area: CustomArea,
+  model: SceneVerticalModel,
+): boolean {
+  return (
+    isPointInPolygon(point.x, point.y, area.points)
+    && (range === undefined
+      || isRangeInAreaVertically(model, area, range, point))
+  );
+}
+
+/**
+ * В каких зонах стоит фишка: выключенная зона и зона без действующих эффектов
+ * не в счёт.
  *
  * @param token - фишка
  * @param range - вертикальный отрезок фишки от ядра; нет — только план
@@ -120,9 +143,7 @@ function listAreaIdsAtToken(
       (area) =>
         area.effectsEnabled !== false
         && (area.effects ?? []).some((effect) => !effect.disabled)
-        && isPointInPolygon(center.x, center.y, area.points)
-        && (range === undefined
-          || isRangeInAreaVertically(model, area, range, center)),
+        && isPointInSceneArea(center, range, area, model),
     )
     .map((area) => area.id);
 }

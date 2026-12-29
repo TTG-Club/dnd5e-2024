@@ -3180,18 +3180,18 @@ export function resolveEntryEffect(
 }
 
 /**
- * Явные срабатывания эффекта на вход или выход из зоны. Разовое срабатывание
- * старых полей (`areaTrigger`, спасбросок и урон эффекта) идёт своим путём —
- * `applyEntryEffect`.
+ * Явные срабатывания эффекта на вход, выход из зоны и путь внутри неё. Разовое
+ * срабатывание старых полей (`areaTrigger`, спасбросок и урон эффекта) идёт
+ * своим путём — `applyEntryEffect`.
  *
  * @param effect - эффект зоны
- * @param event - вход или выход
+ * @param event - вход, выход или путь
  * @param scope - источник для счётчика лимита (`area:<зона>`)
  * @returns срабатывания с источником
  */
 export function listPresenceTriggerSources(
   effect: ActiveEffect,
-  event: 'enter' | 'exit',
+  event: 'enter' | 'exit' | 'moved',
   scope: string,
 ): EffectTriggerSource[] {
   return listEffectListTriggers(effect)

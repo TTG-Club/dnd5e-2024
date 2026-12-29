@@ -127,6 +127,7 @@ import {
   normalizeActorData as normalizeDndActorData,
   validateActorData as validateDndActorData,
 } from './actorValidation.js';
+import { listAreaPaths } from './areaPath.js';
 import { listAreaShiftEntrants } from './areaShiftEntrants.js';
 import {
   D20_DICE_BY_MODE,
@@ -2551,7 +2552,7 @@ export class Dnd5eVttSystem implements VttSystem {
 
   readonly name = 'Dungeons & Dragons 5th Edition';
 
-  readonly version = '1.2.39';
+  readonly version = '1.2.40';
 
   /** Раунд D&D 5e — 6 игровых секунд: столько двигает часы мира новый раунд */
   readonly secondsPerRound = DND_SECONDS_PER_ROUND;
@@ -3410,6 +3411,10 @@ export class Dnd5eVttSystem implements VttSystem {
           dx: movement.to.x - movement.from.x,
           dy: movement.to.y - movement.from.y,
         },
+        // Эффекты зон считают путь внутри зоны, а не всё перемещение
+        areaPaths: options.surroundings
+          ? listAreaPaths(entity, options.surroundings, movement)
+          : [],
       },
       options,
     );

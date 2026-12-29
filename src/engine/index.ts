@@ -9,6 +9,7 @@ export * from './actorValidation.js';
 export * from './afterHitSpells.js';
 export * from './applyTimeFormulas.js';
 export * from './areaChoice.js';
+export * from './areaPath.js';
 export * from './areaShift.js';
 export * from './areaShiftEntrants.js';
 export * from './armorProficiency.js';
