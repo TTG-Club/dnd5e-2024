@@ -61,6 +61,7 @@ export * from './creatureHitDice.js';
 export * from './creatureInitiative.js';
 export * from './creatureMythic.js';
 export * from './creatureSizeChoice.js';
+export * from './creatureSkills.js';
 export * from './creatureSpellcasting.js';
 export * from './creatureTypeCondition.js';
 export * from './creatureTypeGate.js';

@@ -4,6 +4,7 @@
     AbilityType,
     AttackRollMode,
     CreatureMythic,
+    CreatureSkillEntry,
     DnDCreature,
     DnDCustomBonusContext,
     DnDSavingThrowSettings,
@@ -49,40 +50,34 @@
     DEFAULT_CREATURE,
     DEFAULT_PROFICIENCY_BONUS,
     ensureCreatureSpellsInBlocks,
-    formatSavingThrowName,
     formatVisionRange,
     getActorAbilityModifiers,
     getCreatureHitDiceBonusContext,
+    getCreaturePassivePerception,
     getCreatureProficiencyBonus,
-    getCustomBonusesValue,
-    getCustomSkillValue,
     getEntityExhaustionLevel,
     getLanguageLabel,
-    getProficiencyContribution,
-    getSkillCheckBonusKeys,
-    getSkillSetting,
-    getSkillSettingAbility,
     isDndCreature,
     isDndCreatureRecord,
     isDnDGameItem,
-    isProficiencyLevel,
     isSpell,
-    listConditions,
+    listCreatureSkills,
     listEntitySenses,
     mergeEntityDraft,
     normalizeCreature,
     PASSIVE_SKILL_BASE,
-    resolveAbilityCheckRollMode,
     resolveCreatureHitPointsByRules,
     SENSE_LABELS,
-    SKILLS_LIST,
     syncCreatureSpellcastingUses,
     withExhaustionLevel,
   } from '@vtt/shared/system/dnd.js';
 
+  import {
+    buildCreatureSavingThrowRoll,
+    buildCreatureSkillRoll,
+  } from '../../composables/creatureCheckRoll';
   import { runRestWithTriggers } from '../../composables/restTriggerPrompt';
   import { confirmRestWithGm } from '../../composables/restWorldTime';
-  import { buildRollBonusEvaluator } from '../../composables/rollBonusEvaluator';
   import { runRollAction } from '../../composables/serverRolls';
   import {
     refuseWhileSheetEditing,
@@ -100,9 +95,7 @@
   import { useSheetMinimize } from '../../composables/useSheetMinimize';
   import { useWorldSheetSync } from '../../composables/useWorldSheetSync';
   import { useWorldDistance } from '../../composables/worldDistance';
-  import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
-    ABILITY_CHECK_ROLL_LABELS,
     CREATURE_SHEET_BACKGROUND_URL,
     CREATURE_SHEET_WIDE_MIN_WIDTH_REM,
     DICE_ROLL_DEFAULT_BUTTON,
@@ -118,7 +111,6 @@
     PROFICIENCY_MODAL_LABELS,
     REST_LABELS,
     SAVING_THROW_ABILITIES,
-    SAVING_THROW_ROLL_LABELS,
     SAVING_THROW_SETTINGS_LABELS,
     SHEET_BACKGROUND_IMAGE_CLASS,
     SHEET_BLOCK_VIEW_BORDER_CLASS,
@@ -140,6 +132,7 @@
   import SkillSettingsModal from '../actor/SkillSettingsModal.vue';
   import { formatSignedNumber } from '../actor/utils/formatSignedNumber';
   import { getSheetBlockClass } from '../actor/utils/sheetBlockClass';
+  import { useCreatureDefenseLabels } from './composables/useCreatureDefenseLabels';
   import {
     CREATURE_SHEET_COLUMNS,
     CREATURE_SHEET_DEFAULT_TAB_ID,
@@ -776,36 +769,7 @@
 
   const isDefensesOpen = ref(false);
 
-  const systemDataStore = useSystemDataStore();
-
-  /**
-   * Карта ключей защит → локализованные названия (кэшируется через computed)
-   */
-  const defenseLabelMap = computed(() => {
-    const labelMap: Record<string, string> = {
-      // Ключи физического пробивания
-      'bypass-adamantine': CREATURE_SHEET_LABELS.bypassAdamantine,
-      'bypass-magical': CREATURE_SHEET_LABELS.bypassMagical,
-      'bypass-silvered': CREATURE_SHEET_LABELS.bypassSilvered,
-    };
-
-    for (const dt of systemDataStore.damageTypes) {
-      labelMap[dt.key] = dt.name;
-    }
-
-    for (const condition of listConditions()) {
-      labelMap[condition.key] = condition.nameRu;
-    }
-
-    return labelMap;
-  });
-
-  /**
-   * Получает локализованное название типа урона/модификатора
-   */
-  function getDefenseLabel(key: string): string {
-    return defenseLabelMap.value[key] || key;
-  }
+  const { getDefenseLabel } = useCreatureDefenseLabels();
 
   const activeDefenseCategory = ref<
     'vulnerabilities' | 'resistances' | 'immunities'
@@ -870,19 +834,6 @@
   }
 
   /**
-   * Уровень владения навыком. Записи существа держат владения на корне
-   * системы, а не в блоке владений, как у листа персонажа.
-   *
-   * @param key - ключ навыка
-   * @returns уровень владения
-   */
-  function getSkillProficiency(key: SkillType): ProficiencyLevel {
-    const rawLevel = localCreature.value?.system.skills[key];
-
-    return isProficiencyLevel(rawLevel) ? rawLevel : 'none';
-  }
-
-  /**
    * Модификаторы характеристик существа — по ним считаются свои навыки,
    * спасброски и запасной расчёт навыков правил.
    *
@@ -907,12 +858,6 @@
       : DEFAULT_PROFICIENCY_BONUS,
   );
 
-  /** Числа листа, от которых считается вклад своих бонусов */
-  const bonusContext = computed<DnDCustomBonusContext>(() => ({
-    abilityMods: skillAbilityMods.value,
-    proficiencyBonus: creatureProficiencyBonus.value,
-  }));
-
   /**
    * Числа листа для формулы хитов: модификаторы по записи листа со своими
    * бонусами, но без активных эффектов — формула описывает стат-блок, а
@@ -932,113 +877,38 @@
     () => resolvedStats.value?.overriddenKeys ?? new Set<string>(),
   );
 
-  /** Навык существа бейджем: и подпись, и всё, чем катится его проверка */
-  interface CreatureSkillBadge {
-    /** Ключ списка: у навыка правил — его ключ, у своего — id записи */
-    id: string;
-    /** Подпись бейджа: название и значение со знаком */
-    label: string;
-    /** Название навыка: им подписан бросок */
-    name: string;
-    /** Итог навыка — он же модификатор броска */
-    modifier: number;
-    /** Характеристика расчёта: по ней читаются флаги проверки */
-    ability: AbilityType;
-    /** Ключ навыка правил; не задан — навык заведён вручную */
-    key?: SkillType;
-  }
+  /** Навыки статблока бейджами: подпись и то, чем катится проверка */
+  const skillBadges = computed(() =>
+    (localCreature.value
+      ? listCreatureSkills(localCreature.value, resolvedStats.value)
+      : []
+    ).map((skill) => ({
+      skill,
+      label: `${skill.name} ${formatSignedNumber(skill.modifier)}`,
+    })),
+  );
 
-  /**
-   * Навыки существа для показа бейджами: только те, которыми оно владеет, и
-   * все заведённые вручную — их в правилах нет, и отмечать их владением
-   * незачем. Значение берётся из разрешённых статов: там уже учтены и поправки
-   * расчёта, и активные эффекты.
-   */
-  const skillBadges = computed<CreatureSkillBadge[]>(() => {
-    const creature = localCreature.value;
-
-    if (!creature) {
-      return [];
-    }
-
-    const settings = creature.system.skillSettings;
-    const mods = skillAbilityMods.value;
-    const profBonus = creatureProficiencyBonus.value;
-    const result: CreatureSkillBadge[] = [];
-
-    for (const skill of SKILLS_LIST) {
-      const level = getSkillProficiency(skill.key);
-
-      if (level === 'none') {
-        continue;
-      }
-
-      const setting = getSkillSetting(settings, skill.key);
-      const ability = getSkillSettingAbility(setting, skill.key);
-
-      const fallback =
-        mods[ability]
-        + getProficiencyContribution(profBonus, level)
-        + getCustomBonusesValue(bonusContext.value, setting.bonuses);
-
-      const total = resolvedStats.value?.skills[skill.key] ?? fallback;
-
-      result.push({
-        id: skill.key,
-        label: `${skill.label} ${formatSignedNumber(total)}`,
-        name: skill.label,
-        modifier: total,
-        ability,
-        key: skill.key,
-      });
-    }
-
-    for (const skill of settings?.custom ?? []) {
-      const total = getCustomSkillValue(bonusContext.value, skill);
-
-      result.push({
-        id: skill.id,
-        label: `${skill.name} ${formatSignedNumber(total)}`,
-        name: skill.name,
-        modifier: total,
-        ability: skill.ability,
-      });
-    }
-
-    return result.sort((first, second) =>
-      first.name.localeCompare(second.name),
-    );
-  });
+  /** Кто бросает проверки листа: существо читается в момент броска */
+  const checkRoller = computed(() => ({
+    getCreature: () => localCreature.value ?? undefined,
+    stats: resolvedStats.value,
+  }));
 
   /**
    * Нажатие по бейджу навыка: вне правки катит проверку этого навыка — тем же
    * окном, что и проверка характеристики. В правке бейдж ведёт в настройку
    * навыков, как и нажатие по самому блоку: там числа правят, а не бросают.
    *
-   * @param badge - навык бейджа
+   * @param skill - навык бейджа
    */
-  function handleSkillBadgeClick(badge: CreatureSkillBadge): void {
+  function handleSkillBadgeClick(skill: CreatureSkillEntry): void {
     if (isEditMode.value) {
       openSkillsModal();
 
       return;
     }
 
-    openDiceRoll({
-      modifier: badge.modifier,
-      evaluateBonusRollFormulas: buildRollBonusEvaluator(
-        () => localCreature.value ?? undefined,
-        getSkillCheckBonusKeys(badge.key),
-      ),
-      title: `${ABILITY_CHECK_ROLL_LABELS.titlePrefix}${badge.name}`,
-      rollLabel: `${ABILITY_CHECK_ROLL_LABELS.rollPrefix}${badge.name}`,
-      rollButtonText: ABILITY_CHECK_ROLL_LABELS.button,
-      initialRollMode: resolveAbilityCheckRollMode({
-        flags: resolvedStats.value?.activeFlags ?? new Set(),
-        ability: badge.ability,
-        skill: badge.key,
-      }),
-    });
+    openDiceRoll(buildCreatureSkillRoll(checkRoller.value, skill));
   }
 
   /**
@@ -1804,24 +1674,11 @@
    * оттуда же, откуда его берёт строка списка навыков, — расходиться числа в
    * двух местах листа не должны.
    */
-  const passivePerception = computed(() => {
-    if (!localCreature.value) {
-      return PASSIVE_SKILL_BASE;
-    }
-
-    const fallback =
-      calculateAbilityModifier(
-        localCreature.value.system.abilities.wisdom ?? 10,
-      )
-      + getProficiencyContribution(
-        creatureProficiencyBonus.value,
-        getSkillProficiency('perception'),
-      );
-
-    return (
-      PASSIVE_SKILL_BASE + (resolvedStats.value?.skills.perception ?? fallback)
-    );
-  });
+  const passivePerception = computed(() =>
+    localCreature.value
+      ? getCreaturePassivePerception(localCreature.value, resolvedStats.value)
+      : PASSIVE_SKILL_BASE,
+  );
 
   /**
    * Подпись дальности обычного зрения. Незаданные настройки зрения
@@ -1852,16 +1709,13 @@
       return;
     }
 
-    openDiceRoll({
-      modifier: calculateSavingThrow(ability.key),
-      evaluateBonusRollFormulas: buildRollBonusEvaluator(
-        () => localCreature.value ?? undefined,
-        `save.${ability.key}`,
+    openDiceRoll(
+      buildCreatureSavingThrowRoll(
+        checkRoller.value,
+        ability.key,
+        calculateSavingThrow(ability.key),
       ),
-      title: `${SAVING_THROW_ROLL_LABELS.titlePrefix}${ability.label}`,
-      rollLabel: formatSavingThrowName(ability.key),
-      rollButtonText: SAVING_THROW_ROLL_LABELS.button,
-    });
+    );
   }
 
   /**
@@ -1933,7 +1787,7 @@
           :ability-mods="skillAbilityMods"
           :proficiency-bonus="creatureProficiencyBonus"
           :armor-class="resolvedStats?.armorClass"
-          :active-flags="resolvedStats?.activeFlags"
+          :stats="resolvedStats"
           :resolved-movement="resolvedStats?.movement"
           :active-effects="combinedEffects"
           :hit-dice-bonus-context="hitDiceBonusContext"
@@ -2212,12 +2066,14 @@
           <div class="flex flex-wrap gap-1.5 p-2 pt-1">
             <UBadge
               v-for="badge in skillBadges"
-              :key="badge.id"
+              :key="badge.skill.id"
               :label="badge.label"
               color="neutral"
               variant="subtle"
               class="cursor-pointer transition-colors hover:bg-accented"
-              @click.left.exact.stop.prevent="handleSkillBadgeClick(badge)"
+              @click.left.exact.stop.prevent="
+                handleSkillBadgeClick(badge.skill)
+              "
             />
 
             <span

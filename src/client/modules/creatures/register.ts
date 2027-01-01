@@ -1,7 +1,8 @@
 /**
  * Под-модуль системы D&D 5e: СУЩЕСТВА.
  *
- * Регистрирует карточку сущности существа. Один из «модулей внутри системы».
+ * Регистрирует карточку сущности существа и статблок у фишки под курсором.
+ * Один из «модулей внутри системы».
  *
  * @module systems/dnd5e/modules/creatures
  */
@@ -12,10 +13,17 @@ import type { CreatureEntry } from '../../composables/useEntityDetailModals';
 
 import { useWorldStore } from '@/stores/worldStore';
 import { getCompendiumMediaUrl, isRecord } from '@vtt/shared';
+import { isDndCreature } from '@vtt/shared/system/dnd.js';
 
 import { registerCreatureSizeChoice } from '../../composables/creatureSizeChoice';
 import { useEntityDetailModals } from '../../composables/useEntityDetailModals';
+import {
+  CREATURE_STAT_BLOCK_PREVIEW_ID,
+  CREATURE_STAT_BLOCK_WIDTH,
+} from '../../ui/creature/constants';
 import CreatureListItem from '../../ui/creature/CreatureListItem.vue';
+import CreatureStatBlock from '../../ui/creature/statblock/CreatureStatBlock.vue';
+import CreatureStatBlockHeader from '../../ui/creature/statblock/CreatureStatBlockHeader.vue';
 
 /**
  * Проверяет, что запись — существо, которое можно открыть листом.
@@ -87,5 +95,15 @@ export function register(api: ClientSystemAPI): void {
             : undefined,
       };
     },
+  });
+
+  // Статблок у фишки: показ, клавишу, закрепление и права (мастер и владелец)
+  // берёт на себя приложение. У персонажей карточки нет
+  api.entityPreview({
+    id: CREATURE_STAT_BLOCK_PREVIEW_ID,
+    component: CreatureStatBlock,
+    header: CreatureStatBlockHeader,
+    isAvailable: ({ entity }) => isDndCreature(entity),
+    width: CREATURE_STAT_BLOCK_WIDTH,
   });
 }

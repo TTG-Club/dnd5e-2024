@@ -899,6 +899,43 @@ export const CREATURE_SHEET_LABELS = {
   itemDropFailed: 'Не удалось разобрать предмет при перетаскивании',
 } as const;
 
+/**
+ * Подписи карточки существа у фишки — только те, которых нет в общих: названия
+ * разделов (навыки, языки, особенности, заклинания) берутся из
+ * `GRANT_SECTION_LABELS`.
+ */
+export const CREATURE_STAT_BLOCK_LABELS = {
+  hitPoints: 'Хиты',
+  /** Временные хиты рядом с текущими: «+5 врем.» */
+  temporaryHitPointsSuffix: 'врем.',
+  speed: 'Скорость',
+  hover: 'парит',
+  /** Строка спасброска под характеристикой: «спас +5» */
+  savePrefix: 'спас',
+  senses: 'Чувства',
+  /** Пассивная Внимательность в строке чувств; дальше — число */
+  passivePerception: 'пассивная Внимательность',
+  challenge: 'Опасность',
+  /** Сложность спасброска и бонус атаки блока заклинаний */
+  spellSaveDC: 'Сл',
+  spellAttack: 'атака',
+  /** Подсказки нажимаемых мест */
+  rollCheck: 'Бросить проверку',
+  rollSave: 'Бросить спасбросок',
+  openSpell: 'Открыть заклинание',
+  /** Пусто: языков у существа нет */
+  none: '—',
+} as const;
+
+/** ID карточки существа в приложении */
+export const CREATURE_STAT_BLOCK_PREVIEW_ID = 'creature-stat-block';
+
+/** Ширина карточки существа, px */
+export const CREATURE_STAT_BLOCK_WIDTH = 440;
+
+/** Разделитель перечислений в строке карточки */
+export const CREATURE_STAT_BLOCK_LIST_SEPARATOR = ', ';
+
 /** Начало строки консоли о сорванном броске хитов существа */
 export const CREATURE_HIT_POINTS_ROLL_LOG_PREFIX =
   '[CreatureCombatBlock] бросок хитов:';

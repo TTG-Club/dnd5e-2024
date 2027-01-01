@@ -23,6 +23,10 @@
     CREATURE_EMPTY_LABELS,
   } from '../constants';
   import CreatureActionsBlock from '../CreatureActionsBlock.vue';
+  import {
+    getCreatureSectionActions,
+    getCreatureSectionDescription,
+  } from '../utils/creatureSections';
 
   interface Props {
     creature: DnDCreature;
@@ -50,43 +54,11 @@
   /** Отмеченные чипами разделы; пусто — вкладка показывает все */
   const pickedSections = ref<Set<CreatureActionSectionKey>>(new Set());
 
-  /**
-   * Записи раздела: легендарные и мифические лежат внутри своих блоков данных,
-   * и блока мифических у большинства существ нет.
-   */
-  function getSectionActions(key: CreatureActionSectionKey): CreatureAction[] {
-    const system = props.creature.system;
-
-    if (key === 'legendary') {
-      return system.legendary.actions;
-    }
-
-    if (key === 'mythic') {
-      return system.mythic?.actions ?? [];
-    }
-
-    return system[key];
-  }
-
-  /** Вводный текст раздела; у раздела без него — пустая строка */
-  function getSectionDescription(key: CreatureActionSectionKey): string {
-    const { legendary, mythic } = props.creature.system;
-
-    if (key === 'legendary') {
-      return legendary.description ?? '';
-    }
-
-    if (key === 'mythic') {
-      return mythic?.description ?? '';
-    }
-
-    return '';
-  }
-
   /** Есть ли разделу что показать: записи либо один вводный текст */
   function hasSectionContent(key: CreatureActionSectionKey): boolean {
     return (
-      getSectionActions(key).length > 0 || getSectionDescription(key) !== ''
+      getCreatureSectionActions(props.creature.system, key).length > 0
+      || getCreatureSectionDescription(props.creature.system, key) !== ''
     );
   }
 
@@ -154,12 +126,15 @@
 
     return picked.map((section) => ({
       ...section,
-      actions: getSectionActions(section.key),
+      actions: getCreatureSectionActions(props.creature.system, section.key),
       legendaryCount:
         section.key === 'legendary'
           ? props.creature.system.legendary.count
           : undefined,
-      sectionDescription: getSectionDescription(section.key),
+      sectionDescription: getCreatureSectionDescription(
+        props.creature.system,
+        section.key,
+      ),
     }));
   });
 
@@ -177,7 +152,7 @@
     }
 
     return visibleSections.value.some((section) =>
-      getSectionActions(section.key).some(
+      getCreatureSectionActions(props.creature.system, section.key).some(
         (action) =>
           action.name.toLowerCase().includes(query)
           || (action.nameEn ?? '').toLowerCase().includes(query),

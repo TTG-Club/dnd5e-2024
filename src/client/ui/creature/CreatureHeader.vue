@@ -7,25 +7,13 @@
 
   import { computed, reactive } from 'vue';
 
-  import TokenMediaPreview from '@/shared_ui/components/TokenMediaPreview.vue';
-  import { useImageFallback } from '@/shared_ui/composables';
-  import {
-    getTokenTransformStyle,
-    handleImageError,
-  } from '@/shared_ui/utils/domUtils';
-  import { getAssetUrl } from '@vtt/shared';
   import {
     buildExtraExperienceUpdate,
-    CR_OPTIONS,
-    formatCreatureSizeLabel,
-    formatExperience,
-    getAlignmentLabel,
     readCreatureExtraExperience,
   } from '@vtt/shared/system/dnd.js';
 
   import { resolveSheetPopOutButton } from '../../composables/useSheetMinimize';
   import {
-    CREATURE_TYPE_LABELS,
     EDIT_MODE_TOGGLE_TITLE,
     HEADER_EDIT_MODE_ICON_CLASSES,
     HEADER_EDIT_TOGGLE_CLASS,
@@ -40,14 +28,15 @@
   } from '../actor/constants';
   import EntityVisionBadge from '../actor/EntityVisionBadge.vue';
   import NameEditModal from '../actor/NameEditModal.vue';
-  import {
-    CREATURE_EXTRA_EXPERIENCE_LABELS,
-    CREATURE_HEADER_LABELS,
-    CREATURE_ICON,
-    CREATURE_NO_ALIGNMENT,
-  } from './constants';
+  import { CREATURE_HEADER_LABELS } from './constants';
   import CreatureChallengeModal from './CreatureChallengeModal.vue';
   import CreatureKindModal from './CreatureKindModal.vue';
+  import CreaturePortrait from './CreaturePortrait.vue';
+  import {
+    describeCreatureKind,
+    formatCreatureChallenge,
+    formatCreatureExtraExperience,
+  } from './utils/creatureIdentity';
 
   interface Props {
     creature: DnDCreature;
@@ -88,25 +77,6 @@
   const popOutButton = computed(() =>
     resolveSheetPopOutButton(props.isPoppedOut),
   );
-
-  // Вычисляемые свойства для аватара/токена
-  const tokenFrame = computed(() => {
-    const frameUrl = props.creature.token?.frameUrl;
-
-    if (!frameUrl) {
-      return null;
-    }
-
-    return getAssetUrl(frameUrl, props.worldPort);
-  });
-
-  const tokenImageStyle = computed(() =>
-    getTokenTransformStyle(props.creature.token),
-  );
-
-  // Показ картинки токена с фолбэком на иконку при пустом/битом пути
-  const { showImage: showTokenImage, handleImageError: onTokenImageError } =
-    useImageFallback(() => props.creature.token?.imageUrl);
 
   /** Название в шапке: у безымянного листа — заглушка, иначе нажимать не на что */
   const displayName = computed(
@@ -213,48 +183,21 @@
     emit('update', { isInstance: false });
   }
 
-  const sizeLabel = computed(() => {
-    // Пока размер не выбран — оба: «Маленький или Средний»
-    return formatCreatureSizeLabel(props.creature);
-  });
+  /** Вид существа: размер, тип, мировоззрение */
+  const kindLabels = computed(() => describeCreatureKind(props.creature));
 
-  const typeLabel = computed(() => {
-    return CREATURE_TYPE_LABELS[props.creature.system.type];
-  });
-
-  /** Мировоззрение: локализация, а без неё — сырой ключ либо пометка «нет» */
-  const alignmentLabel = computed(
-    () =>
-      getAlignmentLabel(props.creature.system.alignment)
-      || props.creature.system.alignment
-      || CREATURE_NO_ALIGNMENT,
+  const challengeRatingLabel = computed(() =>
+    formatCreatureChallenge(props.creature.system.challengeRating),
   );
-
-  const challengeRatingLabel = computed(() => {
-    const crValue = props.creature.system.challengeRating;
-    const option = CR_OPTIONS.find((opt) => opt.value === crValue);
-
-    return option ? option.label : crValue;
-  });
 
   const extraExperience = computed(() =>
     readCreatureExtraExperience(props.creature.system),
   );
 
   /** Дополнительный опыт словами: «или 30 000 XP в логове»; нет его — пусто */
-  const extraExperienceLabel = computed(() => {
-    if (!extraExperience.value) {
-      return '';
-    }
-
-    const { kind, value } = extraExperience.value;
-
-    return [
-      CREATURE_HEADER_LABELS.extraExperiencePrefix,
-      formatExperience(value),
-      CREATURE_EXTRA_EXPERIENCE_LABELS[kind],
-    ].join(' ');
-  });
+  const extraExperienceLabel = computed(() =>
+    formatCreatureExtraExperience(props.creature.system),
+  );
 
   /**
    * Строка уровня опасности. С дополнительным опытом она на узком листе не
@@ -275,38 +218,9 @@
     <div :class="SHEET_HEADER_CLASSES.body">
       <!-- Аватар и Рамка -->
       <div :class="SHEET_HEADER_CLASSES.avatar">
-        <div
-          class="relative h-full w-full bg-elevated"
-          style="clip-path: circle(44% at 50% 50%); overflow: hidden"
-        >
-          <TokenMediaPreview
-            v-if="showTokenImage"
-            :src="getAssetUrl(creature.token?.imageUrl, worldPort) || undefined"
-            :alt="creature.name"
-            class="absolute inset-0 h-full w-full max-w-none object-contain transition-none select-none"
-            :style="tokenImageStyle"
-            draggable="false"
-            @error="onTokenImageError"
-          />
-
-          <div
-            v-else
-            class="absolute inset-0 flex items-center justify-center text-dimmed"
-          >
-            <UIcon
-              :name="CREATURE_ICON"
-              class="h-1/2 w-1/2"
-            />
-          </div>
-        </div>
-
-        <img
-          v-if="tokenFrame"
-          :src="tokenFrame"
-          alt="Token frame"
-          class="pointer-events-none absolute inset-0 h-full w-full object-contain drop-shadow-xl select-none"
-          draggable="false"
-          @error="handleImageError"
+        <CreaturePortrait
+          :creature="creature"
+          :world-port="worldPort"
         />
 
         <EntityVisionBadge :entity="creature" />
@@ -344,15 +258,15 @@
             :title="editableTitle(CREATURE_HEADER_LABELS.editKind)"
             @click.left.exact.prevent="openEditor('kind')"
           >
-            <span class="text-toned">{{ sizeLabel }}</span>
+            <span class="text-toned">{{ kindLabels.size }}</span>
 
             <span class="mx-2 text-dimmed">—</span>
 
-            <span class="text-toned">{{ typeLabel }}</span>
+            <span class="text-toned">{{ kindLabels.type }}</span>
 
             <span class="mx-2 text-dimmed">—</span>
 
-            <span class="text-toned">{{ alignmentLabel }}</span>
+            <span class="text-toned">{{ kindLabels.alignment }}</span>
           </component>
         </div>
 

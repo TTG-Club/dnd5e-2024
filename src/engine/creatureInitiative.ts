@@ -154,10 +154,7 @@ function syncCreatureInitiativeSummary(
 
   const modifier = resolveInitiativeAbilityModifier(system);
 
-  const summary = buildCreatureInitiativeSummaryFromModifier(
-    modifier,
-    system.initiativeBonus,
-  );
+  const summary = formatCreatureInitiative(modifier + system.initiativeBonus);
 
   if (
     system.initiative.value === summary.value
@@ -194,18 +191,12 @@ export function normalizeCreatureInitiative(
 }
 
 /**
- * Итог статблока по модификатору и добавке.
+ * Инициатива строкой статблока: модификатор со знаком и пассивное значение.
  *
- * @param modifier - модификатор характеристики инициативы
- * @param bonus - добавка сверх характеристики
+ * @param total - итоговый модификатор инициативы
  * @returns итог статблока («+2» и «12»)
  */
-function buildCreatureInitiativeSummaryFromModifier(
-  modifier: number,
-  bonus: number,
-): CreatureInitiative {
-  const total = modifier + bonus;
-
+export function formatCreatureInitiative(total: number): CreatureInitiative {
   return {
     label: String(INITIATIVE_LABEL_BASE + total),
     value: total >= 0 ? `+${total}` : `${total}`,
@@ -224,8 +215,7 @@ export function buildCreatureInitiativeSummary(
   abilityScore: number,
   bonus: number,
 ): CreatureInitiative {
-  return buildCreatureInitiativeSummaryFromModifier(
-    calculateAbilityModifier(abilityScore),
-    bonus,
+  return formatCreatureInitiative(
+    calculateAbilityModifier(abilityScore) + bonus,
   );
 }

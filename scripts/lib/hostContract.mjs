@@ -39,9 +39,10 @@ import { HOST_SHARED_PACKAGE } from './serverBuildOptions.mjs';
  * 1.0.170: стены и постройки сцены в окружении фишки и правило лучей взгляда
  * (`getSightLineRule`), на них стоит укрытие. 2.15.0 — контракт VTTG 1.0.221:
  * высота и этаж зоны заклинания и видимость чужой фишки (`canEntitySee`).
+ * 2.16.0 — карточка сущности у фишки (`api.entityPreview`): статблок существа.
  * Поднимать вместе с `minimum`, когда новая версия ядра меняет контракт.
  */
-export const HOST_CONTRACT_VERSION = '2.15.0';
+export const HOST_CONTRACT_VERSION = '2.16.0';
 
 /** Манифест контракта в соседнем чекауте приложения (относительно корня). */
 const HOST_CONTRACT_MANIFEST = '../vttg/packages/shared/host-contract.json';

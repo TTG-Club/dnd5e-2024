@@ -563,44 +563,67 @@ for (const entry of [[creatureSpellPath, 'openCreatureSpellRoll', false]]) {
   });
 }
 
-for (const relativePath of [
-  'src/client/ui/actor/ActorLeftPanel.vue',
-  'src/client/ui/creature/CreatureSheet.vue',
-]) {
-  it(`actual manual save in ${relativePath} uses save ability and current effects`, async () => {
-    const current = { value: createEntity() };
-    const ports = createPorts(current);
+it('actual manual save of the actor sheet uses save ability and current effects', async () => {
+  const current = { value: createEntity() };
+  const ports = createPorts(current);
 
-    let config;
+  let config;
 
-    Object.assign(ports, {
-      localCreature: current,
-      isEditMode: { value: false },
-      openDiceRoll: (next) => {
-        config = next;
-      },
-      calculateSavingThrow: () => 3,
-      resolveSavingThrowRollMode: () => 'normal',
-      SAVING_THROW_ROLL_LABELS: {
-        titlePrefix: 'Save ',
-        button: 'roll',
-      },
-      formatSavingThrowName: (ability) => `Save ${ability}`,
-    });
-
-    const handler = await loadHandler(
-      relativePath,
-      'handleSavingThrowClick',
-      ports,
-    );
-
-    handler({ key: 'wisdom', label: 'Wisdom' });
-    assert.deepEqual(config.evaluateBonusRollFormulas(normalContext), ['1d10']);
-    current.value = { ...current.value, bonuses: {} };
-    ports.props.actor = current.value;
-    assert.deepEqual(config.evaluateBonusRollFormulas(normalContext), []);
+  Object.assign(ports, {
+    openDiceRoll: (next) => {
+      config = next;
+    },
+    calculateSavingThrow: () => 3,
+    resolveSavingThrowRollMode: () => 'normal',
+    SAVING_THROW_ROLL_LABELS: {
+      titlePrefix: 'Save ',
+      button: 'roll',
+    },
+    formatSavingThrowName: (ability) => `Save ${ability}`,
   });
-}
+
+  const handler = await loadHandler(
+    'src/client/ui/actor/ActorLeftPanel.vue',
+    'handleSavingThrowClick',
+    ports,
+  );
+
+  handler({ key: 'wisdom', label: 'Wisdom' });
+  assert.deepEqual(config.evaluateBonusRollFormulas(normalContext), ['1d10']);
+  current.value = { ...current.value, bonuses: {} };
+  ports.props.actor = current.value;
+  assert.deepEqual(config.evaluateBonusRollFormulas(normalContext), []);
+});
+
+it('actual manual save of the creature uses save ability and current effects', async () => {
+  const current = { value: createEntity() };
+  const ports = createPorts(current);
+
+  Object.assign(ports, {
+    ABILITY_LABELS: { wisdom: 'Wisdom' },
+    NO_FLAGS: new Set(),
+    resolveSavingThrowRollMode: () => 'normal',
+    SAVING_THROW_ROLL_LABELS: { titlePrefix: 'Save ', button: 'roll' },
+    formatSavingThrowName: (ability) => `Save ${ability}`,
+  });
+
+  const buildRoll = await loadHandler(
+    'src/client/composables/creatureCheckRoll.ts',
+    'buildCreatureSavingThrowRoll',
+    ports,
+  );
+
+  const config = buildRoll(
+    { getCreature: () => current.value, stats: undefined },
+    'wisdom',
+    3,
+  );
+
+  assert.equal(config.modifier, 3);
+  assert.deepEqual(config.evaluateBonusRollFormulas(normalContext), ['1d10']);
+  current.value = { ...current.value, bonuses: {} };
+  assert.deepEqual(config.evaluateBonusRollFormulas(normalContext), []);
+});
 
 it('macro source lookup reads a replaced entity and returns no stale source after removal', async () => {
   let current = createEntity();

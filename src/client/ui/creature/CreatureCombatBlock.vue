@@ -8,7 +8,10 @@
     DnDCustomBonusContext,
     DnDProficiencySettings,
     MovementType,
+    ResolvedActorStats,
   } from '@vtt/shared/system/dnd.js';
+
+  import type { CreatureCheckRoll } from '../../composables/creatureCheckRoll';
 
   import { computed, ref } from 'vue';
 
@@ -19,13 +22,12 @@
     buildCreatureInitiativeSummary,
     calculateAbilityModifier,
     DEFAULT_ABILITY_SCORE,
-    getCustomBonusesValue,
     getDisplayMovement,
     getMovementList,
-    resolveInitiativeRollMode,
     RULES_DISTANCE_UNIT,
   } from '@vtt/shared/system/dnd.js';
 
+  import { buildCreatureInitiativeRoll } from '../../composables/creatureCheckRoll';
   import { rollEngineFormula } from '../../composables/serverDice';
   import {
     pickServerRollIds,
@@ -39,7 +41,6 @@
   import {
     ARMOR_CLASS_SETTINGS_LABELS,
     HIT_POINTS_LABELS,
-    INITIATIVE_ROLL_LABELS,
     INITIATIVE_SETTINGS_LABELS,
     MOVEMENT_SETTINGS_LABELS,
     PROFICIENCY_SETTINGS_LABELS,
@@ -86,11 +87,8 @@
      * здоровья считает по ним бонус за кость и свои бонусы формулы.
      */
     hitDiceBonusContext: DnDCustomBonusContext | null;
-    /**
-     * Действующие флаги листа: преимущество и помеха на инициативу («В
-     * засаде», «Застигнутый врасплох») — тем же правилом, что у персонажа
-     */
-    activeFlags?: ReadonlySet<string>;
+    /** Итоговые числа листа: инициатива и флаги её броска */
+    stats?: ResolvedActorStats;
   }
 
   const props = defineProps<Props>();
@@ -370,58 +368,37 @@
   }
 
   // --- Инициатива ---
-  const initiative = computed(() => {
-    const ability = props.system.initiativeAbility ?? 'dexterity';
+  /**
+   * Инициатива плитки — та же, что бросает трекер боя: с эффектами и своими
+   * бонусами. Пока числа листа не посчитаны, плитка показывает ноль.
+   */
+  const initiative = computed(() => props.stats?.initiative ?? 0);
 
-    const abilityModifier = calculateAbilityModifier(
-      props.system.abilities?.[ability] ?? DEFAULT_ABILITY_SCORE,
-    );
-
-    return (
-      abilityModifier
-      + (props.system.initiativeBonus ?? 0)
-      + getCustomBonusesValue(
-        bonusContext.value,
-        props.system.initiativeBonuses ?? [],
-      )
-    );
-  });
-
-  const formattedInitiative = computed(() => {
-    return initiative.value >= 0
-      ? `+${initiative.value}`
-      : `${initiative.value}`;
-  });
+  const formattedInitiative = computed(() =>
+    formatSignedNumber(initiative.value),
+  );
 
   const isInitiativeOpen = ref(false);
   const isDiceRollOpen = ref(false);
 
-  const diceRollConfig = ref({
-    modifier: 0,
-    title: '',
-    rollLabel: '',
-  });
+  /** Чем открыто окно броска инициативы; `null` — ещё не открывали */
+  const diceRollConfig = ref<CreatureCheckRoll | null>(null);
 
   /** Открывает окно настройки инициативы */
   function openInitiativeSettings(): void {
     isInitiativeOpen.value = true;
   }
 
-  /** Режим броска инициативы по флагам листа */
-  const initiativeRollMode = computed(() =>
-    resolveInitiativeRollMode(props.activeFlags ?? new Set<string>()),
-  );
-
-  function handleInitiativeClick() {
+  /** Нажатие на плитку: в правке — настройка, в просмотре — бросок */
+  function handleInitiativeClick(): void {
     if (props.isEditMode) {
       openInitiativeSettings();
-    } else {
-      diceRollConfig.value = {
-        modifier: initiative.value,
-        title: INITIATIVE_ROLL_LABELS.title,
-        rollLabel: INITIATIVE_ROLL_LABELS.rollLabel,
-      };
 
+      return;
+    }
+
+    if (props.stats) {
+      diceRollConfig.value = buildCreatureInitiativeRoll(props.stats);
       isDiceRollOpen.value = true;
     }
   }
@@ -794,11 +771,8 @@
 
   <!-- Бросок дайсов -->
   <DiceRollModal
+    v-if="diceRollConfig"
     v-model:open="isDiceRollOpen"
-    :modifier="diceRollConfig.modifier"
-    :title="diceRollConfig.title"
-    :roll-label="diceRollConfig.rollLabel"
-    :roll-button-text="INITIATIVE_ROLL_LABELS.button"
-    :initial-roll-mode="initiativeRollMode"
+    v-bind="diceRollConfig"
   />
 </template>

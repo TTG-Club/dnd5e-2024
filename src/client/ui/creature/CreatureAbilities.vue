@@ -1,7 +1,6 @@
 <script setup lang="ts">
   import type {
     AbilityType,
-    AttackRollMode,
     CreatureSystem,
     DnDCreature,
     DnDCustomBonus,
@@ -9,38 +8,32 @@
     EffectTargetKey,
   } from '@vtt/shared/system/dnd.js';
 
-  import type { RollBonusEvaluator } from '../../composables/rollBonusEvaluator';
+  import type { CreatureCheckRoll } from '../../composables/creatureCheckRoll';
   import type { AbilityBonusSource } from '../actor/AbilityScore.vue';
 
   import { computed, ref, toRef } from 'vue';
 
   import {
-    ABILITY_CHECK_KEY,
     ABILITY_KEYS,
     ABILITY_LABELS,
     calculateAbilityModifier,
-    formatAbilityCheckName,
     getActorAbilityModifiers,
     getCreatureProficiencyBonus,
     getCustomBonusDisplayLabel,
     getCustomBonusesValue,
     getCustomBonusValue,
-    resolveAbilityCheckModifier,
-    resolveAbilityCheckRollMode,
   } from '@vtt/shared/system/dnd.js';
 
-  import { buildRollBonusEvaluator } from '../../composables/rollBonusEvaluator';
+  import { buildCreatureAbilityRoll } from '../../composables/creatureCheckRoll';
   import { useResolvedStats } from '../../composables/useResolvedStats';
   import AbilityScore from '../actor/AbilityScore.vue';
   import AbilityScoreSettingsModal from '../actor/AbilityScoreSettingsModal.vue';
   import {
-    ABILITY_CHECK_ROLL_LABELS,
     ABILITY_SHORT_LABELS,
     ABILITY_TILES_GRID_CLASS,
     CUSTOM_BONUS_LABELS,
   } from '../actor/constants';
   import DiceRollModal from '../actor/DiceRollModal.vue';
-  import { CREATURE_ABILITIES_LABELS } from './constants';
 
   interface Props {
     creature: DnDCreature;
@@ -227,56 +220,23 @@
 
   const isDiceRollOpen = ref(false);
 
-  /** Настройка окна броска: собирается перед каждым открытием */
-  interface DiceRollConfig {
-    modifier: number;
-    title: string;
-    rollLabel: string;
-    rollButtonText: string;
-    initialRollMode: AttackRollMode;
-    evaluateBonusRollFormulas?: RollBonusEvaluator;
-  }
-
-  const diceRollConfig = ref<DiceRollConfig>({
-    modifier: 0,
-    title: '',
-    rollLabel: '',
-    rollButtonText: CREATURE_ABILITIES_LABELS.rollButton,
-    initialRollMode: 'normal',
-  });
+  /** Чем открыто окно броска; `null` — ещё не открывали */
+  const diceRollConfig = ref<CreatureCheckRoll | null>(null);
 
   /**
    * Открывает окно броска проверки характеристики. Режим броска берётся из
    * активных флагов существа — как на листе персонажа: эффект с преимуществом
    * на проверки обязан работать и здесь.
    *
-   * @param modifier - модификатор броска
-   * @param label - название характеристики
    * @param abilityKey - характеристика проверки
+   * @param modifier - модификатор характеристики
    */
-  function handleAbilityRoll(
-    modifier: number,
-    label: string,
-    abilityKey: AbilityType,
-  ): void {
-    diceRollConfig.value = {
-      // Прибавка ко всем проверкам — только броску: плитка показывает модификатор
-      modifier: resolveAbilityCheckModifier(modifier, resolvedStats.value),
-      evaluateBonusRollFormulas: buildRollBonusEvaluator(
-        () => props.creature,
-        ABILITY_CHECK_KEY,
-      ),
-      title: `${ABILITY_CHECK_ROLL_LABELS.titlePrefix}${label}`,
-      rollLabel: formatAbilityCheckName({
-        check: 'ability',
-        ability: abilityKey,
-      }),
-      rollButtonText: CREATURE_ABILITIES_LABELS.rollButton,
-      initialRollMode: resolveAbilityCheckRollMode({
-        flags: resolvedStats.value?.activeFlags ?? new Set(),
-        ability: abilityKey,
-      }),
-    };
+  function handleAbilityRoll(abilityKey: AbilityType, modifier: number): void {
+    diceRollConfig.value = buildCreatureAbilityRoll(
+      { getCreature: () => props.creature, stats: resolvedStats.value },
+      abilityKey,
+      modifier,
+    );
 
     isDiceRollOpen.value = true;
   }
@@ -356,23 +316,17 @@
         with-settings
         :bonus-sources="tile.bonusSources"
         @update:value="handleAbilityChange(tile.key, $event)"
-        @roll="
-          (modifier, label) => handleAbilityRoll(modifier, label, tile.key)
-        "
+        @roll="handleAbilityRoll(tile.key, $event)"
         @open-settings="openAbilitySettings(tile.key)"
       />
     </div>
   </div>
 
   <DiceRollModal
+    v-if="diceRollConfig"
     v-model:open="isDiceRollOpen"
-    :modifier="diceRollConfig.modifier"
-    :title="diceRollConfig.title"
-    :roll-label="diceRollConfig.rollLabel"
+    v-bind="diceRollConfig"
     :actor-name="creature.name"
-    :roll-button-text="diceRollConfig.rollButtonText"
-    :initial-roll-mode="diceRollConfig.initialRollMode"
-    :evaluate-bonus-roll-formulas="diceRollConfig.evaluateBonusRollFormulas"
   />
 
   <!-- Модалка настройки характеристики: одна на все плитки -->

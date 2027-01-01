@@ -9,31 +9,19 @@
     DnDCreature,
   } from '@vtt/shared/system/dnd.js';
 
-  import type { SheetRowStat } from '../actor/sheetRowTypes';
-
   import { computed, ref } from 'vue';
 
   import { startHotbarDrag } from '@/core/utils/hotbarDrag';
   import ItemDescriptionRenderer from '@/shared_ui/components/ItemDescriptionRenderer.vue';
   import RichTextEditor from '@/shared_ui/components/RichTextEditor.vue';
-  import { useChatStore } from '@/stores/chatStore';
   import { useWorldStore } from '@/stores/worldStore';
   import {
     ACTION_LIMIT_READY_STATE,
-    AREA_SHAPE_LABELS,
     creatureActionHasSave,
-    describeCreatureDamageCondition,
     findCreatureActionBlock,
-    getActionDescriptionMarkdown,
-    hasCreatureActionRoll,
     isDndCreature,
-    listCreatureDamageAlternatives,
-    listSourceDamageTypeChoices,
-    readAlternativeShownParts,
-    resolveAreaShape,
     resolveCreatureActionAttackBonus,
     resolveEntityActionBlocks,
-    SAVE_TYPE_LABELS,
   } from '@vtt/shared/system/dnd.js';
 
   import { refuseAction } from '../../composables/actionRefusal';
@@ -48,51 +36,31 @@
     startCreatureActionDamageRoll,
   } from '../../composables/creatureActionRoll';
   import {
-    formatDamagePartsText,
-    summarizeDamageParts,
-  } from '../../composables/creatureDamageChoice';
-  import {
-    formatDamageBonusLines,
-    formatDamageTileFormula,
-    resolveDamageStatIcon,
-  } from '../../composables/damageTypeChoice';
-  import { hasActionSelfEffects } from '../../composables/effectActivationUse';
-  import {
     isEntityInCombat,
     isEntityOwnTurn,
   } from '../../composables/encounterTurn';
   import { listAmbientEffects } from '../../composables/useResolvedStats';
-  import { useWorldDistance } from '../../composables/worldDistance';
-  import { useSystemDataStore } from '../../stores/systemDataStore';
   import {
-    ABILITY_SHORT_LABELS,
-    DAMAGE_VARIANTS_STAT_ICON,
     FILTER_ROW_CONTROL_SIZE,
     MODAL_BUTTON_LABELS,
-    SHEET_ROW_DAMAGE_STAT_KEY,
     SHEET_ROW_MENU_LABELS,
   } from '../actor/constants';
-  import {
-    formatAttackRange,
-    formatMeleeOrRangedDistances,
-    resolveRecordAttackDistances,
-  } from '../actor/utils/formatAttackDistances';
-  import { formatSignedNumber } from '../actor/utils/formatSignedNumber';
+  import { useCreatureActionView } from './composables/useCreatureActionView';
   import {
     CREATURE_ACTION_LIMIT_LABELS,
-    CREATURE_ACTION_MENU_LABELS,
     CREATURE_ACTIONS_BLOCK_LABELS,
-    CREATURE_DAMAGE_CHOICE_LABELS,
     CREATURE_ICON,
-    CREATURE_RANGE_TYPE_LABELS,
     CREATURE_ROW_ICONS,
-    CREATURE_ROW_STAT_HINTS,
-    CREATURE_ROW_STAT_LABELS,
   } from './constants';
   import CreatureActionDetailModal from './CreatureActionDetailModal.vue';
   import CreatureActionFormModal from './CreatureActionFormModal.vue';
   import CreatureActionRow from './CreatureActionRow.vue';
   import CreatureTraitRow from './CreatureTraitRow.vue';
+  import {
+    canUseCreatureAction,
+    getCreatureActionUseLabel,
+    shareCreatureAction,
+  } from './utils/creatureActionUse';
 
   type ActionMode = 'trait' | 'action';
 
@@ -236,10 +204,8 @@
     }
   }
 
-  const systemDataStore = useSystemDataStore();
-  const chatStore = useChatStore();
   const worldStore = useWorldStore();
-  const { measure, formatRecord } = useWorldDistance();
+  const { getActionSubtitle, getActionStats } = useCreatureActionView();
 
   /**
    * Счётчик легендарных действий за раунд: «3/раунд». Хвост встаёт сразу за
@@ -360,78 +326,6 @@
     emit('update', updated);
   }
 
-  /**
-   * Возвращает локализованное название типа урона
-   * @param damageTypeKey - ключ типа урона
-   */
-  function getDamageTypeLabel(damageTypeKey: string): string {
-    const found = systemDataStore.damageTypes.find(
-      (entry) => entry.key === damageTypeKey,
-    );
-
-    return found?.name ?? damageTypeKey;
-  }
-
-  /**
-   * Сводка урона/лечения действия: формула (без токенов) и локализованные типы.
-   * Единая со заклинаниями/оружием система damageParts. Плитка всегда
-   * компактна — в ней формула урона, который бросается всегда. Добавки по
-   * условию («+1к8, если атакующий окровавлен») и варианты (урон «или», тип на
-   * выбор) в плитку не пишутся: их может быть сколько угодно. О них говорит
-   * значок, а сами они — в подсказке отдельными строками. Так строка выглядит
-   * одинаково, как бы ни был записан урон.
-   *
-   * @param action - действие существа
-   * @returns формула плитки, строки подсказки и значок; null — нет частей урона
-   */
-  function actionDamageSummary(
-    action: CreatureAction,
-  ): { formula: string; tooltip: string; icon?: string } | null {
-    const base = summarizeDamageParts(
-      action.damageParts ?? [],
-      getDamageTypeLabel,
-    );
-
-    const bonusLines = formatDamageBonusLines(base?.conditionalFormulas ?? []);
-
-    const alternatives = listCreatureDamageAlternatives(action);
-
-    if (alternatives.length === 0) {
-      return base
-        ? {
-            formula: formatDamageTileFormula(base.baseFormula),
-            tooltip: [base.typeLabel, ...bonusLines]
-              .filter((line) => line.length > 0)
-              .join(CREATURE_DAMAGE_CHOICE_LABELS.hintSeparator),
-            icon: resolveDamageStatIcon(
-              listSourceDamageTypeChoices(action).length > 0,
-              bonusLines.length > 0,
-            ),
-          }
-        : null;
-    }
-
-    const hints = alternatives.map(
-      (alternative) =>
-        `${CREATURE_DAMAGE_CHOICE_LABELS.orPrefix}${formatDamagePartsText(
-          readAlternativeShownParts(alternative),
-          getDamageTypeLabel,
-        )}${CREATURE_DAMAGE_CHOICE_LABELS.hintSeparator}${describeCreatureDamageCondition(
-          alternative,
-        )}`,
-    );
-
-    return {
-      formula: base
-        ? formatDamageTileFormula(base.baseFormula)
-        : CREATURE_DAMAGE_CHOICE_LABELS.noDamage,
-      tooltip: [base?.typeLabel ?? '', ...bonusLines, ...hints]
-        .filter((line) => line.length > 0)
-        .join(CREATURE_DAMAGE_CHOICE_LABELS.hintSeparator),
-      icon: DAMAGE_VARIANTS_STAT_ICON,
-    };
-  }
-
   // ── Броски урона ────────────────────────────────────────────────────────
 
   /** Существо-источник действий (для запретов трат хода) */
@@ -509,11 +403,8 @@
   }
 
   /**
-   * Можно ли совершить запись прямо из строки: не компендиум, известно
-   * существо-источник, и есть что делать — бросок, эффекты на себя или трата
-   * хода раздела статблока. Последнее даёт кнопку и записи без броска
-   * («Ловкий побег»): иначе её бонусное действие не отметить, и «Замедление»
-   * пропустило бы после неё удар.
+   * Можно ли совершить запись прямо из строки: не компендиум и известно
+   * существо-источник.
    *
    * @param action - действие существа
    * @returns `true`, если запись можно совершить
@@ -522,24 +413,8 @@
     return (
       !props.isReadOnly
       && !!props.creatureId
-      && (hasCreatureActionRoll(action)
-        || hasActionSelfEffects(action)
-        || props.section !== undefined)
+      && canUseCreatureAction(action, props.section)
     );
-  }
-
-  /**
-   * Подпись применения записи: «Атаковать» — только у атаки, в том числе без
-   * записанного бонуса; спасбросок, область, автопопадание и запись без
-   * броска «Используют».
-   *
-   * @param action - действие существа
-   * @returns подпись кнопки или пункта меню
-   */
-  function getUseLabel(action: CreatureAction): string {
-    return resolveCreatureActionAttackBonus(action) !== undefined
-      ? CREATURE_ACTION_MENU_LABELS.attack
-      : CREATURE_ACTION_MENU_LABELS.use;
   }
 
   /** Показывать ли кнопку «Атаковать» в модалке просмотра действия */
@@ -549,7 +424,9 @@
 
   /** Подпись кнопки применения в модалке просмотра */
   const detailUseLabel = computed(() =>
-    detailAction.value ? getUseLabel(detailAction.value) : undefined,
+    detailAction.value
+      ? getCreatureActionUseLabel(detailAction.value)
+      : undefined,
   );
 
   /**
@@ -588,18 +465,11 @@
 
   /**
    * Отправляет карточку записи в чат.
+   *
    * @param action - действие или особенность существа
    */
   function shareActionToChat(action: CreatureAction): void {
-    chatStore.sendItemCard({
-      cardType: 'feature',
-      title: action.name,
-      payload: JSON.stringify({
-        name: action.name,
-        description: getActionDescriptionMarkdown(action),
-        featureType: props.mode === 'trait' ? 'feat' : 'feature',
-      }),
-    });
+    shareCreatureAction(action, props.mode === 'trait');
   }
 
   // ── Сборка строк списка ─────────────────────────────────────────────────
@@ -632,95 +502,6 @@
   }
 
   /**
-   * Подпись под названием: вид дальности и досягаемость либо область. Собрана
-   * так же, как подпись предмета на листе персонажа, — категория и вид записи.
-   *
-   * @param action - запись существа
-   * @returns подпись вида «Ближний бой, досягаемость 10 фт.» или
-   *   «Рукопашная или дальнобойная, 5 фт. / 30/120 фт.»
-   */
-  function getActionSubtitle(action: CreatureAction): string {
-    if (action.areaOfEffect) {
-      const shape =
-        AREA_SHAPE_LABELS[resolveAreaShape(action.areaOfEffect)]
-        ?? action.areaOfEffect.shape;
-
-      // Область — в своей единице: она бывает крупной при мелкой дальности
-      return `${shape} ${formatRecord(action.areaOfEffect.size, action.areaOfEffect.unit)}`;
-    }
-
-    if (!action.rangeType) {
-      return '';
-    }
-
-    const kind = CREATURE_RANGE_TYPE_LABELS[action.rangeType];
-    const distances = resolveRecordAttackDistances(action, measure.value);
-
-    if (action.rangeType === 'meleeOrRanged') {
-      return `${kind}, ${formatMeleeOrRangedDistances(distances)}`;
-    }
-
-    if (action.rangeType === 'ranged') {
-      return distances.range
-        ? `${kind}, ${formatAttackRange(distances.range, distances.unitLabel)}`
-        : kind;
-    }
-
-    return `${kind}${CREATURE_ACTIONS_BLOCK_LABELS.reachPrefix}${distances.reach} ${distances.unitLabel}`;
-  }
-
-  /**
-   * Плитки параметров строки: боевой параметр записи (бонус атаки либо
-   * спасбросок цели), затем урон. Порядок тот же, что и у оружия на листе.
-   *
-   * @param action - запись существа
-   * @returns плитки в порядке показа
-   */
-  function getActionStats(action: CreatureAction): SheetRowStat[] {
-    const stats: SheetRowStat[] = [];
-    const rollable = canUseAction(action);
-    // Нет бонуса в данных — плитка всё равно показывает атаку, с +0
-    const attackBonus = resolveCreatureActionAttackBonus(action);
-
-    if (creatureActionHasSave(action) && action.saveType) {
-      stats.push({
-        key: 'save',
-        label: CREATURE_ROW_STAT_LABELS.save,
-        value:
-          `${ABILITY_SHORT_LABELS[action.saveType] ?? ''} ${action.saveDC ?? '?'}`.trim(),
-        tooltip: `${CREATURE_ROW_STAT_HINTS.save}: ${SAVE_TYPE_LABELS[action.saveType]}`,
-        accent: true,
-        rollable,
-      });
-    } else if (attackBonus !== undefined) {
-      stats.push({
-        key: 'attack',
-        label: CREATURE_ROW_STAT_LABELS.attack,
-        value: formatSignedNumber(attackBonus),
-        tooltip: CREATURE_ROW_STAT_HINTS.attack,
-        accent: true,
-        rollable,
-      });
-    }
-
-    const damage = actionDamageSummary(action);
-
-    if (damage) {
-      stats.push({
-        key: SHEET_ROW_DAMAGE_STAT_KEY,
-        label: CREATURE_ROW_STAT_LABELS.damage,
-        value: damage.formula,
-        tooltip: damage.tooltip,
-        accent: true,
-        rollable,
-        icon: damage.icon,
-      });
-    }
-
-    return stats;
-  }
-
-  /**
    * Пункты меню строки. Меню одно на правую кнопку мыши и на «⋮» в конце
    * строки: два набора действий у одной строки расходились бы.
    *
@@ -740,7 +521,7 @@
     if (canUseAction(action)) {
       const playActions: DropdownMenuItem[] = [
         {
-          label: getUseLabel(action),
+          label: getCreatureActionUseLabel(action),
           icon: 'tabler:swords',
           onSelect: () => openRollModal(action),
         },
@@ -816,7 +597,7 @@
         index,
         icon: getActionIcon(action),
         subtitle: getActionSubtitle(action),
-        stats: getActionStats(action),
+        stats: getActionStats(action, canUseAction(action)),
         menuItems: getActionMenuItems(action, index),
         canUse: canUseAction(action),
         canDrag: !props.isEditMode && !!props.creatureId,

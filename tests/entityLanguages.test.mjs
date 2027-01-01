@@ -143,6 +143,14 @@ describe('getEntityLanguages', () => {
     // Лист существа подписывает язык сам
     assert.equal(engine.getLanguageLabel('common'), 'Общий');
     assert.equal(engine.getLanguageLabel('thieves'), 'Воровской жаргон');
+
+    // Так глубинную речь записывает сайт
+    assert.equal(
+      engine.getLanguageLabel('deep'),
+      engine.getLanguageLabel('deep-speech'),
+    );
+
+    assert.notEqual(engine.getLanguageLabel('deep'), 'deep');
     assert.equal(engine.getLanguageLabel('Тайный шифр'), 'Тайный шифр');
   });
 

@@ -611,6 +611,7 @@ const LANGUAGE_BY_ENGLISH_KEY: ReadonlyMap<string, string> = new Map([
   ['orc', 'Оркский'],
   ['abyssal', 'Абиссальный'],
   ['celestial', 'Небесный'],
+  ['deep', 'Глубинная речь'],
   ['deep-speech', 'Глубинная речь'],
   ['druidic', 'Друидический'],
   ['infernal', 'Инфернальный'],
