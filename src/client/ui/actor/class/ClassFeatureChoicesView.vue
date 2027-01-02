@@ -17,6 +17,7 @@
     CLASS_FEATURE_CHOICE_LABELS,
   } from '../constants';
   import EditorNestedSection from '../EditorNestedSection.vue';
+  import { choicePrerequisiteText } from '../utils/choicePrerequisite';
 
   /**
    * Варианты умения в карточке класса: манёвры, воззвания, боевые стили.
@@ -38,11 +39,17 @@
     isSubclass?: boolean;
   }>();
 
-  /** Варианты, которые видно в этом месте карточки. */
+  /**
+   * Варианты, которые видно в этом месте карточки. Требования очищаются здесь:
+   * подпись к ним ставит шаблон, а в записи сайта она бывает частью текста.
+   */
   const visibleChoices = computed(() =>
-    props.isSubclass
-      ? props.choices.filter((choice) => !choice.hideInSubclasses)
-      : props.choices,
+    props.choices
+      .filter((choice) => !props.isSubclass || !choice.hideInSubclasses)
+      .map((choice) => ({
+        ...choice,
+        prerequisite: choicePrerequisiteText(choice.prerequisite),
+      })),
   );
 
   /** Заголовок блока: своя подпись выбора, иначе общее «Варианты». */

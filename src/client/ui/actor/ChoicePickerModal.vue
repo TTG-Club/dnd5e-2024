@@ -362,31 +362,39 @@
                   :class="optionIconClass(option.value)"
                 />
 
-                <span class="flex min-w-0 flex-1 flex-col">
-                  <span class="truncate text-sm text-highlighted">
-                    {{ option.name }}
+                <!-- Пояснение и требования стоят справа от названия, пока
+                  помещаются; длинные переходят строкой ниже, а не вытесняют
+                  название -->
+                <span
+                  class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5"
+                >
+                  <span class="flex min-w-0 grow flex-col">
+                    <span class="truncate text-sm text-highlighted">
+                      {{ option.name }}
+                    </span>
+
+                    <span
+                      v-if="option.nameEn"
+                      class="truncate text-xs text-dimmed"
+                    >
+                      {{ option.nameEn }}
+                    </span>
                   </span>
 
                   <span
-                    v-if="option.nameEn"
-                    class="truncate text-xs text-dimmed"
+                    v-if="option.additional"
+                    class="min-w-0 text-xs text-dimmed"
                   >
-                    {{ option.nameEn }}
+                    {{ option.additional }}
                   </span>
-                </span>
 
-                <span
-                  v-if="option.additional"
-                  class="hidden shrink-0 text-xs text-dimmed md:inline"
-                >
-                  {{ option.additional }}
-                </span>
-
-                <span
-                  v-if="option.prerequisite"
-                  class="hidden shrink-0 text-xs text-warning lg:inline"
-                >
-                  {{ option.prerequisite }}
+                  <span
+                    v-if="option.prerequisite"
+                    class="min-w-0 text-xs text-warning"
+                  >
+                    {{ CHOICE_PICKER_LABELS.prerequisitePrefix
+                    }}{{ option.prerequisite }}
+                  </span>
                 </span>
 
                 <UBadge

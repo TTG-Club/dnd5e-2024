@@ -149,6 +149,7 @@ export * from './itemSchemas.js';
 export * from './itemTransfer.js';
 export * from './itemUses.js';
 export * from './languages.js';
+export * from './markdownText.js';
 export * from './movementModes.js';
 export * from './movementModeSync.js';
 export * from './offSheetChanges.js';

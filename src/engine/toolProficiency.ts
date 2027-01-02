@@ -29,6 +29,7 @@
 import type { ToolCategory } from './dndEntities.js';
 
 import { TOOLS_LABELS, TOOLS_LIST } from './consts.js';
+import { markdownToPlainText } from './markdownText.js';
 
 /** Позиция словаря инструментов: ключ владения и его название. */
 export interface ToolVocabularyEntry {
@@ -80,41 +81,6 @@ const GROUP_STEMS: Array<{ key: string; stems: string[] }> = [
   { key: TOOL_GROUP_KEYS.gaming, stems: ['игров', 'набор'] },
   { key: TOOL_GROUP_KEYS.musical, stems: ['музыкальн', 'инструмент'] },
 ];
-
-/**
- * Разметка ссылки: `[Набор для фальсификации](https://new.ttg.club/items/…)`.
- * Так владение приходит из источников, отдающих предысторию не компендиумом
- * TTG Club, а разметкой описания — адресу на листе персонажа делать нечего,
- * смысл несёт только подпись ссылки.
- */
-const MARKDOWN_LINK = /!?\[([^\]]*)\]\([^)]*\)/g;
-
-/** Парные выделения `**жирным**`, `*курсивом*`, `__…__`, `_…_`, `` `код` ``. */
-const MARKDOWN_EMPHASIS = [
-  /\*\*([^*]+)\*\*/g,
-  /\*([^*]+)\*/g,
-  /__([^_]+)__/g,
-  /_([^_]+)_/g,
-  /`([^`]+)`/g,
-];
-
-/**
- * Оставляет от позиции владения читаемое название: подпись вместо ссылки,
- * текст вместо выделений. Применяется ПЕРЕД сопоставлением со словарём —
- * иначе «[Набор для фальсификации](…)» не узнаётся и уходит в `unknown`,
- * хотя такой инструмент в словаре есть.
- *
- * @param source - позиция владения, как её прислал источник
- */
-function toolProficiencyText(source: string): string {
-  let result = source.replace(MARKDOWN_LINK, '$1');
-
-  for (const pattern of MARKDOWN_EMPHASIS) {
-    result = result.replace(pattern, '$1');
-  }
-
-  return result.replace(/\s+/g, ' ').trim();
-}
 
 /** Скобочное уточнение «(на ваш выбор)» — смысла позиции не меняет. */
 const PARENTHESES = /\([^)]*\)/g;
@@ -234,7 +200,7 @@ export function resolveToolProficiency(
   vocabulary: ToolVocabularyEntry[] = TOOLS_LIST,
 ): ResolvedToolProficiency {
   // Разметку снимаем сразу: дальше и сопоставление, и показ идут по названию.
-  const trimmed = toolProficiencyText(source);
+  const trimmed = markdownToPlainText(source);
 
   if (!trimmed) {
     return { kind: 'unknown', source: source.trim() };
@@ -320,7 +286,7 @@ export function resolveToolProficiency(
 function splitEnumeration(source: string): string[] {
   // Делим уже очищенный текст: запятая внутри адреса ссылки разрезала бы
   // позицию по живому.
-  const parts = toolProficiencyText(source)
+  const parts = markdownToPlainText(source)
     .split(/,| и /i)
     .map((part) => part.trim())
     .filter(Boolean);
